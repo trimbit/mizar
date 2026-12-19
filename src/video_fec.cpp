@@ -86,36 +86,73 @@ namespace video_fec {
     };
   }
 
-  std::optional<frame_t> plan(std::size_t data, unsigned percentage, unsigned minimum_parity) {
+  std::optional<frame_t> plan(std::size_t data, unsigned percentage, unsigned minimum_parity, bool allow_degrade) {
     if (!data || data > max_data_shards_per_frame ||
         percentage > max_wire_percentage || minimum_parity > max_rs_shards) {
       return std::nullopt;
     }
+
+    auto build_blocks = [&](std::size_t count, unsigned ratio) -> std::optional<frame_t> {
+      if (count == 0 || count > max_blocks || data < count || data > count * max_rs_shards) {
+        return std::nullopt;
+      }
+      frame_t frame;
+      frame.count = count;
+      frame.unconstrained_blocks = count;
+      for (std::size_t i = 0; i < count; ++i) {
+        const auto block_data = data / count + (i < data % count);
+        const auto block = plan_block(block_data, ratio, minimum_parity);
+        if (!block) {
+          return std::nullopt;
+        }
+        frame.blocks[i] = *block;
+      }
+      return frame;
+    };
+
     if (percentage) {
       for (std::size_t count = 1; count <= max_blocks; ++count) {
-        if (data < count || data > count * max_rs_shards) {
-          continue;
-        }
-        frame_t frame;
-        frame.count = count;
-        bool valid = true;
-        for (std::size_t i = 0; i < count; ++i) {
-          const auto block_data = data / count + (i < data % count);
-          const auto block = plan_block(block_data, percentage, minimum_parity);
-          if (!block) {
-            valid = false;
-            break;
-          }
-          frame.blocks[i] = *block;
-        }
-        if (valid) {
+        if (auto frame = build_blocks(count, percentage)) {
           return frame;
         }
       }
+
+      const std::size_t max_data_per_block =
+        std::max<std::size_t>(1, (max_rs_shards * 100) / (100 + static_cast<std::size_t>(percentage)));
+      const std::size_t unconstrained_blocks = (data + max_data_per_block - 1) / max_data_per_block;
+
+      if (allow_degrade) {
+        const std::size_t max_block_data = (data + max_blocks - 1) / max_blocks;
+        const std::size_t avail_parity =
+          (max_block_data < max_rs_shards) ? (max_rs_shards - max_block_data) : 0;
+        const std::size_t required_min_parity = std::max<std::size_t>(1, minimum_parity);
+        if (avail_parity >= required_min_parity) {
+          unsigned reduced_pct = static_cast<unsigned>((avail_parity * 100) / max_block_data);
+          while (reduced_pct >= 1) {
+            if (auto frame = build_blocks(max_blocks, reduced_pct)) {
+              frame->degraded = true;
+              frame->unconstrained_blocks = unconstrained_blocks;
+              return frame;
+            }
+            --reduced_pct;
+          }
+        }
+      }
+
+      frame_t frame;
+      frame.skipped = true;
+      frame.unconstrained_blocks = unconstrained_blocks;
+      frame.count = std::min(max_blocks, (data + max_rs_shards - 1) / max_rs_shards);
+      for (std::size_t i = 0; i < frame.count; ++i) {
+        frame.blocks[i].data = static_cast<std::uint16_t>(data / frame.count + (i < data % frame.count));
+      }
+      return frame;
     }
+
     frame_t frame;
-    frame.skipped = percentage != 0;
-    frame.count = std::min(max_blocks, (data + max_rs_shards - 1) / max_rs_shards);
+    frame.skipped = false;
+    frame.count = std::clamp<std::size_t>((data + max_rs_shards - 1) / max_rs_shards, 1, max_blocks);
+    frame.unconstrained_blocks = frame.count;
     for (std::size_t i = 0; i < frame.count; ++i) {
       frame.blocks[i].data = static_cast<std::uint16_t>(data / frame.count + (i < data % frame.count));
     }

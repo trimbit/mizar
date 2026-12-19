@@ -27,25 +27,35 @@ namespace cbs {
 
   class frag_t: public CodedBitstreamFragment {
   public:
-    frag_t(frag_t &&o) {
+    frag_t(frag_t &&o) noexcept {
       std::copy((std::uint8_t *) &o, (std::uint8_t *) (&o + 1), (std::uint8_t *) this);
 
       o.data = nullptr;
       o.units = nullptr;
-    };
+      o.nb_units = 0;
+      o.nb_units_allocated = 0;
+    }
 
     frag_t() {
       std::fill_n((std::uint8_t *) this, sizeof(*this), 0);
     }
 
-    frag_t &operator=(frag_t &&o) {
+    frag_t &operator=(frag_t &&o) noexcept {
+      if (this == &o) {
+        return *this;
+      }
+      if (data || units) {
+        ff_cbs_fragment_free(this);
+      }
       std::copy((std::uint8_t *) &o, (std::uint8_t *) (&o + 1), (std::uint8_t *) this);
 
       o.data = nullptr;
       o.units = nullptr;
+      o.nb_units = 0;
+      o.nb_units_allocated = 0;
 
       return *this;
-    };
+    }
 
     ~frag_t() {
       if (data || units) {

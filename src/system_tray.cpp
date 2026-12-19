@@ -136,7 +136,8 @@ namespace system_tray {
   }
 
   void update_tray_playing(std::string app_name) {
-    if (!tray_initialized) {
+    std::lock_guard lg {tray_state_mutex};
+    if (!tray_initialized.load(std::memory_order_acquire)) {
       return;
     }
 
@@ -146,10 +147,11 @@ namespace system_tray {
     tray.notification_icon = nullptr;
     tray.icon = TRAY_ICON_PLAYING;
     tray_update(&tray);
+
+    static std::string msg;
+    msg = std::format("Streaming started for {}", app_name);
     tray.icon = TRAY_ICON_PLAYING;
     tray.notification_title = "Stream Started";
-
-    static std::string msg = std::format("Streaming started for {}", app_name);
     tray.notification_text = msg.c_str();
     tray.tooltip = msg.c_str();
     tray.notification_icon = TRAY_ICON_PLAYING;
@@ -157,7 +159,8 @@ namespace system_tray {
   }
 
   void update_tray_pausing(std::string app_name) {
-    if (!tray_initialized) {
+    std::lock_guard lg {tray_state_mutex};
+    if (!tray_initialized.load(std::memory_order_acquire)) {
       return;
     }
 
@@ -168,7 +171,8 @@ namespace system_tray {
     tray.icon = TRAY_ICON_PAUSING;
     tray_update(&tray);
 
-    static std::string msg = std::format("Streaming paused for {}", app_name);
+    static std::string msg;
+    msg = std::format("Streaming paused for {}", app_name);
     tray.icon = TRAY_ICON_PAUSING;
     tray.notification_title = "Stream Paused";
     tray.notification_text = msg.c_str();
@@ -178,7 +182,8 @@ namespace system_tray {
   }
 
   void update_tray_stopped(std::string app_name) {
-    if (!tray_initialized) {
+    std::lock_guard lg {tray_state_mutex};
+    if (!tray_initialized.load(std::memory_order_acquire)) {
       return;
     }
 
@@ -189,7 +194,8 @@ namespace system_tray {
     tray.icon = TRAY_ICON;
     tray_update(&tray);
 
-    static std::string msg = std::format("Application {} successfully stopped", app_name);
+    static std::string msg;
+    msg = std::format("Application {} successfully stopped", app_name);
     tray.icon = TRAY_ICON;
     tray.notification_icon = TRAY_ICON;
     tray.notification_title = "Application Stopped";
@@ -199,7 +205,8 @@ namespace system_tray {
   }
 
   void update_tray_require_pin() {
-    if (!tray_initialized) {
+    std::lock_guard lg {tray_state_mutex};
+    if (!tray_initialized.load(std::memory_order_acquire)) {
       return;
     }
 

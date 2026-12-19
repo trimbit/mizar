@@ -43,6 +43,8 @@ namespace video_fec {
     std::array<block_t, max_blocks> blocks {};
     std::size_t count = 0;
     bool skipped = false;
+    bool degraded = false;
+    std::size_t unconstrained_blocks = 0;
   };
 
   /**
@@ -51,7 +53,7 @@ namespace video_fec {
   std::optional<int> parse_preference(std::string_view text) noexcept;
 
   std::optional<block_t> plan_block(std::size_t data, unsigned percentage, unsigned minimum_parity);
-  std::optional<frame_t> plan(std::size_t data, unsigned percentage, unsigned minimum_parity);
+  std::optional<frame_t> plan(std::size_t data, unsigned percentage, unsigned minimum_parity, bool allow_degrade = false);
 
   /**
    * @brief Compute the lowest FEC percentage meeting the frame failure target under RS(255).

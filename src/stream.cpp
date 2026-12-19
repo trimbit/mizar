@@ -733,6 +733,34 @@ namespace stream {
       return true;
     }
 
+    bool evaluate_host_abr(
+      session_t &session,
+      double loss_pct,
+      std::chrono::steady_clock::time_point now,
+      std::string_view source_label
+    ) {
+      if (!config::stream.auto_bitrate || session.client_abr_active.load(std::memory_order_relaxed)) {
+        return false;
+      }
+      const auto action = abr::process_feedback(
+        session.client_key,
+        abr::network_feedback_t {
+          loss_pct,
+          0.0,
+          0.0,
+          0,
+          session.current_total_bitrate_kbps.load(std::memory_order_relaxed),
+        },
+        now
+      );
+      if (action.new_bitrate_kbps <= 0) {
+        return false;
+      }
+      BOOST_LOG(info) << source_label << " ("sv << action.reason << ") -> "sv << action.new_bitrate_kbps << " Kbps"sv;
+      apply_session_total_bitrate(session, action.new_bitrate_kbps, true, false);
+      return true;
+    }
+
     void record_unrecoverable_frame_signal(session_t *session) {
       if (!session || session->config.fec_feedback) {
         return;
@@ -770,24 +798,9 @@ namespace stream {
       }
 
       bool bitrate_applied = false;
-      if (can_notify_abr && config::stream.auto_bitrate && !session->client_abr_active.load(std::memory_order_relaxed)) {
+      if (can_notify_abr) {
         const double synthetic_loss = (burst >= 2) ? 6.0 : 2.5;
-        const auto action = abr::process_feedback(
-          session->client_key,
-          abr::network_feedback_t {
-            synthetic_loss,
-            0.0,
-            0.0,
-            0,
-            session->current_total_bitrate_kbps.load(std::memory_order_relaxed),
-          },
-          now
-        );
-        if (action.new_bitrate_kbps > 0) {
-          BOOST_LOG(info) << "Fallback ABR ("sv << action.reason << ") -> "sv << action.new_bitrate_kbps << " Kbps"sv;
-          apply_session_total_bitrate(*session, action.new_bitrate_kbps, true, false);
-          bitrate_applied = true;
-        }
+        bitrate_applied = evaluate_host_abr(*session, synthetic_loss, now, "Fallback ABR"sv);
       }
 
       if (fec_updated && !bitrate_applied) {
@@ -1219,61 +1232,6 @@ namespace stream {
       return cache;
     }
 
-    struct fec_block_plan_t {
-      int fec_percentage = 0;
-      size_t fec_blocks_needed = 1;
-      size_t unconstrained_blocks_needed = 1;
-      bool degraded = false;
-      bool skipped = false;
-    };
-
-    // Moonlight's 2-bit multiFecBlocks header allows at most 4 FEC blocks per frame.
-    // When FEC is 0%, there is no RS(255) shard cap (10-bit fecInfo supports up to 1023
-    // shards per block) so we never falsely report "Skipping FEC". When FEC > 0% and a large
-    // frame would need > 4 blocks at the requested percentage, gracefully lower the FEC
-    // percentage to the highest level that fits within 4 RS(255) blocks before dropping to 0%.
-    static fec_block_plan_t plan_video_fec_blocks(
-      size_t frame_data_shards,
-      int requested_fec_pct,
-      int min_parity_shards
-    ) {
-      constexpr size_t kMaxFecBlocks = 4;
-      const size_t safe_shards = std::max<size_t>(1, frame_data_shards);
-
-      if (requested_fec_pct <= 0) {
-        const size_t blocks = std::clamp<size_t>(
-          (safe_shards + DATA_SHARDS_MAX - 1) / DATA_SHARDS_MAX,
-          1,
-          kMaxFecBlocks
-        );
-        return fec_block_plan_t {0, blocks, blocks, false, false};
-      }
-
-      const size_t max_data_shards_per_block =
-        (static_cast<size_t>(DATA_SHARDS_MAX) * 100) / static_cast<size_t>(100 + requested_fec_pct);
-      const size_t safe_max_per_block = std::max<size_t>(1, max_data_shards_per_block);
-      const size_t blocks_needed = (safe_shards + safe_max_per_block - 1) / safe_max_per_block;
-
-      if (blocks_needed <= kMaxFecBlocks) {
-        return fec_block_plan_t {requested_fec_pct, blocks_needed, blocks_needed, false, false};
-      }
-
-      // Try fitting within 4 RS(255) blocks by reducing the FEC percentage before disabling it.
-      const size_t max_block_data = (safe_shards + kMaxFecBlocks - 1) / kMaxFecBlocks;
-      const size_t avail_parity =
-        (max_block_data < DATA_SHARDS_MAX) ? (static_cast<size_t>(DATA_SHARDS_MAX) - max_block_data) : 0;
-      const size_t required_min_parity = std::max<size_t>(1, static_cast<size_t>(std::max(0, min_parity_shards)));
-
-      if (avail_parity >= required_min_parity) {
-        const int reduced_pct = static_cast<int>((avail_parity * 100) / max_block_data);
-        if (reduced_pct >= 1) {
-          return fec_block_plan_t {reduced_pct, kMaxFecBlocks, blocks_needed, true, false};
-        }
-      }
-
-      return fec_block_plan_t {0, kMaxFecBlocks, blocks_needed, false, true};
-    }
-
     struct fec_t {
       size_t data_shards;
       size_t nr_shards;
@@ -1305,21 +1263,15 @@ namespace stream {
       }
     };
 
-    static fec_t encode(const std::string_view &payload, size_t blocksize, size_t fecpercentage, size_t minparityshards, size_t prefixsize) {
+    static fec_t encode_planned_block(const std::string_view &payload, size_t blocksize, size_t parity_shards, size_t fecpercentage, size_t prefixsize) {
       auto payload_size = payload.size();
 
       auto pad = payload_size % blocksize != 0;
 
       auto aligned_data_shards = payload_size / blocksize;
       auto data_shards = aligned_data_shards + (pad ? 1 : 0);
-      auto parity_shards = (data_shards * fecpercentage + 99) / 100;
-
-      // increase the FEC percentage for this frame if the parity shard minimum is not met
-      if (parity_shards < minparityshards && fecpercentage != 0) {
-        parity_shards = minparityshards;
-        fecpercentage = (100 * parity_shards) / data_shards;
-
-        BOOST_LOG(verbose) << "Increasing FEC percentage to "sv << fecpercentage << " to meet parity shard minimum"sv << std::endl;
+      if (fecpercentage == 0) {
+        parity_shards = 0;
       }
 
       auto nr_shards = data_shards + parity_shards;
@@ -1368,7 +1320,7 @@ namespace stream {
         payload_buffers.emplace_back(std::begin(shards), shards.size());
       }
 
-      if (fecpercentage != 0) {
+      if (fecpercentage != 0 && parity_shards > 0) {
         // Point into our allocated buffer for the parity shards
         for (auto x = 0; x < parity_shards; ++x) {
           shards_p[data_shards + x] = (uint8_t *) &shards[(parity_shard_offset + x) * blocksize];
@@ -1395,6 +1347,19 @@ namespace stream {
         std::move(shards_p),
         std::move(payload_buffers),
       };
+    }
+
+    static fec_t encode(const std::string_view &payload, size_t blocksize, size_t fecpercentage, size_t minparityshards, size_t prefixsize) {
+      const auto data_shards = std::max<size_t>(1, (payload.size() + blocksize - 1) / blocksize);
+      const auto planned = video_fec::plan_block(
+        data_shards,
+        static_cast<unsigned>(fecpercentage),
+        static_cast<unsigned>(minparityshards)
+      );
+      if (planned) {
+        return encode_planned_block(payload, blocksize, planned->parity, planned->percentage, prefixsize);
+      }
+      return encode_planned_block(payload, blocksize, 0, 0, prefixsize);
     }
   }  // namespace fec
 
@@ -1472,8 +1437,17 @@ namespace stream {
   };
 
   test_fec_block_plan_result_t test_plan_video_fec_blocks(size_t frame_data_shards, int requested_fec_pct, int min_parity_shards) {
-    const auto plan = fec::plan_video_fec_blocks(frame_data_shards, requested_fec_pct, min_parity_shards);
-    return {plan.fec_percentage, plan.fec_blocks_needed, plan.degraded, plan.skipped};
+    const auto planned = video_fec::plan(
+      std::max<size_t>(1, frame_data_shards),
+      static_cast<unsigned>(std::max(0, requested_fec_pct)),
+      static_cast<unsigned>(std::max(0, min_parity_shards)),
+      /*allow_degrade=*/true
+    );
+    if (!planned) {
+      return {0, video_fec::max_blocks, false, requested_fec_pct > 0};
+    }
+    const int pct = (planned->count > 0) ? static_cast<int>(planned->blocks[0].percentage) : 0;
+    return {pct, planned->count, planned->degraded, planned->skipped};
   }
 #endif
 
@@ -1796,24 +1770,9 @@ namespace stream {
         }
 
         bool bitrate_applied = false;
-        if (config::stream.auto_bitrate && !session->client_abr_active.load(std::memory_order_relaxed) && total_sent > 0) {
+        if (total_sent > 0) {
           const double loss_pct = std::clamp(100.0 * static_cast<double>(lost) / static_cast<double>(total_sent), 0.0, 100.0);
-          const auto action = abr::process_feedback(
-            session->client_key,
-            abr::network_feedback_t {
-              loss_pct,
-              0.0,
-              0.0,
-              0,
-              session->current_total_bitrate_kbps.load(std::memory_order_relaxed),
-            },
-            now
-          );
-          if (action.new_bitrate_kbps > 0) {
-            BOOST_LOG(info) << "Fallback ABR ("sv << action.reason << ") -> "sv << action.new_bitrate_kbps << " Kbps"sv;
-            apply_session_total_bitrate(*session, action.new_bitrate_kbps, true, false);
-            bitrate_applied = true;
-          }
+          bitrate_applied = evaluate_host_abr(*session, loss_pct, now, "Fallback ABR"sv);
         }
         if (fec_updated && !bitrate_applied) {
           sync_video_bitrate_for_fec(*session, now_ms);
@@ -1825,23 +1784,8 @@ namespace stream {
         }
 
         bool bitrate_applied = false;
-        if (can_probe_recovery && config::stream.auto_bitrate && !session->client_abr_active.load(std::memory_order_relaxed)) {
-          const auto action = abr::process_feedback(
-            session->client_key,
-            abr::network_feedback_t {
-              0.0,
-              0.0,
-              0.0,
-              0,
-              session->current_total_bitrate_kbps.load(std::memory_order_relaxed),
-            },
-            now
-          );
-          if (action.new_bitrate_kbps > 0) {
-            BOOST_LOG(info) << "Fallback ABR ("sv << action.reason << ") -> "sv << action.new_bitrate_kbps << " Kbps"sv;
-            apply_session_total_bitrate(*session, action.new_bitrate_kbps, true, false);
-            bitrate_applied = true;
-          }
+        if (can_probe_recovery) {
+          bitrate_applied = evaluate_host_abr(*session, 0.0, now, "Fallback ABR"sv);
         }
         if (fec_updated && !bitrate_applied) {
           sync_video_bitrate_for_fec(*session, now_ms);
@@ -1899,22 +1843,7 @@ namespace stream {
           }
           if (can_eval) {
             const double loss_pct = std::clamp(100.0 * static_cast<double>(missing) / static_cast<double>(data), 0.0, 100.0);
-            const auto action = abr::process_feedback(
-              session->client_key,
-              abr::network_feedback_t {
-                loss_pct,
-                0.0,
-                0.0,
-                0,
-                session->current_total_bitrate_kbps.load(std::memory_order_relaxed),
-              },
-              now
-            );
-            if (action.new_bitrate_kbps > 0) {
-              BOOST_LOG(info) << "Host ABR from 0x5510 ("sv << action.reason << ") -> "sv << action.new_bitrate_kbps << " Kbps"sv;
-              apply_session_total_bitrate(*session, action.new_bitrate_kbps, true, false);
-              bitrate_applied = true;
-            }
+            bitrate_applied = evaluate_host_abr(*session, loss_pct, now, "Host ABR from 0x5510"sv);
           }
         }
         if (!bitrate_applied) {
@@ -3135,23 +3064,42 @@ namespace stream {
         }
       }
 
-      // There are 2 bits for FEC block count for a maximum of 4 FEC blocks
-      constexpr auto MAX_FEC_BLOCKS = 4;
-      const auto fec_plan = fec::plan_video_fec_blocks(
+      // Plan FEC once per frame via video_fec::plan() and reuse that exact layout across
+      // block splitting, wire-byte pacing, and Reed-Solomon encoding.
+      constexpr auto MAX_FEC_BLOCKS = video_fec::max_blocks;
+      const auto planned_layout_opt = video_fec::plan(
         frame_data_shards,
-        fecPercentage,
-        session->config.minRequiredFecPackets
+        static_cast<unsigned>(std::max(0, fecPercentage)),
+        static_cast<unsigned>(std::max(0, session->config.minRequiredFecPackets)),
+        /*allow_degrade=*/true
       );
-      if (fec_plan.degraded) {
-        BOOST_LOG(debug) << "Capping FEC percentage for large encoded frame ("sv << frame_data_shards
-                         << " shards, would need "sv << fec_plan.unconstrained_blocks_needed
-                         << " blocks at "sv << fecPercentage << "%) -> "sv << fec_plan.fec_percentage << '%';
-      } else if (fec_plan.skipped) {
-        BOOST_LOG(warning) << "Skipping FEC for abnormally large encoded frame (needed "sv
-                           << fec_plan.unconstrained_blocks_needed << " FEC blocks)"sv;
+      video_fec::frame_t planned_layout {};
+      if (planned_layout_opt) {
+        planned_layout = *planned_layout_opt;
+      } else {
+        planned_layout.count = MAX_FEC_BLOCKS;
+        planned_layout.skipped = fecPercentage > 0;
+        planned_layout.unconstrained_blocks = MAX_FEC_BLOCKS;
+        for (std::size_t i = 0; i < planned_layout.count; ++i) {
+          planned_layout.blocks[i].data = static_cast<std::uint16_t>(
+            std::min<std::size_t>(
+              std::numeric_limits<std::uint16_t>::max(),
+              frame_data_shards / planned_layout.count + (i < frame_data_shards % planned_layout.count)
+            )
+          );
+        }
       }
-      fecPercentage = fec_plan.fec_percentage;
-      auto fec_blocks_needed = fec_plan.fec_blocks_needed;
+
+      if (planned_layout.degraded) {
+        BOOST_LOG(debug) << "Capping FEC percentage for large encoded frame ("sv << frame_data_shards
+                         << " shards, would need "sv << planned_layout.unconstrained_blocks
+                         << " blocks at "sv << fecPercentage << "%) -> "sv
+                         << static_cast<int>(planned_layout.blocks[0].percentage) << '%';
+      } else if (planned_layout.skipped) {
+        BOOST_LOG(warning) << "Skipping FEC for abnormally large encoded frame (needed "sv
+                           << planned_layout.unconstrained_blocks << " FEC blocks)"sv;
+      }
+      const auto fec_blocks_needed = planned_layout.count;
 
       std::array<std::string_view, MAX_FEC_BLOCKS> fec_blocks;
       decltype(fec_blocks)::iterator
@@ -3160,24 +3108,22 @@ namespace stream {
 
       BOOST_LOG(verbose) << "Generating "sv << fec_blocks_needed << " FEC blocks"sv;
 
-      // Align individual FEC blocks to blocksize
-      auto unaligned_size = payload.size() / fec_blocks_needed;
-      auto aligned_size = ((unaligned_size + (blocksize - 1)) / blocksize) * blocksize;
-
-      // If we exceed the 10-bit FEC packet index (which means our frame exceeded 4096 packets),
+      // If we exceed the 10-bit FEC packet index (4092 packets across 4 blocks),
       // the frame will be unrecoverable. Log an error for this case.
-      if (aligned_size / blocksize >= 1024) {
-        BOOST_LOG(error) << "Encoder produced a frame too large to send! Is the encoder broken? (needed "sv << (aligned_size / blocksize) << " packets)"sv;
+      if (!planned_layout_opt) {
+        const auto shards_per_block = (frame_data_shards + fec_blocks_needed - 1) / fec_blocks_needed;
+        BOOST_LOG(error) << "Encoder produced a frame too large to send! Is the encoder broken? (needed "sv << shards_per_block << " packets)"sv;
       }
 
-      // Split the data into aligned FEC blocks
-      for (int x = 0; x < fec_blocks_needed; ++x) {
-        if (x == fec_blocks_needed - 1) {
-          // The last block must extend to the end of the payload
-          fec_blocks[x] = payload.substr(x * aligned_size);
+      // Split payload into the exact per-block shard counts chosen by video_fec::plan().
+      std::size_t payload_offset = 0;
+      for (std::size_t x = 0; x < fec_blocks_needed; ++x) {
+        if (x + 1 == fec_blocks_needed) {
+          fec_blocks[x] = payload.substr(payload_offset);
         } else {
-          // Earlier blocks just extend to the next block offset
-          fec_blocks[x] = payload.substr(x * aligned_size, aligned_size);
+          const std::size_t block_bytes = static_cast<std::size_t>(planned_layout.blocks[x].data) * blocksize;
+          fec_blocks[x] = payload.substr(payload_offset, block_bytes);
+          payload_offset += block_bytes;
         }
       }
 
@@ -3198,13 +3144,8 @@ namespace stream {
                                     (static_cast<double>(session->config.monitor.framerateX100) / 100.0) :
                                     static_cast<double>(session->config.monitor.framerate);
         const auto frame_interval = streaming::video_frame_interval(target_fps);
-        const auto planned_layout = video_fec::plan(
-          frame_data_shards,
-          static_cast<unsigned>(std::max(0, fecPercentage)),
-          static_cast<unsigned>(std::max(0, session->config.minRequiredFecPackets))
-        );
-        const std::size_t wire_bytes = planned_layout
-                                         ? streaming::video_pacing_wire_bytes(*planned_layout, blocksize)
+        const std::size_t wire_bytes = planned_layout_opt
+                                         ? streaming::video_pacing_wire_bytes(planned_layout, blocksize)
                                          : frame_data_shards * blocksize;
         const auto sustained_pacing_bps = streaming::video_pacing_rate_bps(
           session->last_measured_video_kbps,
@@ -3263,7 +3204,14 @@ namespace stream {
 
           frame_fec_latency_logger.first_point_now();
           // If video encryption is enabled, we allocate space for the encryption header before each shard
-          auto shards = fec::encode(current_payload, blocksize, fecPercentage, session->config.minRequiredFecPackets, session->video.cipher ? sizeof(video_packet_enc_prefix_t) : 0);
+          const auto &planned_block = planned_layout.blocks[blockIndex];
+          auto shards = fec::encode_planned_block(
+            current_payload,
+            blocksize,
+            planned_block.parity,
+            planned_block.percentage,
+            session->video.cipher ? sizeof(video_packet_enc_prefix_t) : 0
+          );
           frame_fec_latency_logger.second_point_now_and_log();
 
           auto peer_address = session->video.peer.address();
@@ -3811,24 +3759,30 @@ namespace stream {
     }
 
     void join(session_t &session) {
+      bool shared_client_key_active = false;
       {
         std::lock_guard lg {g_active_sessions_mutex};
         std::erase(g_active_sessions, &session);
+        shared_client_key_active = std::any_of(
+          g_active_sessions.begin(),
+          g_active_sessions.end(),
+          [&session](const session_t *other) {
+            return other && other->client_key == session.client_key;
+          }
+        );
       }
-      abr::cleanup(session.client_key);
+      if (!shared_client_key_active) {
+        abr::cleanup(session.client_key);
+      }
 
-      // Current Nvidia drivers have a bug where NVENC can deadlock the encoder thread with hardware-accelerated
-      // GPU scheduling enabled. If this happens, we will terminate ourselves and the service can restart.
-      // The alternative is that Sunshine can never start another session until it's manually restarted.
-      auto task = []() {
-        BOOST_LOG(fatal) << "Hang detected! Session failed to terminate in 10 seconds."sv;
+      const auto client_key_copy = session.client_key;
+      auto slow_teardown_warn = task_pool.pushDelayed([client_key_copy]() {
+        BOOST_LOG(error) << "Session teardown exceeded 10 seconds for client '"sv << client_key_copy
+                         << "'; continuing cleanup without terminating daemon."sv;
         logging::log_flush();
-        lifetime::debug_trap();
-      };
-      auto force_kill = task_pool.pushDelayed(task, 10s).task_id;
-      auto fg = util::fail_guard([&force_kill]() {
-        // Cancel the kill task if we manage to return from this function
-        task_pool.cancel(force_kill);
+      }, 10s).task_id;
+      auto fg = util::fail_guard([&slow_teardown_warn]() {
+        task_pool.cancel(slow_teardown_warn);
       });
 
       BOOST_LOG(info) << "Waiting for video to end..."sv;

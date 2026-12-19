@@ -166,7 +166,7 @@ namespace abr {
     constexpr double kProbeUpFactor = 1.05;
     constexpr int kFallbackIntervalSeconds = 3;
     constexpr std::chrono::milliseconds kEmergencyCooldown {1000};
-    constexpr int kProbeStableTicks = 5;
+    constexpr std::chrono::seconds kProbeStableDuration {12};
 
     struct session_state_t {
       config_t config;
@@ -175,7 +175,7 @@ namespace abr {
       int preset_min_kbps = 2000;
       int preset_max_kbps = 150000;
       int current_bitrate_kbps = 0;
-      int stable_ticks = 0;
+      std::optional<std::chrono::steady_clock::time_point> clean_since;
       std::optional<std::chrono::steady_clock::time_point> last_adjust_time;
       std::optional<std::chrono::steady_clock::time_point> last_emergency_drop_time;
     };
@@ -367,7 +367,7 @@ namespace abr {
     }
     apply_range(it->second, host_max_bitrate_kbps);
     it->second.current_bitrate_kbps = it->second.config.max_bitrate_kbps;
-    it->second.stable_ticks = 0;
+    it->second.clean_since.reset();
   }
 
   void sync_bitrate(
@@ -385,7 +385,7 @@ namespace abr {
     }
     const auto &cfg = it->second.config;
     it->second.current_bitrate_kbps = std::clamp(bitrate_kbps, cfg.min_bitrate_kbps, cfg.max_bitrate_kbps);
-    it->second.stable_ticks = 0;
+    it->second.clean_since.reset();
     it->second.last_adjust_time = now;
   }
 
@@ -423,7 +423,7 @@ namespace abr {
     // while enforcing a 1s emergency-drop cooldown so 200ms fast RTCP/RTX feedback cannot
     // cascade multiple 30% cuts on the same transient burst before the encoder reacts.
     if (loss > kEmergencyLossPct) {
-      state.stable_ticks = 0;
+      state.clean_since.reset();
       if (state.last_emergency_drop_time && (now - *state.last_emergency_drop_time) < kEmergencyCooldown) {
         return {0, "cooldown"};
       }
@@ -442,8 +442,8 @@ namespace abr {
     }
 
     if (!cooldown_elapsed) {
-      if (loss > kModerateLossPct) {
-        state.stable_ticks = 0;
+      if (loss >= kProbeLossPct) {
+        state.clean_since.reset();
       }
       return {0, "cooldown"};
     }
@@ -452,7 +452,7 @@ namespace abr {
     std::string reason = "stable";
 
     if (loss > kModerateLossPct) {
-      state.stable_ticks = 0;
+      state.clean_since.reset();
       target = std::clamp(
         static_cast<int>(current * kModerateDropFactor),
         cfg.min_bitrate_kbps,
@@ -460,8 +460,10 @@ namespace abr {
       );
       reason = "fallback: moderate_drop";
     } else if (loss < kProbeLossPct) {
-      ++state.stable_ticks;
-      if (state.stable_ticks >= kProbeStableTicks) {
+      if (!state.clean_since) {
+        state.clean_since = now;
+      }
+      if ((now - *state.clean_since) >= kProbeStableDuration) {
         target = std::clamp(
           static_cast<int>(current * kProbeUpFactor),
           cfg.min_bitrate_kbps,
@@ -472,7 +474,7 @@ namespace abr {
         }
       }
     } else {
-      state.stable_ticks = 0;
+      state.clean_since.reset();
       return {0, "stable"};
     }
 

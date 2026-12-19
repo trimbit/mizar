@@ -6,7 +6,9 @@
 
 // standard includes
 #include <algorithm>
+#include <charconv>
 #include <condition_variable>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -347,103 +349,92 @@ namespace util {
 
   template<class T>
   T from_hex(const std::string_view &hex, bool rev = false) {
-    std::uint8_t buf[sizeof(T)];
+    std::uint8_t buf[sizeof(T)] {};
 
-    static char constexpr shift_bit = 'a' - 'A';
-
-    auto is_convertable = [](char ch) -> bool {
-      if (isdigit(ch)) {
-        return true;
-      }
-
-      ch |= shift_bit;
-
-      if ('a' > ch || ch > 'z') {
-        return false;
-      }
-
-      return true;
+    auto is_hex_digit = [](char ch) -> bool {
+      return (ch >= '0' && ch <= '9') ||
+             (ch >= 'a' && ch <= 'f') ||
+             (ch >= 'A' && ch <= 'F');
     };
-
-    auto buf_size = std::count_if(std::begin(hex), std::end(hex), is_convertable) / 2;
-    auto padding = sizeof(T) - buf_size;
-
-    const char *data = hex.data() + hex.size() - 1;
 
     auto convert = [](char ch) -> std::uint8_t {
       if (ch >= '0' && ch <= '9') {
-        return (std::uint8_t) ch - '0';
+        return static_cast<std::uint8_t>(ch - '0');
       }
-
-      return (std::uint8_t) (ch | (char) 32) - 'a' + (char) 10;
+      if (ch >= 'a' && ch <= 'f') {
+        return static_cast<std::uint8_t>(ch - 'a' + 10);
+      }
+      return static_cast<std::uint8_t>(ch - 'A' + 10);
     };
 
-    std::fill_n(buf + buf_size, padding, 0);
+    const auto total_pairs = static_cast<std::size_t>(std::count_if(std::begin(hex), std::end(hex), is_hex_digit)) / 2;
+    const auto buf_size = std::min<std::size_t>(total_pairs, sizeof(T));
 
-    std::for_each_n(buf, buf_size, [&](auto &el) {
-      while (!is_convertable(*data)) {
-        --data;
+    if (buf_size > 0 && !hex.empty()) {
+      const char *begin = hex.data();
+      const char *data = hex.data() + hex.size();
+
+      for (std::size_t i = 0; i < buf_size; ++i) {
+        while (data > begin && !is_hex_digit(*(data - 1))) {
+          --data;
+        }
+        const std::uint8_t ch_r = convert(*--data);
+
+        while (data > begin && !is_hex_digit(*(data - 1))) {
+          --data;
+        }
+        const std::uint8_t ch_l = convert(*--data);
+
+        buf[i] = static_cast<std::uint8_t>((ch_l << 4) | ch_r);
       }
-      std::uint8_t ch_r = convert(*data--);
-
-      while (!is_convertable(*data)) {
-        --data;
-      }
-      std::uint8_t ch_l = convert(*data--);
-
-      el = (ch_l << 4) | ch_r;
-    });
+    }
 
     if (rev) {
       std::reverse(std::begin(buf), std::end(buf));
     }
 
-    return *reinterpret_cast<T *>(buf);
+    T result {};
+    std::memcpy(&result, buf, sizeof(T));
+    return result;
   }
 
   inline std::string from_hex_vec(const std::string &hex, bool rev = false) {
-    std::string buf;
-
-    static char constexpr shift_bit = 'a' - 'A';
-    auto is_convertable = [](char ch) -> bool {
-      if (isdigit(ch)) {
-        return true;
-      }
-
-      ch |= shift_bit;
-
-      if ('a' > ch || ch > 'z') {
-        return false;
-      }
-
-      return true;
+    auto is_hex_digit = [](char ch) -> bool {
+      return (ch >= '0' && ch <= '9') ||
+             (ch >= 'a' && ch <= 'f') ||
+             (ch >= 'A' && ch <= 'F');
     };
-
-    auto buf_size = std::count_if(std::begin(hex), std::end(hex), is_convertable) / 2;
-    buf.resize(buf_size);
-
-    const char *data = hex.data() + hex.size() - 1;
 
     auto convert = [](char ch) -> std::uint8_t {
       if (ch >= '0' && ch <= '9') {
-        return (std::uint8_t) ch - '0';
+        return static_cast<std::uint8_t>(ch - '0');
       }
-
-      return (std::uint8_t) (ch | (char) 32) - 'a' + (char) 10;
+      if (ch >= 'a' && ch <= 'f') {
+        return static_cast<std::uint8_t>(ch - 'a' + 10);
+      }
+      return static_cast<std::uint8_t>(ch - 'A' + 10);
     };
 
-    for (auto &el : buf) {
-      while (!is_convertable(*data)) {
-        --data;
-      }
-      std::uint8_t ch_r = convert(*data--);
+    const auto buf_size = static_cast<std::size_t>(std::count_if(std::begin(hex), std::end(hex), is_hex_digit)) / 2;
+    std::string buf(buf_size, '\0');
 
-      while (!is_convertable(*data)) {
-        --data;
-      }
-      std::uint8_t ch_l = convert(*data--);
+    if (buf_size > 0 && !hex.empty()) {
+      const char *begin = hex.data();
+      const char *data = hex.data() + hex.size();
 
-      el = (ch_l << 4) | ch_r;
+      for (auto &el : buf) {
+        while (data > begin && !is_hex_digit(*(data - 1))) {
+          --data;
+        }
+        const std::uint8_t ch_r = convert(*--data);
+
+        while (data > begin && !is_hex_digit(*(data - 1))) {
+          --data;
+        }
+        const std::uint8_t ch_l = convert(*--data);
+
+        el = static_cast<char>((ch_l << 4) | ch_r);
+      }
     }
 
     if (rev) {
@@ -476,19 +467,16 @@ namespace util {
   }
 
   inline std::int64_t from_chars(const char *begin, const char *end) {
-    if (begin == end) {
+    if (!begin || !end || begin >= end) {
       return 0;
     }
 
-    std::int64_t res {};
-    std::int64_t mul = 1;
-    while (begin != --end) {
-      res += (std::int64_t) (*end - '0') * mul;
-
-      mul *= 10;
+    std::int64_t res = 0;
+    const auto [ptr, ec] = std::from_chars(begin, end, res);
+    if (ec != std::errc {} || ptr != end) {
+      return 0;
     }
-
-    return *begin != '-' ? res + (std::int64_t) (*begin - '0') * mul : -res;
+    return res;
   }
 
   inline std::int64_t from_view(const std::string_view &number) {
@@ -736,6 +724,9 @@ namespace util {
     }
 
     wrap_ptr &operator=(wrap_ptr &&other) noexcept {
+      if (this == &other) {
+        return *this;
+      }
       if (_own_ptr) {
         delete _p;
       }
@@ -744,6 +735,7 @@ namespace util {
 
       _own_ptr = other._own_ptr;
       other._own_ptr = false;
+      other._p = nullptr;
 
       return *this;
     }
@@ -751,6 +743,9 @@ namespace util {
     template<class V>
     wrap_ptr &operator=(std::unique_ptr<V> &&uniq_ptr) {
       static_assert(std::is_base_of_v<element_type, V>, "element_type must be base class of V");
+      if (_own_ptr) {
+        delete _p;
+      }
       _own_ptr = true;
       _p = uniq_ptr.release();
 

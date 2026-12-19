@@ -112,6 +112,10 @@ namespace clipboard_file_pull {
       }
 
       void wake() {
+        {
+          std::lock_guard lk(mu_);
+          ++generation_;
+        }
         cv_.notify_all();
       }
 
@@ -119,28 +123,44 @@ namespace clipboard_file_pull {
       void run() {
         std::unique_lock lk(mu_);
         while (!stop_) {
-          cv_.wait_for(lk, 500ms);
+          const auto seen_gen = generation_;
+          lk.unlock();
+          const auto next_deadline = expire_and_next_deadline(clock_t::now());
+          lk.lock();
           if (stop_) {
             break;
           }
-          lk.unlock();
-          expire(clock_t::now());
-          lk.lock();
+          if (generation_ != seen_gen) {
+            continue;
+          }
+          if (next_deadline) {
+            cv_.wait_until(lk, *next_deadline, [&]() {
+              return stop_ || generation_ != seen_gen;
+            });
+          } else {
+            cv_.wait(lk, [&]() {
+              return stop_ || generation_ != seen_gen;
+            });
+          }
         }
       }
 
-      static void expire(clock_t::time_point now) {
+      static std::optional<clock_t::time_point> expire_and_next_deadline(clock_t::time_point now) {
         std::vector<pending_t> expired;
+        std::optional<clock_t::time_point> earliest;
         {
           std::lock_guard lk(g_mu);
           if (!g_hooks.reap) {
-            return;
+            return std::nullopt;
           }
           for (auto it = g_pending.begin(); it != g_pending.end();) {
             if (it->second.deadline <= now) {
               expired.push_back(std::move(it->second));
               it = g_pending.erase(it);
             } else {
+              if (!earliest || it->second.deadline < *earliest) {
+                earliest = it->second.deadline;
+              }
               ++it;
             }
           }
@@ -151,10 +171,12 @@ namespace clipboard_file_pull {
             p.on_complete({false, 504, "timeout", {}});
           }
         }
+        return earliest;
       }
 
       std::mutex mu_;
       std::condition_variable cv_;
+      std::uint64_t generation_ = 0;
       bool stop_ = false;
       std::thread thread_;
     };
@@ -397,7 +419,15 @@ namespace clipboard_file_pull {
         cancel_ticket(ticket);
         return {false, 503, "cancelled", {}};
       }
-      waiter->cv.wait_for(lk, 100ms);
+      if (cancel) {
+        waiter->cv.wait_for(lk, 100ms, [&]() {
+          return waiter->done || cancel->load(std::memory_order_acquire);
+        });
+      } else {
+        waiter->cv.wait(lk, [&]() {
+          return waiter->done;
+        });
+      }
     }
     return std::move(waiter->result);
   }

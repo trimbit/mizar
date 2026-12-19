@@ -361,7 +361,12 @@ namespace clipboard {
 
   void
     bridge_t::enqueue_outbound(session_id_t target, payload_t bytes) {
+    constexpr std::size_t kMaxOutboxMessages = 64;
     std::lock_guard lock(impl_->mutex);
+    if (impl_->outbox.size() >= kMaxOutboxMessages) {
+      impl_->outbox.pop_front();
+      BOOST_LOG(debug) << "Clipboard outbox full ("sv << kMaxOutboxMessages << "); dropped oldest message"sv;
+    }
     impl_->outbox.push_back({target, std::move(bytes)});
   }
 

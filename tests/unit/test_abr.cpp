@@ -192,6 +192,32 @@ TEST(AbrEngine, RespectsModesAndMinFloor) {
   abr::cleanup(client);
 }
 
+TEST(AbrEngine, ProbeUpUsesWallClockDurationNotFeedbackCadence) {
+  const std::string client = "test-wallclock-client";
+  abr::cleanup(client);
+
+  abr::config_t cfg;
+  cfg.enabled = true;
+  cfg.min_bitrate_kbps = 5000;
+  cfg.max_bitrate_kbps = 50000;
+  abr::enable(client, cfg, 30000, 0);
+
+  const auto t0 = std::chrono::steady_clock::time_point {} + 10s;
+  ASSERT_EQ(abr::process_feedback(client, {.packet_loss = 6.0}, t0).new_bitrate_kbps, 21000);
+
+  // Rapid 1Hz clean samples during the first 11s after cooldown must NOT trigger premature probe-up.
+  for (int sec = 4; sec <= 15; ++sec) {
+    EXPECT_EQ(abr::process_feedback(client, {.packet_loss = 0.0}, t0 + std::chrono::seconds(sec)).new_bitrate_kbps, 0);
+  }
+
+  // Once 12s of clean wall-clock stability has elapsed (t0+4s -> t0+16s), probe-up fires cleanly.
+  const auto probe = abr::process_feedback(client, {.packet_loss = 0.0}, t0 + 16s);
+  EXPECT_EQ(probe.new_bitrate_kbps, static_cast<int>(21000 * 1.05));
+  EXPECT_EQ(probe.reason, "fallback: probe_up");
+
+  abr::cleanup(client);
+}
+
 TEST(AbrHostCeiling, RangeUnderCeilingPreservesClientBoundsAndHandlesOmittedValues) {
   EXPECT_EQ(abr::range_under_ceiling(0, 80000, 2000, 150000, 20000), (abr::bitrate_range_t {2000, 20000}));
   EXPECT_EQ(abr::range_under_ceiling(30000, 80000, 2000, 150000, 20000), (abr::bitrate_range_t {20000, 20000}));
