@@ -36,28 +36,7 @@
 #include <src/utility.h>
 
 namespace confighttp {
-  using resp_https_t = std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTPS>::Response>;
-  using req_https_t = std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTPS>::Request>;
-  void getLoginPage(resp_https_t response, req_https_t request);
-  void postLogin(resp_https_t response, req_https_t request);
-  void postLogout(resp_https_t response, req_https_t request);
-  void savePassword(resp_https_t response, req_https_t request);
-  void redirectPlayTrailingSlash(resp_https_t response, req_https_t request);
-  void getConfig(resp_https_t response, req_https_t request);
-  void getLocale(resp_https_t response, req_https_t request);
-  void getNodeModules(resp_https_t response, req_https_t request);
-  void saveConfig(resp_https_t response, req_https_t request);
-  void savePin(resp_https_t response, req_https_t request);
-  void getWebRtcConfig(resp_https_t response, req_https_t request);
-  void getWebRtcClipboardBlob(resp_https_t response, req_https_t request);
-  void getWebRtcClipboardFileDownload(resp_https_t response, req_https_t request);
-  void setFileTransferConfig(resp_https_t response, req_https_t request);
-  void listFiles(resp_https_t response, req_https_t request);
-  void downloadFile(resp_https_t response, req_https_t request);
-  void initFileUpload(resp_https_t response, req_https_t request);
-  void uploadFileChunk(resp_https_t response, req_https_t request);
-  void finishFileUpload(resp_https_t response, req_https_t request);
-  void abortFileUpload(resp_https_t response, req_https_t request);
+  void register_routes(SimpleWeb::Server<SimpleWeb::HTTPS> &server);
   void clear_web_sessions();
   void reload_web_sessions();
   void reset_login_rate_limits();
@@ -165,28 +144,7 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
       server->config.timeout_request = 5;
       server->config.timeout_content = 30;
       server->config.max_request_streambuf_size = web_files::MAX_CHUNK_SIZE + 64 * 1024;
-      server->resource["^/login/?$"]["GET"] = confighttp::getLoginPage;
-      server->resource["^/api/login$"]["POST"] = confighttp::postLogin;
-      server->resource["^/api/logout$"]["POST"] = confighttp::postLogout;
-      server->resource["^/api/password$"]["POST"] = confighttp::savePassword;
-      server->resource["^/play/$"]["GET"] = confighttp::redirectPlayTrailingSlash;
-      server->resource["^/api/apps$"]["POST"] = confighttp::saveApp;
-      server->resource["^/api/config$"]["GET"] = confighttp::getConfig;
-      server->resource["^/api/config$"]["POST"] = confighttp::saveConfig;
-      server->resource["^/api/configLocale$"]["GET"] = confighttp::getLocale;
-      server->resource["^/api/pin$"]["POST"] = confighttp::savePin;
-      server->resource["^/api/webrtc/config$"]["GET"] = confighttp::getWebRtcConfig;
-      server->resource["^/api/webrtc/clipboard/blob/([A-Za-z0-9_\\-]{1,128})$"]["GET"] = confighttp::getWebRtcClipboardBlob;
-      server->resource["^/api/webrtc/clipboard/file-transfer/([0-9a-f]{64})/([0-9]{1,6})$"]["GET"] = confighttp::getWebRtcClipboardFileDownload;
-      server->resource["^/api/webrtc/clipboard/file-transfer/([0-9a-f]{64})$"]["GET"] = confighttp::getWebRtcClipboardFileDownload;
-      server->resource["^/assets\\/.+$"]["GET"] = confighttp::getNodeModules;
-      server->resource["^/api/files/config$"]["POST"] = confighttp::setFileTransferConfig;
-      server->resource["^/api/files/list$"]["GET"] = confighttp::listFiles;
-      server->resource["^/api/files/download$"]["GET"] = confighttp::downloadFile;
-      server->resource["^/api/files/upload/init$"]["POST"] = confighttp::initFileUpload;
-      server->resource["^/api/files/upload/chunk$"]["POST"] = confighttp::uploadFileChunk;
-      server->resource["^/api/files/upload/finish$"]["POST"] = confighttp::finishFileUpload;
-      server->resource["^/api/files/upload/abort$"]["POST"] = confighttp::abortFileUpload;
+      confighttp::register_routes(*server);
 
       server_thread = std::thread([this]() {
         server->start([this](const unsigned short assigned_port) {

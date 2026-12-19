@@ -3781,30 +3781,7 @@ namespace confighttp {
     }
   }
 
-  void start() {
-    platf::set_thread_name("confighttp");
-    auto shutdown_event = mail::man->event<bool>(mail::shutdown);
-
-    auto port_https = net::map_port(PORT_HTTPS);
-    auto address_family = net::af_from_enum_string(config::sunshine.address_family);
-
-    https_server_t server {config::nvhttp.cert, config::nvhttp.pkey};
-    server.on_error = [](req_https_t request, const SimpleWeb::error_code &ec) {
-      if (ec == boost::asio::error::eof ||
-          ec == boost::asio::error::operation_aborted ||
-          ec == boost::asio::ssl::error::stream_truncated) {
-        return;
-      }
-      const auto msg = ec.message();
-      if (msg.find("certificate unknown") != std::string::npos ||
-          msg.find("tlsv1 alert") != std::string::npos) {
-        BOOST_LOG(debug) << "Web UI HTTPS client TLS alert on ["sv << (request ? request->path : std::string {}) << "]: "sv << msg;
-        return;
-      }
-      BOOST_LOG(warning) << "Web UI HTTPS error on ["sv << (request ? request->path : std::string {}) << "]: "sv << msg;
-    };
-    sni_cert_manager_t sni_cert_manager;
-    sni_cert_manager.attach(server.native_ssl_ctx());
+  void register_routes(SimpleWeb::Server<SimpleWeb::HTTPS> &server) {
     server.default_resource["DELETE"] = [](resp_https_t response, req_https_t request) {
       bad_request(response, request);
     };
@@ -3890,6 +3867,33 @@ namespace confighttp {
     server.resource["^/images/sunshine-playing.svg$"]["GET"] = getSunshinePlayingSvg;
     server.resource["^/images/sunshine-playing.png$"]["GET"] = getSunshinePlayingPng;
     server.resource["^/assets\\/.+$"]["GET"] = getNodeModules;
+  }
+
+  void start() {
+    platf::set_thread_name("confighttp");
+    auto shutdown_event = mail::man->event<bool>(mail::shutdown);
+
+    auto port_https = net::map_port(PORT_HTTPS);
+    auto address_family = net::af_from_enum_string(config::sunshine.address_family);
+
+    https_server_t server {config::nvhttp.cert, config::nvhttp.pkey};
+    server.on_error = [](req_https_t request, const SimpleWeb::error_code &ec) {
+      if (ec == boost::asio::error::eof ||
+          ec == boost::asio::error::operation_aborted ||
+          ec == boost::asio::ssl::error::stream_truncated) {
+        return;
+      }
+      const auto msg = ec.message();
+      if (msg.find("certificate unknown") != std::string::npos ||
+          msg.find("tlsv1 alert") != std::string::npos) {
+        BOOST_LOG(debug) << "Web UI HTTPS client TLS alert on ["sv << (request ? request->path : std::string {}) << "]: "sv << msg;
+        return;
+      }
+      BOOST_LOG(warning) << "Web UI HTTPS error on ["sv << (request ? request->path : std::string {}) << "]: "sv << msg;
+    };
+    sni_cert_manager_t sni_cert_manager;
+    sni_cert_manager.attach(server.native_ssl_ctx());
+    register_routes(server);
     server.config.reuse_address = true;
     server.config.thread_pool_size = 4;
     server.config.max_request_streambuf_size = std::max<std::size_t>(
