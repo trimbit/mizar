@@ -610,10 +610,6 @@ const stageCursorStyle = computed(() =>
 );
 const activeDisplayIndex = ref(-1);
 const displaysRefreshing = ref(false);
-let displayRefreshTimer = null;
-let displayRefreshFallbackTimer = null;
-let displayRefreshPending = false;
-let displayRefreshSeq = 0;
 const stickyMods = reactive({ cmd: false, ctrl: false, alt: false, shift: false });
 const isFullscreen = ref(false);
 const isPointerLocked = ref(false);
@@ -803,10 +799,6 @@ watch(
     updateKeyboardLift(false);
     nextTick(() => {
       measurePortraitSplitTopInset();
-      if (webglRenderer) {
-        webglRenderer.syncSize(true);
-        webglRenderer.renderOnce();
-      }
       if (!streaming || !session || multiSessionResizeLocked.value || softKeyboardOpen.value) {
         return;
       }
@@ -989,14 +981,15 @@ watch(
   { deep: true }
 );
 
-watch(
-  () => form.videoFitMode,
-  (mode) => {
-    if (webglRenderer) {
-      webglRenderer.setFitMode(mode || 'contain');
-    }
-  }
+const effectiveVideoFitMode = computed(() =>
+  form.scaleMode === 'native' ? 'contain' : form.videoFitMode || 'contain'
 );
+
+watch(effectiveVideoFitMode, (mode) => {
+  if (webglRenderer) {
+    webglRenderer.setFitMode(mode);
+  }
+});
 
 const customScenePresets = ref(loadCustomScenePresets());
 
@@ -1083,6 +1076,7 @@ watch(
     form.touchMode,
     form.trackpadSensitivity,
     form.swapGamepadButtons,
+    effectiveVideoFitMode.value,
   ],
   () => {
     if (inputHandler) {
@@ -1094,6 +1088,7 @@ watch(
         touchMode: form.touchMode,
         trackpadSensitivity: form.trackpadSensitivity,
         swapGamepadButtons: form.swapGamepadButtons,
+        fitMode: effectiveVideoFitMode.value,
       });
     }
   }
@@ -1482,6 +1477,7 @@ async function startStream(opts = {}) {
       applySessionStats(stats, s);
     },
     getRenderDimensions: () => (webglActive.value && webglRenderer ? webglRenderer.getRenderDimensions() : null),
+    getVideoFitMode: () => effectiveVideoFitMode.value,
     onClipboardText: (text, token) => clipboardController.handleIncomingText(text, token),
     onClipboardPng: (base64, token) => clipboardController.handleIncomingPng(base64, token),
     onClipboardPngBlob: (blob, token) => clipboardController.handleIncomingPngBlob(blob, token),
@@ -1587,14 +1583,10 @@ async function startStream(opts = {}) {
         const matched = serverConfig.displays.find((d) => d.index === msg.index);
         const suffix = matched?.label ? ` (${matched.label})` : '';
         showHudToast(`Display #${msg.index + 1}${suffix}`);
-        scheduleDisplayRefresh(700);
       }
     },
     onDisplaysChanged: (msg) => {
       if (session !== newSession) return;
-      clearTimeout(displayRefreshFallbackTimer);
-      displayRefreshFallbackTimer = null;
-      displayRefreshPending = false;
       displaysRefreshing.value = false;
       applyHostDisplaysSnapshot(msg?.displays, msg?.activeIndex);
     },
@@ -1617,7 +1609,6 @@ async function startStream(opts = {}) {
           jitterMode: form.jitterMode,
         });
         refreshHostDisplays();
-        scheduleDisplayRefresh(1500);
       }
     },
     onHostCursorChanged: (msg) => {
@@ -1790,6 +1781,7 @@ async function startStream(opts = {}) {
         trackpadSensitivity: form.trackpadSensitivity,
         enableGamepad: form.enableGamepad,
         swapGamepadButtons: form.swapGamepadButtons,
+        fitMode: effectiveVideoFitMode.value,
       },
     });
     inputHandler.attach();
@@ -1842,7 +1834,7 @@ function startRendererIfNeeded({ notifyBypass = false } = {}) {
     videoEl: videoRef.value,
     canvasEl: canvasRef.value,
     sharpness: form.sharpness,
-    fitMode: form.videoFitMode || 'contain',
+    fitMode: effectiveVideoFitMode.value,
     colorSpace: negotiated.value?.colorSpace || form.colorSpace || 'bt709',
     onFallback: (reason) => {
       webglActive.value = false;
@@ -1859,12 +1851,6 @@ function startRendererIfNeeded({ notifyBypass = false } = {}) {
 function toggleScaleMode() {
   form.scaleMode = form.scaleMode === 'native' ? 'fit' : 'native';
   showHudToast(form.scaleMode === 'native' ? '1:1 Native Pixels' : 'Fit Window');
-  nextTick(() => {
-    if (webglRenderer) {
-      webglRenderer.syncSize();
-      webglRenderer.renderOnce();
-    }
-  });
 }
 
 function toggleRenderer() {
@@ -2113,14 +2099,6 @@ function onSharpnessChange() {
   }
 }
 
-function clearDisplayRefreshTimers() {
-  clearTimeout(displayRefreshTimer);
-  displayRefreshTimer = null;
-  clearTimeout(displayRefreshFallbackTimer);
-  displayRefreshFallbackTimer = null;
-  displayRefreshPending = false;
-}
-
 function applyHostDisplaysSnapshot(rawDisplays, activeIndexRaw = -1) {
   const snap = normalizeHostDisplays(rawDisplays, activeIndexRaw);
   serverConfig.displays = snap.displays;
@@ -2135,49 +2113,13 @@ function applyHostDisplaysSnapshot(rawDisplays, activeIndexRaw = -1) {
   }
 }
 
-async function refreshHostDisplaysViaHttp(reqSeq) {
-  try {
-    const cfg = await fetchWebRtcConfig();
-    if (isUnmounted || reqSeq !== displayRefreshSeq) return;
-    applyHostDisplaysSnapshot(cfg?.displays, cfg?.activeDisplayIndex);
-  } catch {
-    // Keep existing display list when background refresh fails.
-  } finally {
-    if (reqSeq === displayRefreshSeq) {
-      displayRefreshPending = false;
-      displaysRefreshing.value = false;
-    }
-  }
-}
-
-function scheduleDisplayRefresh(delayMs = 1000) {
-  clearTimeout(displayRefreshTimer);
-  displayRefreshTimer = setTimeout(() => {
-    displayRefreshTimer = null;
-    if (!isUnmounted && isStreaming.value) {
-      refreshHostDisplays();
-    }
-  }, delayMs);
-}
-
-function refreshHostDisplays({ preferControl = true } = {}) {
+function refreshHostDisplays() {
   if (isUnmounted) return;
-  const reqSeq = ++displayRefreshSeq;
-  clearTimeout(displayRefreshFallbackTimer);
-  displayRefreshFallbackTimer = null;
-  displaysRefreshing.value = true;
-  displayRefreshPending = true;
-
-  if (preferControl && isStreaming.value && session?.requestDisplays?.()) {
-    displayRefreshFallbackTimer = setTimeout(() => {
-      displayRefreshFallbackTimer = null;
-      if (!displayRefreshPending || reqSeq !== displayRefreshSeq || isUnmounted) return;
-      refreshHostDisplaysViaHttp(reqSeq);
-    }, 450);
+  if (isStreaming.value && session?.requestDisplays?.()) {
+    displaysRefreshing.value = true;
     return;
   }
-
-  refreshHostDisplaysViaHttp(reqSeq);
+  displaysRefreshing.value = false;
 }
 
 function switchHostDisplay(idx) {
@@ -2186,7 +2128,6 @@ function switchHostDisplay(idx) {
     const matched = serverConfig.displays.find((d) => d.index === idx);
     const suffix = matched?.label ? ` (${matched.label})` : '';
     showHudToast(`Switching to Display #${idx + 1}${suffix}...`);
-    scheduleDisplayRefresh(700);
   }
 }
 
@@ -2630,7 +2571,6 @@ async function cleanupLocalSession({ beacon = false, notifyServer = true, keepSt
   clearTimeout(scaleUpdateTimer);
   scaleUpdateTimer = null;
   scaleUpdating.value = false;
-  clearDisplayRefreshTimers();
   clearTouchRipples();
   clearFileOfferDownloadTimers();
   clearTimeout(abrPulseTimer);
@@ -2803,10 +2743,6 @@ function onResize() {
       syncWindowMetrics();
       baselineViewportHeight = Math.max(window.innerHeight, Math.round(window.visualViewport?.height || 0));
       clampHudPosition();
-      if (webglRenderer) {
-        webglRenderer.syncSize();
-        webglRenderer.renderOnce();
-      }
     }
     updateKeyboardLift(false);
     return;
@@ -2814,10 +2750,6 @@ function onResize() {
   syncWindowMetrics();
   baselineViewportHeight = Math.max(window.innerHeight, Math.round(window.visualViewport?.height || 0));
   clampHudPosition();
-  if (webglRenderer) {
-    webglRenderer.syncSize();
-    webglRenderer.renderOnce();
-  }
   if (isStreaming.value && form.dynamicResize && session && !multiSessionResizeLocked.value) {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
@@ -2962,7 +2894,6 @@ onBeforeUnmount(() => {
   reconnectController.destroy();
   clipboardController.destroy();
   dismissClipboardFileOffer();
-  clearDisplayRefreshTimers();
   clearTouchRipples();
   clearFileOfferDownloadTimers();
   clearTimeout(toastTimer);

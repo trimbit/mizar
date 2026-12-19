@@ -8,6 +8,7 @@
  */
 
 import { getCsrfHeaders, postJson, setCsrfHeadersProvider } from './play_http.js';
+import { computeVideoContentRect } from './webgl_renderer.js';
 
 export { getCsrfHeaders, setCsrfHeadersProvider };
 
@@ -22,32 +23,12 @@ const STATS_INTERVAL_ACTIVE_MS = 1000;
 const STATS_INTERVAL_IDLE_MS = 5000;
 const STATS_TELEMETRY_IDLE_MS = 5000;
 const STATS_TELEMETRY_JITTER_TOLERANCE_MS = 250;
-const JITTER_CLEAN_HOLD_MS = 3000;
-const ULTRA_JITTER_LOSS_THRESHOLD_PCT = 0.5;
-const ULTRA_JITTER_MIN_ELEVATED_MS = 4;
-const BALANCED_BASE_TARGET_MS = 20;
-const BALANCED_LOSS_THRESHOLD_PCT = 0.5;
-const BALANCED_RTT_SPIKE_THRESHOLD_MS = 30;
-const BALANCED_JITTER_THRESHOLD_MS = 15;
-const DECODER_WATCHDOG_INTERVAL_MS = 700;
-const DECODER_WATCHDOG_MIN_WINDOW_MS = 600;
-const DECODER_WATCHDOG_MAX_WINDOW_MS = 2500;
-const DECODER_WATCHDOG_MIN_PACKETS = 30;
-const DECODER_WATCHDOG_IDR_COOLDOWN_MS = 2000;
-const DECODER_WATCHDOG_RVFC_RECENT_MS = 600;
-const DECODER_WATCHDOG_RVFC_STALL_STREAK_FOR_IDR = 2;
+const BALANCED_JITTER_TARGET_MS = 20;
+const STALL_MIN_PACKETS = 30;
+const STALL_IDR_COOLDOWN_MS = 2000;
 
-export function resolveStatsPollingIntervalMs({
-  uiVisible = true,
-  abrActive = false,
-  jitterMode = 'ultra',
-  jitterElevated = false,
-} = {}) {
-  void jitterMode;
-  if (uiVisible || abrActive || jitterElevated) {
-    return STATS_INTERVAL_ACTIVE_MS;
-  }
-  return STATS_INTERVAL_IDLE_MS;
+export function resolveStatsPollingIntervalMs({ uiVisible = true, abrActive = false } = {}) {
+  return uiVisible || abrActive ? STATS_INTERVAL_ACTIVE_MS : STATS_INTERVAL_IDLE_MS;
 }
 const MOTION_BUFFER_HIGH_WATER = 65536;
 const CONTROL_BUFFER_HIGH_WATER = 1024 * 1024;
@@ -63,72 +44,11 @@ export function normalizeJitterMode(mode) {
   return 'ultra';
 }
 
-function initialJitterTargetForMode(mode) {
+export function jitterTargetForMode(mode) {
   const normalized = normalizeJitterMode(mode);
   if (normalized === 'smooth') return 'auto';
-  if (normalized === 'balanced') return BALANCED_BASE_TARGET_MS;
+  if (normalized === 'balanced') return BALANCED_JITTER_TARGET_MS;
   return 0;
-}
-
-export function resolveJitterBufferTarget({
-  jitterMode = 'ultra',
-  lossPct = 0,
-  rttMs = 0,
-  jitterMs = 0,
-  baselineRttMs = null,
-  now = 0,
-  cleanSinceMs = null,
-} = {}) {
-  let nextBaselineRttMs = baselineRttMs;
-  if (Number.isFinite(rttMs) && rttMs > 0) {
-    if (nextBaselineRttMs === null || !Number.isFinite(nextBaselineRttMs)) {
-      nextBaselineRttMs = rttMs;
-    } else if (rttMs < nextBaselineRttMs) {
-      nextBaselineRttMs = nextBaselineRttMs * 0.75 + rttMs * 0.25;
-    } else {
-      nextBaselineRttMs = nextBaselineRttMs * 0.95 + rttMs * 0.05;
-    }
-  }
-  const rttSpikeMs =
-    nextBaselineRttMs !== null && Number.isFinite(rttMs) && rttMs > nextBaselineRttMs
-      ? rttMs - nextBaselineRttMs
-      : 0;
-
-  let targetMs = null;
-  let nextCleanSinceMs = cleanSinceMs;
-
-  if (jitterMode === 'smooth') {
-    return { targetMs: null, nextCleanSinceMs: null, nextBaselineRttMs };
-  }
-
-  if (jitterMode === 'balanced') {
-    if (lossPct >= BALANCED_LOSS_THRESHOLD_PCT) {
-      nextCleanSinceMs = null;
-      targetMs = Math.round(clamp(1.5 * rttMs + 15, 25, 60));
-    } else if (rttSpikeMs >= BALANCED_RTT_SPIKE_THRESHOLD_MS || jitterMs >= BALANCED_JITTER_THRESHOLD_MS) {
-      nextCleanSinceMs = null;
-      targetMs = Math.round(clamp(BALANCED_BASE_TARGET_MS + rttSpikeMs * 0.5 + jitterMs, 25, 60));
-    } else {
-      if (nextCleanSinceMs === null) {
-        nextCleanSinceMs = now;
-      }
-      if (now - nextCleanSinceMs >= JITTER_CLEAN_HOLD_MS) {
-        targetMs = BALANCED_BASE_TARGET_MS;
-      }
-    }
-  } else if (lossPct >= ULTRA_JITTER_LOSS_THRESHOLD_PCT) {
-    nextCleanSinceMs = null;
-    targetMs = Math.round(clamp(1.5 * rttMs, ULTRA_JITTER_MIN_ELEVATED_MS, 40));
-  } else {
-    if (nextCleanSinceMs === null) {
-      nextCleanSinceMs = now;
-    }
-    if (now - nextCleanSinceMs >= JITTER_CLEAN_HOLD_MS) {
-      targetMs = 0;
-    }
-  }
-
-  return { targetMs, nextCleanSinceMs, nextBaselineRttMs };
 }
 
 export function parseClipboardFileOffer(raw) {
@@ -282,47 +202,6 @@ export function normalizeServerCapabilities(cfg = {}) {
   };
 }
 
-export function detectBrowserVideoCapabilities() {
-  const out = {
-    hevcMain10: false,
-    hevc444: false,
-    av1: false,
-    av1High: false,
-    displayP3: false,
-  };
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    try {
-      out.displayP3 = window.matchMedia('(color-gamut: p3)').matches;
-    } catch {
-      // Ignore matchMedia errors
-    }
-  }
-  if (
-    typeof RTCRtpReceiver === 'undefined' ||
-    typeof RTCRtpReceiver.getCapabilities !== 'function'
-  ) {
-    return out;
-  }
-  try {
-    const caps = RTCRtpReceiver.getCapabilities('video');
-    const codecs = Array.isArray(caps?.codecs) ? caps.codecs : [];
-    for (const codec of codecs) {
-      const mime = String(codec?.mimeType || '').toLowerCase();
-      const fmtp = String(codec?.sdpFmtpLine || '').toLowerCase();
-      if (mime === 'video/h265' || mime === 'video/hevc') {
-        if (/(?:^|;)\s*profile-id\s*=\s*2(?:\s*;|$)/.test(fmtp)) out.hevcMain10 = true;
-        if (/(?:^|;)\s*profile-id\s*=\s*4(?:\s*;|$)/.test(fmtp)) out.hevc444 = true;
-      } else if (mime === 'video/av1') {
-        out.av1 = true;
-        if (/(?:^|;)\s*profile\s*=\s*1(?:\s*;|$)/.test(fmtp)) out.av1High = true;
-      }
-    }
-  } catch {
-    // Ignore capability probe errors
-  }
-  return out;
-}
-
 export function buildOfferPayload(options = {}, sdp = '', { micActive = false, effectiveForceRelay = false, clientId } = {}) {
   const resolvedClientId = CLIENT_ID_RE.test(String(clientId || '').trim())
     ? String(clientId).trim()
@@ -365,10 +244,6 @@ const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : nul
 function utf8ByteLength(str) {
   if (utf8Encoder) return utf8Encoder.encode(str).byteLength;
   return str.length * 2;
-}
-
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
 }
 
 function round1(v) {
@@ -427,208 +302,6 @@ export function preferVideoCodec(transceiver, requestedCodec) {
   } catch (err) {
     console.warn('[play] Failed to set video codec preferences:', err);
   }
-}
-
-function isFiniteNumber(value) {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-function createInitialDecoderWatchdogState(lastWatchdogIdrMs = null) {
-  return {
-    windowStartMs: null,
-    prevPacketsReceived: null,
-    prevFramesDecoded: null,
-    rvfcStallStreak: 0,
-    lastWatchdogIdrMs,
-  };
-}
-
-function findVideoInboundStat(report) {
-  let videoInbound = null;
-  if (!report || typeof report.forEach !== 'function') {
-    return null;
-  }
-  report.forEach((stat) => {
-    if (
-      stat &&
-      stat.type === 'inbound-rtp' &&
-      (stat.kind === 'video' || (!stat.kind && stat.mediaType === 'video'))
-    ) {
-      videoInbound = stat;
-    }
-  });
-  return videoInbound;
-}
-
-/**
- * Pure state-machine evaluator for the runtime "packets arriving / decoder silent hang"
- * watchdog. Checks strict preconditions, enforces a 600..2500ms measurement window,
- * avoids false triggers on static desktops (<30 packets), and rate-limits IDR requests.
- */
-export function evaluateRuntimeDecoderStall(state = {}, sample = {}) {
-  const prev = state && typeof state === 'object' ? state : {};
-  const lastWatchdogIdrMs = isFiniteNumber(prev.lastWatchdogIdrMs) ? prev.lastWatchdogIdrMs : null;
-
-  const now = sample?.now;
-  const firstFrameReady = Boolean(sample?.firstFrameReady);
-  const visible = sample?.visible === undefined ? true : Boolean(sample.visible);
-  const paused = Boolean(sample?.paused);
-  const healthy = Boolean(sample?.healthy);
-
-  if (!isFiniteNumber(now) || !firstFrameReady || !visible || paused || !healthy) {
-    return {
-      triggerIdr: false,
-      reason: 'precondition_failed',
-      nextState: createInitialDecoderWatchdogState(lastWatchdogIdrMs),
-    };
-  }
-
-  const rawPackets = sample?.packetsReceived;
-  const rawFrames = sample?.framesDecoded;
-  const packetsReceived = rawPackets == null ? NaN : Number(rawPackets);
-  const framesDecoded = rawFrames == null ? NaN : Number(rawFrames);
-  if (
-    !Number.isFinite(packetsReceived) ||
-    !Number.isFinite(framesDecoded) ||
-    packetsReceived < 0 ||
-    framesDecoded < 0
-  ) {
-    return {
-      triggerIdr: false,
-      reason: 'missing_stats',
-      nextState: createInitialDecoderWatchdogState(lastWatchdogIdrMs),
-    };
-  }
-
-  const hasBaseline =
-    isFiniteNumber(prev.windowStartMs) &&
-    isFiniteNumber(prev.prevPacketsReceived) &&
-    isFiniteNumber(prev.prevFramesDecoded);
-
-  if (!hasBaseline) {
-    return {
-      triggerIdr: false,
-      reason: 'baseline_anchored',
-      nextState: {
-        windowStartMs: now,
-        prevPacketsReceived: packetsReceived,
-        prevFramesDecoded: framesDecoded,
-        rvfcStallStreak: 0,
-        lastWatchdogIdrMs,
-      },
-    };
-  }
-
-  const elapsedMs = now - prev.windowStartMs;
-  const dPackets = packetsReceived - prev.prevPacketsReceived;
-  const dFrames = framesDecoded - prev.prevFramesDecoded;
-
-  if (elapsedMs < 0 || elapsedMs > DECODER_WATCHDOG_MAX_WINDOW_MS || dPackets < 0 || dFrames < 0) {
-    return {
-      triggerIdr: false,
-      reason: 'baseline_reanchored',
-      nextState: {
-        windowStartMs: now,
-        prevPacketsReceived: packetsReceived,
-        prevFramesDecoded: framesDecoded,
-        rvfcStallStreak: 0,
-        lastWatchdogIdrMs,
-      },
-    };
-  }
-
-  if (elapsedMs < DECODER_WATCHDOG_MIN_WINDOW_MS) {
-    return {
-      triggerIdr: false,
-      reason: 'window_too_short',
-      nextState: {
-        windowStartMs: prev.windowStartMs,
-        prevPacketsReceived: prev.prevPacketsReceived,
-        prevFramesDecoded: prev.prevFramesDecoded,
-        rvfcStallStreak: Number.isInteger(prev.rvfcStallStreak) ? prev.rvfcStallStreak : 0,
-        lastWatchdogIdrMs,
-      },
-    };
-  }
-
-  const hasRvfc = Boolean(sample?.hasRvfc);
-  const lastRvfcMs = isFiniteNumber(sample?.lastRvfcMs) ? sample.lastRvfcMs : null;
-  const rvfcStalled = hasRvfc && (lastRvfcMs === null || lastRvfcMs <= prev.windowStartMs);
-  const advancedBaseline = {
-    windowStartMs: now,
-    prevPacketsReceived: packetsReceived,
-    prevFramesDecoded: framesDecoded,
-    rvfcStallStreak: 0,
-    lastWatchdogIdrMs,
-  };
-
-  if (dPackets < DECODER_WATCHDOG_MIN_PACKETS) {
-    return {
-      triggerIdr: false,
-      reason: 'low_packet_rate',
-      dPackets,
-      dFrames,
-      elapsedMs,
-      rvfcStalled,
-      nextState: advancedBaseline,
-    };
-  }
-
-  if (dFrames !== 0 && !rvfcStalled) {
-    return {
-      triggerIdr: false,
-      reason: 'healthy',
-      dPackets,
-      dFrames,
-      elapsedMs,
-      rvfcStalled,
-      nextState: advancedBaseline,
-    };
-  }
-
-  if (dFrames !== 0 && rvfcStalled) {
-    const prevStreak = Number.isInteger(prev.rvfcStallStreak) && prev.rvfcStallStreak > 0 ? prev.rvfcStallStreak : 0;
-    const nextStreak = prevStreak + 1;
-    if (nextStreak < DECODER_WATCHDOG_RVFC_STALL_STREAK_FOR_IDR) {
-      return {
-        triggerIdr: false,
-        reason: 'rvfc_stall_pending',
-        dPackets,
-        dFrames,
-        elapsedMs,
-        rvfcStalled,
-        nextState: {
-          ...advancedBaseline,
-          rvfcStallStreak: nextStreak,
-        },
-      };
-    }
-  }
-
-  if (lastWatchdogIdrMs !== null && now - lastWatchdogIdrMs < DECODER_WATCHDOG_IDR_COOLDOWN_MS) {
-    return {
-      triggerIdr: false,
-      reason: 'cooldown',
-      dPackets,
-      dFrames,
-      elapsedMs,
-      rvfcStalled,
-      nextState: advancedBaseline,
-    };
-  }
-
-  return {
-    triggerIdr: true,
-    reason: dFrames === 0 ? 'frames_stalled' : 'rvfc_stalled',
-    dPackets,
-    dFrames,
-    elapsedMs,
-    rvfcStalled,
-    nextState: {
-      ...advancedBaseline,
-      lastWatchdogIdrMs: now,
-    },
-  };
 }
 
 function classifyIceCandidate(candidate) {
@@ -794,31 +467,18 @@ export class WebRtcStreamSession {
     this.statsUiVisible = true;
     this.statsAbrActive = false;
     this.jitterMode = 'ultra';
+    this._lastSyncedHostJitterMode = 'ultra';
     this._sentInitialStats = false;
     this._lastTelemetrySentMs = 0;
     this._videoResizeObserver = null;
     this._cachedVideoRect = { width: 0, height: 0 };
     this.prevVideoStats = null;
-    this.cleanSinceMs = null;
     this.lastAppliedJitterTargetMs = null;
-    this.lastAppliedAudioJitterTargetMs = null;
     this.closed = false;
     this._videoPlaybackHandler = null;
     this._firstFrameReady = false;
     this._cancelFirstFrame = null;
-    this._lastRvfcMs = null;
-    this._rvfcFiredSincePoll = false;
-    this._lastWatchdogTotalVideoFrames = null;
-    this._rvfcId = null;
-    this._rvfcVideoEl = null;
-    this._rvfcCallback = null;
-    this._watchdogTimer = null;
-    this._watchdogInFlight = false;
-    this._watchdogToken = 0;
-    this._watchdogState = createInitialDecoderWatchdogState();
-    this._visibilityChangeHandler = null;
-    this._videoPauseHandler = null;
-    this._watchdogVideoEl = null;
+    this._lastStallIdrMs = null;
   }
 
   _detachVideoPlaybackListeners() {
@@ -911,23 +571,21 @@ export class WebRtcStreamSession {
   }
 
   async connect(options, videoEl) {
-    this._stopDecoderWatchdog();
     this._cancelFirstFrame?.();
     this._cancelFirstFrame = null;
     this._firstFrameReady = false;
+    this._lastStallIdrMs = null;
     this.closed = false;
     this.clipboardBlobSupported = Boolean(options?.clipboardBlob);
     this.videoEl = videoEl;
     this.remoteAudioTrack = null;
     this.audioMuted = Boolean(options?.muteAudio);
     this.prevVideoStats = null;
-    this.cleanSinceMs = null;
-    this.baselineRttMs = null;
     this.lastAppliedJitterTargetMs = null;
-    this.lastAppliedAudioJitterTargetMs = null;
     this._sentInitialStats = false;
     this._lastTelemetrySentMs = 0;
     this.jitterMode = normalizeJitterMode(options.jitterMode);
+    this._lastSyncedHostJitterMode = this.jitterMode;
     this.statsAbrActive = Boolean(options?.enableAbr || options?.enableAdaptiveResolution);
 
     const iceServers = Array.isArray(options.iceServers) ? options.iceServers : [];
@@ -975,15 +633,11 @@ export class WebRtcStreamSession {
     pc.ontrack = (event) => {
       if (!this.remoteStream) return;
       const track = event.track;
-      const initTarget = initialJitterTargetForMode(this.jitterMode);
       if (track?.kind === 'video' && event.receiver) {
-        this._applyVideoJitterBufferTarget(event.receiver, initTarget);
+        this._applyVideoJitterBufferTarget(event.receiver, jitterTargetForMode(this.jitterMode));
       }
       if (track?.kind === 'audio') {
         this.remoteAudioTrack = track;
-        if (event.receiver) {
-          this._applyAudioJitterBufferTarget(event.receiver, initTarget);
-        }
         if (typeof track.enabled === 'boolean') {
           try {
             track.enabled = !this.audioMuted;
@@ -1067,6 +721,7 @@ export class WebRtcStreamSession {
     controlChannel.onopen = () => {
       if (this.closed || this.controlChannel !== controlChannel) return;
       this._confirmFirstFrame();
+      this._syncHostJitterMode();
       this.callbacks.onChannelReady?.('control');
     };
     controlChannel.onmessage = (event) => {
@@ -1614,23 +1269,21 @@ export class WebRtcStreamSession {
     return 'healthy';
   }
 
-  setJitterMode(mode) {
-    this.setStatsPollingMode({ jitterMode: normalizeJitterMode(mode) });
-  }
-
-  _isJitterElevated() {
-    if (this.jitterMode === 'smooth') return false;
-    const baseTarget = this.jitterMode === 'balanced' ? BALANCED_BASE_TARGET_MS : 0;
-    const applied = typeof this.lastAppliedJitterTargetMs === 'number' ? this.lastAppliedJitterTargetMs : baseTarget;
-    return applied > baseTarget;
+  _syncHostJitterMode() {
+    if (this.closed || this._lastSyncedHostJitterMode === this.jitterMode) {
+      return false;
+    }
+    const sent = this.sendControlJson({ type: 'set_jitter_mode', mode: this.jitterMode });
+    if (sent) {
+      this._lastSyncedHostJitterMode = this.jitterMode;
+    }
+    return sent;
   }
 
   _syncStatsPollingInterval() {
     const nextMs = resolveStatsPollingIntervalMs({
       uiVisible: this.statsUiVisible,
       abrActive: this.statsAbrActive,
-      jitterMode: this.jitterMode,
-      jitterElevated: this._isJitterElevated(),
     });
     if (nextMs !== this.statsIntervalMs) {
       const becameFaster = nextMs < this.statsIntervalMs;
@@ -1654,19 +1307,14 @@ export class WebRtcStreamSession {
     if (jitterMode === 'ultra' || jitterMode === 'balanced' || jitterMode === 'smooth') {
       if (this.jitterMode !== jitterMode) {
         this.jitterMode = jitterMode;
-        this.cleanSinceMs = null;
-        const nextTarget = initialJitterTargetForMode(jitterMode);
+        const nextTarget = jitterTargetForMode(jitterMode);
         const receivers = this.pc?.getReceivers?.() || [];
         const videoReceiver = receivers.find((r) => r.track?.kind === 'video');
         if (videoReceiver) {
           this._applyVideoJitterBufferTarget(videoReceiver, nextTarget);
         }
-        const audioReceiver = receivers.find((r) => r.track?.kind === 'audio');
-        if (audioReceiver) {
-          this._applyAudioJitterBufferTarget(audioReceiver, nextTarget);
-        }
-        this.sendControlJson({ type: 'set_jitter_mode', mode: jitterMode });
       }
+      this._syncHostJitterMode();
     }
     this._syncStatsPollingInterval();
   }
@@ -1682,9 +1330,7 @@ export class WebRtcStreamSession {
       if (this.closed || stream !== this.remoteStream) return;
       this._cancelFirstFrame = null;
       this._firstFrameReady = true;
-      this._lastRvfcMs = hasRvfc ? performance.now() : null;
       this._confirmFirstFrame();
-      this._startDecoderWatchdog();
     };
     if (hasRvfc) {
       const id = video.requestVideoFrameCallback(ready);
@@ -1701,286 +1347,10 @@ export class WebRtcStreamSession {
     }
   }
 
-  _resetDecoderWatchdogBaseline() {
-    const lastWatchdogIdrMs = this._watchdogState?.lastWatchdogIdrMs ?? null;
-    this._watchdogState = createInitialDecoderWatchdogState(lastWatchdogIdrMs);
-  }
-
-  _cancelRvfc() {
-    if (this._rvfcId !== null) {
-      const id = this._rvfcId;
-      const video = this._rvfcVideoEl || this.videoEl;
-      this._rvfcId = null;
-      this._rvfcVideoEl = null;
-      try {
-        video?.cancelVideoFrameCallback?.(id);
-      } catch (_) {}
-    }
-  }
-
-  _scheduleRvfc() {
-    const video = this.videoEl;
-    if (
-      this.closed ||
-      !this._firstFrameReady ||
-      !video ||
-      typeof video.requestVideoFrameCallback !== 'function'
-    ) {
-      return;
-    }
-    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
-      return;
-    }
-    if (this._rvfcId !== null || !this._rvfcCallback) {
-      return;
-    }
-    this._rvfcVideoEl = video;
-    this._rvfcId = video.requestVideoFrameCallback(this._rvfcCallback);
-  }
-
-  _readTotalVideoFrames(videoEl) {
-    if (!videoEl || typeof videoEl.getVideoPlaybackQuality !== 'function') {
-      return null;
-    }
-    try {
-      const q = videoEl.getVideoPlaybackQuality();
-      const total = q?.totalVideoFrames;
-      return typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  _startDecoderWatchdog() {
-    if (this.closed || !this._firstFrameReady) return;
-    const preservedRvfcMs = this._lastRvfcMs;
-    this._stopDecoderWatchdog();
-    this._lastRvfcMs = preservedRvfcMs;
-
-    const token = this._watchdogToken;
-    const video = this.videoEl;
-    const stream = this.remoteStream;
-    this._lastWatchdogTotalVideoFrames = this._readTotalVideoFrames(video);
-    this._rvfcFiredSincePoll = false;
-
-    // One-shot rVFC callback: never re-arms per frame (avoids 60-120Hz main-thread +
-    // compositor metadata IPC overhead). Re-armed at most once per 700ms poll when needed.
-    this._rvfcCallback = () => {
-      this._rvfcId = null;
-      this._rvfcVideoEl = null;
-      if (
-        this.closed ||
-        this._watchdogToken !== token ||
-        this.videoEl !== video ||
-        this.remoteStream !== stream
-      ) {
-        return;
-      }
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
-        this._lastRvfcMs = null;
-        this._rvfcFiredSincePoll = false;
-        this._resetDecoderWatchdogBaseline();
-        return;
-      }
-      this._lastRvfcMs = performance.now();
-      this._rvfcFiredSincePoll = true;
-    };
-
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-      this._visibilityChangeHandler = () => {
-        if (this.closed || this._watchdogToken !== token) return;
-        if (document.visibilityState !== 'visible') {
-          this._cancelRvfc();
-          this._lastRvfcMs = null;
-          this._rvfcFiredSincePoll = false;
-          this._lastWatchdogTotalVideoFrames = null;
-          this._resetDecoderWatchdogBaseline();
-        } else if (this._firstFrameReady) {
-          this._lastWatchdogTotalVideoFrames = this._readTotalVideoFrames(this.videoEl);
-          this._rvfcFiredSincePoll = false;
-          if (this._lastWatchdogTotalVideoFrames === null) {
-            this._scheduleRvfc();
-          }
-        }
-      };
-      document.addEventListener('visibilitychange', this._visibilityChangeHandler);
-    }
-
-    if (video && typeof video.addEventListener === 'function') {
-      this._watchdogVideoEl = video;
-      this._videoPauseHandler = () => {
-        if (this.closed || this._watchdogToken !== token) return;
-        this._rvfcFiredSincePoll = false;
-        this._resetDecoderWatchdogBaseline();
-      };
-      video.addEventListener('pause', this._videoPauseHandler);
-    }
-
-    // Prefer zero-hook getVideoPlaybackQuality().totalVideoFrames when available;
-    // only register a single-shot rVFC probe when playback quality API is absent.
-    if (this._lastWatchdogTotalVideoFrames === null) {
-      this._scheduleRvfc();
-    }
-    this._watchdogTimer = setInterval(() => {
-      void this._pollDecoderWatchdog();
-    }, DECODER_WATCHDOG_INTERVAL_MS);
-  }
-
-  _stopDecoderWatchdog() {
-    this._watchdogToken += 1;
-    this._watchdogInFlight = false;
-    if (this._watchdogTimer) {
-      clearInterval(this._watchdogTimer);
-      this._watchdogTimer = null;
-    }
-    this._cancelRvfc();
-    this._rvfcCallback = null;
-    this._lastRvfcMs = null;
-    this._rvfcFiredSincePoll = false;
-    this._lastWatchdogTotalVideoFrames = null;
-    if (
-      this._visibilityChangeHandler &&
-      typeof document !== 'undefined' &&
-      typeof document.removeEventListener === 'function'
-    ) {
-      try {
-        document.removeEventListener('visibilitychange', this._visibilityChangeHandler);
-      } catch (_) {}
-    }
-    this._visibilityChangeHandler = null;
-    if (
-      this._watchdogVideoEl &&
-      this._videoPauseHandler &&
-      typeof this._watchdogVideoEl.removeEventListener === 'function'
-    ) {
-      try {
-        this._watchdogVideoEl.removeEventListener('pause', this._videoPauseHandler);
-      } catch (_) {}
-    }
-    this._watchdogVideoEl = null;
-    this._videoPauseHandler = null;
-    this._watchdogState = createInitialDecoderWatchdogState();
-  }
-
-  _checkDecoderWatchdogPreconditions() {
-    const firstFrameReady = Boolean(this._firstFrameReady);
-    const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
-    const videoEl = this.videoEl;
-    const paused = !videoEl || Boolean(videoEl.paused);
-    const healthy = this.getConnectionHealth() === 'healthy';
-    return {
-      ok: firstFrameReady && visible && !paused && healthy,
-      firstFrameReady,
-      visible,
-      paused,
-      healthy,
-    };
-  }
-
-  _handleWatchdogPreconditionFailure(pre) {
-    if (!pre.visible || pre.paused || !pre.healthy) {
-      this._lastRvfcMs = null;
-      this._rvfcFiredSincePoll = false;
-      this._lastWatchdogTotalVideoFrames = null;
-    }
-    this._resetDecoderWatchdogBaseline();
-  }
-
-  async _pollDecoderWatchdog() {
-    if (this.closed || this._watchdogInFlight) return;
-    const pre = this._checkDecoderWatchdogPreconditions();
-    if (!pre.ok) {
-      this._handleWatchdogPreconditionFailure(pre);
-      return;
-    }
-
-    const videoEl = this.videoEl;
-    const hasRvfc = typeof videoEl?.requestVideoFrameCallback === 'function';
-    const now = performance.now();
-
-    // Fast path 1 (zero compositor hooks, zero getStats): synchronous totalVideoFrames check.
-    const totalVideoFrames = this._readTotalVideoFrames(videoEl);
-    if (totalVideoFrames !== null) {
-      const prevTotal = this._lastWatchdogTotalVideoFrames;
-      this._lastWatchdogTotalVideoFrames = totalVideoFrames;
-      if (prevTotal !== null && totalVideoFrames > prevTotal) {
-        this._lastRvfcMs = now;
-        this._rvfcFiredSincePoll = false;
-        this._cancelRvfc();
-        this._resetDecoderWatchdogBaseline();
-        return;
-      }
-      // No playback quality progress yet: arm one-shot rVFC probe if available so any
-      // presented frame updates _lastRvfcMs, then fall through to getStats() stall check.
-      if (hasRvfc) {
-        this._scheduleRvfc();
-      }
-    } else if (hasRvfc) {
-      // Fast path 2 (at most 1.4Hz one-shot rVFC probe when playback quality API is absent).
-      if (
-        this._rvfcFiredSincePoll ||
-        (isFiniteNumber(this._lastRvfcMs) && now - this._lastRvfcMs < DECODER_WATCHDOG_RVFC_RECENT_MS)
-      ) {
-        this._rvfcFiredSincePoll = false;
-        this._resetDecoderWatchdogBaseline();
-        this._scheduleRvfc();
-        return;
-      }
-      this._scheduleRvfc();
-    }
-
-    const pc = this.pc;
-    if (!pc || typeof pc.getStats !== 'function') {
-      this._resetDecoderWatchdogBaseline();
-      return;
-    }
-
-    const token = this._watchdogToken;
-    this._watchdogInFlight = true;
-    let report;
-    try {
-      report = await pc.getStats();
-    } catch (_) {
-      return;
-    } finally {
-      if (this._watchdogToken === token) {
-        this._watchdogInFlight = false;
-      }
-    }
-
-    if (this.closed || this._watchdogToken !== token || this.pc !== pc || this.videoEl !== videoEl) {
-      return;
-    }
-    const postPre = this._checkDecoderWatchdogPreconditions();
-    if (!postPre.ok) {
-      this._handleWatchdogPreconditionFailure(postPre);
-      return;
-    }
-
-    const videoInbound = findVideoInboundStat(report);
-    const prevLastIdrMs = this._watchdogState?.lastWatchdogIdrMs ?? null;
-    const result = evaluateRuntimeDecoderStall(this._watchdogState, {
-      now: performance.now(),
-      firstFrameReady: postPre.firstFrameReady,
-      visible: postPre.visible,
-      paused: postPre.paused,
-      healthy: postPre.healthy,
-      hasRvfc,
-      lastRvfcMs: this._lastRvfcMs,
-      packetsReceived: videoInbound?.packetsReceived ?? null,
-      framesDecoded: videoInbound?.framesDecoded ?? null,
-    });
-    this._watchdogState = result.nextState;
-
-    if (result.triggerIdr) {
-      const sent = this.requestIdr();
-      if (sent === false) {
-        this._watchdogState = {
-          ...result.nextState,
-          lastWatchdogIdrMs: prevLastIdrMs,
-        };
-      }
-    }
+  _isStallDetectionEligible() {
+    if (!this._firstFrameReady || !this.videoEl || this.videoEl.paused) return false;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+    return this.getConnectionHealth() === 'healthy';
   }
 
   _startStatsLoop() {
@@ -1988,8 +1358,6 @@ export class WebRtcStreamSession {
     this.statsIntervalMs = resolveStatsPollingIntervalMs({
       uiVisible: this.statsUiVisible,
       abrActive: this.statsAbrActive,
-      jitterMode: this.jitterMode,
-      jitterElevated: this._isJitterElevated(),
     });
     this.statsTimer = setInterval(() => {
       this._pollStats();
@@ -2091,6 +1459,7 @@ export class WebRtcStreamSession {
       const packetsLost = videoInbound.packetsLost || 0;
       const bytesReceived = videoInbound.bytesReceived || 0;
 
+      const stallEligible = this._isStallDetectionEligible();
       if (prev) {
         const dtSec = Math.max((videoInbound.timestamp - prev.timestamp) / 1000, 0.001);
         const dFrames = Math.max(0, framesDecoded - prev.framesDecoded);
@@ -2107,12 +1476,33 @@ export class WebRtcStreamSession {
         jitterBufferMs = dJbEmitted > 0 ? (dJbDelay / dJbEmitted) * 1000 : 0;
         const totalPkts = dRecv + dLost;
         lossPct = totalPkts > 0 ? (dLost / totalPkts) * 100 : 0;
+
+        // Lightweight stalled-decoder fallback inside the single stats loop:
+        // packets arriving (>=30) with zero decoded frames while visible, playing, and healthy.
+        const pollGapMs = prev.now != null ? now - prev.now : 0;
+        if (
+          stallEligible &&
+          prev.stallEligible &&
+          packetsReceived >= prev.packetsReceived &&
+          framesDecoded >= prev.framesDecoded &&
+          pollGapMs >= 0 &&
+          pollGapMs <= this.statsIntervalMs + 2000 &&
+          dRecv >= STALL_MIN_PACKETS &&
+          dFrames === 0 &&
+          (this._lastStallIdrMs === null || now - this._lastStallIdrMs >= STALL_IDR_COOLDOWN_MS)
+        ) {
+          if (this.requestIdr()) {
+            this._lastStallIdrMs = now;
+          }
+        }
       } else if (videoInbound.framesPerSecond != null) {
         fps = videoInbound.framesPerSecond;
       }
 
       this.prevVideoStats = {
         timestamp: videoInbound.timestamp,
+        now,
+        stallEligible,
         framesDecoded,
         totalDecodeTime,
         jbDelay,
@@ -2122,8 +1512,6 @@ export class WebRtcStreamSession {
         bytesReceived,
       };
     }
-
-    this._updateJitterBufferTarget(lossPct, rttMs, jitterMs, now);
 
     const dpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
     const videoWidth = this.videoEl?.videoWidth || videoInbound?.frameWidth || 0;
@@ -2143,14 +1531,10 @@ export class WebRtcStreamSession {
         ch = rect.height || 0;
         this._cachedVideoRect = { width: cw, height: ch };
       }
-      if (videoWidth > 0 && videoHeight > 0 && cw > 0 && ch > 0) {
-        const va = videoWidth / videoHeight;
-        const ea = cw / ch;
-        if (ea > va) cw = ch * va;
-        else if (ea < va) ch = cw / va;
-      }
-      renderWidth = Math.round(cw * dpr);
-      renderHeight = Math.round(ch * dpr);
+      const fitMode = this.callbacks.getVideoFitMode?.() || this.videoEl.style?.objectFit || 'contain';
+      const content = computeVideoContentRect(cw, ch, videoWidth, videoHeight, fitMode);
+      renderWidth = Math.round(content.width * dpr);
+      renderHeight = Math.round(content.height * dpr);
     }
 
     const summary = {
@@ -2194,8 +1578,8 @@ export class WebRtcStreamSession {
     }
   }
 
-  _applyReceiverJitterBufferTarget(receiver, targetMs, lastTargetKey) {
-    if (!receiver || targetMs === null || targetMs === undefined || targetMs === this[lastTargetKey]) {
+  _applyVideoJitterBufferTarget(receiver, targetMs) {
+    if (!receiver || targetMs === null || targetMs === undefined || targetMs === this.lastAppliedJitterTargetMs) {
       return false;
     }
     const hasJbTarget = 'jitterBufferTarget' in receiver;
@@ -2221,48 +1605,9 @@ export class WebRtcStreamSession {
       }
     }
     if (applied) {
-      this[lastTargetKey] = targetMs;
+      this.lastAppliedJitterTargetMs = targetMs;
     }
     return applied;
-  }
-
-  _applyVideoJitterBufferTarget(receiver, targetMs) {
-    return this._applyReceiverJitterBufferTarget(receiver, targetMs, 'lastAppliedJitterTargetMs');
-  }
-
-  _applyAudioJitterBufferTarget(receiver, targetMs) {
-    return this._applyReceiverJitterBufferTarget(receiver, targetMs, 'lastAppliedAudioJitterTargetMs');
-  }
-
-  _updateJitterBufferTarget(lossPct, rttMs, jitterMs, now) {
-    const pc = this.pc;
-    if (!pc) return;
-    const receivers = pc.getReceivers();
-    const videoReceiver = receivers.find((r) => r.track?.kind === 'video');
-    if (!videoReceiver) return;
-
-    const { targetMs, nextCleanSinceMs, nextBaselineRttMs } = resolveJitterBufferTarget({
-      jitterMode: this.jitterMode,
-      lossPct,
-      rttMs,
-      jitterMs,
-      baselineRttMs: this.baselineRttMs,
-      now,
-      cleanSinceMs: this.cleanSinceMs,
-    });
-    this.cleanSinceMs = nextCleanSinceMs;
-    this.baselineRttMs = nextBaselineRttMs;
-
-    if (targetMs !== null) {
-      const changed = this._applyVideoJitterBufferTarget(videoReceiver, targetMs);
-      const audioReceiver = receivers.find((r) => r.track?.kind === 'audio');
-      if (audioReceiver) {
-        this._applyAudioJitterBufferTarget(audioReceiver, targetMs);
-      }
-      if (changed) {
-        this._syncStatsPollingInterval();
-      }
-    }
   }
 
   async disconnect({ beacon = false, notifyServer = true } = {}) {
@@ -2270,8 +1615,8 @@ export class WebRtcStreamSession {
     this._cancelFirstFrame?.();
     this._cancelFirstFrame = null;
     this._firstFrameReady = false;
+    this._lastStallIdrMs = null;
     this._stopStatsLoop();
-    this._stopDecoderWatchdog();
 
     const sid = this.sessionId;
     this.sessionId = null;
@@ -2317,7 +1662,6 @@ export class WebRtcStreamSession {
     this.remoteStream = null;
     this.remoteAudioTrack = null;
     this.lastAppliedJitterTargetMs = null;
-    this.lastAppliedAudioJitterTargetMs = null;
     this.statsInFlight = false;
 
     if (notifyServer && sid) {

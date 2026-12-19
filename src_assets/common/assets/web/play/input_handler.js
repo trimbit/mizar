@@ -29,6 +29,7 @@ import {
   encodeMultiControllerPacket,
   mapBrowserGamepadState,
 } from './moonlight_input.js';
+import { computeVideoContentRect } from './webgl_renderer.js';
 
 export function getVideoContentRect(videoEl, explicitFitMode = null) {
   const rect = videoEl.getBoundingClientRect();
@@ -38,56 +39,13 @@ export function getVideoContentRect(videoEl, explicitFitMode = null) {
     return { left: rect.left, top: rect.top, width: rect.width || 1, height: rect.height || 1 };
   }
 
-  let fitMode = explicitFitMode;
-  if (!fitMode) {
-    fitMode = videoEl.style?.objectFit || '';
-    if (!fitMode && typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-      try {
-        fitMode = window.getComputedStyle(videoEl)?.objectFit || '';
-      } catch (_) {
-        fitMode = '';
-      }
-    }
-  }
-  const normalizedFit = fitMode === 'cover' || fitMode === 'fill' ? fitMode : 'contain';
-
-  if (normalizedFit === 'fill') {
-    return {
-      left: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height,
-    };
-  }
-
-  const videoAspect = vw / vh;
-  const elemAspect = rect.width / rect.height;
-  let contentW = rect.width;
-  let contentH = rect.height;
-  let offsetX = 0;
-  let offsetY = 0;
-
-  if (normalizedFit === 'cover') {
-    if (elemAspect > videoAspect) {
-      contentH = rect.width / videoAspect;
-      offsetY = (rect.height - contentH) / 2;
-    } else if (elemAspect < videoAspect) {
-      contentW = rect.height * videoAspect;
-      offsetX = (rect.width - contentW) / 2;
-    }
-  } else if (elemAspect > videoAspect) {
-    contentW = rect.height * videoAspect;
-    offsetX = (rect.width - contentW) / 2;
-  } else if (elemAspect < videoAspect) {
-    contentH = rect.width / videoAspect;
-    offsetY = (rect.height - contentH) / 2;
-  }
-
+  const fitMode = explicitFitMode || videoEl.style?.objectFit || 'contain';
+  const content = computeVideoContentRect(rect.width, rect.height, vw, vh, fitMode);
   return {
-    left: rect.left + offsetX,
-    top: rect.top + offsetY,
-    width: contentW,
-    height: contentH,
+    left: rect.left + content.offsetX,
+    top: rect.top + content.offsetY,
+    width: content.width,
+    height: content.height,
   };
 }
 
@@ -141,6 +99,7 @@ export class StreamInputHandler {
       trackpadSensitivity: Number(options.trackpadSensitivity) || 1.5,
       enableGamepad: options.enableGamepad !== false,
       swapGamepadButtons: Boolean(options.swapGamepadButtons),
+      fitMode: options.fitMode === 'cover' || options.fitMode === 'fill' ? options.fitMode : 'contain',
     };
 
     this.attached = false;
@@ -228,6 +187,9 @@ export class StreamInputHandler {
     }
     if (typeof patch.swapGamepadButtons === 'boolean') {
       this.options.swapGamepadButtons = patch.swapGamepadButtons;
+    }
+    if (patch.fitMode === 'contain' || patch.fitMode === 'cover' || patch.fitMode === 'fill') {
+      this.options.fitMode = patch.fitMode;
     }
   }
 
@@ -625,7 +587,7 @@ export class StreamInputHandler {
 
   _clientToNormalized(clientX, clientY) {
     if (!this.videoEl) return null;
-    const content = getVideoContentRect(this.videoEl);
+    const content = getVideoContentRect(this.videoEl, this.options.fitMode);
     if (content.width <= 0 || content.height <= 0) return null;
     const normX = Math.max(0, Math.min(1, (clientX - content.left) / content.width));
     const normY = Math.max(0, Math.min(1, (clientY - content.top) / content.height));
@@ -634,7 +596,7 @@ export class StreamInputHandler {
 
   _sendAbsolutePointer(clientX, clientY) {
     if (!this.videoEl) return;
-    const content = getVideoContentRect(this.videoEl);
+    const content = getVideoContentRect(this.videoEl, this.options.fitMode);
     const refW = this.videoEl.videoWidth || this.session.negotiated?.width || Math.round(content.width);
     const refH = this.videoEl.videoHeight || this.session.negotiated?.height || Math.round(content.height);
     if (refW <= 0 || refH <= 0 || content.width <= 0 || content.height <= 0) return;
