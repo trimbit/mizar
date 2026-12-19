@@ -2572,9 +2572,10 @@ namespace webrtc {
         video_desc.addSSRC(opts.video_rtx_ssrc, opts.cname, opts.msid, "lumen-video");
         video_desc.addAttribute("ssrc-group:FID " + std::to_string(opts.video_ssrc) + " " + std::to_string(opts.video_rtx_ssrc));
       }
-      if (video_info.playout_delay_ext_id > 0) {
-        video_desc.addExtMap(rtc::Description::Entry::ExtMap(video_info.playout_delay_ext_id, std::string(kPlayoutDelayUri)));
-      }
+      // Intentionally omit the legacy `playout-delay` RTP header extension from the answer:
+      // stamping playout-delay(0,0) overrides W3C RTCRtpReceiver.jitterBufferTarget, defeats
+      // client-selected balanced buffering, and starves decoders with multi-ms decode pipelines
+      // (e.g. WebKit/Safari GPUProcess or 4K120 decode) into periodic VSync judder and drops.
       if (video_info.mid_ext_id > 0) {
         video_desc.addExtMap(rtc::Description::Entry::ExtMap(video_info.mid_ext_id, std::string(kMidUri)));
       }
@@ -3273,7 +3274,7 @@ namespace webrtc {
     sink_cfg.rtx_negotiated = rtx_negotiated;
     sink_cfg.video_ssrc = video_ssrc;
     sink_cfg.video_rtx_ssrc = video_rtx_ssrc;
-    sink_cfg.playout_delay_ext_id = video_info.playout_delay_ext_id;
+    sink_cfg.playout_delay_ext_id = 0;
     sink_cfg.mid_ext_id = video_info.mid_ext_id;
     sink_cfg.color_space_ext_id = video_info.color_space_ext_id;
     sink_cfg.full_range = req.full_range;
@@ -3500,7 +3501,7 @@ namespace webrtc {
                     << " range="sv << (req.full_range ? "full"sv : "limited"sv)
                     << " abr="sv << (req.enable_abr ? "on"sv : "off"sv)
                     << " rtx="sv << (rtx_negotiated ? "on"sv : "off"sv)
-                    << " pd_ext="sv << static_cast<int>(video_info.playout_delay_ext_id)
+                    << " pd_ext=0"sv
                     << " ice="sv << rtc_cfg.iceServers.size()
                     << (effective_force_relay ? "(relay)"sv : ""sv)
                     << " mic="sv << (enable_mic_track ? "on"sv : "off"sv);

@@ -1869,6 +1869,8 @@ TEST(WebRtcTransportTest, Hevc4k120AndColorSpaceSdpAnswerNegotiation) {
   EXPECT_NE(answer_4k120.find("a=fmtp:100 level-id=156;profile-id=1;tier-flag=0;tx-mode=SRST"), std::string::npos);
   EXPECT_NE(answer_4k120.find("a=fmtp:101 apt=100"), std::string::npos);
   EXPECT_NE(answer_4k120.find("a=extmap:7 http://www.webrtc.org/experiments/rtp-hdrext/color-space"), std::string::npos);
+  // Server must not force legacy playout-delay so client RTCRtpReceiver.jitterBufferTarget retains single ownership.
+  EXPECT_EQ(answer_4k120.find("playout-delay"), std::string::npos);
 
   auto no_cs_info = video_info;
   no_cs_info.color_space_ext_id = 0;
