@@ -161,8 +161,6 @@ namespace webrtc {
           .payload_type = cfg_.video_pt,
           .packetsize = cfg_.packetsize,
           .playout_delay_ext_id = cfg_.playout_delay_ext_id,
-          .playout_delay_min_10ms = 0,
-          .playout_delay_max_10ms = compute_default_playout_delay_max_10ms(cfg_.target_fps),
           .mid_ext_id = cfg_.mid_ext_id,
           .mid = cfg_.video_mid,
         });
