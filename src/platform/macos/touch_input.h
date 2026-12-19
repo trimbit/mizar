@@ -87,10 +87,6 @@ namespace platf::macos {
     double stop_speed_pt_per_ms {0.025};
     // Close to iOS UIScrollViewDecelerationRateNormal (0.998 / ms).
     double momentum_decay_per_ms {0.9978};
-    // On >=90Hz displays, split sparse (~60Hz) touch-move scroll deltas across two 120Hz
-    // ticks (half immediately, half on the next 8.33ms tick) so macOS repaints every vblank.
-    bool enable_scroll_substep {false};
-    std::int64_t scroll_substep_min_dt_ms {11};
   };
 
   struct pen_tilt_axes_t {
@@ -198,20 +194,6 @@ namespace platf::macos {
     std::vector<touch_action_t> on_tick(std::int64_t now_ms) {
       std::vector<touch_action_t> actions;
 
-      if (has_pending_scroll_substep()) {
-        scroll_rem_x_ += scroll_substep_x_;
-        scroll_rem_y_ += scroll_substep_y_;
-        clear_scroll_substep();
-        const auto ix = static_cast<std::int32_t>(std::trunc(scroll_rem_x_));
-        const auto iy = static_cast<std::int32_t>(std::trunc(scroll_rem_y_));
-        scroll_rem_x_ -= static_cast<double>(ix);
-        scroll_rem_y_ -= static_cast<double>(iy);
-        if (ix != 0 || iy != 0) {
-          emit_scroll(actions, ix, iy, scroll_phase::changed, momentum_phase::none);
-        }
-        return actions;
-      }
-
       if (state_ == state_e::single_pending && !braked_momentum_ &&
           (now_ms - single_down_ms_) >= config_.long_press_ms) {
         state_ = state_e::single_long_press_consumed;
@@ -280,16 +262,8 @@ namespace platf::macos {
      * @brief Returns true when the host should run a periodic tick timer.
      */
     bool needs_timer() const {
-      return has_pending_scroll_substep() ||
-             (momentum_active_ && pointers_.empty()) ||
+      return (momentum_active_ && pointers_.empty()) ||
              (state_ == state_e::single_pending && !braked_momentum_);
-    }
-
-    void set_scroll_substep_enabled(bool enabled) {
-      config_.enable_scroll_substep = enabled;
-      if (!enabled) {
-        clear_scroll_substep();
-      }
     }
 
     bool is_momentum_active() const {
@@ -529,7 +503,6 @@ namespace platf::macos {
       off_axis_accum_ = 0.0;
       scroll_rem_x_ = 0.0;
       scroll_rem_y_ = 0.0;
-      clear_scroll_substep();
       clear_velocity_samples();
 
       double dx = 0.0;
@@ -554,29 +527,12 @@ namespace platf::macos {
       std::int64_t now_ms,
       std::vector<touch_action_t> &actions
     ) {
-      const std::int64_t dt_ms = (last_scroll_move_ms_ > 0 && now_ms > last_scroll_move_ms_) ?
-                                   (now_ms - last_scroll_move_ms_) : 0;
       double dx = 0.0;
       double dy = 0.0;
       apply_axis_lock(raw_dx, raw_dy, dx, dy);
 
-      // Fold any still-pending sub-step from the prior move into this step so lag never builds up.
-      const double total_dx = dx + scroll_substep_x_;
-      const double total_dy = dy + scroll_substep_y_;
-      clear_scroll_substep();
-
-      double emit_dx = total_dx;
-      double emit_dy = total_dy;
-      if (config_.enable_scroll_substep && dt_ms >= config_.scroll_substep_min_dt_ms &&
-          (std::abs(total_dx) >= 2.0 || std::abs(total_dy) >= 2.0)) {
-        emit_dx = total_dx * 0.5;
-        emit_dy = total_dy * 0.5;
-        scroll_substep_x_ = total_dx - emit_dx;
-        scroll_substep_y_ = total_dy - emit_dy;
-      }
-
-      scroll_rem_x_ += emit_dx;
-      scroll_rem_y_ += emit_dy;
+      scroll_rem_x_ += dx;
+      scroll_rem_y_ += dy;
       const auto ix = static_cast<std::int32_t>(std::trunc(scroll_rem_x_));
       const auto iy = static_cast<std::int32_t>(std::trunc(scroll_rem_y_));
       scroll_rem_x_ -= static_cast<double>(ix);
@@ -589,18 +545,6 @@ namespace platf::macos {
     }
 
     void finish_scroll(std::int64_t now_ms, bool allow_momentum, std::vector<touch_action_t> &actions) {
-      if (scroll_substep_x_ != 0.0 || scroll_substep_y_ != 0.0) {
-        scroll_rem_x_ += scroll_substep_x_;
-        scroll_rem_y_ += scroll_substep_y_;
-        clear_scroll_substep();
-        const auto ix = static_cast<std::int32_t>(std::trunc(scroll_rem_x_));
-        const auto iy = static_cast<std::int32_t>(std::trunc(scroll_rem_y_));
-        scroll_rem_x_ -= static_cast<double>(ix);
-        scroll_rem_y_ -= static_cast<double>(iy);
-        if (ix != 0 || iy != 0) {
-          emit_scroll(actions, ix, iy, scroll_phase::changed, momentum_phase::none);
-        }
-      }
       emit_scroll(actions, 0, 0, scroll_phase::ended, momentum_phase::none);
       if (allow_momentum) {
         double vx = 0.0;
@@ -625,7 +569,6 @@ namespace platf::macos {
         emit_button(actions, touch_mouse_button_e::left, false, 1);
       }
       if (state_ == state_e::single_scroll || state_ == state_e::two_finger_scroll) {
-        clear_scroll_substep();
         emit_scroll(
           actions,
           0,
@@ -995,25 +938,10 @@ namespace platf::macos {
     std::int64_t last_tap_ms_ {0};
     int last_tap_count_ {0};
 
-    bool is_scrolling_state() const {
-      return state_ == state_e::single_scroll || state_ == state_e::two_finger_scroll;
-    }
-
-    bool has_pending_scroll_substep() const {
-      return is_scrolling_state() && (scroll_substep_x_ != 0.0 || scroll_substep_y_ != 0.0);
-    }
-
-    void clear_scroll_substep() {
-      scroll_substep_x_ = 0.0;
-      scroll_substep_y_ = 0.0;
-    }
-
     double scroll_last_x_ {0.0};
     double scroll_last_y_ {0.0};
     double scroll_rem_x_ {0.0};
     double scroll_rem_y_ {0.0};
-    double scroll_substep_x_ {0.0};
-    double scroll_substep_y_ {0.0};
     axis_lock_e axis_lock_ {axis_lock_e::none};
     double off_axis_accum_ {0.0};
 

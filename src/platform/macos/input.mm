@@ -1126,17 +1126,6 @@ const KeyCodeMap kKeyCodesMap[] = {
       return host ? host->display : CGMainDisplayID();
     }
 
-    double active_stream_display_refresh_hz(const macos_input_t *host) {
-      const auto display = active_stream_display_id(host);
-      CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
-      if (!mode) {
-        return 60.0;
-      }
-      const double hz = CGDisplayModeGetRefreshRate(mode);
-      CFRelease(mode);
-      return hz > 0.0 ? hz : 60.0;
-    }
-
     std::optional<CGPoint> map_normalized_to_display_point(const macos_input_t *host, float norm_x, float norm_y) {
       if (!std::isfinite(norm_x) || !std::isfinite(norm_y)) {
         return std::nullopt;
@@ -1288,12 +1277,6 @@ const KeyCodeMap kKeyCodesMap[] = {
       bool pen_in_proximity {false};
       bool pen_down {false};
       bool pen_right_down {false};
-
-      std::int64_t scroll_stats_window_start_ms {0};
-      std::uint64_t scroll_in_moves {0};
-      std::uint64_t scroll_posted_total {0};
-      std::uint64_t scroll_posted_substep {0};
-      std::uint64_t scroll_posted_momentum {0};
       std::uint8_t pen_tool_type {0};
       CGPoint pen_loc {};
       bool has_pen_loc {false};
@@ -1367,50 +1350,6 @@ const KeyCodeMap kKeyCodesMap[] = {
       CFRelease(event);
     }
 
-    void record_touch_scroll_stats_locked(
-      macos_touch_client_state_t &st,
-      const std::vector<macos::touch_action_t> &actions,
-      bool from_tick,
-      bool is_touch_move,
-      std::int64_t now_ms
-    ) {
-      if (is_touch_move) {
-        ++st.scroll_in_moves;
-      }
-      for (const auto &a : actions) {
-        if (a.type == macos::touch_action_type_e::scroll && (a.scroll_dx != 0 || a.scroll_dy != 0)) {
-          ++st.scroll_posted_total;
-          if (a.momentum != macos::momentum_phase::none) {
-            ++st.scroll_posted_momentum;
-          } else if (from_tick) {
-            ++st.scroll_posted_substep;
-          }
-        }
-      }
-      if (st.scroll_stats_window_start_ms == 0) {
-        st.scroll_stats_window_start_ms = now_ms;
-        return;
-      }
-      const auto elapsed_ms = now_ms - st.scroll_stats_window_start_ms;
-      if (elapsed_ms >= 5000 && st.scroll_posted_total > 0) {
-        const double sec = static_cast<double>(elapsed_ms) / 1000.0;
-        BOOST_LOG(info) << "TouchScroll: "sv << sec << "s in_moves="sv << st.scroll_in_moves
-                        << " ("sv << static_cast<int>(std::lround(st.scroll_in_moves / sec)) << " Hz)"sv
-                        << " posted="sv << st.scroll_posted_total
-                        << " ("sv << static_cast<int>(std::lround(st.scroll_posted_total / sec)) << " Hz)"sv
-                        << " substep="sv << st.scroll_posted_substep
-                        << " momentum="sv << st.scroll_posted_momentum;
-        st.scroll_stats_window_start_ms = now_ms;
-        st.scroll_in_moves = 0;
-        st.scroll_posted_total = 0;
-        st.scroll_posted_substep = 0;
-        st.scroll_posted_momentum = 0;
-      } else if (elapsed_ms >= 5000) {
-        st.scroll_stats_window_start_ms = now_ms;
-        st.scroll_in_moves = 0;
-      }
-    }
-
     void dispatch_touch_actions(macos_touch_client_state_t &st, const std::vector<macos::touch_action_t> &actions) {
       for (const auto &action : actions) {
         switch (action.type) {
@@ -1448,8 +1387,8 @@ const KeyCodeMap kKeyCodesMap[] = {
       }
       const bool want = st.alive && st.engine.needs_timer();
       if (want && !st.timer_running) {
-        // Exact 120Hz cadence (8.333ms) with tight 0.5ms leeway so active scroll sub-steps
-        // and momentum ticks align smoothly with 120Hz virtual display vblanks.
+        // Exact 120Hz cadence (8.333ms) with tight 0.5ms leeway so inertial momentum
+        // ticks align smoothly with 120Hz virtual display vblanks.
         dispatch_source_set_timer(
           st.timer,
           dispatch_time(DISPATCH_TIME_NOW, 8333 * NSEC_PER_USEC),
@@ -1582,7 +1521,6 @@ const KeyCodeMap kKeyCodesMap[] = {
             auto actions = locked->engine.on_tick(tick_ms);
             if (!actions.empty()) {
               dispatch_touch_actions(*locked, actions);
-              record_touch_scroll_stats_locked(*locked, actions, true, false, tick_ms);
             }
             sync_touch_timer_locked(*locked);
           });
@@ -1692,11 +1630,6 @@ const KeyCodeMap kKeyCodesMap[] = {
           pt = *mapped;
           should_probe_drag =
             (touch.eventType == LI_TOUCH_EVENT_DOWN && client->state->engine.active_pointer_count() == 0);
-          if (should_probe_drag) {
-            client->state->engine.set_scroll_substep_enabled(
-              active_stream_display_refresh_hz(client->state->host) >= 90.0
-            );
-          }
         }
       }
     }
@@ -1710,25 +1643,17 @@ const KeyCodeMap kKeyCodesMap[] = {
       return;
     }
 
-    const auto touch_ms = steady_now_ms();
     auto actions = client->state->engine.on_touch(
       touch.eventType,
       touch.pointerId,
       pt.x,
       pt.y,
-      touch_ms,
+      steady_now_ms(),
       direct_drag_hit
     );
     if (!actions.empty()) {
       dispatch_touch_actions(*client->state, actions);
     }
-    record_touch_scroll_stats_locked(
-      *client->state,
-      actions,
-      false,
-      touch.eventType == LI_TOUCH_EVENT_MOVE,
-      touch_ms
-    );
     sync_touch_timer_locked(*client->state);
   }
 

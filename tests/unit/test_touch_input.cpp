@@ -134,49 +134,6 @@ TEST(MacosTouchInputTest, MomentumDecaysNaturallyToEnd) {
   EXPECT_FALSE(engine.is_momentum_active());
 }
 
-TEST(MacosTouchInputTest, ScrollSubstepSplitsSixtyHzMovesAcross120HzTicksWithoutLag) {
-  touch_config_t cfg;
-  cfg.enable_scroll_substep = true;
-  touch_engine_t engine(cfg);
-
-  engine.on_touch(touch_event::down, 1, 400.0, 500.0, 1000);
-  auto move1 = engine.on_touch(touch_event::move, 1, 400.0, 480.0, 1016);
-  ASSERT_EQ(move1.size(), 2u);
-  EXPECT_EQ(move1[1].phase, scroll_phase::began);
-  EXPECT_EQ(move1[1].scroll_dy, -20);
-
-  // 60Hz move (dt = 16ms >= 11ms): emits half immediately (-20), queues remaining -20 for +8ms tick.
-  auto move2 = engine.on_touch(touch_event::move, 1, 400.0, 440.0, 1032);
-  ASSERT_EQ(move2.size(), 1u);
-  EXPECT_EQ(move2[0].phase, scroll_phase::changed);
-  EXPECT_EQ(move2[0].scroll_dy, -20);
-  EXPECT_TRUE(engine.needs_timer());
-
-  auto tick = engine.on_tick(1040);
-  ASSERT_EQ(tick.size(), 1u);
-  EXPECT_EQ(tick[0].phase, scroll_phase::changed);
-  EXPECT_EQ(tick[0].scroll_dy, -20);
-  EXPECT_FALSE(engine.needs_timer());
-
-  // 120Hz move (dt = 8ms < 11ms): emits full delta immediately without splitting.
-  auto move3 = engine.on_touch(touch_event::move, 1, 400.0, 420.0, 1040);
-  ASSERT_EQ(move3.size(), 1u);
-  EXPECT_EQ(move3[0].scroll_dy, -20);
-  EXPECT_FALSE(engine.needs_timer());
-
-  // Another 60Hz move followed immediately by finger lift flushes pending half before scroll_phase::ended.
-  auto move4 = engine.on_touch(touch_event::move, 1, 400.0, 390.0, 1056);
-  ASSERT_EQ(move4.size(), 1u);
-  EXPECT_EQ(move4[0].scroll_dy, -15);
-  EXPECT_TRUE(engine.needs_timer());
-
-  auto up = engine.on_touch(touch_event::up, 1, 400.0, 390.0, 1060);
-  ASSERT_EQ(up.size(), 2u);
-  EXPECT_EQ(up[0].phase, scroll_phase::changed);
-  EXPECT_EQ(up[0].scroll_dy, -15);
-  EXPECT_EQ(up[1].phase, scroll_phase::ended);
-}
-
 TEST(MacosTouchInputTest, DirectDragHitAndDoubleTapDrag) {
   touch_engine_t engine;
 
