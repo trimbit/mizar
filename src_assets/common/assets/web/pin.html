@@ -15,15 +15,31 @@
           <span class="input-group-text">
             <hash :size="18" class="icon"></hash>
           </span>
-          <input type="text" pattern="\d*" :placeholder="`${$t('navbar.pin')}`" autofocus id="pin-input" class="form-control" required />
+          <input
+            type="text"
+            pattern="\d*"
+            :placeholder="$t('navbar.pin')"
+            autofocus
+            id="pin-input"
+            class="form-control"
+            v-model="pin"
+            required
+          />
         </div>
         <div class="input-group my-4">
           <span class="input-group-text">
             <monitor :size="18" class="icon"></monitor>
           </span>
-          <input type="text" :placeholder="`${$t('pin.device_name')}`" id="name-input" class="form-control" required />
+          <input
+            type="text"
+            :placeholder="$t('pin.device_name')"
+            id="name-input"
+            class="form-control"
+            v-model="deviceName"
+            required
+          />
         </div>
-        <button class="btn btn-primary">
+        <button type="submit" class="btn btn-primary" :disabled="submitting">
           <forward :size="18" class="icon"></forward>
           {{ $t('pin.send') }}
         </button>
@@ -31,59 +47,66 @@
       <div class="alert alert-warning">
         <b>{{ $t('_common.warning') }}</b> {{ $t('pin.warning_msg') }}
       </div>
-      <div id="status"></div>
+      <div id="status">
+        <div v-if="status === 'success'" class="alert alert-success" role="alert">
+          {{ $t('pin.pair_success') }}
+        </div>
+        <div v-else-if="status === 'error'" class="alert alert-danger" role="alert">
+          {{ $t('pin.pair_failure') }}
+        </div>
+      </div>
     </form>
   </div>
 </body>
 
 <script type="module">
-  import { createApp } from 'vue'
-  import { initApp } from './init'
-  import Navbar from './Navbar.vue'
-  import {
-    Forward,
-    Hash,
-    Monitor,
-  } from 'lucide-vue-next'
+  import { createApp } from 'vue';
+  import { initApp } from './init';
+  import Navbar from './Navbar.vue';
+  import { Forward, Hash, Monitor } from 'lucide-vue-next';
 
-  let app = createApp({
+  const app = createApp({
     components: {
       Navbar,
       Forward,
       Hash,
       Monitor,
     },
-    inject: ['i18n'],
+    data() {
+      return {
+        pin: '',
+        deviceName: '',
+        status: null,
+        submitting: false,
+      };
+    },
     methods: {
-      registerDevice(e) {
-        let pin = document.querySelector("#pin-input").value;
-        let name = document.querySelector("#name-input").value;
-        document.querySelector("#status").innerHTML = "";
-        let b = JSON.stringify({pin: pin, name: name});
-        fetch("./api/pin", {
-          method: "POST",
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: b
-        })
-          .then((response) => response.json())
-          .then((response) => {
-            if (response.status === true) {
-              document.querySelector(
-                "#status"
-              ).innerHTML = `<div class="alert alert-success" role="alert">${this.i18n.t('pin.pair_success')}</div>`;
-              document.querySelector("#pin-input").value = "";
-              document.querySelector("#name-input").value = "";
-            } else {
-              document.querySelector(
-                "#status"
-              ).innerHTML = `<div class="alert alert-danger" role="alert">${this.i18n.t('pin.pair_failure')}</div>`;
-            }
+      async registerDevice() {
+        this.status = null;
+        this.submitting = true;
+        try {
+          const res = await fetch('./api/pin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin: this.pin, name: this.deviceName }),
           });
-      }
-    }
+          const data = await res.json();
+          if (data?.status === true) {
+            this.status = 'success';
+            this.pin = '';
+            this.deviceName = '';
+          } else {
+            this.status = 'error';
+          }
+        } catch (_) {
+          this.status = 'error';
+        } finally {
+          this.submitting = false;
+        }
+      },
+    },
   });
 
   initApp(app);
 </script>
+</html>

@@ -15,7 +15,6 @@ const props = defineProps({
   icon: {
     type: String,
     required: true,
-    default: 'GitHub'
   },
   size: {
     type: [Number, String],
