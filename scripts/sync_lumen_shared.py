@@ -80,6 +80,7 @@ def build_default_manifest() -> tuple[SyncEntry, ...]:
         "CustomButtonsToolbar.vue",
         "CustomButtonsTransferModal.vue",
         "FileTransferDrawer.vue",
+        "HudCustomizerBody.vue",
         "HudCustomizerDrawer.vue",
         "PlayApp.vue",
         "PlayConnectForm.vue",
