@@ -95,9 +95,12 @@ namespace video {
     }
 
     const double target_frametime_ms = 1000.0 / target_fps;
-    // Keep duplicate-frame timeouts at least 1.5x the target frame period so normal
-    // capture scheduling jitter at target_fps never races with real frames.
-    const double active_timeout_ms = target_frametime_ms * 1.5;
+    // Keep duplicate-frame timeouts at least 1.5x the target frame period, and at least
+    // 25ms (<=40 FPS) unless an explicit >40 FPS minimum_fps_target was requested. At
+    // 120/144Hz a 10.4-12.5ms duplicate timer injects fake frames between 60Hz real frames
+    // (16.67ms), causing encoder backpressure/JIT waits and extra WebRTC packets.
+    const double min_active_timeout_ms = (configured_min_fps > 40.0) ? (target_frametime_ms * 1.5) : 25.0;
+    const double active_timeout_ms = std::max(target_frametime_ms * 1.5, min_active_timeout_ms);
     const double active_min_fps = 1000.0 / active_timeout_ms;
 
     // Default (0) ramps down to 0.25 FPS (1 frame / 4s) in deep idle; explicit > 0 sets the deep-idle floor.

@@ -563,6 +563,25 @@ TEST(MinFpsPacingTest, SupportsFractionalFramerateX100AndZeroFallback) {
   EXPECT_NEAR(fallback.deep_idle_min_fps, 0.25, 1e-6);
 }
 
+TEST(MinFpsPacingTest, HighRefreshDoesNotInjectDuplicatesBetweenSixtyHzFrames) {
+  // At 120Hz/144Hz with default minimum_fps_target=0, active_timeout must stay >= 25ms
+  // so 60Hz real frames (16.67ms) never collide with fake duplicate frames at 10-12.5ms.
+  const auto p120 = video::compute_min_fps_pacing(0.0, 120);
+  EXPECT_DOUBLE_EQ(p120.target_fps, 120.0);
+  EXPECT_NEAR(p120.active_timeout.count(), 25.0, 1e-6);
+  EXPECT_NEAR(p120.active_min_fps, 40.0, 1e-6);
+
+  const auto p144 = video::compute_min_fps_pacing(0.0, 144);
+  EXPECT_DOUBLE_EQ(p144.target_fps, 144.0);
+  EXPECT_NEAR(p144.active_timeout.count(), 25.0, 1e-6);
+  EXPECT_NEAR(p144.active_min_fps, 40.0, 1e-6);
+
+  // Explicit high minimum_fps_target (>40 FPS) still honors the tighter 1.5x margin.
+  const auto p120_explicit = video::compute_min_fps_pacing(80.0, 120);
+  EXPECT_NEAR(p120_explicit.active_timeout.count(), 12.5, 1e-6);
+  EXPECT_NEAR(p120_explicit.active_min_fps, 80.0, 1e-6);
+}
+
 TEST(DuplicateFramePacerTest, RealSixtyHzWithJitterNeverTriggersDuplicate) {
   using namespace std::chrono;
   const auto pacing = video::compute_min_fps_pacing(60.0, 60);
