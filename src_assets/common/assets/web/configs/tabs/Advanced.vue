@@ -1,12 +1,10 @@
 <script setup>
 import { ref } from 'vue'
-import PlatformLayout from '../../PlatformLayout.vue'
 import Checkbox from '../../Checkbox.vue'
 
 const props = defineProps([
   'platform',
   'config',
-  'global_prep_cmd'
 ])
 
 const config = ref(props.config)
@@ -75,63 +73,18 @@ const config = ref(props.config)
       <div class="form-text">{{ $t('config.av1_mode_desc') }}</div>
     </div>
 
-    <!-- Capture -->
-    <div class="mb-3" v-if="platform !== 'macos'">
-      <label for="capture" class="form-label">{{ $t('config.capture') }}</label>
-      <select id="capture" class="form-select" v-model="config.capture">
-        <option value="">{{ $t('_common.autodetect') }}</option>
-        <PlatformLayout :platform="platform">
-          <template #freebsd>
-            <option value="wlr">wlroots</option>
-            <option value="x11">X11</option>
-            <option value="portal">XDG Portal</option>
-          </template>
-          <template #linux>
-            <option value="nvfbc">NvFBC</option>
-            <option value="wlr">wlroots</option>
-            <option value="kms">KMS</option>
-            <option value="x11">X11</option>
-            <option value="portal">XDG Portal</option>
-          </template>
-          <template #windows>
-            <option value="ddx">Desktop Duplication API</option>
-            <option value="wgc">Windows.Graphics.Capture {{ $t('_common.beta') }}</option>
-          </template>
-        </PlatformLayout>
-      </select>
-      <div class="form-text">{{ $t('config.capture_desc') }}</div>
-    </div>
-
     <!-- Encoder -->
     <div class="mb-3">
       <label for="encoder" class="form-label">{{ $t('config.encoder') }}</label>
       <select id="encoder" class="form-select" v-model="config.encoder">
         <option value="">{{ $t('_common.autodetect') }}</option>
-        <PlatformLayout :platform="platform">
-          <template #windows>
-            <option value="nvenc">NVIDIA NVENC</option>
-            <option value="quicksync">Intel QuickSync</option>
-            <option value="amdvce">AMD AMF/VCE</option>
-          </template>
-          <template #freebsd>
-            <option value="vaapi">VA-API</option>
-          </template>
-          <template #linux>
-            <option value="nvenc">NVIDIA NVENC</option>
-            <option value="vaapi">VA-API</option>
-          </template>
-          <template #macos>
-            <option value="videotoolbox">VideoToolbox</option>
-          </template>
-        </PlatformLayout>
+        <option value="videotoolbox">VideoToolbox</option>
         <option value="software">{{ $t('config.encoder_software') }}</option>
       </select>
       <div class="form-text">{{ $t('config.encoder_desc') }}</div>
     </div>
-
   </div>
 </template>
 
 <style scoped>
-
 </style>

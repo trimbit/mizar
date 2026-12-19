@@ -204,16 +204,8 @@
             name: "Input",
             options: {
               "controller": "enabled",
-              "gamepad": "auto",
-              "ds4_back_as_touchpad_click": "enabled",
-              "motion_as_ds4": "enabled",
-              "touchpad_as_ds4": "enabled",
-              "ds5_inputtino_randomize_mac": "enabled",
               "back_button_timeout": -1,
               "keyboard": "enabled",
-              "key_repeat_delay": 500,
-              "key_repeat_frequency": 24.9,
-              "always_send_scancodes": "enabled",
               "key_rightalt_to_key_win": "disabled",
               "mouse": "enabled",
               "mouse_confine_to_stream_display": "enabled",
@@ -231,19 +223,7 @@
               "virtual_sink": "",
               "stream_audio": "enabled",
               "stream_mic": "enabled",
-              "install_steam_audio_drivers": "enabled",
-              "adapter_name": "",
               "output_name": "",
-              "dd_configuration_option": "disabled",
-              "dd_resolution_option": "auto",
-              "dd_manual_resolution": "",
-              "dd_refresh_rate_option": "auto",
-              "dd_manual_refresh_rate": "",
-              "dd_hdr_option": "auto",
-              "dd_wa_hdr_toggle_delay": 0,
-              "dd_config_revert_delay": 3000,
-              "dd_config_revert_on_disconnect": "disabled",
-              "dd_mode_remapping": {"mixed": [], "resolution_only": [], "refresh_rate_only": []},
               "virtual_display": "enabled",
               "virtual_display_scale": 1.0,
               "virtual_display_scale_clients": "",
@@ -299,44 +279,7 @@
               "min_threads": 2,
               "hevc_mode": 0,
               "av1_mode": 0,
-              "capture": "",
               "encoder": "",
-            },
-          },
-          {
-            id: "nv",
-            name: "NVIDIA NVENC Encoder",
-            options: {
-              "nvenc_preset": 1,
-              "nvenc_twopass": "quarter_res",
-              "nvenc_spatial_aq": "disabled",
-              "nvenc_vbv_increase": 0,
-              "nvenc_realtime_hags": "enabled",
-              "nvenc_latency_over_power": "enabled",
-              "nvenc_opengl_vulkan_on_dxgi": "enabled",
-              "nvenc_h264_cavlc": "disabled",
-            },
-          },
-          {
-            id: "qsv",
-            name: "Intel QuickSync Encoder",
-            options: {
-              "qsv_preset": "medium",
-              "qsv_coder": "auto",
-              "qsv_slow_hevc": "disabled",
-            },
-          },
-          {
-            id: "amd",
-            name: "AMD AMF Encoder",
-            options: {
-              "amd_usage": "ultralowlatency",
-              "amd_rc": "vbr_latency",
-              "amd_enforce_hrd": "disabled",
-              "amd_quality": "balanced",
-              "amd_preanalysis": "disabled",
-              "amd_vbaq": "enabled",
-              "amd_coder": "auto",
             },
           },
           {
@@ -351,13 +294,6 @@
               "hdr_min_luminance_macos": -1,
               "hdr_max_cll_macos": -1,
               "hdr_max_fall_macos": -1,
-            },
-          },
-          {
-            id: "vaapi",
-            name: "VA-API Encoder",
-            options: {
-              "vaapi_strict_rc_buffer": "disabled",
             },
           },
           {
@@ -408,31 +344,13 @@
           this.config = r;
           this.platform = this.config.platform;
 
-          if (this.platform === "windows") {
-            this.tabs = this.tabs.filter((el) => {
-              return el.id !== "vt" && el.id !== "vaapi";
-            });
-          }
-          if (this.platform === "freebsd" || this.platform === "linux") {
-            this.tabs = this.tabs.filter((el) => {
-              return el.id !== "amd" && el.id !== "qsv" && el.id !== "vt";
-            });
-          }
-          if (this.platform === "macos") {
-            this.tabs = this.tabs.filter((el) => {
-              return el.id !== "amd" && el.id !== "nv" && el.id !== "qsv" && el.id !== "vaapi";
-            });
-          }
-
           // remove values we don't want in the config file
           delete this.config.platform;
           delete this.config.status;
           delete this.config.version;
 
-          // TODO: let each tab's Component handle it's own data instead of doing it here
-
           // Parse the special options before population if available
-          const specialOptions = ["dd_mode_remapping", "global_prep_cmd"]
+          const specialOptions = ["global_prep_cmd"]
           for (const optionKey of specialOptions) {
             if (Object.prototype.hasOwnProperty.call(this.config, optionKey) && typeof this.config[optionKey] === "string") {
               try {
@@ -465,10 +383,6 @@
           'network': 'NetworkIcon',
           'files': 'FileCog',
           'advanced': 'Sliders',
-          'nv': 'Gpu',
-          'amd': 'Gpu',
-          'qsv': 'Gpu',
-          'vaapi': 'Gpu',
           'vt': 'Gpu',
           'sw': 'Cpu',
         };

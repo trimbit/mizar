@@ -1,7 +1,7 @@
 <script setup>
 import Checkbox from '../../Checkbox.vue'
 import { ref } from 'vue'
-import { Play, Plus, RotateCcw, Shield, Trash2 } from 'lucide-vue-next'
+import { Play, Plus, RotateCcw, Trash2 } from 'lucide-vue-next'
 
 const props = defineProps({
   platform: String,
@@ -10,15 +10,10 @@ const props = defineProps({
 const config = ref(props.config)
 
 function addCmd() {
-  let template = {
+  config.value.global_prep_cmd.push({
     do: "",
     undo: "",
-  };
-
-  if (props.platform === 'windows') {
-    template = { ...template, elevated: false };
-  }
-  config.value.global_prep_cmd.push(template);
+  });
 }
 
 function removeCmd(index) {
@@ -90,9 +85,6 @@ function removeCmd(index) {
         <tr>
           <th scope="col"><Play :size="18" class="icon" /> {{ $t('_common.do_cmd') }}</th>
           <th scope="col"><RotateCcw :size="18" class="icon" /> {{ $t('_common.undo_cmd') }}</th>
-          <th scope="col" v-if="platform === 'windows'">
-            <Shield :size="18" class="icon" /> {{ $t('_common.run_as') }}
-          </th>
           <th scope="col"></th>
         </tr>
         </thead>
@@ -103,13 +95,6 @@ function removeCmd(index) {
           </td>
           <td>
             <input type="text" class="form-control monospace" v-model="c.undo" />
-          </td>
-          <td v-if="platform === 'windows'" class="align-middle">
-            <Checkbox :id="'prep-cmd-admin-' + i"
-                      label="_common.elevated"
-                      desc=""
-                      v-model="c.elevated"
-            ></Checkbox>
           </td>
           <td>
             <button class="btn btn-danger" @click="removeCmd(i)">
