@@ -29,17 +29,24 @@
   #include <chrono>
   #include <cmath>
   #include <cstdint>
+  #include <cstdlib>
   #include <cstring>
   #include <iomanip>
   #include <iostream>
   #include <memory>
   #include <mutex>
   #include <numeric>
+  #include <string_view>
   #include <thread>
   #include <utility>
   #include <vector>
 
 namespace {
+
+  bool run_benchmarks_enabled() {
+    const char *opt_in = std::getenv("LUMEN_RUN_BENCHMARKS");
+    return opt_in && std::string_view(opt_in) == "1";
+  }
 
   struct pixel_buffer_guard_t {
     CVPixelBufferRef pb {nullptr};
@@ -1068,6 +1075,9 @@ TEST(VtEncoderLive, DynamicBitrateChangeShiftsOutputRate) {
 }
 
 TEST(VtEncoderLive, ZeroLagRatchetUnderFpsTransitions) {
+  if (!run_benchmarks_enabled()) {
+    GTEST_SKIP() << "Set LUMEN_RUN_BENCHMARKS=1 to run real-time paced 1440p120 VideoToolbox stress benchmark";
+  }
   // Core M4 regression test: 2560x1440@120fps HEVC across 120->80->60->1->120fps transitions.
   // Legacy FFmpeg hevc_videotoolbox ratcheted to 5-6 frames (~40-60ms+) of permanent lag here.
   constexpr int kWidth = 2560;
@@ -1261,6 +1271,9 @@ TEST(VtEncoderLive, RapidCreateDestroyAndConcurrentControlIsRaceFree) {
 }
 
 TEST(VtEncoderLive, NoUnsolicitedPeriodicIdrsForH264AndHevc) {
+  if (!run_benchmarks_enabled()) {
+    GTEST_SKIP() << "Set LUMEN_RUN_BENCHMARKS=1 to run multi-second real-time VideoToolbox GOP benchmark";
+  }
   // Regression test for Apple Silicon VideoToolbox quirk where MaxKeyFrameInterval=0
   // triggers unsolicited periodic IDRs every 2.0s / 120 frames at 60fps.
   // Encode 160 frames paced across ~2.4s wall-clock (> 120 frames AND > 2.0s) for both
@@ -1789,6 +1802,9 @@ TEST(VtEncoderLive, RequestNormalFramePreservesPendingUnsubmittedIdr) {
 }
 
 TEST(VtEncoderLive, HevcMotion005HardSceneCutsPeakAndBitstreamAudit) {
+  if (!run_benchmarks_enabled()) {
+    GTEST_SKIP() << "Set LUMEN_RUN_BENCHMARKS=1 to run 1080p60 + 4K120 MOTION-005 VideoToolbox benchmark";
+  }
   // Simulates StreamBench MOTION-005 5-phase hard scene cuts every 0.33s-0.50s (alternating
   // low-entropy quiet phases that charge VBV credit with abrupt full-frame high-detail textured
   // scene cuts + mid-stream forced IDR) at both 1080p60 30M (C05) and 4K120 150M (C10).

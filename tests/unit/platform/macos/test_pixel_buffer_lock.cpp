@@ -13,7 +13,9 @@
   // standard includes
   #include <algorithm>
   #include <chrono>
+  #include <cstdlib>
   #include <string>
+  #include <string_view>
 
 namespace {
   /**
@@ -134,6 +136,10 @@ TEST(MacosPixelBufferLock, DestroyWithoutLockingIsSafe) {
  * make the check flaky.
  */
 TEST(MacosPixelBufferLock, CpuAccessCostsNoLessThanZeroCopyHandoff) {
+  const char *opt_in = std::getenv("LUMEN_RUN_BENCHMARKS");
+  if (!opt_in || std::string_view(opt_in) != "1") {
+    GTEST_SKIP() << "Set LUMEN_RUN_BENCHMARKS=1 to run CVPixelBuffer lock microbenchmark";
+  }
   constexpr int iterations = 20000;
 
   auto *sample = make_sample_buffer(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);

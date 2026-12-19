@@ -4,6 +4,9 @@
  */
 #include "../tests_common.h"
 
+#include <cstdlib>
+#include <string_view>
+
 #include <src/input.h>
 
 struct MouseHIDTest: PlatformTestSuite, testing::WithParamInterface<util::point_t> {
@@ -16,6 +19,11 @@ struct MouseHIDTest: PlatformTestSuite, testing::WithParamInterface<util::point_
 #elif defined(__linux__) || defined(__FreeBSD__)
     // TODO: Inputtino waiting https://github.com/games-on-whales/inputtino/issues/6 is resolved.
     GTEST_SKIP() << "TODO Inputtino";
+#else
+    const char *opt_in = std::getenv("LUMEN_RUN_LIVE_MOUSE_TESTS");
+    if (!opt_in || std::string_view(opt_in) != "1") {
+      GTEST_SKIP() << "Set LUMEN_RUN_LIVE_MOUSE_TESTS=1 to run live host-cursor mouse tests";
+    }
 #endif
   }
 

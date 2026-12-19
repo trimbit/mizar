@@ -181,12 +181,6 @@ if [ "$BUILD_WEB" = true ]; then
     build_web_ui "$BUILD_DIR"
 fi
 
-DISPLAY_ORIGIN_SRC="$LUMEN_DIR/src/platform/macos/get_display_origin.m"
-DISPLAY_ORIGIN_BIN="$BUILD_DIR/get_display_origin"
-if [ ! -x "$DISPLAY_ORIGIN_BIN" ] || [ "$DISPLAY_ORIGIN_SRC" -nt "$DISPLAY_ORIGIN_BIN" ]; then
-    clang -framework CoreGraphics -o "$DISPLAY_ORIGIN_BIN" "$DISPLAY_ORIGIN_SRC"
-fi
-
 echo "Build complete: $BUILD_DIR"
 echo "No installed application or user configuration was modified."
 if [ "$BUILD_TESTS" = "ON" ]; then

@@ -87,8 +87,6 @@ include("${CMAKE_MODULE_PATH}/dependencies/ffmpeg.cmake")
 
 # platform specific dependencies
 if(UNIX)
-    include("${CMAKE_MODULE_PATH}/dependencies/unix.cmake")
-
     if(APPLE)
         include("${CMAKE_MODULE_PATH}/dependencies/macos.cmake")
     endif()

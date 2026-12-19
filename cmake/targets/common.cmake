@@ -8,8 +8,6 @@ endforeach()
 
 # platform specific target definitions
 if(UNIX)
-    include(${CMAKE_MODULE_PATH}/targets/unix.cmake)
-
     if(APPLE)
         include(${CMAKE_MODULE_PATH}/targets/macos.cmake)
     endif()

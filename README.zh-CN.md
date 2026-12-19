@@ -40,7 +40,7 @@ Lumen 是一个运行于 Apple Silicon macOS 的开源自托管串流服务端�
 - 支持流中自适应码率（ABR）、动态视频 FEC、大帧 UDP 平滑发包以及静止画面多级降帧（`5 → 0.25 FPS`）。
 
 ### 系统音频
-- macOS 14.2+ 默认使用 Core Audio System Tap 采集桌面系统音频（支持时钟漂移补偿与宿主机静音），无需安装虚拟声卡；旧版本系统自动回退至 ScreenCaptureKit。
+- macOS 14.2+ 默认使用 Core Audio System Tap 采集桌面系统音频（支持时钟漂移补偿与宿主机静音），无需安装虚拟声卡；也支持通过 AVFoundation 采集指定输入设备。
 - 内置与 FEC 对齐的音频静音门控，静音期间自动降低无效发包。
 
 ### 内置网页客户端（`/play`）
@@ -124,7 +124,7 @@ launchctl kickstart -k gui/$(id -u)/com.lumen.stream
 
 | 配置项 | 默认值 | 示例 | 说明 |
 |--------|--------|------|------|
-| `audio_sink` | *(空)* | `system` | Core Audio System Tap（macOS 14.2+），自动回退 ScreenCaptureKit |
+| `audio_sink` | *(空)* | `system` | Core Audio System Tap（macOS 14.2+），或指定 AVFoundation 音频输入设备 |
 | `virtual_display` | `enabled` | `enabled` | 按需创建与销毁虚拟显示器 |
 | `virtual_display_scale` | `1.0` | `1.25` | 虚拟屏 HiDPI 缩放（按客户端覆盖见 `virtual_display_scale_clients`） |
 | `max_bitrate` | `0` *(不限)* | `80000` | 宿主机码率上限（kbps） |

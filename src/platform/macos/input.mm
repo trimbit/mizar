@@ -38,6 +38,7 @@
 #include "src/platform/macos/gamepad.h"
 #include "src/platform/macos/hid_gamepad.h"
 #include "src/platform/macos/keyboard_input.h"
+#include "src/platform/macos/mouse_confinement.h"
 #include "src/platform/macos/touch_input.h"
 #include "src/platform/macos/unicode_input.h"
 
@@ -819,17 +820,18 @@ const KeyCodeMap kKeyCodesMap[] = {
     }
   }
 
-  static CGPoint clamp_point_to_bounds(double x, double y, CGRect bounds) {
-    const double min_x = static_cast<double>(bounds.origin.x);
-    const double min_y = static_cast<double>(bounds.origin.y);
-    const double max_x = bounds.size.width >= 1.0 ? (min_x + static_cast<double>(bounds.size.width) - 1.0) : min_x;
-    const double max_y = bounds.size.height >= 1.0 ? (min_y + static_cast<double>(bounds.size.height) - 1.0) : min_y;
-    const double safe_x = std::isfinite(x) ? x : min_x;
-    const double safe_y = std::isfinite(y) ? y : min_y;
-    return CGPoint {
-      std::clamp(safe_x, min_x, max_x),
-      std::clamp(safe_y, min_y, max_y),
+  static macos_input::display_bounds_t to_display_bounds(CGRect bounds) {
+    return macos_input::display_bounds_t {
+      static_cast<double>(bounds.origin.x),
+      static_cast<double>(bounds.origin.y),
+      static_cast<double>(bounds.size.width),
+      static_cast<double>(bounds.size.height),
     };
+  }
+
+  static CGPoint clamp_point_to_bounds(double x, double y, CGRect bounds) {
+    const auto clamped = macos_input::clamp_point_to_bounds(x, y, to_display_bounds(bounds));
+    return CGPoint {clamped.x, clamped.y};
   }
 
   // returns current mouse location:
@@ -892,24 +894,22 @@ const KeyCodeMap kKeyCodesMap[] = {
     const CGRect display_bounds = CGDisplayBounds(display);
 
     // limit mouse to current display bounds if configured
-    CGPoint location;
-    if (config::input.mouse_confine_to_stream_display) {
-      location = clamp_point_to_bounds(raw_location.x, raw_location.y, display_bounds);
-    } else {
-      location = CGPoint {
-        std::isfinite(raw_location.x) ? raw_location.x : static_cast<double>(display_bounds.origin.x),
-        std::isfinite(raw_location.y) ? raw_location.y : static_cast<double>(display_bounds.origin.y)
-      };
-
-      if (raw_location.x < display_bounds.origin.x ||
-          raw_location.x >= display_bounds.origin.x + display_bounds.size.width ||
-          raw_location.y < display_bounds.origin.y ||
-          raw_location.y >= display_bounds.origin.y + display_bounds.size.height) {
-        BOOST_LOG(info) << "mouse_cross_display: raw=("sv << raw_location.x << ","sv << raw_location.y
-                        << ") outside stream display bounds ["sv << display_bounds.origin.x << ","sv
-                        << display_bounds.origin.y << " "sv << display_bounds.size.width << "x"sv
-                        << display_bounds.size.height << "]"sv;
-      }
+    const auto bounds = to_display_bounds(display_bounds);
+    const auto confined = macos_input::confine_mouse_location(
+      raw_location,
+      bounds,
+      config::input.mouse_confine_to_stream_display
+    );
+    const CGPoint location {confined.x, confined.y};
+    if (!config::input.mouse_confine_to_stream_display &&
+        (raw_location.x < display_bounds.origin.x ||
+         raw_location.x >= display_bounds.origin.x + display_bounds.size.width ||
+         raw_location.y < display_bounds.origin.y ||
+         raw_location.y >= display_bounds.origin.y + display_bounds.size.height)) {
+      BOOST_LOG(info) << "mouse_cross_display: raw=("sv << raw_location.x << ","sv << raw_location.y
+                      << ") outside stream display bounds ["sv << display_bounds.origin.x << ","sv
+                      << display_bounds.origin.y << " "sv << display_bounds.size.width << "x"sv
+                      << display_bounds.size.height << "]"sv;
     }
 
     if (vd_id) {
@@ -984,29 +984,20 @@ const KeyCodeMap kKeyCodesMap[] = {
         display_bounds.size.width < 1.0 || display_bounds.size.height < 1.0) {
       return;
     }
+    const auto bounds = to_display_bounds(display_bounds);
     util::point_t location;
     if (vd_id && !is_locked) {
       // Sunshine's absolute coordinates are in the stream target space. A
       // HiDPI virtual display's WindowServer coordinates are logical points,
-      // so map by normalized position exactly once.
-      const double stream_width = touch_port.width > 0 ? touch_port.width : display_bounds.size.width;
-      const double stream_height = touch_port.height > 0 ? touch_port.height : display_bounds.size.height;
-      location = util::point_t {
-        static_cast<double>(display_bounds.origin.x) + (x / stream_width) * display_bounds.size.width,
-        static_cast<double>(display_bounds.origin.y) + (y / stream_height) * display_bounds.size.height,
-      };
+      // so map by normalized position exactly once and clamp inside bounds.
+      location = macos_input::map_abs_mouse_to_bounds(x, y, touch_port.width, touch_port.height, bounds);
     } else {
-      location = util::point_t {x * macos_input->displayScaling, y * macos_input->displayScaling};
-      // In order to get the correct mouse location for the captured display,
-      // add the display bounds to the location.
-      location.x += display_bounds.origin.x;
-      location.y += display_bounds.origin.y;
+      location = macos_input::clamp_point_to_bounds(
+        x * macos_input->displayScaling + display_bounds.origin.x,
+        y * macos_input->displayScaling + display_bounds.origin.y,
+        bounds
+      );
     }
-
-    // Absolute mouse coordinates must always be confined to the streaming display bounds
-    const CGPoint clamped = clamp_point_to_bounds(location.x, location.y, display_bounds);
-    location.x = clamped.x;
-    location.y = clamped.y;
 
     post_mouse(input, kCGMouseButtonLeft, event_type_mouse(input), location, get_mouse_loc(input), 0);
   }

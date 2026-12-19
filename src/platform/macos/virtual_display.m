@@ -250,11 +250,6 @@ static NSString *virtual_display_config_dir(void) {
   return [[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@".config/sunshine"];
 }
 
-static NSString *virtual_display_id_file_path(void) {
-  NSString *dir = virtual_display_config_dir();
-  return dir ? [dir stringByAppendingPathComponent:@"sunshine_vd_id"] : nil;
-}
-
 static NSString *virtual_display_pid_file_path(void) {
   NSString *dir = virtual_display_config_dir();
   return dir ? [dir stringByAppendingPathComponent:@".vd_helper.pid"] : nil;
@@ -364,23 +359,6 @@ static void terminate_helper_process(pid_t pid, uint32_t display_id) {
 
   NSLog(@"[Sunshine] Destroyed virtual display %u (vd_helper pid=%d exited)", display_id, pid);
   remove_vd_helper_pid_file();
-  NSString *vdIdPath = virtual_display_id_file_path();
-  if (vdIdPath) {
-    [[NSFileManager defaultManager] removeItemAtPath:vdIdPath error:nil];
-  }
-}
-
-static void write_virtual_display_id_file(uint32_t display_id) {
-  NSString *path = virtual_display_id_file_path();
-  if (!path) {
-    return;
-  }
-  NSString *dir = [path stringByDeletingLastPathComponent];
-  [[NSFileManager defaultManager] createDirectoryAtPath:dir
-                            withIntermediateDirectories:YES
-                                             attributes:nil
-                                                  error:nil];
-  [@(display_id).stringValue writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
 // Must be called with vd_mutex held.
@@ -548,9 +526,6 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
   };
 
   NSLog(@"[Sunshine] Virtual display %u created via vd_helper (pid=%d, edr_headroom=%.2fx)", displayID, pid, measuredEDR);
-
-  // Write display ID to file so launch scripts can find the virtual display
-  write_virtual_display_id_file(displayID);
 
   // Verify from parent process too
   CGDirectDisplayID activeDisplays[32];

@@ -174,9 +174,6 @@ mkdir -p "$STAGED_APP/Contents/MacOS"
 cp -f "$LUMEN_DIR/src_assets/macos/assets/Info.plist" "$STAGED_APP/Contents/Info.plist"
 cp -f "$BUILD_DIR/lumen" "$STAGED_APP/Contents/MacOS/sunshine"
 cp -f "$BUILD_DIR/vd_helper" "$STAGED_APP/Contents/MacOS/vd_helper"
-if [ -f "$BUILD_DIR/get_display_origin" ]; then
-    cp -f "$BUILD_DIR/get_display_origin" "$STAGED_APP/Contents/MacOS/get_display_origin"
-fi
 if [ "$NO_WEB" = false ]; then
     mkdir -p "$STAGED_ASSETS"
     cp -Rf "$BUILD_DIR/assets/." "$STAGED_ASSETS/"

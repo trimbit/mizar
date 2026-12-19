@@ -40,7 +40,7 @@ After going in circles, it makes more sense to come back to Moonlight. The ecosy
 - Supports mid-stream adaptive bitrate (ABR), dynamic video FEC, UDP large-frame pacing, and staged idle FPS ramp-down (`5 → 0.25 FPS`).
 
 ### System Audio
-- Defaults to Core Audio System Tap on macOS 14.2+ for native system audio capture (with clock drift compensation and host mute) without a virtual audio driver; falls back automatically to ScreenCaptureKit on earlier versions.
+- Defaults to Core Audio System Tap on macOS 14.2+ for native system audio capture (with clock drift compensation and host mute) without a virtual audio driver, with AVFoundation device capture for explicit audio inputs.
 - Includes FEC-aligned audio silence gating to avoid unnecessary packets during silence.
 
 ### Built-In Web Client (`/play`)
@@ -124,7 +124,7 @@ Runtime files are stored in `~/.config/sunshine/` (`sunshine.conf`, `apps.json`,
 
 | Option | Default | Example | Description |
 |--------|---------|---------|-------------|
-| `audio_sink` | *(empty)* | `system` | Core Audio System Tap (macOS 14.2+), with ScreenCaptureKit fallback |
+| `audio_sink` | *(empty)* | `system` | Core Audio System Tap (macOS 14.2+), or an explicit AVFoundation input device |
 | `virtual_display` | `enabled` | `enabled` | On-demand virtual display lifecycle |
 | `virtual_display_scale` | `1.0` | `1.25` | HiDPI scale (per-client overrides via `virtual_display_scale_clients`) |
 | `max_bitrate` | `0` *(unlimited)* | `80000` | Host bitrate cap in kbps |

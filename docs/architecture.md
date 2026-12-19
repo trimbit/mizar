@@ -50,15 +50,13 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 |---------|----------------|
 | `src/platform/macos/vt_encoder.h` / `.mm` | Native `VTCompressionSession` encoder — async callback output, `kMaxInFlight = 2` backpressure, zero-copy IOSurface `CVPixelBuffer` submission, AVCC/HVCC → Annex-B framing, HDR10 ST.2086/CLLI metadata, `MaxKeyFrameInterval = INT_MAX`, live bitrate control, and race-free teardown |
 | `src/platform/macos/av_audio.h` / `.mm` | Core Audio System Tap (macOS 14.2+) with clock drift compensation, host-mute support, and lock-free consumer wakeup (`audio_capture.h`, `audio_consumer_gate.h`, `coreaudio_helpers.h`), plus AVFoundation device capture |
-| `src/platform/macos/sc_audio.h` / `.m` | ScreenCaptureKit system audio capture fallback (macOS 12.3+) — minimal `SCStream` converting non-interleaved Float32 PCM into `TPCircularBuffer` |
-| `src/platform/macos/microphone.mm` | Unified audio source fallback chain (Core Audio Tap → ScreenCaptureKit → AVFoundation) plus client-mic CoreAudio AUHAL output mixer |
+| `src/platform/macos/microphone.mm` | Unified audio capture backend (Core Audio Tap → AVFoundation explicit device) plus client-mic CoreAudio AUHAL output mixer |
 | `src/platform/macos/virtual_display.h` / `.m` & `vd_helper.m` | On-demand `CGVirtualDisplay` subprocess lifecycle, SkyLight activation, Retina/HiDPI geometry (`virtual_display_geometry.*`), and bounded ColorSync identity (`virtual_display_identity.h`) |
 | `src/platform/macos/display.mm` & `sc_capture.h` / `.m` | Virtual display detection, zero-copy `CVPixelBuffer` capture, 10-bit EDR/HDR10 capture, and idle frame / dirty-rect filtering |
 | `src/platform/macos/hdr_capture.h`, `hdr_dynamic_metadata.*`, `hdr_luminance_analyzer.*` | EDR mastering luminance derivation, zero-copy 2-pass Metal compute luminance analysis, HDR10+ ST 2094-40 Type-35 prefix SEI, and Dolby Vision 8.1/8.4 `UNSPEC62` RPU generation |
 | `src/platform/macos/input.mm`, `keyboard_input.h`, `unicode_input.h` | Dynamic virtual display targeting, native Caps Lock toggle/input-source switching, volume/media transport keys, and Unicode input |
 | `src/platform/macos/hid_gamepad.h` / `.m` | Optional virtual USB gamepad via `IOHIDUserDevice` with generic VID/PID for SDL IOKit HID compatibility |
 | `src/platform/macos/clipboard.mm` | Bidirectional macOS pasteboard sync for Foundation `0x5508` (UTF-8 text, PNG images, and Finder file URLs) |
-| `src/platform/macos/get_display_origin.m` | Utility to query a display's screen origin for app launch scripts |
 
 ### Core & Cross-Platform Modules
 
@@ -97,8 +95,7 @@ constraints. Spawning `vd_helper` isolates display ownership in a clean process:
 4. Validates the resulting logical/pixel dimensions (`CGDisplaySetDisplayMode`
    is kept only as a native 1x fallback; HiDPI never relies on post-create mode
    switching).
-5. Writes the display ID to stdout (consumed by Lumen) and `~/.config/sunshine/sunshine_vd_id`
-   (usable by app launch scripts such as `scripts/launch_dolphin.sh`).
+5. Writes `<displayID> <potentialEDR>` to stdout (consumed by Lumen).
 6. Stays alive holding the display reference until terminated with `SIGTERM`.
 
 **Physical Dimensions & ColorSync Identity:** `CGVirtualDisplay` rejects
@@ -115,12 +112,9 @@ refresh rate and HDR state).
    desktop audio directly with clock drift compensation, host-audio mute
    support, and lock-free consumer wakeup (`audio_consumer_gate.h`) into
    `TPCircularBuffer`.
-2. **Fallback — ScreenCaptureKit (`sc_audio.m`, macOS 12.3+):** Opens a minimal
-   `64×64@1fps` `SCStream` with `capturesAudio = YES` and
-   `excludesCurrentProcessAudio = YES`, interleaving Float32 stereo PCM into
-   `TPCircularBuffer`.
-3. **Explicit Device Capture — AVFoundation:** Used when `audio_sink` specifies
-   a physical or virtual audio input device.
+2. **Explicit Device Capture — AVFoundation (`av_audio.mm`):** Used when
+   `audio_sink` specifies a physical or virtual audio input device (e.g.
+   BlackHole or a hardware microphone).
 
 ### 3. Native VideoToolbox Encoder & Parallel Pipeline
 

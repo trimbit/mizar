@@ -3,8 +3,6 @@
 
 # platform specific macros
 if(UNIX)
-    include(${CMAKE_MODULE_PATH}/macros/unix.cmake)
-
     if(APPLE)
         include(${CMAKE_MODULE_PATH}/macros/macos.cmake)
     endif()
