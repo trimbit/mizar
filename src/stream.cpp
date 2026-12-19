@@ -553,7 +553,9 @@ namespace stream {
 
     class channel_session_lease_t {
     public:
-      explicit channel_session_lease_t(session_t *session = nullptr) noexcept:
+      channel_session_lease_t() noexcept = default;
+
+      explicit channel_session_lease_t(session_t *session) noexcept:
           _session(session) {
       }
 
@@ -596,7 +598,7 @@ namespace stream {
         }
       }
 
-      session_t *_session;
+      session_t *_session {nullptr};
     };
 
     channel_session_lease_t acquire_channel_session(void *channel_data) {
