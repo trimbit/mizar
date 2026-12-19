@@ -1613,7 +1613,7 @@ namespace webrtc {
           cfg_.launch_session_id,
           std::move(opus),
           parsed->seq,
-          parsed->timestamp / 48u
+          mic_rtp_ts_unwrapper_.to_timestamp_ms(parsed->timestamp)
         );
       }
 
@@ -2547,6 +2547,7 @@ namespace webrtc {
 
       std::uint16_t audio_seq_ {static_cast<std::uint16_t>(random_u32() & 0xFFFFu)};
       audio_rtp_clock_t audio_rtp_clock_ {random_u32()};
+      rtp_timestamp_unwrapper_t mic_rtp_ts_unwrapper_ {48000u};
     };
     std::optional<rtc::Description::Video> build_video_answer_description(
       const offer_video_info_t &video_info,

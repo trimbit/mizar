@@ -424,12 +424,68 @@ namespace web_files {
       return id;
     }
 
+#ifdef _WIN32
     std::int64_t
     file_time_to_epoch_ms(fs::file_time_type ftime) {
       const auto approx_sys = std::chrono::time_point_cast<std::chrono::milliseconds>(
         ftime - fs::file_time_type::clock::now() + std::chrono::system_clock::now()
       );
       return static_cast<std::int64_t>(approx_sys.time_since_epoch().count());
+    }
+#else
+    std::int64_t
+    stat_mtime_to_epoch_ms(const struct stat &st) {
+  #ifdef __APPLE__
+      return static_cast<std::int64_t>(st.st_mtimespec.tv_sec) * 1000LL +
+             static_cast<std::int64_t>(st.st_mtimespec.tv_nsec) / 1000000LL;
+  #else
+      return static_cast<std::int64_t>(st.st_mtim.tv_sec) * 1000LL +
+             static_cast<std::int64_t>(st.st_mtim.tv_nsec) / 1000000LL;
+  #endif
+    }
+#endif
+
+    std::vector<fs::path>
+    canonicalize_blocked_paths(
+      const fs::path &root_dir,
+      const fs::path &appdata,
+      const std::vector<fs::path> &raw_paths
+    ) {
+      std::vector<fs::path> canonical_paths;
+      canonical_paths.reserve(raw_paths.size());
+      for (const auto &raw_entry : raw_paths) {
+        if (raw_entry.empty()) {
+          continue;
+        }
+        fs::path candidate = raw_entry;
+        if (candidate.is_relative()) {
+          if (appdata.empty()) {
+            continue;
+          }
+          candidate = appdata / candidate;
+        }
+        std::error_code ec;
+        const auto canon = fs::weakly_canonical(candidate, ec);
+        if (ec || canon.empty() || is_same_component(canon, fs::path {}) || canon == root_dir ||
+            !is_same_or_descendant_path(root_dir, canon)) {
+          continue;
+        }
+        canonical_paths.push_back(canon);
+      }
+      return canonical_paths;
+    }
+
+    bool
+    matches_any_blocked_path(
+      const fs::path &canonical_target,
+      const std::vector<fs::path> &blocked_canonical_paths
+    ) {
+      for (const auto &canon : blocked_canonical_paths) {
+        if (is_same_or_descendant_path(canon, canonical_target)) {
+          return true;
+        }
+      }
+      return false;
     }
 
     api_result_t
@@ -995,27 +1051,8 @@ namespace web_files {
       );
     }
 
-    for (const auto &raw_entry : dynamic_paths) {
-      if (raw_entry.empty()) {
-        continue;
-      }
-      fs::path candidate = raw_entry;
-      if (candidate.is_relative()) {
-        if (appdata.empty()) {
-          continue;
-        }
-        candidate = appdata / candidate;
-      }
-      std::error_code ec;
-      const auto canon = fs::weakly_canonical(candidate, ec);
-      if (ec || canon.empty() || is_same_component(canon, fs::path {}) || canon == root_dir || !is_same_or_descendant_path(root_dir, canon)) {
-        continue;
-      }
-      if (is_same_or_descendant_path(canon, canonical_target)) {
-        return true;
-      }
-    }
-    return false;
+    const auto canonical_blocked = canonicalize_blocked_paths(root_dir, appdata, dynamic_paths);
+    return matches_any_blocked_path(canonical_target, canonical_blocked);
   }
 
   bool
@@ -1395,6 +1432,31 @@ namespace web_files {
       return make_error(403, "Permission denied reading directory");
     }
 
+    // Snapshot and canonicalize dynamic blocked paths ONCE for the entire directory listing
+    // instead of repeating provider calls and weakly_canonical() syscalls on every entry.
+    std::vector<fs::path> blocked_dynamic;
+    {
+      const fs::path appdata = platf::appdata();
+      std::vector<fs::path> raw_dynamic_paths;
+      extra_blocked_paths_provider_t provider;
+      {
+        std::lock_guard<std::mutex> lock(config_mutex_);
+        raw_dynamic_paths.reserve(1 + extra_blocked_paths_.size());
+        raw_dynamic_paths.push_back(appdata);
+        raw_dynamic_paths.insert(raw_dynamic_paths.end(), extra_blocked_paths_.begin(), extra_blocked_paths_.end());
+        provider = extra_blocked_paths_provider_;
+      }
+      if (provider) {
+        auto provided = provider();
+        raw_dynamic_paths.insert(
+          raw_dynamic_paths.end(),
+          std::make_move_iterator(provided.begin()),
+          std::make_move_iterator(provided.end())
+        );
+      }
+      blocked_dynamic = canonicalize_blocked_paths(root_dir, appdata, raw_dynamic_paths);
+    }
+
     bool truncated = false;
     for (; it != fs::directory_iterator(); it.increment(ec)) {
       if (ec) {
@@ -1403,38 +1465,75 @@ namespace web_files {
       }
       const auto &dir_entry = *it;
       const auto entry_path = dir_entry.path();
-      const auto name = utf8_from_path(entry_path.filename());
+      const auto filename_part = entry_path.filename();
+      const auto name = utf8_from_path(filename_part);
       if (name.empty() || !is_valid_utf8(name) || is_temp_part_name(name)) {
         continue;
       }
       if (!include_hidden && name.front() == '.') {
         continue;
       }
-      if (has_reparse_point_component(root_dir, entry_path)) {
-        continue;
-      }
 
-      std::error_code stat_ec;
-      const auto canonical_entry = fs::canonical(entry_path, stat_ec);
-      if (stat_ec || !is_same_or_descendant_path(root_dir, canonical_entry)) {
+      fs::path canonical_entry;
+      bool is_dir = false;
+      bool is_reg = false;
+      std::uint64_t size = 0;
+      std::int64_t mtime_ms = 0;
+
+#ifdef _WIN32
+      // resolved.full_path was already checked for reparse points; check only the leaf entry here.
+      const DWORD attrs = GetFileAttributesW(entry_path.c_str());
+      if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         continue;
       }
+      canonical_entry = resolved.full_path / filename_part;
+      is_dir = (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
+      std::error_code stat_ec;
+      if (!is_dir) {
+        const auto st = dir_entry.symlink_status(stat_ec);
+        if (stat_ec || !fs::is_regular_file(st)) {
+          continue;
+        }
+        is_reg = true;
+      }
+#else
+      struct stat st {};
+      if (::lstat(entry_path.c_str(), &st) != 0) {
+        continue;
+      }
+      if (S_ISLNK(st.st_mode)) {
+        std::error_code stat_ec;
+        canonical_entry = fs::canonical(entry_path, stat_ec);
+        if (stat_ec || !is_same_or_descendant_path(root_dir, canonical_entry)) {
+          continue;
+        }
+        if (::stat(canonical_entry.c_str(), &st) != 0) {
+          continue;
+        }
+      }
+      else {
+        // Parent resolved.full_path is already canonical and within root_dir.
+        canonical_entry = resolved.full_path / filename_part;
+      }
+      is_dir = S_ISDIR(st.st_mode);
+      is_reg = S_ISREG(st.st_mode);
+      if (!is_dir && !is_reg) {
+        continue;
+      }
+      if (is_reg && st.st_size > 0) {
+        size = static_cast<std::uint64_t>(st.st_size);
+      }
+      mtime_ms = stat_mtime_to_epoch_ms(st);
+#endif
+
       const auto canonical_entry_str = utf8_from_path(canonical_entry);
       if (!is_valid_utf8(canonical_entry_str)) {
         continue;
       }
-      const auto rel_entry = fs::relative(canonical_entry, root_dir, stat_ec);
-      if (stat_ec || has_reserved_segment(rel_entry) || is_blocked_path(canonical_entry, rel_entry)) {
-        continue;
-      }
-
-      const auto status = fs::status(canonical_entry, stat_ec);
-      if (stat_ec) {
-        continue;
-      }
-      const bool is_dir = fs::is_directory(status);
-      const bool is_reg = fs::is_regular_file(status);
-      if (!is_dir && !is_reg) {
+      const auto rel_entry = relative_within_root(root_dir, canonical_entry);
+      if (!rel_entry || has_reserved_segment(*rel_entry) ||
+          is_blocked_relative_path(*rel_entry) ||
+          matches_any_blocked_path(canonical_entry, blocked_dynamic)) {
         continue;
       }
 
@@ -1443,20 +1542,19 @@ namespace web_files {
         break;
       }
 
-      std::uint64_t size = 0;
+#ifdef _WIN32
       if (is_reg) {
-        size = fs::file_size(canonical_entry, stat_ec);
+        size = dir_entry.file_size(stat_ec);
         if (stat_ec) {
           size = 0;
           stat_ec.clear();
         }
       }
-
-      std::int64_t mtime_ms = 0;
-      const auto ftime = fs::last_write_time(canonical_entry, stat_ec);
+      const auto ftime = dir_entry.last_write_time(stat_ec);
       if (!stat_ec) {
         mtime_ms = file_time_to_epoch_ms(ftime);
       }
+#endif
 
       items.push_back(entry_item_t {
         name,
@@ -1753,8 +1851,8 @@ namespace web_files {
         info.error = "Access outside allowed root is forbidden";
         return info;
       }
-      const auto actual_rel = fs::relative(actual_path, root_dir, path_ec);
-      if (path_ec || is_blocked_path(actual_path, actual_rel)) {
+      const auto actual_rel = relative_within_root(root_dir, actual_path);
+      if (!actual_rel || has_reserved_segment(*actual_rel) || is_blocked_path(actual_path, *actual_rel)) {
         ::close(raw_fd);
         info.http_status = 403;
         info.error = "Access to sensitive directory is forbidden";
@@ -2344,10 +2442,10 @@ namespace web_files {
     const fs::path root_dir = this->root_dir();
     std::error_code dir_ec;
     const auto canon_dir = fs::canonical(target_dir, dir_ec);
-    const auto rel_dir = dir_ec ? fs::path() : fs::relative(canon_dir, root_dir, dir_ec);
-    if (dir_ec || !fs::is_directory(canon_dir, dir_ec) || !is_same_or_descendant_path(root_dir, canon_dir) ||
-        has_reparse_point_component(root_dir, canon_dir) || has_reserved_segment(rel_dir) ||
-        is_write_blocked_path(canon_dir, rel_dir)) {
+    const auto rel_dir = dir_ec ? std::nullopt : relative_within_root(root_dir, canon_dir);
+    if (dir_ec || !rel_dir || !fs::is_directory(canon_dir, dir_ec) || !is_same_or_descendant_path(root_dir, canon_dir) ||
+        has_reparse_point_component(root_dir, canon_dir) || has_reserved_segment(*rel_dir) ||
+        is_write_blocked_path(canon_dir, *rel_dir)) {
       remove_temp_file(temp_path);
       erase_session();
       return make_error(403, "Upload destination is no longer valid");

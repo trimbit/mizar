@@ -5,8 +5,19 @@
 #define BOOST_BIND_GLOBAL_PLACEHOLDERS
 
 // standard includes
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <limits>
+#include <mutex>
+#include <shared_mutex>
+#include <sstream>
 #include <utility>
+
+#ifndef _WIN32
+  #include <sys/stat.h>
+#endif
 
 // lib includes
 #include <boost/asio/ssl/context.hpp>
@@ -42,6 +53,61 @@ namespace http {
 
   std::string unique_id;
   net::net_e origin_web_ui_allowed;
+
+  namespace {
+    std::shared_mutex g_user_creds_mutex;
+
+    constexpr std::size_t kMaxDownloadBytes = 10ULL * 1024ULL * 1024ULL;  // 10 MiB
+
+    struct download_write_ctx_t {
+      FILE *fp = nullptr;
+      std::size_t written = 0;
+      std::size_t max_bytes = kMaxDownloadBytes;
+      bool overflow = false;
+    };
+
+    std::size_t bounded_file_write_cb(char *ptr, std::size_t size, std::size_t nmemb, void *userdata) {
+      auto *ctx = static_cast<download_write_ctx_t *>(userdata);
+      if (!ctx || !ctx->fp) {
+        return 0;
+      }
+      if (size > 0 && nmemb > (std::numeric_limits<std::size_t>::max() / size)) {
+        ctx->overflow = true;
+        return 0;
+      }
+      const std::size_t total = size * nmemb;
+      if (total == 0) {
+        return 0;
+      }
+      if (total > ctx->max_bytes || ctx->written > ctx->max_bytes - total) {
+        ctx->overflow = true;
+        return 0;
+      }
+      const std::size_t wrote = std::fwrite(ptr, 1, total, ctx->fp);
+      ctx->written += wrote;
+      return wrote;
+    }
+
+    std::string url_get_part(const std::string &url, CURLUPart part) {
+      CURLU *curlu = curl_url();
+      if (!curlu) {
+        return "";
+      }
+      if (curl_url_set(curlu, CURLUPART_URL, url.c_str(), 0u) != CURLUE_OK) {
+        curl_url_cleanup(curlu);
+        return "";
+      }
+      char *value = nullptr;
+      if (curl_url_get(curlu, part, &value, 0u) != CURLUE_OK || !value) {
+        curl_url_cleanup(curlu);
+        return "";
+      }
+      std::string result(value);
+      curl_free(value);
+      curl_url_cleanup(curlu);
+      return result;
+    }
+  }  // namespace
 
   int init() {
     bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
@@ -83,7 +149,50 @@ namespace http {
     outputTree.put("salt", salt);
     outputTree.put("password", util::hex(crypto::hash(password + salt)).to_string());
     try {
-      pt::write_json(file, outputTree);
+      std::ostringstream json_out;
+      pt::write_json(json_out, outputTree);
+
+      const fs::path target_path(file);
+      const fs::path parent_dir = target_path.parent_path();
+      std::error_code ec;
+      if (!parent_dir.empty()) {
+        fs::create_directories(parent_dir, ec);
+        if (ec) {
+          BOOST_LOG(error) << "Couldn't create directory for credentials file ["sv << parent_dir << "]: "sv << ec.message();
+          return -1;
+        }
+      }
+
+      const fs::path tmp_path(file + ".tmp");
+      {
+        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!out) {
+          BOOST_LOG(error) << "error opening temporary credentials file ["sv << tmp_path.string() << ']';
+          return -1;
+        }
+        out << json_out.str();
+        out.flush();
+        if (!out.good()) {
+          BOOST_LOG(error) << "error writing temporary credentials file ["sv << tmp_path.string() << ']';
+          out.close();
+          fs::remove(tmp_path, ec);
+          return -1;
+        }
+      }
+#ifndef _WIN32
+      if (::chmod(tmp_path.c_str(), S_IRUSR | S_IWUSR) != 0) {
+        BOOST_LOG(error) << "error setting permissions on credentials file ["sv << tmp_path.string() << ']';
+        fs::remove(tmp_path, ec);
+        return -1;
+      }
+#endif
+      fs::rename(tmp_path, target_path, ec);
+      if (ec) {
+        BOOST_LOG(error) << "error replacing credentials file ["sv << file << "]: "sv << ec.message();
+        std::error_code rm_ec;
+        fs::remove(tmp_path, rm_ec);
+        return -1;
+      }
     } catch (std::exception &e) {
       BOOST_LOG(error) << "error writing to the credentials file, perhaps try this again as an administrator? Details: "sv << e.what();
       return -1;
@@ -113,16 +222,34 @@ namespace http {
 
   int reload_user_creds(const std::string &file) {
     pt::ptree inputTree;
+    std::string username;
+    std::string password;
+    std::string salt;
     try {
       pt::read_json(file, inputTree);
-      config::sunshine.username = inputTree.get<std::string>("username");
-      config::sunshine.password = inputTree.get<std::string>("password");
-      config::sunshine.salt = inputTree.get<std::string>("salt");
+      username = inputTree.get<std::string>("username");
+      password = inputTree.get<std::string>("password");
+      salt = inputTree.get<std::string>("salt");
     } catch (std::exception &e) {
       BOOST_LOG(error) << "loading user credentials: "sv << e.what();
       return -1;
     }
+    {
+      std::unique_lock lock {g_user_creds_mutex};
+      config::sunshine.username = std::move(username);
+      config::sunshine.password = std::move(password);
+      config::sunshine.salt = std::move(salt);
+    }
     return 0;
+  }
+
+  user_creds_t get_user_creds() {
+    std::shared_lock lock {g_user_creds_mutex};
+    return user_creds_t {
+      config::sunshine.username,
+      config::sunshine.password,
+      config::sunshine.salt,
+    };
   }
 
   int create_creds(const std::string &pkey, const std::string &cert) {
@@ -177,6 +304,18 @@ namespace http {
   }
 
   bool download_file(const std::string &url, const std::string &file, long ssl_version) {
+    const std::string scheme = url_get_scheme(url);
+    const std::string expected_host = url_get_host(url);
+#ifdef SUNSHINE_BUILD_FLATPAK
+    const bool scheme_ok = (scheme == "https" || scheme == "http");
+#else
+    const bool scheme_ok = (scheme == "https");
+#endif
+    if (!scheme_ok || expected_host.empty()) {
+      BOOST_LOG(error) << "Refusing to download from invalid or disallowed URL ["sv << url << ']';
+      return false;
+    }
+
     // sonar complains about weak ssl and tls versions; however sonar cannot detect the fix
     CURL *curl = curl_easy_init();  // NOSONAR
     if (!curl) {
@@ -190,46 +329,101 @@ namespace http {
       return false;
     }
 
-    FILE *fp = fopen(file.c_str(), "wb");
+    const fs::path tmp_path(file + ".tmp");
+    FILE *fp = fopen(tmp_path.string().c_str(), "wb");
     if (!fp) {
-      BOOST_LOG(error) << "Couldn't open ["sv << file << ']';
+      BOOST_LOG(error) << "Couldn't open ["sv << tmp_path.string() << ']';
       curl_easy_cleanup(curl);
       return false;
     }
 
+    download_write_ctx_t write_ctx {fp, 0, kMaxDownloadBytes, false};
+
     curl_easy_setopt(curl, CURLOPT_SSLVERSION, ssl_version);  // NOSONAR
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, fwrite);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, fp);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 3L);
+    curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(kMaxDownloadBytes));
+#if LIBCURL_VERSION_NUM >= 0x075500
+  #ifdef SUNSHINE_BUILD_FLATPAK
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
+  #else
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+  #endif
+#else
+  #ifdef SUNSHINE_BUILD_FLATPAK
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+  #else
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS, CURLPROTO_HTTPS);
+    curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTPS);
+  #endif
+#endif
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, bounded_file_write_cb);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &write_ctx);
 
     CURLcode result = curl_easy_perform(curl);
-    if (result != CURLE_OK) {
+    bool host_valid = true;
+    if (result == CURLE_OK) {
+      char *effective_url = nullptr;
+      if (curl_easy_getinfo(curl, CURLINFO_EFFECTIVE_URL, &effective_url) == CURLE_OK && effective_url) {
+        const std::string eff_scheme = url_get_scheme(effective_url);
+        const std::string eff_host = url_get_host(effective_url);
+#ifdef SUNSHINE_BUILD_FLATPAK
+        const bool eff_scheme_ok = (eff_scheme == "https" || eff_scheme == "http");
+#else
+        const bool eff_scheme_ok = (eff_scheme == "https");
+#endif
+        if (!eff_scheme_ok || eff_host != expected_host) {
+          BOOST_LOG(error) << "Download redirected to disallowed target ["sv << effective_url << ']';
+          host_valid = false;
+        }
+      }
+    } else if (write_ctx.overflow) {
+      BOOST_LOG(error) << "Download exceeded maximum size ("sv << kMaxDownloadBytes << " bytes) for ["sv << url << ']';
+    } else {
       BOOST_LOG(error) << "Couldn't download ["sv << url << ", code:" << result << ']';
     }
 
     curl_easy_cleanup(curl);
-    fclose(fp);
-    return result == CURLE_OK;
+    const int close_rc = fclose(fp);
+
+    std::error_code ec;
+    if (result != CURLE_OK || write_ctx.overflow || !host_valid || close_rc != 0) {
+      fs::remove(tmp_path, ec);
+      return false;
+    }
+
+    fs::rename(tmp_path, fs::path(file), ec);
+    if (ec) {
+      BOOST_LOG(error) << "Couldn't finalize downloaded file ["sv << file << "]: "sv << ec.message();
+      std::error_code rm_ec;
+      fs::remove(tmp_path, rm_ec);
+      return false;
+    }
+    return true;
   }
 
   std::string url_escape(const std::string &url) {
     char *string = curl_easy_escape(nullptr, url.c_str(), static_cast<int>(url.length()));
+    if (!string) {
+      return {};
+    }
     std::string result(string);
     curl_free(string);
     return result;
   }
 
   std::string url_get_host(const std::string &url) {
-    CURLU *curlu = curl_url();
-    curl_url_set(curlu, CURLUPART_URL, url.c_str(), static_cast<unsigned int>(url.length()));
-    char *host;
-    if (curl_url_get(curlu, CURLUPART_HOST, &host, 0) != CURLUE_OK) {
-      curl_url_cleanup(curlu);
-      return "";
-    }
-    std::string result(host);
-    curl_free(host);
-    curl_url_cleanup(curlu);
-    return result;
+    return url_get_part(url, CURLUPART_HOST);
+  }
+
+  std::string url_get_scheme(const std::string &url) {
+    return url_get_part(url, CURLUPART_SCHEME);
   }
 }  // namespace http

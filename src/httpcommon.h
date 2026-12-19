@@ -4,6 +4,9 @@
  */
 #pragma once
 
+// standard includes
+#include <string>
+
 // lib includes
 #include <curl/curl.h>
 
@@ -12,6 +15,12 @@
 #include "thread_safe.h"
 
 namespace http {
+
+  struct user_creds_t {
+    std::string username;
+    std::string password;
+    std::string salt;
+  };
 
   int init();
   int create_creds(const std::string &pkey, const std::string &cert);
@@ -23,9 +32,11 @@ namespace http {
   );
 
   int reload_user_creds(const std::string &file);
+  user_creds_t get_user_creds();
   bool download_file(const std::string &url, const std::string &file, long ssl_version = CURL_SSLVERSION_TLSv1_2);
   std::string url_escape(const std::string &url);
   std::string url_get_host(const std::string &url);
+  std::string url_get_scheme(const std::string &url);
 
   extern std::string unique_id;
   extern net::net_e origin_web_ui_allowed;

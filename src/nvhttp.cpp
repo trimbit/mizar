@@ -7,14 +7,21 @@
 
 // standard includes
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <ranges>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#ifndef _WIN32
+  #include <sys/stat.h>
+#endif
 
 // lib includes
 #include <boost/asio/ssl/context.hpp>
@@ -95,10 +102,26 @@ namespace nvhttp {
 
   // uniqueID, session
   std::unordered_map<std::string, pair_session_t> map_id_sess;
+  std::unordered_map<std::string, std::chrono::steady_clock::time_point> map_id_sess_created;
+
+  constexpr auto PAIR_SESSION_TTL = std::chrono::minutes(3);
+  constexpr std::size_t MAX_PAIR_SESSIONS = 16;
 
   std::recursive_mutex &map_id_sess_mutex() {
     static std::recursive_mutex mutex;
     return mutex;
+  }
+
+  void evict_expired_pair_sessions_locked(std::chrono::steady_clock::time_point now) {
+    for (auto it = map_id_sess.begin(); it != map_id_sess.end();) {
+      const auto created_it = map_id_sess_created.find(it->first);
+      if (created_it != map_id_sess_created.end() && (now - created_it->second) >= PAIR_SESSION_TTL) {
+        map_id_sess_created.erase(created_it);
+        it = map_id_sess.erase(it);
+      } else {
+        ++it;
+      }
+    }
   }
 
   std::recursive_mutex &client_auth_mutex() {
@@ -168,7 +191,50 @@ namespace nvhttp {
     root.add_child("root.named_devices"s, named_cert_nodes);
 
     try {
-      pt::write_json(config::nvhttp.file_state, root);
+      std::ostringstream json_out;
+      pt::write_json(json_out, root);
+
+      const fs::path target_path(config::nvhttp.file_state);
+      const fs::path parent_dir = target_path.parent_path();
+      std::error_code ec;
+      if (!parent_dir.empty()) {
+        fs::create_directories(parent_dir, ec);
+        if (ec) {
+          BOOST_LOG(error) << "Couldn't create directory for "sv << config::nvhttp.file_state << ": "sv << ec.message();
+          return;
+        }
+      }
+
+      const fs::path tmp_path(config::nvhttp.file_state + ".tmp");
+      {
+        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+        if (!out) {
+          BOOST_LOG(error) << "Couldn't open temporary state file "sv << tmp_path.string();
+          return;
+        }
+        out << json_out.str();
+        out.flush();
+        if (!out.good()) {
+          BOOST_LOG(error) << "Couldn't write temporary state file "sv << tmp_path.string();
+          out.close();
+          fs::remove(tmp_path, ec);
+          return;
+        }
+      }
+#ifndef _WIN32
+      if (::chmod(tmp_path.c_str(), S_IRUSR | S_IWUSR) != 0) {
+        BOOST_LOG(error) << "Couldn't set permissions on temporary state file "sv << tmp_path.string();
+        fs::remove(tmp_path, ec);
+        return;
+      }
+#endif
+      fs::rename(tmp_path, target_path, ec);
+      if (ec) {
+        BOOST_LOG(error) << "Couldn't replace "sv << config::nvhttp.file_state << ": "sv << ec.message();
+        std::error_code rm_ec;
+        fs::remove(tmp_path, rm_ec);
+        return;
+      }
     } catch (std::exception &e) {
       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
       return;
@@ -475,6 +541,7 @@ namespace nvhttp {
   void remove_session(const pair_session_t &sess) {
     std::scoped_lock lock {map_id_sess_mutex()};
     map_id_sess.erase(sess.client.uniqueID);
+    map_id_sess_created.erase(sess.client.uniqueID);
   }
 
   bool evict_abandoned_pair_session(const std::string &unique_id) {
@@ -485,6 +552,7 @@ namespace nvhttp {
     }
 
     map_id_sess.erase(sess_it);
+    map_id_sess_created.erase(unique_id);
     return true;
   }
 
@@ -684,12 +752,7 @@ namespace nvhttp {
     std::ostringstream data;
 
     pt::write_xml(data, tree);
-    response->write(data.str(), connection_close_headers());
-
-    *response
-      << "HTTP/1.1 404 NOT FOUND\r\n"
-      << data.str();
-
+    response->write(SimpleWeb::StatusCode::client_error_not_found, data.str(), connection_close_headers());
     response->close_connection_after_response = true;
   }
 
@@ -729,6 +792,8 @@ namespace nvhttp {
         };
 
         std::scoped_lock lock {map_id_sess_mutex()};
+        const auto now = std::chrono::steady_clock::now();
+        evict_expired_pair_sessions_locked(now);
         if (auto existing = map_id_sess.find(uniqID); existing != map_id_sess.end()) {
           if (existing->second.last_phase == PAIR_PHASE::NONE) {
             tree.put("root.paired", 0);
@@ -738,9 +803,18 @@ namespace nvhttp {
           }
           // The previous handshake was abandoned mid-flight; evict it so the retry can proceed.
           map_id_sess.erase(existing);
+          map_id_sess_created.erase(uniqID);
+        }
+
+        if (map_id_sess.size() >= MAX_PAIR_SESSIONS) {
+          tree.put("root.paired", 0);
+          tree.put("root.<xmlattr>.status_code", 429);
+          tree.put("root.<xmlattr>.status_message", "Too many concurrent pairing sessions");
+          return;
         }
 
         auto ptr = map_id_sess.emplace(uniqID, make_session()).first;
+        map_id_sess_created[uniqID] = now;
 
         if (config::sunshine.flags[config::flag::PIN_STDIN]) {
           std::string pin;
@@ -767,6 +841,7 @@ namespace nvhttp {
     }
 
     std::scoped_lock lock {map_id_sess_mutex()};
+    evict_expired_pair_sessions_locked(std::chrono::steady_clock::now());
     auto sess_it = map_id_sess.find(uniqID);
     if (sess_it == std::end(map_id_sess)) {
       tree.put("root.<xmlattr>.status_code", 400);
@@ -814,6 +889,7 @@ namespace nvhttp {
     decltype(pair_session_t::async_insert_pin.response) async_response;
     {
       std::scoped_lock lock {map_id_sess_mutex()};
+      evict_expired_pair_sessions_locked(std::chrono::steady_clock::now());
       const auto sess_it = std::ranges::find_if(map_id_sess, [](const auto &entry) {
         return entry.second.last_phase == PAIR_PHASE::NONE;
       });
@@ -1934,6 +2010,7 @@ namespace nvhttp {
     void reset_pairing_sessions() {
       std::scoped_lock lock {map_id_sess_mutex()};
       map_id_sess.clear();
+      map_id_sess_created.clear();
     }
 
     bool has_pairing_session(const std::string_view unique_id, PAIR_PHASE *phase_out) {

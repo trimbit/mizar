@@ -8,11 +8,13 @@
 
 // standard includes
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <format>
@@ -284,27 +286,40 @@ namespace confighttp {
         .count();
     }
 
-    std::string current_creds_fingerprint() {
-      if (config::sunshine.username.empty() || config::sunshine.password.empty()) {
+    std::string current_creds_fingerprint(const http::user_creds_t &creds) {
+      if (creds.username.empty() || creds.password.empty()) {
         return {};
       }
-      const std::string material = std::to_string(config::sunshine.username.size()) + ":" +
-                                   config::sunshine.username + ":" +
-                                   config::sunshine.salt + ":" +
-                                   config::sunshine.password;
+      const std::string material = std::to_string(creds.username.size()) + ":" +
+                                   creds.username + ":" +
+                                   creds.salt + ":" +
+                                   creds.password;
       return util::hex(crypto::hash(material)).to_string();
     }
 
-    bool verify_user_credentials(std::string_view username, std::string_view password) {
-      if (config::sunshine.username.empty() || config::sunshine.password.empty()) {
+    std::string current_creds_fingerprint() {
+      return current_creds_fingerprint(http::get_user_creds());
+    }
+
+    bool verify_user_credentials(
+      std::string_view username,
+      std::string_view password,
+      std::string *matched_username = nullptr
+    ) {
+      const auto creds = http::get_user_creds();
+      if (creds.username.empty() || creds.password.empty()) {
         return false;
       }
       if (username.empty() || password.empty()) {
         return false;
       }
-      const auto hash = util::hex(crypto::hash(std::string(password) + config::sunshine.salt)).to_string();
-      return boost::iequals(username, config::sunshine.username) &&
-             constant_time_equals(hash, config::sunshine.password);
+      const auto hash = util::hex(crypto::hash(std::string(password) + creds.salt)).to_string();
+      const bool ok = boost::iequals(username, creds.username) &&
+                      constant_time_equals(hash, creds.password);
+      if (ok && matched_username) {
+        *matched_username = creds.username;
+      }
+      return ok;
     }
 
     std::string trim_ascii_whitespace(std::string_view value) {
@@ -481,7 +496,8 @@ namespace confighttp {
         if (raw_token.size() != 64) {
           return false;
         }
-        const std::string fingerprint = current_creds_fingerprint();
+        const auto creds = http::get_user_creds();
+        const std::string fingerprint = current_creds_fingerprint(creds);
         if (fingerprint.empty()) {
           return false;
         }
@@ -496,7 +512,7 @@ namespace confighttp {
 
         for (const auto &entry : sessions_) {
           if (constant_time_equals(entry.token_hash, token_hash) &&
-              boost::iequals(entry.username, config::sunshine.username) &&
+              boost::iequals(entry.username, creds.username) &&
               constant_time_equals(entry.creds_fingerprint, fingerprint) &&
               entry.expires_at > now) {
             valid = true;
@@ -866,7 +882,7 @@ namespace confighttp {
     };
 
     auth_check_result_e check_request_authentication(const req_https_t &request, const std::string &address) {
-      if (config::sunshine.username.empty()) {
+      if (http::get_user_creds().username.empty()) {
         return auth_check_result_e::unauthorized;
       }
 
@@ -942,7 +958,7 @@ namespace confighttp {
     }
 
     // If credentials are not configured yet, redirect the user to /welcome
-    if (config::sunshine.username.empty()) {
+    if (http::get_user_creds().username.empty()) {
       send_redirect(response, request, "/welcome");
       return false;
     }
@@ -1906,7 +1922,7 @@ namespace confighttp {
     }
 
     print_req(request);
-    if (config::sunshine.username.empty()) {
+    if (http::get_user_creds().username.empty()) {
       send_redirect(response, request, "/welcome");
       return;
     }
@@ -1946,7 +1962,7 @@ namespace confighttp {
     if (!check_content_type(response, request, "application/json")) {
       return;
     }
-    if (config::sunshine.username.empty()) {
+    if (http::get_user_creds().username.empty()) {
       bad_request(response, request, "Credentials are not configured yet");
       return;
     }
@@ -1967,7 +1983,8 @@ namespace confighttp {
       const std::string password = body.value("password", std::string {});
       const bool remember_me = body.value("rememberMe", true);
 
-      if (!verify_user_credentials(username, password)) {
+      std::string verified_username;
+      if (!verify_user_credentials(username, password, &verified_username)) {
         login_rate_limiter().record_failure(address);
         BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login failed"sv;
         nlohmann::json err {
@@ -1985,7 +2002,7 @@ namespace confighttp {
       }
 
       login_rate_limiter().record_success(address);
-      const std::string token = web_session_store().create_session(config::sunshine.username, remember_me);
+      const std::string token = web_session_store().create_session(verified_username, remember_me);
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login succeeded (rememberMe="sv << (remember_me ? "true"sv : "false"sv) << ")"sv;
 
       nlohmann::json ok {
@@ -2052,7 +2069,7 @@ namespace confighttp {
     }
 
     print_req(request);
-    if (!config::sunshine.username.empty()) {
+    if (!http::get_user_creds().username.empty()) {
       send_redirect(response, request, "/");
       return;
     }
@@ -3146,10 +3163,15 @@ namespace confighttp {
       const std::string coverdir = platf::appdata().string() + "/covers/";
       file_handler::make_directory(coverdir);
 
-      std::basic_string path = coverdir + http::url_escape(key) + ".png";
+      const std::string escaped_key = http::url_escape(key);
+      if (escaped_key.empty()) {
+        bad_request(response, request, "Invalid cover key");
+        return;
+      }
+      std::string path = coverdir + escaped_key + ".png";
       if (!url.empty()) {
-        if (http::url_get_host(url) != "images.igdb.com") {
-          bad_request(response, request, "Only images.igdb.com is allowed");
+        if (http::url_get_scheme(url) != "https" || http::url_get_host(url) != "images.igdb.com") {
+          bad_request(response, request, "Only https://images.igdb.com is allowed");
           return;
         }
         if (!http::download_file(url, path)) {
@@ -3158,9 +3180,39 @@ namespace confighttp {
         }
       } else {
         auto data = SimpleWeb::Crypto::Base64::decode(input_tree.value("data", ""));
+        constexpr std::size_t kMaxCoverBytes = 10ULL * 1024ULL * 1024ULL;
+        static constexpr std::array<unsigned char, 8> kPngMagic {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        if (data.size() < kPngMagic.size() || data.size() > kMaxCoverBytes ||
+            std::memcmp(data.data(), kPngMagic.data(), kPngMagic.size()) != 0) {
+          bad_request(response, request, "Invalid PNG cover image");
+          return;
+        }
 
-        std::ofstream imgfile(path);
-        imgfile.write(data.data(), static_cast<int>(data.size()));
+        const fs::path target_path(path);
+        const fs::path tmp_path(path + ".tmp");
+        std::error_code ec;
+        {
+          std::ofstream imgfile(tmp_path, std::ios::binary | std::ios::trunc);
+          if (!imgfile) {
+            bad_request(response, request, "Failed to open cover file for writing");
+            return;
+          }
+          imgfile.write(data.data(), static_cast<std::streamsize>(data.size()));
+          imgfile.flush();
+          if (!imgfile.good()) {
+            imgfile.close();
+            fs::remove(tmp_path, ec);
+            bad_request(response, request, "Failed to write cover file");
+            return;
+          }
+        }
+        fs::rename(tmp_path, target_path, ec);
+        if (ec) {
+          std::error_code rm_ec;
+          fs::remove(tmp_path, rm_ec);
+          bad_request(response, request, "Failed to save cover file");
+          return;
+        }
       }
       output_tree["status"] = true;
       output_tree["path"] = path;
@@ -3211,7 +3263,7 @@ namespace confighttp {
    * @api_examples{/api/password| POST| {"currentUsername":"admin","currentPassword":"admin","newUsername":"admin","newPassword":"admin","confirmNewPassword":"admin"}}
    */
   void savePassword(resp_https_t response, req_https_t request) {
-    const bool initial_setup = config::sunshine.username.empty();
+    const bool initial_setup = http::get_user_creds().username.empty();
     if (initial_setup) {
       auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
       auto ip_type = net::from_address(address);
@@ -3234,7 +3286,6 @@ namespace confighttp {
 
     std::vector<std::string> errors = {};
     std::stringstream ss;
-    std::stringstream config_stream;
     ss << request->content.rdbuf();
     try {
       // TODO: Input Validation
@@ -3248,18 +3299,27 @@ namespace confighttp {
       if (newUsername.empty()) {
         newUsername = username;
       }
-      if (newUsername.empty()) {
+      static std::mutex save_password_mutex;
+      std::lock_guard<std::mutex> pw_lock(save_password_mutex);
+      const auto creds = http::get_user_creds();
+      const bool effective_initial_setup = creds.username.empty();
+      if (initial_setup && !effective_initial_setup) {
+        errors.emplace_back("Credentials are already configured");
+      } else if (newUsername.empty()) {
         errors.emplace_back("Invalid Username");
       } else {
-        auto hash = util::hex(crypto::hash(password + config::sunshine.salt)).to_string();
-        if (initial_setup || (boost::iequals(username, config::sunshine.username) && constant_time_equals(hash, config::sunshine.password))) {
+        auto hash = util::hex(crypto::hash(password + creds.salt)).to_string();
+        if (effective_initial_setup || (boost::iequals(username, creds.username) && constant_time_equals(hash, creds.password))) {
           if (newPassword.empty() || newPassword != confirmPassword) {
             errors.emplace_back("Password Mismatch");
           } else {
-            http::save_user_creds(config::sunshine.credentials_file, newUsername, newPassword);
-            http::reload_user_creds(config::sunshine.credentials_file);
-            web_session_store().clear_all();
-            output_tree["status"] = true;
+            if (http::save_user_creds(config::sunshine.credentials_file, newUsername, newPassword) != 0 ||
+                http::reload_user_creds(config::sunshine.credentials_file) != 0) {
+              errors.emplace_back("Failed to save credentials");
+            } else {
+              web_session_store().clear_all();
+              output_tree["status"] = true;
+            }
           }
         } else {
           errors.emplace_back("Invalid Current Credentials");
@@ -3280,8 +3340,8 @@ namespace confighttp {
       headers.emplace("Cache-Control", "no-store");
       headers.emplace("X-Frame-Options", "DENY");
       headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
-      if (initial_setup) {
-        const std::string token = web_session_store().create_session(config::sunshine.username, true);
+      if (effective_initial_setup) {
+        const std::string token = web_session_store().create_session(newUsername, true);
         headers.emplace("Set-Cookie", make_session_set_cookie(token, true));
       } else {
         headers.emplace("Set-Cookie", make_clear_session_set_cookie());
