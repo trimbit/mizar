@@ -126,7 +126,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayApp.vue",
       "win_path": "src_assets/common/play/src/PlayApp.vue",
-      "sha256": "a3769c779cd9d894f511b456e4b204ab3d1d0fffa8431db4b579fc98492e9755"
+      "sha256": "b64e9c3aaab4e4c801ceb8ab584ccf3e5360c9306726cd02df77f8f33d094fcf"
     },
     {
       "group": "web_play",
@@ -147,14 +147,14 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayHudBar.vue",
       "win_path": "src_assets/common/play/src/PlayHudBar.vue",
-      "sha256": "6b360b34cb8cb270d632ffd87d06d9d0becf7e828f36aac31b11da093835cf80"
+      "sha256": "308a2283a055d476ac3e16390601cabbdd6e049eccb73f37a5d2df2abc8032ea"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayQuickSettingsDrawer.vue",
       "win_path": "src_assets/common/play/src/PlayQuickSettingsDrawer.vue",
-      "sha256": "6249710f3d3cf9f7416c9e75f21c277461b7bdcfc2d717bd29dca29578f7c690"
+      "sha256": "0e2feed7b0d8698f5adf5d3bf15112e38f3bbb40f1885d8711cba897514a70d6"
     },
     {
       "group": "web_play",
@@ -428,8 +428,8 @@
       "mac_path": "src_assets/common/assets/web/public/assets/locale/en.json",
       "win_path": "src_assets/common/play/src/locale/en.json",
       "json_key": "play",
-      "play_sha256": "8a4524a6026401ab3c584845dc4759fbf4443c89552b719a622618e284624eb1",
-      "key_count": 517
+      "play_sha256": "ee11ef8295f502b90c4559f25cefe7fb009bb411766cb61da893074c0ae32bbf",
+      "key_count": 524
     },
     {
       "group": "web_locales",
@@ -437,8 +437,8 @@
       "mac_path": "src_assets/common/assets/web/public/assets/locale/zh.json",
       "win_path": "src_assets/common/play/src/locale/zh.json",
       "json_key": "play",
-      "play_sha256": "ce3f0b44a631cfecbc2b6be4bdfab09463247f1c7a7db0d1103d5d54900890f5",
-      "key_count": 517
+      "play_sha256": "b3c69710c9fb55dfda9424dcf23136da0952abebe3a06af3b55527c9098c08f9",
+      "key_count": 524
     }
   ],
   "win_protected_paths": [

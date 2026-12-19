@@ -211,6 +211,7 @@
         v-model:live-bitrate-mbps="liveBitrateMbps"
         :live-scale="liveScale"
         :live-logical-preview="liveLogicalPreview"
+        :negotiated="negotiated"
         :current-resolution="currentStreamResolution"
         :window-resolution="windowResolution"
         :scale-updating="scaleUpdating"
@@ -240,6 +241,7 @@
         @request-idr="requestIdr"
         @sharpness-change="onSharpnessChange"
         @select-live-scale="selectLiveScale"
+        @apply-video-profile="applyVideoProfileInStream"
         @switch-host-display="switchHostDisplay"
         @refresh-host-displays="refreshHostDisplays"
         @select-cursor-mode="selectCursorMode"
@@ -2561,6 +2563,12 @@ async function reconnectStream() {
     return;
   }
   await startStream();
+}
+
+async function applyVideoProfileInStream() {
+  closeDrawer();
+  showHudToast(t('play.applying_video_profile_toast'));
+  await reconnectStream();
 }
 
 async function cleanupLocalSession({ beacon = false, notifyServer = true, keepStage = false } = {}) {

@@ -119,7 +119,7 @@
         @keydown.enter.prevent="togglePopover('stream', $event.currentTarget)"
         @keydown.space.prevent="togglePopover('stream', $event.currentTarget)"
       >
-        <span v-if="hudConfig.stats.codec && negotiated?.codec" class="play-hud-codec">{{ negotiated.codec.toUpperCase() }}</span>
+        <span v-if="hudConfig.stats.codec && codecBadgeLabel" class="play-hud-codec">{{ codecBadgeLabel }}</span>
         <span v-if="hudConfig.stats.resolution && hudResolutionLabel" class="play-hud-stat-mini">{{ hudResolutionLabel }}</span>
         <span v-if="hudConfig.stats.fps" class="play-hud-stat-mini play-hud-stat-slot">
           <span class="play-hud-stat-ghost" aria-hidden="true">{{ hudStatReserves.fps }} fps</span>
@@ -232,7 +232,7 @@
         @keydown.enter.prevent="togglePopover('stream', $event.currentTarget)"
         @keydown.space.prevent="togglePopover('stream', $event.currentTarget)"
       >
-        <span v-if="hudConfig.stats.codec && negotiated?.codec" class="play-hud-codec">{{ negotiated.codec.toUpperCase() }}</span>
+        <span v-if="hudConfig.stats.codec && codecBadgeLabel" class="play-hud-codec">{{ codecBadgeLabel }}</span>
         <span v-if="hudConfig.stats.resolution && hudResolutionLabel"><strong>{{ hudResolutionLabel }}</strong></span>
         <span v-if="hudConfig.stats.fps" class="play-hud-stat-slot">
           <span class="play-hud-stat-ghost" aria-hidden="true"><strong>{{ hudStatReserves.fps }}</strong> fps</span>
@@ -900,7 +900,7 @@
 
   <!-- Detailed Moonlight-style Performance Overlay (Ctrl+Alt+Shift+S) -->
   <div v-if="showPerfOverlay" class="play-perf-overlay">
-    <div><strong>{{ (negotiated?.codec || '').toUpperCase() }}</strong> {{ stats.videoWidth || negotiated?.width }}×{{ stats.videoHeight || negotiated?.height }} @ {{ Math.round(stats.fps) }} fps</div>
+    <div><strong>{{ codecBadgeLabel || (negotiated?.codec || '').toUpperCase() }}</strong> {{ stats.videoWidth || negotiated?.width }}×{{ stats.videoHeight || negotiated?.height }} @ {{ Math.round(stats.fps) }} fps</div>
     <div>Render: {{ stats.renderWidth }}×{{ stats.renderHeight }} ({{ windowSize.dpr }}× DPR, {{ webglActive ? 'WebGL2' : 'Native' }})</div>
     <div>Bitrate: {{ stats.bitrateMbps.toFixed(1) }} / {{ liveBitrateMbps }} Mbps {{ form.enableAbr ? '(ABR)' : '' }}</div>
     <div>Latency: RTT {{ stats.rttMs.toFixed(1) }} ms | Dec {{ stats.decodeMs.toFixed(1) }} ms | JB {{ stats.jitterBufferMs.toFixed(1) }} ms</div>
@@ -1182,6 +1182,19 @@ const hudResolutionLabel = computed(() => {
     return `${w}×${h} (↓${props.adaptiveResState.baseWidth}×${props.adaptiveResState.baseHeight})`;
   }
   return `${w}×${h}`;
+});
+
+const codecBadgeLabel = computed(() => {
+  const n = props.negotiated;
+  if (!n?.codec) return '';
+  const parts = [String(n.codec).toUpperCase()];
+  if (n.bitDepth === 10) parts.push('10b');
+  if (n.chromaSubsampling === '444') parts.push('4:4:4');
+  if (n.hdrMode === 'pq') parts.push('HDR10');
+  else if (n.hdrMode === 'hlg') parts.push('HLG');
+  else if (n.colorSpace === 'p3') parts.push('P3');
+  else if (n.colorSpace === 'bt2020') parts.push('2020');
+  return parts.join(' ');
 });
 
 const hudHasVisibleStats = computed(() => {

@@ -239,6 +239,143 @@
             </button>
           </div>
         </div>
+        <!-- Instant Hot-Switch: Jitter Buffer Mode -->
+        <div class="mt-2">
+          <div class="play-drawer-label">{{ $t('play.jitter_mode') }}</div>
+          <div class="play-drawer-chips">
+            <button
+              type="button"
+              class="play-chip"
+              :class="{ active: form.jitterMode === 'ultra' }"
+              @click="form.jitterMode = 'ultra'"
+            >
+              {{ $t('play.jitter_ultra_short') }}
+            </button>
+            <button
+              type="button"
+              class="play-chip"
+              :class="{ active: form.jitterMode === 'balanced' }"
+              @click="form.jitterMode = 'balanced'"
+            >
+              {{ $t('play.jitter_balanced_short') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Color & Video Profile (applies via fast in-place reconnect) -->
+      <div class="play-drawer-section">
+        <div class="play-drawer-row mb-1">
+          <span>{{ $t('play.video_profile_section') }}</span>
+          <strong v-if="liveVideoProfileLabel" class="small">{{ liveVideoProfileLabel }}</strong>
+        </div>
+        <div class="play-drawer-chips mb-1">
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.colorSpace === 'bt709' }"
+            @click="form.colorSpace = 'bt709'"
+          >
+            Rec.709
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.colorSpace === 'p3' }"
+            @click="form.colorSpace = 'p3'"
+          >
+            Display P3
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.colorSpace === 'bt2020' }"
+            @click="form.colorSpace = 'bt2020'"
+          >
+            Rec.2020
+          </button>
+        </div>
+        <div class="play-drawer-chips mb-1">
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.bitDepth === 8 }"
+            @click="form.bitDepth = 8"
+          >
+            8-bit
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.bitDepth === 10 }"
+            @click="form.bitDepth = 10"
+          >
+            10-bit
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.chromaSubsampling === '420' }"
+            @click="form.chromaSubsampling = '420'"
+          >
+            4:2:0
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.chromaSubsampling === '444' }"
+            @click="form.chromaSubsampling = '444'"
+          >
+            4:4:4
+          </button>
+        </div>
+        <div class="play-drawer-chips">
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.hdrMode === 'sdr' }"
+            @click="form.hdrMode = 'sdr'"
+          >
+            SDR
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.hdrMode === 'pq' }"
+            @click="form.hdrMode = 'pq'"
+          >
+            HDR10
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.hdrMode === 'hlg' }"
+            @click="form.hdrMode = 'hlg'"
+          >
+            HLG
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: !form.fullRange }"
+            @click="form.fullRange = false"
+          >
+            {{ $t('play.color_range_limited_short') }}
+          </button>
+          <button
+            type="button"
+            class="play-chip play-chip-compact"
+            :class="{ active: form.fullRange }"
+            @click="form.fullRange = true"
+          >
+            {{ $t('play.color_range_full_short') }}
+          </button>
+        </div>
+        <div v-if="streaming && videoProfilePendingReconnect" class="mt-2">
+          <button type="button" class="play-chip active w-100" @click="emit('apply-video-profile')">
+            <RefreshCw :size="12" class="me-1" />{{ $t('play.apply_and_reconnect') }}
+          </button>
+        </div>
       </div>
 
       <!-- Host Display -->
@@ -1084,6 +1221,7 @@ const props = defineProps({
   liveBitrateMbps: { type: Number, default: 20 },
   liveScale: { type: Number, default: 1.0 },
   liveLogicalPreview: { type: Object, default: null },
+  negotiated: { type: Object, default: null },
   currentResolution: { type: Object, default: null },
   windowResolution: { type: Object, default: null },
   scaleUpdating: { type: Boolean, default: false },
@@ -1117,6 +1255,7 @@ const emit = defineEmits([
   'request-idr',
   'sharpness-change',
   'select-live-scale',
+  'apply-video-profile',
   'switch-host-display',
   'refresh-host-displays',
   'select-cursor-mode',
@@ -1141,6 +1280,26 @@ const emit = defineEmits([
 const drawerRef = ref(null);
 const btnListRef = ref(null);
 const activeTab = ref(TABS.some((t) => t.id === props.initialTab) ? props.initialTab : 'media');
+const liveVideoProfileLabel = computed(() => {
+  const n = props.negotiated;
+  if (!n) return '';
+  const cs = n.colorSpace === 'p3' ? 'P3' : n.colorSpace === 'bt2020' ? 'BT.2020' : '709';
+  const hdr = n.hdrMode === 'pq' ? ' HDR10' : n.hdrMode === 'hlg' ? ' HLG' : '';
+  const bit = n.bitDepth || 8;
+  const chroma = n.chromaSubsampling === '444' ? '4:4:4' : '4:2:0';
+  return `${bit}b ${chroma} ${cs}${hdr}`;
+});
+const videoProfilePendingReconnect = computed(() => {
+  const n = props.negotiated;
+  if (!n) return false;
+  return (
+    (props.form.colorSpace || 'bt709') !== (n.colorSpace || 'bt709') ||
+    (props.form.bitDepth || 8) !== (n.bitDepth || 8) ||
+    (props.form.chromaSubsampling || '420') !== (n.chromaSubsampling || '420') ||
+    (props.form.hdrMode || 'sdr') !== (n.hdrMode || 'sdr') ||
+    Boolean(props.form.fullRange) !== Boolean(n.fullRange)
+  );
+});
 const draggingBtnId = ref(null);
 let btnDragPointerId = null;
 const customResWidth = ref(1920);
