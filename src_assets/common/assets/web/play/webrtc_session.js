@@ -475,6 +475,7 @@ export class WebRtcStreamSession {
     this.prevVideoStats = null;
     this.lastAppliedJitterTargetMs = null;
     this.closed = false;
+    this._fatalReported = false;
     this._videoPlaybackHandler = null;
     this._firstFrameReady = false;
     this._cancelFirstFrame = null;
@@ -570,12 +571,20 @@ export class WebRtcStreamSession {
     }
   }
 
+  _reportFatalDisconnect(reason, pc = this.pc) {
+    if (this.closed || this.pc !== pc || this._fatalReported) return false;
+    this._fatalReported = true;
+    this.callbacks.onError?.(reason);
+    return true;
+  }
+
   async connect(options, videoEl) {
     this._cancelFirstFrame?.();
     this._cancelFirstFrame = null;
     this._firstFrameReady = false;
     this._lastStallIdrMs = null;
     this.closed = false;
+    this._fatalReported = false;
     this.clipboardBlobSupported = Boolean(options?.clipboardBlob);
     this.videoEl = videoEl;
     this.remoteAudioTrack = null;
@@ -655,17 +664,19 @@ export class WebRtcStreamSession {
     };
 
     pc.onconnectionstatechange = () => {
+      if (this.closed || this.pc !== pc) return;
       const state = pc.connectionState;
       this.callbacks.onStateChange?.(state);
       if (state === 'failed' || state === 'closed') {
-        this.callbacks.onError?.(`WebRTC connection ${state}`);
+        this._fatalReported = true;
       }
     };
 
     pc.oniceconnectionstatechange = () => {
+      if (this.closed || this.pc !== pc) return;
       const iceState = pc.iceConnectionState;
       if (iceState === 'failed' || iceState === 'closed') {
-        this.callbacks.onError?.(`WebRTC ICE connection ${iceState}`);
+        this._reportFatalDisconnect(`WebRTC ICE connection ${iceState}`, pc);
       }
     };
 
@@ -733,7 +744,8 @@ export class WebRtcStreamSession {
       console.warn('[play] Control DataChannel error:', event);
     };
     controlChannel.onclose = () => {
-      if (this.closed || this.controlChannel !== controlChannel) return;
+      if (this.closed || this.controlChannel !== controlChannel || this._fatalReported) return;
+      this._fatalReported = true;
       console.warn('[play] Control DataChannel closed unexpectedly');
       this.callbacks.onChannelClose?.('control');
     };

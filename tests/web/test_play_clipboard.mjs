@@ -5,6 +5,7 @@ import {
   isEditableElement,
   isNativeClientPasteEvent,
   pngBlobSignature,
+  pngBytesSignature,
   pngSignature,
 } from '../../src_assets/common/assets/web/play/play_clipboard.js';
 import {
@@ -27,9 +28,13 @@ test('pure clipboard helpers detect editable elements, native paste chords, and 
   assert.equal(isNativeClientPasteEvent({ ctrlKey: true, code: 'KeyV' }, false), true);
   assert.equal(isNativeClientPasteEvent({ shiftKey: true, code: 'Insert' }, false), true);
 
-  const b64 = 'A'.repeat(40) + 'B'.repeat(40);
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const b64 = Buffer.from(bytes).toString('base64');
   assert.equal(pngSignature(''), '');
-  assert.equal(pngSignature(b64), `80:${'A'.repeat(32)}:${'B'.repeat(32)}`);
+  assert.equal(pngBytesSignature(new Uint8Array()), '');
+  const expectedSig = pngBytesSignature(bytes);
+  assert.ok(expectedSig.startsWith(`png:${bytes.byteLength}:`));
+  assert.equal(pngSignature(b64), expectedSig);
 });
 
 test('PlayClipboardController syncs local clipboard on granted paste shortcut and avoids duplicate sends', async () => {
@@ -243,9 +248,11 @@ test('PlayClipboardController retries pending PNG on user gesture and coalesces 
       compoundCoalesceMs: 30,
     });
 
-    const pngBlob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4])], { type: 'image/png' });
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+    const pngBlob = new Blob([pngBytes], { type: 'image/png' });
     const sig = await pngBlobSignature(pngBlob);
-    assert.ok(sig.startsWith('blob:8:'));
+    assert.ok(sig.startsWith('png:8:'));
+    assert.equal(sig, pngSignature(Buffer.from(pngBytes).toString('base64')));
 
     // Single PNG write fails while unfocused -> stays pending until pointerdown flush
     await ctrl.handleIncomingPngBlob(pngBlob, 0);
@@ -396,5 +403,56 @@ test('WebRtcStreamSession offloads large clipboard payloads to HTTPS blob and pa
     assert.equal(fetchCalls.length, 5);
   } finally {
     globalThis.fetch = prevFetch;
+  }
+});
+
+test('PlayClipboardController suppresses PNG echo consistently across inline base64 and Blob paths', async () => {
+  const prevClipboardItem = globalThis.ClipboardItem;
+  class FakeClipboardItem {
+    constructor(data) {
+      this.data = data;
+    }
+  }
+  globalThis.ClipboardItem = FakeClipboardItem;
+
+  try {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7, 6]);
+    const pngBase64 = Buffer.from(pngBytes).toString('base64');
+    const pngBlob = new Blob([pngBytes], { type: 'image/png' });
+    const sentPngs = [];
+
+    const ctrl = new PlayClipboardController({
+      isStreaming: () => true,
+      isEnabled: () => true,
+      getSession: () => ({
+        sendClipboardPng: (b64) => {
+          sentPngs.push(b64);
+          return true;
+        },
+        sendClipboardPngBlob: async (blob) => {
+          sentPngs.push(blob);
+          return true;
+        },
+      }),
+      navigatorObj: {
+        clipboard: {
+          write: async () => {},
+          read: async () => [{ types: ['image/png'], getType: async () => pngBlob }],
+        },
+      },
+      documentObj: { hasFocus: () => true },
+    });
+
+    // Host sends inline base64 PNG; local clipboard read returns equivalent Blob -> must NOT echo back
+    await ctrl.handleIncomingPng(pngBase64, 0);
+    await ctrl.syncToHost(false);
+    assert.equal(sentPngs.length, 0);
+    // Explicit user sync still forces send when requested
+    await ctrl.syncToHost(true);
+    assert.equal(sentPngs.length, 1);
+    ctrl.destroy();
+  } finally {
+    if (prevClipboardItem === undefined) delete globalThis.ClipboardItem;
+    else globalThis.ClipboardItem = prevClipboardItem;
   }
 });

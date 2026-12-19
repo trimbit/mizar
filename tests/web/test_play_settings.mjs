@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   BITRATE_MAX_MBPS,
+  BITRATE_PRESETS,
   BUILTIN_SCENE_PRESETS,
   FPS_MAX,
   FPS_MIN,
@@ -9,6 +10,13 @@ import {
   HUD_DOCK_EDGES,
   HUD_POS_STORAGE_KEY,
   PLAY_SETTINGS_STORAGE_KEY,
+  SCALE_MAX,
+  SCALE_MIN,
+  SHARPNESS_MAX,
+  SHARPNESS_MIN,
+  TOUCH_MODES,
+  TRACKPAD_SENS_MAX,
+  TRACKPAD_SENS_MIN,
   applyScenePresetToForm,
   applyServerCapabilitiesToForm,
   applySessionStats,
@@ -27,6 +35,7 @@ import {
   createInitialStats,
   createScenePresetFromForm,
   deleteCustomScenePreset,
+  deriveEffectivePlayOptions,
   exportFullPlayBackup,
   formatScaleLabel,
   getViewportOrientation,
@@ -861,4 +870,71 @@ test('unlocked colorSpace, bitDepth, chromaSubsampling, and hdrMode normalize an
   assert.equal(payload.bitDepth, 10);
   assert.equal(payload.chromaSubsampling, '444');
   assert.equal(payload.hdrMode, 'pq');
+});
+
+test('deriveEffectivePlayOptions is pure (does not mutate persisted form) and schema constants stay aligned', () => {
+  assert.ok(Array.isArray(BITRATE_PRESETS) && BITRATE_PRESETS.length > 0);
+  assert.deepEqual(TOUCH_MODES, ['ios', 'direct', 'trackpad']);
+  assert.equal(SCALE_MIN, 1.0);
+  assert.equal(SCALE_MAX, 2.0);
+  assert.equal(SHARPNESS_MIN, 0);
+  assert.equal(SHARPNESS_MAX, 0.75);
+  assert.equal(TRACKPAD_SENS_MIN, 0.6);
+  assert.equal(TRACKPAD_SENS_MAX, 3.0);
+
+  const form = createDefaultPlayForm();
+  form.enableMic = true;
+  form.enableClipboard = true;
+  form.forceRelay = true;
+  form.codec = 'av1';
+  form.appid = 42;
+
+  const effective = deriveEffectivePlayOptions(form, {
+    micEnabled: false,
+    clipboardEnabled: false,
+    hasTurnRelay: false,
+    codecs: ['h264', 'hevc'],
+    apps: [{ index: 1, name: 'Desktop' }],
+  });
+
+  // Derived options reflect host limits...
+  assert.equal(effective.enableMic, false);
+  assert.equal(effective.enableClipboard, false);
+  assert.equal(effective.forceRelay, false);
+  assert.equal(effective.codec, 'auto');
+  assert.equal(effective.appid, 1);
+
+  // ...while persisted user preferences on form remain untouched
+  assert.equal(form.enableMic, true);
+  assert.equal(form.enableClipboard, true);
+  assert.equal(form.forceRelay, true);
+  assert.equal(form.codec, 'av1');
+  assert.equal(form.appid, 42);
+});
+
+test('saveHudPosition reuses in-memory orientation cache without re-reading storage.getItem', () => {
+  const backing = createMemoryStorage();
+  let getItemCalls = 0;
+  const storage = {
+    getItem(k) {
+      getItemCalls += 1;
+      return backing.getItem(k);
+    },
+    setItem: backing.setItem,
+    removeItem: backing.removeItem,
+  };
+
+  loadHudPosition({ storage, orientation: 'landscape' });
+  const readsAfterLoad = getItemCalls;
+
+  saveHudPosition({ custom: true, x: 100, y: 20, rx: 0.2, ry: 0.1, dock: 'top' }, { storage, orientation: 'landscape' });
+  saveHudPosition({ custom: true, x: 40, y: 80, rx: 0.5, ry: 0.3, dock: 'none' }, { storage, orientation: 'portrait' });
+  assert.equal(getItemCalls, readsAfterLoad, 'saveHudPosition must not re-read localStorage on writes');
+
+  const landscape = loadHudPosition({ storage, orientation: 'landscape' });
+  const portrait = loadHudPosition({ storage, orientation: 'portrait' });
+  assert.equal(landscape.custom, true);
+  assert.equal(landscape.rx, 0.2);
+  assert.equal(portrait.custom, true);
+  assert.equal(portrait.rx, 0.5);
 });

@@ -120,7 +120,7 @@ export class ReconnectController {
           this.countdownSec = nextSec;
           this._emit();
         }
-      }, 250);
+      }, 1000);
     }
 
     this._retryTimer = this.setTimeoutFn(() => {

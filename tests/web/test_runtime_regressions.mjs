@@ -16,7 +16,10 @@ import {
   setCsrfHeadersProvider,
   waitForIceGathering,
 } from '../../src_assets/common/assets/web/play/webrtc_session.js';
-import { StreamInputHandler } from '../../src_assets/common/assets/web/play/input_handler.js';
+import {
+  StreamInputHandler,
+  createInitialTouchState,
+} from '../../src_assets/common/assets/web/play/input_handler.js';
 import {
   WebGlVideoRenderer,
   computeVideoContentRect,
@@ -186,12 +189,42 @@ test('StreamInputHandler handles touchcancel without synthetic clicks and preser
   assert.equal(sent.length, 0);
   assert.equal(shortcuts.length, 0);
 
-  // mouseup must release held mouse button even within 500ms of lastTouchTime
+  // Touch state resets cleanly via single createInitialTouchState() helper
+  assert.deepEqual(handler.touch, createInitialTouchState());
+
+  // PointerEvent mouse input works immediately after touch/pen (0ms delay, no 500ms mouse-swallow hack)
   handler.pressedMouseButtons.add(1);
-  handler.lastTouchTime = performance.now();
-  handler._handleMouseUp({ button: 0, preventDefault() {} });
+  handler._onPointerUp({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
   assert.equal(handler.pressedMouseButtons.size, 0);
   assert.equal(sent.length, 1);
+
+  // Real mouse pointerdown works immediately after touch while touch pointerdown & emulated touch mouse events are ignored
+  sent.length = 0;
+  const prevDoc = globalThis.document;
+  globalThis.document = { activeElement: handler.targetEl };
+  try {
+    handler._onPointerDown({ pointerType: 'touch', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
+    handler._handleMouseDown({
+      button: 0,
+      clientX: 500,
+      clientY: 250,
+      sourceCapabilities: { firesTouchEvents: true },
+      preventDefault() {},
+    });
+    assert.equal(sent.length, 0, 'emulated touch mouse events and touch pointerdowns must not fire mouse clicks');
+    handler._onPointerDown({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
+    assert.equal(sent.length, 1, 'real mouse pointerdown must fire immediately without 500ms touch cooldown');
+    handler._onPointerUp({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+
+  // Unified trackpadSensitivity clamping matches play_settings [0.6, 3.0]
+  handler.updateOptions({ trackpadSensitivity: 0.1 });
+  assert.equal(handler.options.trackpadSensitivity, 0.6);
+  handler.updateOptions({ trackpadSensitivity: 9.0 });
+  assert.equal(handler.options.trackpadSensitivity, 3.0);
 
   // Pen pressure=0 maps to 0.01 (not 0.5) and rotation stays strictly in 0..359
   sent.length = 0;
@@ -385,25 +418,34 @@ test('shouldBypassWebGlForVideoProfile bypasses 8-bit WebGL2 for 10-bit, HDR, an
   assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 10, colorSpace: 'bt2020', hdrMode: 'hlg' }), true);
 });
 
-test('PlayApp.vue Phase 0 guards: no showGlobalToast crash, unmount timer cleanup, 10-bit WebGL bypass, ephemeral autoplay mute', () => {
+test('PlayApp.vue + composables Phase 0 & Wave 3 guards: no showGlobalToast crash, lifecycle cleanup, 10-bit WebGL bypass, ephemeral autoplay mute', () => {
   const playAppSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayApp.vue'), 'utf8');
-  assert.equal(playAppSrc.includes('showGlobalToast'), false, 'PlayApp must not call undefined showGlobalToast');
+  const streamSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stream_session.js'), 'utf8');
+  const viewportSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stage_viewport.js'), 'utf8');
+  const displaysSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_host_displays.js'), 'utf8');
+  const combined = `${playAppSrc}\n${streamSrc}\n${viewportSrc}\n${displaysSrc}`;
+
+  assert.equal(combined.includes('showGlobalToast'), false, 'PlayApp must not call undefined showGlobalToast');
   assert.equal(
-    playAppSrc.includes('if (webglRenderer && result.negotiated?.colorSpace)'),
+    combined.includes('if (webglRenderer && result.negotiated?.colorSpace)'),
     false,
     'Dead webglRenderer.setColorSpace branch before renderer instantiation must be removed'
   );
-  assert.ok(playAppSrc.includes('shouldBypassWebGlForVideoProfile'), 'PlayApp must gate WebGL2 via shouldBypassWebGlForVideoProfile');
+  assert.ok(streamSrc.includes('shouldBypassWebGlForVideoProfile'), 'useStreamSession must gate WebGL2 via shouldBypassWebGlForVideoProfile');
   assert.ok(playAppSrc.includes('v-if="shouldUseWebGlCanvas"'), 'PlayApp canvas must unmount when WebGL2 is bypassed for 10-bit/HDR');
-  assert.match(playAppSrc, /onAutoplayMuted:\s*\(\)\s*=>\s*\{[\s\S]*?autoplayMuted\.value\s*=\s*true;/);
-  assert.doesNotMatch(playAppSrc, /onAutoplayMuted:\s*\(\)\s*=>\s*\{[^}]*form\.muteAudio\s*=\s*true/);
-  assert.match(
-    playAppSrc,
-    /onBeforeUnmount\(\(\)\s*=>\s*\{[\s\S]*?clearTouchRipples\(\);[\s\S]*?clearFileOfferDownloadTimers\(\);/
+  assert.match(streamSrc, /onAutoplayMuted:\s*guard\(\(\)\s*=>\s*\{[\s\S]*?autoplayMuted\.value\s*=\s*true;/);
+  assert.doesNotMatch(streamSrc, /onAutoplayMuted:[^}]*form\.muteAudio\s*=\s*true/);
+  assert.ok(streamSrc.includes('event?.persisted'), 'onPageHide must check event.persisted so BFCache suspend does not kill the session');
+  assert.ok(streamSrc.includes('showDisconnectOverlay: false'), 'Intentional stream restarts must not flash the disconnect overlay');
+  assert.ok(
+    playAppSrc.includes('mountListenersAbort?.abort()') &&
+      playAppSrc.includes('viewportCtx.disposeViewport()') &&
+      playAppSrc.includes('streamCtx.disposeSession()')
   );
-  assert.equal(playAppSrc.includes('displayRefreshTimer'), false, 'Blind displayRefreshTimer guesswork must be removed');
-  assert.equal(playAppSrc.includes('displayRefreshFallbackTimer'), false, '450ms HTTP fallback display timer must be removed');
-  assert.equal(playAppSrc.includes('scheduleDisplayRefresh'), false, 'Blind scheduleDisplayRefresh must be removed');
+  assert.ok(playAppSrc.includes('clearFileOfferDownloadTimers()'));
+  assert.equal(combined.includes('displayRefreshTimer'), false, 'Blind displayRefreshTimer guesswork must be removed');
+  assert.equal(combined.includes('displayRefreshFallbackTimer'), false, '450ms HTTP fallback display timer must be removed');
+  assert.equal(combined.includes('scheduleDisplayRefresh'), false, 'Blind scheduleDisplayRefresh must be removed');
 });
 
 test('waitForIceGathering settles early on usable candidates without waiting full timeout', async () => {
@@ -701,7 +743,8 @@ test('PlayApp.vue wires upgraded HUD, QuickSettings toolbar tab, CustomButtons v
 
   // Portrait split control-zone wiring
   assert.ok(playAppSrc.includes("'play-stage-portrait-split': isPortraitSplitActive"));
-  assert.match(playAppSrc, /form\.portraitSplitLayout/);
+  const viewportSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stage_viewport.js'), 'utf8');
+  assert.match(viewportSrc, /form\.portraitSplitLayout/);
   assert.ok(playAppSrc.includes('.play-stage-portrait-split .play-viewport'));
 });
 
@@ -801,23 +844,23 @@ test('Custom buttons editor and streaming stage block accidental browser page zo
     'Touch-device .cb-textarea must use font-size >= 16px to prevent iOS focus auto-zoom'
   );
 
-  const playAppSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayApp.vue'), 'utf8');
+  const viewportSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stage_viewport.js'), 'utf8');
   assert.ok(
-    playAppSrc.includes("addEventListener('gesturestart', onStreamingGesture, { passive: false })"),
-    'PlayApp must block Safari gesturestart zoom during streaming'
+    viewportSrc.includes("addEventListener('gesturestart', onGesture, { passive: false, signal })"),
+    'useStageViewport must block Safari gesturestart zoom during streaming with AbortController cleanup'
   );
   assert.ok(
-    playAppSrc.includes("addEventListener('touchmove', onStreamingMultiTouchMove, { passive: false })"),
-    'PlayApp must block multi-touch browser pinch zoom during streaming'
+    viewportSrc.includes("addEventListener('touchmove', onMultiTouchMove, { passive: false, signal })"),
+    'useStageViewport must block multi-touch browser pinch zoom during streaming with AbortController cleanup'
   );
   assert.ok(
-    playAppSrc.includes("addEventListener('wheel', onStreamingPinchWheel, { passive: false })"),
-    'PlayApp must block ctrl+wheel trackpad pinch zoom during streaming'
+    viewportSrc.includes("addEventListener('wheel', onPinchWheel, { passive: false, signal })"),
+    'useStageViewport must block ctrl+wheel trackpad pinch zoom during streaming with AbortController cleanup'
   );
   assert.ok(
-    playAppSrc.includes("viewportMeta.setAttribute('content', buildStreamingViewportContent(") &&
-      playAppSrc.includes("viewportMeta.setAttribute('content', defaultViewportContent)"),
-    'PlayApp must lock viewport meta while streaming and restore on disconnect'
+    viewportSrc.includes("viewportMeta.setAttribute('content', buildStreamingViewportContent(") &&
+      viewportSrc.includes("viewportMeta.setAttribute('content', defaultViewportContent)"),
+    'useStageViewport must lock viewport meta while streaming and restore on disconnect'
   );
   const macPlayHtmlPath = path.join(PLAY_DIR, '..', 'play.html');
   const winIndexHtmlPath = path.join(PLAY_DIR, '..', 'index.html');
@@ -1102,7 +1145,8 @@ test('Play overlay architecture uses a single stacking root, pointer-events pass
   assert.ok(playAppSrc.includes('play-overlay-root-safari'));
   assert.ok(playAppSrc.includes('disablepictureinpicture'));
   assert.ok(playAppSrc.includes('disableremoteplayback'));
-  assert.ok(playAppSrc.includes('hudEdgeHidden.value = false;'));
+  const streamSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stream_session.js'), 'utf8');
+  assert.ok(streamSrc.includes('hudEdgeHidden.value = false;'));
 
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayDrawer.vue'), 'utf8');
   assert.match(drawerSrc, /\.play-shell-drawer\s*\{[\s\S]*?pointer-events:\s*auto;/);
@@ -1404,24 +1448,30 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
   assert.equal(receivedDisplays?.activeIndex, 1);
   assert.equal(receivedDisplays?.displays?.length, 2);
 
-  // Source wiring check: PlayApp refreshes displays on drawer open / control ready and never defaults activeDisplayIndex to 0
+  // Source wiring check: useHostDisplays + useStreamSession refresh displays on drawer open / control ready and never default activeDisplayIndex to 0
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const playAppSrc = fs.readFileSync(
-    path.resolve(here, '../../src_assets/common/assets/web/play/PlayApp.vue'),
+  const displaysSrc = fs.readFileSync(
+    path.resolve(here, '../../src_assets/common/assets/web/play/use_host_displays.js'),
+    'utf8'
+  );
+  const streamSrc = fs.readFileSync(
+    path.resolve(here, '../../src_assets/common/assets/web/play/use_stream_session.js'),
     'utf8'
   );
   const drawerSrc = fs.readFileSync(
     path.resolve(here, '../../src_assets/common/assets/web/play/PlayQuickSettingsDrawer.vue'),
     'utf8'
   );
-  assert.match(playAppSrc, /const activeDisplayIndex = ref\(-1\)/);
-  assert.match(playAppSrc, /refreshHostDisplays\(\)/);
-  assert.match(playAppSrc, /onDisplaysChanged:/);
+  assert.match(displaysSrc, /const activeDisplayIndex = ref\(-1\)/);
+  assert.match(displaysSrc, /function refreshHostDisplays\(/);
+  assert.match(streamSrc, /onDisplaysChanged:/);
   assert.match(drawerSrc, /emit\('refresh-host-displays'\)/);
 });
 
 test('HUD live custom resolution and portrait split adaptation/no-lift wiring', () => {
   const playAppSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayApp.vue'), 'utf8');
+  const streamSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stream_session.js'), 'utf8');
+  const viewportSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stage_viewport.js'), 'utf8');
   const hudBarSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayHudBar.vue'), 'utf8');
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
   const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
@@ -1440,15 +1490,15 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   assert.ok(playAppSrc.includes('@apply-live-resolution="applyLiveResolution"'));
   assert.ok(playAppSrc.includes('@fit-window-now="fitWindowNow"'));
   assert.ok(playAppSrc.includes(':window-resolution="windowResolution"'));
-  assert.match(playAppSrc, /function applyLiveResolution\(/);
+  assert.match(streamSrc, /function applyLiveResolution\(/);
 
   // 2. Portrait split suppresses keyboard lift
-  assert.match(playAppSrc, /portraitSplitActive:\s*isPortraitSplitActive\.value/);
+  assert.match(viewportSrc, /portraitSplitActive:\s*isPortraitSplitActive\.value/);
 
   // 3. Portrait split adapts windowResolution to top pane instead of reusing full portrait resolution
-  assert.match(playAppSrc, /portraitSplit:\s*isPortraitSplitViewport\.value/);
-  assert.match(playAppSrc, /measurePortraitSplitTopInset\(/);
-  assert.match(playAppSrc, /maybeResizeForCurrentWindow\(/);
+  assert.match(viewportSrc, /portraitSplit:\s*isPortraitSplitViewport\.value/);
+  assert.match(viewportSrc, /measurePortraitSplitTopInset\(/);
+  assert.match(viewportSrc, /maybeResizeForCurrentWindow\(/);
 });
 
 test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual key labels by host platform', () => {
