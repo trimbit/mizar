@@ -5,6 +5,8 @@
 #define BOOST_BIND_GLOBAL_PLACEHOLDERS
 
 // standard includes
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -13,6 +15,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <sstream>
+#include <thread>
 #include <utility>
 
 #ifndef _WIN32
@@ -20,6 +23,7 @@
 #endif
 
 // lib includes
+#include <boost/asio/error.hpp>
 #include <boost/asio/ssl/context.hpp>
 #include <boost/asio/ssl/context_base.hpp>
 #include <boost/property_tree/json_parser.hpp>
@@ -33,6 +37,7 @@
 #include "config.h"
 #include "crypto.h"
 #include "file_handler.h"
+#include "globals.h"
 #include "httpcommon.h"
 #include "logging.h"
 #include "network.h"
@@ -425,5 +430,45 @@ namespace http {
 
   std::string url_get_scheme(const std::string &url) {
     return url_get_part(url, CURLUPART_SCHEME);
+  }
+
+  void run_server_with_bind_retry(
+    std::string_view server_label,
+    std::uint16_t port,
+    const std::function<void()> &start_fn,
+    const std::function<void()> &stop_fn,
+    const std::function<bool()> &is_shutting_down,
+    const std::function<void()> &trigger_shutdown,
+    int max_attempts
+  ) {
+    using namespace std::chrono_literals;
+    const int attempts = std::max(1, max_attempts);
+    for (int attempt = 1; attempt <= attempts; ++attempt) {
+      try {
+        start_fn();
+        return;
+      } catch (const boost::system::system_error &err) {
+        if (is_shutting_down && is_shutting_down()) {
+          return;
+        }
+        if (err.code() == boost::asio::error::address_in_use && attempt < attempts) {
+          BOOST_LOG(warning) << server_label << " port ["sv << port
+                             << "] temporarily in use ("sv << err.what()
+                             << "), retrying ("sv << attempt << '/' << (attempts - 1) << ')';
+          if (stop_fn) {
+            stop_fn();
+          }
+          std::this_thread::sleep_for(300ms);
+          continue;
+        }
+        BOOST_LOG(fatal) << "Couldn't start "sv << server_label << " on port ["sv << port << "]: "sv << err.what();
+        int zero = 0;
+        lifetime::desired_exit_code.compare_exchange_strong(zero, 1);
+        if (trigger_shutdown) {
+          trigger_shutdown();
+        }
+        return;
+      }
+    }
   }
 }  // namespace http

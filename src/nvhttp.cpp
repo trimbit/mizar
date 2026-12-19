@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #ifndef _WIN32
   #include <sys/stat.h>
@@ -29,6 +30,8 @@
 #include <boost/property_tree/json_parser.hpp>
 #include <boost/property_tree/ptree.hpp>
 #include <boost/property_tree/xml_parser.hpp>
+#include <openssl/crypto.h>
+#include <openssl/x509.h>
 #include <Simple-Web-Server/server_http.hpp>
 
 // local includes
@@ -94,6 +97,7 @@ namespace nvhttp {
     std::string cert;
     std::string unique_id;
     double scale = 0.0;
+    std::vector<unsigned char> der;  ///< Cached DER encoding to avoid per-request PEM parsing.
   };
 
   struct client_t {
@@ -137,11 +141,6 @@ namespace nvhttp {
   using req_https_t = std::shared_ptr<typename SimpleWeb::ServerBase<SunshineHTTPS>::Request>;
   using resp_http_t = std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response>;
   using req_http_t = std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request>;
-
-  enum class op_e {
-    ADD,  ///< Add certificate
-    REMOVE  ///< Remove certificate
-  };
 
   std::string get_arg(const args_t &args, const char *name, const char *default_value = nullptr) {
     auto it = args.find(name);
@@ -242,11 +241,26 @@ namespace nvhttp {
   }
 
   /**
-   * @brief Convert a PEM certificate to Sunshine's canonical OpenSSL serialization.
+   * @brief Serialize an X509 certificate into its canonical DER byte representation.
    */
-  std::string canonical_certificate_pem(const std::string_view cert_pem) {
-    auto certificate = crypto::x509(cert_pem);
-    return certificate ? crypto::pem(certificate) : std::string {};
+  std::vector<unsigned char> x509_to_der(const X509 *certificate) {
+    if (!certificate) {
+      return {};
+    }
+    const int len = i2d_X509(const_cast<X509 *>(certificate), nullptr);
+    if (len <= 0) {
+      return {};
+    }
+    std::vector<unsigned char> der(static_cast<std::size_t>(len));
+    unsigned char *out = der.data();
+    if (i2d_X509(const_cast<X509 *>(certificate), &out) != len) {
+      return {};
+    }
+    return der;
+  }
+
+  bool der_equals(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b) noexcept {
+    return !a.empty() && a.size() == b.size() && CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
   }
 
   /**
@@ -268,14 +282,24 @@ namespace nvhttp {
   }
 
   /**
-   * @brief Check whether a certificate matches exactly one paired-client record.
+   * @brief Check whether a certificate matches exactly one paired-client record using cached DER bytes.
    *
    * @note The caller must hold `client_auth_mutex()`.
    */
   bool is_unique_paired_client(const X509 *certificate) {
+    const auto peer_der = x509_to_der(certificate);
+    if (peer_der.empty()) {
+      return false;
+    }
     bool matched = false;
     for (const auto &named_cert : client_root.named_devices) {
-      if (auto stored_certificate = crypto::x509(named_cert.cert); !stored_certificate || X509_cmp(stored_certificate.get(), certificate) != 0) {
+      const bool eq = !named_cert.der.empty() ?
+                        der_equals(named_cert.der, peer_der) :
+                        ([&]() {
+                          auto stored = crypto::x509(named_cert.cert);
+                          return stored && X509_cmp(stored.get(), certificate) == 0;
+                        }());
+      if (!eq) {
         continue;
       }
       if (matched) {
@@ -317,9 +341,17 @@ namespace nvhttp {
     if (!x509) {
       return {};
     }
+    const auto peer_der = x509_to_der(x509.get());
+    if (peer_der.empty()) {
+      return {};
+    }
     std::lock_guard lock {client_auth_mutex()};
     for (const auto &named_cert : client_root.named_devices) {
-      if (auto stored = crypto::x509(named_cert.cert); stored && X509_cmp(stored.get(), x509.get()) == 0) {
+      if (!named_cert.der.empty()) {
+        if (der_equals(named_cert.der, peer_der)) {
+          return named_cert.uuid;
+        }
+      } else if (auto stored = crypto::x509(named_cert.cert); stored && X509_cmp(stored.get(), x509.get()) == 0) {
         return named_cert.uuid;
       }
     }
@@ -389,9 +421,9 @@ namespace nvhttp {
     }
 
     for (auto &named_cert : client.named_devices) {
-      auto canonical_certificate = canonical_certificate_pem(named_cert.cert);
-      if (!canonical_certificate.empty()) {
-        named_cert.cert = std::move(canonical_certificate);
+      if (auto parsed = crypto::x509(named_cert.cert)) {
+        named_cert.cert = crypto::pem(parsed);
+        named_cert.der = x509_to_der(parsed.get());
       }
     }
 
@@ -427,14 +459,20 @@ namespace nvhttp {
     named_cert_t named_cert;
     named_cert.name = name;
     named_cert.cert = crypto::pem(certificate);
+    named_cert.der = x509_to_der(certificate.get());
     named_cert.uuid = uuid_util::uuid_t::generate().string();
     named_cert.unique_id = std::move(unique_id);
     const auto uuid = named_cert.uuid;
 
     std::lock_guard lock {client_auth_mutex()};
     std::erase_if(client_root.named_devices, [&certificate, &named_cert](const named_cert_t &existing_client) {
-      auto existing_certificate = crypto::x509(existing_client.cert);
-      if (existing_certificate && X509_cmp(existing_certificate.get(), certificate.get()) == 0) {
+      const bool same = (!named_cert.der.empty() && !existing_client.der.empty()) ?
+                          der_equals(existing_client.der, named_cert.der) :
+                          ([&]() {
+                            auto existing_certificate = crypto::x509(existing_client.cert);
+                            return existing_certificate && X509_cmp(existing_certificate.get(), certificate.get()) == 0;
+                          }());
+      if (same) {
         if (named_cert.unique_id.empty() && !existing_client.unique_id.empty()) {
           named_cert.unique_id = existing_client.unique_id;
         }
@@ -693,11 +731,14 @@ namespace nvhttp {
     auto hash = crypto::hash(data);
 
     // if hash not correct, probably MITM
-    bool same_hash = hash.size() == sess.clienthash.size() && std::equal(hash.begin(), hash.end(), sess.clienthash.begin());
-    auto verify = crypto::verify256(crypto::x509(client.cert), secret, sign);
+    bool same_hash = hash.size() == sess.clienthash.size() &&
+                     CRYPTO_memcmp(hash.data(), sess.clienthash.data(), hash.size()) == 0;
+    auto verify = crypto::verify256(x509, secret, sign);
     if (same_hash && verify) {
       tree.put("root.paired", 1);
-      add_cert->raise(crypto::x509(client.cert));
+      if (add_cert) {
+        add_cert->raise(std::move(x509));
+      }
 
       // The client is now successfully paired and will be authorized to connect
       add_authorized_client(client.name, std::move(client.cert), std::move(client.uniqueID));
@@ -1803,7 +1844,7 @@ namespace nvhttp {
     auto cert = file_handler::read_file(config::nvhttp.cert.c_str());
     setup(pkey, cert);
 
-    auto add_cert = std::make_shared<safe::queue_t<crypto::x509_t>>(30);
+    std::shared_ptr<safe::queue_t<crypto::x509_t>> unused_add_cert;
 
     // resume doesn't always get the parameter "localAudioPlayMode"
     // launch will store it in host_audio
@@ -1813,7 +1854,7 @@ namespace nvhttp {
     http_server_t http_server;
 
     // Verify certificates after establishing connection
-    https_server.verify = [add_cert](SSL *ssl) {
+    https_server.verify = [](SSL *ssl) {
       crypto::x509_t x509 {
 #if OPENSSL_VERSION_MAJOR >= 3
         SSL_get1_peer_certificate(ssl)
@@ -1835,14 +1876,6 @@ namespace nvhttp {
 
         BOOST_LOG(debug) << subject_name << " -- "sv << (verified ? "verified"sv : "denied"sv);
       });
-
-      while (auto cert = add_cert->pop(0s)) {
-        char subject_name[256];
-
-        X509_NAME_oneline(X509_get_subject_name(cert.get()), subject_name, sizeof(subject_name));
-
-        BOOST_LOG(debug) << "Added cert ["sv << subject_name << ']';
-      }
 
       std::lock_guard lock {client_auth_mutex()};
       auto err_str = verify_client_certificate(x509.get());
@@ -1884,8 +1917,8 @@ namespace nvhttp {
 
     https_server.default_resource["GET"] = not_found<SunshineHTTPS>;
     https_server.resource["^/serverinfo$"]["GET"] = serverinfo<SunshineHTTPS>;
-    https_server.resource["^/pair$"]["GET"] = [&add_cert](auto resp, auto req) {
-      pair<SunshineHTTPS>(add_cert, resp, req);
+    https_server.resource["^/pair$"]["GET"] = [&unused_add_cert](auto resp, auto req) {
+      pair<SunshineHTTPS>(unused_add_cert, resp, req);
     };
     https_server.resource["^/applist$"]["GET"] = applist;
     https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -1917,8 +1950,8 @@ namespace nvhttp {
 
     http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
     http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
-    http_server.resource["^/pair$"]["GET"] = [&add_cert](auto resp, auto req) {
-      pair<SimpleWeb::HTTP>(add_cert, resp, req);
+    http_server.resource["^/pair$"]["GET"] = [&unused_add_cert](auto resp, auto req) {
+      pair<SimpleWeb::HTTP>(unused_add_cert, resp, req);
     };
 
     http_server.config.reuse_address = true;
@@ -1930,33 +1963,14 @@ namespace nvhttp {
       std::string name = "nvhttp::" + std::to_string(http_server->config.port);
       platf::set_thread_name(name);
 
-      constexpr int max_bind_attempts = 11;
-      for (int attempt = 1; attempt <= max_bind_attempts; ++attempt) {
-        try {
-          http_server->start();
-          return;
-        } catch (boost::system::system_error &err) {
-          // It's possible the exception gets thrown after calling http_server->stop() from a different thread
-          if (shutdown_event->peek()) {
-            return;
-          }
-
-          if (err.code() == boost::asio::error::address_in_use && attempt < max_bind_attempts) {
-            BOOST_LOG(warning) << "HTTP server port ["sv << http_server->config.port
-                               << "] temporarily in use ("sv << err.what()
-                               << "), retrying ("sv << attempt << '/' << (max_bind_attempts - 1) << ')';
-            http_server->stop();
-            std::this_thread::sleep_for(300ms);
-            continue;
-          }
-
-          BOOST_LOG(fatal) << "Couldn't start http server on ports ["sv << port_https << ", "sv << port_http << "]: "sv << err.what();
-          int zero = 0;
-          lifetime::desired_exit_code.compare_exchange_strong(zero, 1);
-          shutdown_event->raise(true);
-          return;
-        }
-      }
+      http::run_server_with_bind_retry(
+        "HTTP server",
+        http_server->config.port,
+        [http_server]() { http_server->start(); },
+        [http_server]() { http_server->stop(); },
+        [&shutdown_event]() { return static_cast<bool>(shutdown_event->peek()); },
+        [&shutdown_event]() { shutdown_event->raise(true); }
+      );
     };
     std::thread ssl {accept_and_run, &https_server};
     std::thread tcp {accept_and_run, &http_server};

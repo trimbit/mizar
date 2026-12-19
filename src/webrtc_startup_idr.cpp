@@ -3,50 +3,43 @@
 namespace webrtc {
   startup_idr_action_t startup_idr_reinforcer_t::on_video_open() {
     video_open_ = true;
-    if (closed_ || confirmed_) {
+    if (phase_ != phase_e::waiting_ready || !stream_started_ || first_idr_seen_) {
       return {};
     }
-    if (stream_started_ && !first_idr_sent_ && !pre_idr_armed_) {
-      pre_idr_armed_ = true;
-      ++generation_;
-      return {
-        .request_idr_now = false,
-        .cancel_timers = false,
-        .schedule_delays = {pre_idr_nudge_delay_, pre_idr_nudge_delay_ * kWebRtcStartupPreIdrSecondNudgeMultiplier},
-      };
-    }
-    return {};
+    phase_ = phase_e::pre_idr;
+    ++generation_;
+    return {
+      .request_idr_now = false,
+      .cancel_timers = false,
+      .schedule_delays = {pre_idr_nudge_delay_, pre_idr_nudge_delay_ * kWebRtcStartupPreIdrSecondNudgeMultiplier},
+    };
   }
 
   startup_idr_action_t startup_idr_reinforcer_t::on_stream_started() {
     stream_started_ = true;
-    if (closed_ || confirmed_) {
+    if (phase_ == phase_e::confirmed || phase_ == phase_e::closed || !video_open_ || first_idr_seen_) {
       return {};
     }
-    if (video_open_ && !first_idr_sent_) {
-      startup_idr_action_t action {};
-      action.request_idr_now = true;
-      if (!pre_idr_armed_) {
-        pre_idr_armed_ = true;
-        ++generation_;
-        action.schedule_delays = {pre_idr_nudge_delay_, pre_idr_nudge_delay_ * kWebRtcStartupPreIdrSecondNudgeMultiplier};
-      }
-      return action;
+    startup_idr_action_t action {};
+    action.request_idr_now = true;
+    if (phase_ == phase_e::waiting_ready) {
+      phase_ = phase_e::pre_idr;
+      ++generation_;
+      action.schedule_delays = {pre_idr_nudge_delay_, pre_idr_nudge_delay_ * kWebRtcStartupPreIdrSecondNudgeMultiplier};
     }
-    return {};
+    return action;
   }
 
   startup_idr_action_t startup_idr_reinforcer_t::on_first_idr_sent() {
-    if (first_idr_sent_) {
+    if (first_idr_seen_) {
       return {};
     }
-    first_idr_sent_ = true;
-    const bool had_pre = pre_idr_armed_;
-    pre_idr_armed_ = false;
-    if (closed_ || confirmed_ || post_idr_armed_) {
+    first_idr_seen_ = true;
+    const bool had_pre = (phase_ == phase_e::pre_idr);
+    if (phase_ == phase_e::confirmed || phase_ == phase_e::closed || phase_ == phase_e::post_idr) {
       return {.request_idr_now = false, .cancel_timers = had_pre, .schedule_delays = {}};
     }
-    post_idr_armed_ = true;
+    phase_ = phase_e::post_idr;
     ++generation_;
     return {
       .request_idr_now = false,
@@ -56,7 +49,7 @@ namespace webrtc {
   }
 
   startup_idr_action_t startup_idr_reinforcer_t::on_timer_fired(std::uint64_t generation) {
-    if (closed_ || confirmed_ || !video_open_ || generation != generation_) {
+    if ((phase_ != phase_e::pre_idr && phase_ != phase_e::post_idr) || !video_open_ || generation != generation_) {
       return {};
     }
     ++dispatched_;
@@ -64,17 +57,16 @@ namespace webrtc {
   }
 
   startup_idr_action_t startup_idr_reinforcer_t::on_client_confirmed() {
-    if (confirmed_) {
+    if (phase_ == phase_e::confirmed || phase_ == phase_e::closed) {
       return {};
     }
-    confirmed_ = true;
+    phase_ = phase_e::confirmed;
     ++generation_;
     return {.request_idr_now = false, .cancel_timers = true, .schedule_delays = {}};
   }
 
   startup_idr_action_t startup_idr_reinforcer_t::on_close() {
-    closed_ = true;
-    confirmed_ = true;
+    phase_ = phase_e::closed;
     ++generation_;
     return {.request_idr_now = false, .cancel_timers = true, .schedule_delays = {}};
   }

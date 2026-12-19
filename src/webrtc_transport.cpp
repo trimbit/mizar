@@ -912,52 +912,34 @@ namespace webrtc {
         }
       }
 
-      void on_startup_video_open() {
+      template<class TransitionFn>
+      void run_startup_idr_transition(TransitionFn &&fn) {
         startup_idr_action_t action {};
         std::uint64_t gen = 0;
         std::vector<task_pool_util::TaskPool::task_id_t> to_cancel;
         {
           std::lock_guard lg {startup_idr_mutex_};
-          action = startup_idr_.on_video_open();
+          action = fn(startup_idr_);
           gen = startup_idr_.generation();
           if (action.cancel_timers) {
             to_cancel.swap(startup_idr_task_ids_);
           }
         }
         apply_startup_idr_action(action, gen, std::move(to_cancel));
+      }
+
+      void on_startup_video_open() {
+        run_startup_idr_transition([](startup_idr_reinforcer_t &r) { return r.on_video_open(); });
       }
 
       void on_startup_stream_started() {
-        startup_idr_action_t action {};
-        std::uint64_t gen = 0;
-        std::vector<task_pool_util::TaskPool::task_id_t> to_cancel;
-        {
-          std::lock_guard lg {startup_idr_mutex_};
-          action = startup_idr_.on_stream_started();
-          gen = startup_idr_.generation();
-          if (action.cancel_timers) {
-            to_cancel.swap(startup_idr_task_ids_);
-          }
-        }
-        apply_startup_idr_action(action, gen, std::move(to_cancel));
+        run_startup_idr_transition([](startup_idr_reinforcer_t &r) { return r.on_stream_started(); });
       }
 
       void on_startup_first_idr_sent() {
-        startup_idr_action_t action {};
-        std::uint64_t gen = 0;
-        std::vector<task_pool_util::TaskPool::task_id_t> to_cancel;
-        {
-          std::lock_guard lg {startup_idr_mutex_};
-          if (startup_idr_.first_idr_sent()) {
-            return;
-          }
-          action = startup_idr_.on_first_idr_sent();
-          gen = startup_idr_.generation();
-          if (action.cancel_timers) {
-            to_cancel.swap(startup_idr_task_ids_);
-          }
-        }
-        apply_startup_idr_action(action, gen, std::move(to_cancel));
+        run_startup_idr_transition([](startup_idr_reinforcer_t &r) {
+          return r.first_idr_sent() ? startup_idr_action_t {} : r.on_first_idr_sent();
+        });
       }
 
       void on_startup_idr_timer(std::uint64_t gen) {
@@ -981,21 +963,9 @@ namespace webrtc {
       }
 
       void on_startup_client_confirmed() {
-        startup_idr_action_t action {};
-        std::uint64_t gen = 0;
-        std::vector<task_pool_util::TaskPool::task_id_t> to_cancel;
-        {
-          std::lock_guard lg {startup_idr_mutex_};
-          if (startup_idr_.confirmed()) {
-            return;
-          }
-          action = startup_idr_.on_client_confirmed();
-          gen = startup_idr_.generation();
-          if (action.cancel_timers) {
-            to_cancel.swap(startup_idr_task_ids_);
-          }
-        }
-        apply_startup_idr_action(action, gen, std::move(to_cancel));
+        run_startup_idr_transition([](startup_idr_reinforcer_t &r) {
+          return r.confirmed() ? startup_idr_action_t {} : r.on_client_confirmed();
+        });
       }
 
       void on_startup_close() {
@@ -3731,9 +3701,7 @@ namespace webrtc {
       stream::session::stop(*managed->stream_session);
       stream::session::join(*managed->stream_session);
     }
-    if (managed->host_prepared.exchange(false, std::memory_order_acq_rel)) {
-      release_stopped_host_session();
-    }
+    managed->host_prepared.store(false, std::memory_order_release);
     clear_virtual_display_scale_override(managed->scale_override_key);
     return true;
   }

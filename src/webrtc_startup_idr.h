@@ -45,11 +45,11 @@ namespace webrtc {
     }
 
     [[nodiscard]] bool confirmed() const noexcept {
-      return confirmed_;
+      return phase_ == phase_e::confirmed || phase_ == phase_e::closed;
     }
 
     [[nodiscard]] bool first_idr_sent() const noexcept {
-      return first_idr_sent_;
+      return phase_ == phase_e::post_idr || first_idr_seen_;
     }
 
     [[nodiscard]] std::size_t reinforcements_dispatched() const noexcept {
@@ -57,16 +57,21 @@ namespace webrtc {
     }
 
   private:
+    enum class phase_e : std::uint8_t {
+      waiting_ready,
+      pre_idr,
+      post_idr,
+      confirmed,
+      closed,
+    };
+
     std::chrono::milliseconds pre_idr_nudge_delay_;
     std::chrono::milliseconds post_idr_delay_1_;
     std::chrono::milliseconds post_idr_delay_2_;
     bool video_open_ = false;
     bool stream_started_ = false;
-    bool first_idr_sent_ = false;
-    bool pre_idr_armed_ = false;
-    bool post_idr_armed_ = false;
-    bool confirmed_ = false;
-    bool closed_ = false;
+    bool first_idr_seen_ = false;
+    phase_e phase_ = phase_e::waiting_ready;
     std::uint64_t generation_ = 0;
     std::size_t dispatched_ = 0;
   };

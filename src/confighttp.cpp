@@ -212,11 +212,6 @@ namespace confighttp {
   using resp_https_t = std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTPS>::Response>;
   using req_https_t = std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTPS>::Request>;
 
-  enum class op_e {
-    ADD,  ///< Add client
-    REMOVE  ///< Remove client
-  };
-
   /**
    * @brief Log the request details.
    * @param request The HTTP request object.
@@ -1066,6 +1061,97 @@ namespace confighttp {
     return true;
   }
 
+  SimpleWeb::CaseInsensitiveMultimap make_json_security_headers() {
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", "application/json");
+    headers.emplace("Cache-Control", "no-store");
+    headers.emplace("X-Content-Type-Options", "nosniff");
+    headers.emplace("X-Frame-Options", "DENY");
+    headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+    return headers;
+  }
+
+  bool check_max_body_bytes(resp_https_t response, req_https_t request, std::size_t max_bytes) {
+    if (max_bytes == 0) {
+      return true;
+    }
+    bool too_large = (request->content.size() > max_bytes);
+    if (!too_large) {
+      if (const auto cl_it = request->header.find("Content-Length"); cl_it != request->header.end()) {
+        std::uint64_t declared = 0;
+        const auto &val = cl_it->second;
+        const auto [end, ec] = std::from_chars(val.data(), val.data() + val.size(), declared);
+        if (ec == std::errc::result_out_of_range || (ec == std::errc {} && end == val.data() + val.size() && declared > max_bytes)) {
+          too_large = true;
+        }
+      }
+    }
+    if (too_large) {
+      nlohmann::json err {
+        {"status", false},
+        {"error", "Request body too large"},
+      };
+      response->write(SimpleWeb::StatusCode::client_error_payload_too_large, err.dump(), make_json_security_headers());
+      return false;
+    }
+    return true;
+  }
+
+  enum class route_auth_e {
+    origin_only,
+    session_api,
+    session_page,
+  };
+
+  struct route_policy_t {
+    route_auth_e auth = route_auth_e::session_api;
+    bool require_same_origin = false;
+    std::string_view content_type {};
+    std::size_t max_body_bytes = 0;
+  };
+
+  /**
+   * @brief Declarative route guard enforcing origin/auth -> same-origin -> body limit -> content-type in strict order.
+   */
+  template<class Handler>
+  auto with_route_guard(route_policy_t policy, Handler &&handler) {
+    return [policy, fn = std::forward<Handler>(handler)](resp_https_t response, req_https_t request) {
+      switch (policy.auth) {
+        case route_auth_e::session_api:
+          if (!authenticate(response, request, false)) {
+            return;
+          }
+          break;
+        case route_auth_e::session_page:
+          if (!authenticate(response, request, true)) {
+            return;
+          }
+          break;
+        case route_auth_e::origin_only:
+          if (!check_origin_web_ui_allowed(response, request)) {
+            return;
+          }
+          break;
+      }
+      if (policy.require_same_origin) {
+        const bool already_checked =
+          policy.auth != route_auth_e::origin_only &&
+          !boost::iequals(request->method, "GET") &&
+          !boost::iequals(request->method, "HEAD");
+        if (!already_checked && !check_same_origin(response, request)) {
+          return;
+        }
+      }
+      if (!check_max_body_bytes(response, request, policy.max_body_bytes)) {
+        return;
+      }
+      if (!policy.content_type.empty() && !check_content_type(response, request, policy.content_type)) {
+        return;
+      }
+      fn(std::move(response), std::move(request));
+    };
+  }
+
   /**
    * @brief Validates the application index and sends error response if invalid.
    * @param response The HTTP response object.
@@ -1401,16 +1487,6 @@ namespace confighttp {
   }  // namespace
 
   void postWebRtcDisconnectAll(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-
     print_req(request);
 
     const int disconnected = terminate_all_host_sessions();
@@ -1423,16 +1499,6 @@ namespace confighttp {
   }
 
   void postWebRtcOffer(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-
     print_req(request);
 
     nlohmann::json body;
@@ -1550,13 +1616,6 @@ namespace confighttp {
   }
 
   void postWebRtcStop(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     std::string session_id;
@@ -1585,23 +1644,6 @@ namespace confighttp {
   }
 
   void postWebRtcClipboardBlob(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-
-    auto make_json_headers = []() {
-      SimpleWeb::CaseInsensitiveMultimap headers;
-      headers.emplace("Content-Type", "application/json");
-      headers.emplace("Cache-Control", "no-store");
-      headers.emplace("X-Content-Type-Options", "nosniff");
-      headers.emplace("X-Frame-Options", "DENY");
-      headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
-      return headers;
-    };
-
     const auto content_length_it = request->header.find("Content-Length");
     const auto mime_it = request->header.find("X-Clipboard-Mime");
     const auto validation = clipboard::validate_blob_upload_headers(
@@ -1631,7 +1673,7 @@ namespace confighttp {
         case clipboard::blob_upload_error_e::none:
           break;
       }
-      response->write(status, nlohmann::json({{"error", error}}).dump(), make_json_headers());
+      response->write(status, nlohmann::json({{"error", error}}).dump(), make_json_security_headers());
       return;
     }
 
@@ -1639,18 +1681,18 @@ namespace confighttp {
     stream << request->content.rdbuf();
     auto body = stream.str();
     if (body.empty()) {
-      response->write(SimpleWeb::StatusCode::client_error_bad_request, R"({"error":"empty_body"})", make_json_headers());
+      response->write(SimpleWeb::StatusCode::client_error_bad_request, R"({"error":"empty_body"})", make_json_security_headers());
       return;
     }
     if (body.size() > clipboard::max_blob_bytes) {
-      response->write(SimpleWeb::StatusCode::client_error_payload_too_large, R"({"error":"payload_too_large"})", make_json_headers());
+      response->write(SimpleWeb::StatusCode::client_error_payload_too_large, R"({"error":"payload_too_large"})", make_json_security_headers());
       return;
     }
 
     clipboard::payload_t bytes(body.begin(), body.end());
     auto result = clipboard::put_blob(std::move(bytes), mime_it->second);
     if (!result.ok) {
-      response->write(SimpleWeb::StatusCode::server_error_internal_server_error, R"({"error":"blob_store_failed"})", make_json_headers());
+      response->write(SimpleWeb::StatusCode::server_error_internal_server_error, R"({"error":"blob_store_failed"})", make_json_security_headers());
       return;
     }
 
@@ -1659,7 +1701,7 @@ namespace confighttp {
       {"size", body.size()},
       {"expires_in", clipboard::blob_ttl_seconds},
     };
-    response->write(SimpleWeb::StatusCode::success_ok, reply.dump(), make_json_headers());
+    response->write(SimpleWeb::StatusCode::success_ok, reply.dump(), make_json_security_headers());
   }
 
   void getWebRtcClipboardBlob(resp_https_t response, req_https_t request) {
@@ -1764,8 +1806,9 @@ namespace confighttp {
               << "Content-Length: " << prep.remaining << "\r\n"
               << "Accept-Ranges: bytes\r\n"
               << "Cache-Control: no-store\r\n";
-    if (prep.offset != 0) {
-      *response << "Content-Range: bytes " << prep.offset << "-" << (prep.total_size - 1) << "/" << prep.total_size << "\r\n";
+    if (prep.status_code == 206 && prep.remaining > 0) {
+      const std::uint64_t range_end = prep.offset + prep.remaining - 1;
+      *response << "Content-Range: bytes " << prep.offset << "-" << range_end << "/" << prep.total_size << "\r\n";
     }
     *response << "\r\n";
 
@@ -1951,18 +1994,6 @@ namespace confighttp {
    */
   void postLogin(resp_https_t response, req_https_t request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
-    auto ip_type = net::from_address(address);
-    if (ip_type > http::origin_web_ui_allowed) {
-      BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
-      response->write(SimpleWeb::StatusCode::client_error_forbidden);
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
     if (http::get_user_creds().username.empty()) {
       bad_request(response, request, "Credentials are not configured yet");
       return;
@@ -2027,17 +2058,6 @@ namespace confighttp {
    * @brief Revoke the current session cookie and clear it from the browser.
    */
   void postLogout(resp_https_t response, req_https_t request) {
-    auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
-    auto ip_type = net::from_address(address);
-    if (ip_type > http::origin_web_ui_allowed) {
-      BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
-      response->write(SimpleWeb::StatusCode::client_error_forbidden);
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-
     if (const auto session_token = extract_cookie(request, SESSION_COOKIE_NAME)) {
       web_session_store().revoke_session(*session_token);
     }
@@ -2451,13 +2471,6 @@ namespace confighttp {
    * @api_examples{/api/apps| POST| {"name":"Hello, World!","index":-1}}
    */
   void saveApp(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     std::stringstream ss;
@@ -2467,7 +2480,6 @@ namespace confighttp {
       nlohmann::json output_tree;
       nlohmann::json input_tree = nlohmann::json::parse(ss);
       std::string file = file_handler::read_file(config::stream.file_apps.c_str());
-      BOOST_LOG(info) << file;
       nlohmann::json file_tree = nlohmann::json::parse(file);
 
       normalize_optional_app_fields(input_tree);
@@ -2515,13 +2527,6 @@ namespace confighttp {
    * @api_examples{/api/apps/close| POST| null}
    */
   void closeApp(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     terminate_all_host_sessions();
@@ -2539,12 +2544,6 @@ namespace confighttp {
    * @api_examples{/api/apps/9999| DELETE| null}
    */
   void deleteApp(resp_https_t response, req_https_t request) {
-    // Skip check_content_type() for this endpoint since the request body is not used.
-
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     try {
@@ -2615,13 +2614,6 @@ namespace confighttp {
    * @api_examples{/api/unpair| POST| {"uuid":"1234"}}
    */
   void unpair(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     std::stringstream ss;
@@ -2655,13 +2647,6 @@ namespace confighttp {
    * @api_examples{/api/clients/scale| POST| {"uuid":"1234","scale":1.5}}
    */
   void setClientScale(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     std::stringstream ss;
@@ -2688,18 +2673,10 @@ namespace confighttp {
    * @api_examples{/api/clients/unpair-all| POST| null}
    */
   void unpairAll(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     nvhttp::erase_all_clients();
-    proc::proc.terminate();
-    webrtc::terminate_sessions();
+    terminate_all_host_sessions();
 
     nlohmann::json output_tree;
     output_tree["status"] = true;
@@ -2803,6 +2780,9 @@ namespace confighttp {
       const fs::path target(path);
       const fs::path temp = fs::path(path + ".tmp");
       if (file_handler::write_file(temp.string().c_str(), contents) == 0) {
+#ifndef _WIN32
+        (void) ::chmod(temp.c_str(), S_IRUSR | S_IWUSR);
+#endif
         std::error_code ec;
         fs::rename(temp, target, ec);
         if (!ec) {
@@ -2811,6 +2791,17 @@ namespace confighttp {
         fs::remove(temp, ec);
       }
       file_handler::write_file(path.c_str(), contents);
+    }
+
+    void write_config_vars_atomic(const std::string &path, const std::unordered_map<std::string, std::string> &vars) {
+      std::stringstream config_stream;
+      for (const auto &[k, v] : vars) {
+        if (v.empty() || !is_valid_config_key(k) || has_control_chars(v)) {
+          continue;
+        }
+        config_stream << k << " = " << v << std::endl;
+      }
+      write_config_file_atomic(path, config_stream.str());
     }
   }  // namespace
 
@@ -2889,13 +2880,6 @@ namespace confighttp {
    * @api_examples{/api/config| POST| {"key":"value"}}
    */
   void saveConfig(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-
     print_req(request);
 
     std::stringstream ss;
@@ -2931,8 +2915,9 @@ namespace confighttp {
         }
       }
 
+      const bool has_ft_dir = input_tree.contains("web_file_transfer_dir");
       std::string requested_ft_dir;
-      if (input_tree.contains("web_file_transfer_dir") && !input_tree["web_file_transfer_dir"].is_null()) {
+      if (has_ft_dir && !input_tree["web_file_transfer_dir"].is_null()) {
         if (!input_tree["web_file_transfer_dir"].is_string()) {
           bad_request(response, request, "web_file_transfer_dir must be a string");
           return;
@@ -2946,7 +2931,7 @@ namespace confighttp {
         const auto existing_vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
 
         std::string effective_ft_dir = config::stream.web_file_transfer_dir;
-        if (requested_ft_dir != config::stream.web_file_transfer_dir) {
+        if (has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir) {
           auto &wf_svc = web_files_service();
           const std::string prev_default_dir = wf_svc.configured_default_dir();
           const auto ft_res = wf_svc.set_default_dir(requested_ft_dir);
@@ -3141,13 +3126,6 @@ namespace confighttp {
    * @api_examples{/api/covers/upload| POST| {"key":"igdb_1234","url":"https://images.igdb.com/igdb/image/upload/t_cover_big_2x/abc123.png"}}
    */
   void uploadCover(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     std::stringstream ss;
     ss << request->content.rdbuf();
     try {
@@ -3265,18 +3243,7 @@ namespace confighttp {
    */
   void savePassword(resp_https_t response, req_https_t request) {
     const bool initial_setup = http::get_user_creds().username.empty();
-    if (initial_setup) {
-      auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
-      auto ip_type = net::from_address(address);
-      if (ip_type > http::origin_web_ui_allowed) {
-        BOOST_LOG(info) << "Web UI: ["sv << address << "] -- denied"sv;
-        response->write(SimpleWeb::StatusCode::client_error_forbidden);
-        return;
-      }
-      if (!check_same_origin(response, request)) {
-        return;
-      }
-    } else if (!authenticate(response, request)) {
+    if (!initial_setup && !authenticate(response, request)) {
       return;
     }
     if (!check_content_type(response, request, "application/json")) {
@@ -3369,13 +3336,6 @@ namespace confighttp {
    * @api_examples{/api/pin| POST| {"pin":"1234","name":"My PC"}}
    */
   void savePin(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     std::stringstream ss;
@@ -3409,13 +3369,6 @@ namespace confighttp {
    * @api_examples{/api/reset-display-device-persistence| POST| null}
    */
   void resetDisplayDevicePersistence(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     nlohmann::json output_tree;
@@ -3431,143 +3384,10 @@ namespace confighttp {
    * @api_examples{/api/restart| POST| null}
    */
   void restart(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
     print_req(request);
 
     // We may not return from this call
     platf::restart();
-  }
-
-  /**
-   * @brief Get ViGEmBus driver version and installation status.
-   * @param response The HTTP response object.
-   * @param request The HTTP request object.
-   *
-   * @api_examples{/api/vigembus/status| GET| null}
-   */
-  void getViGEmBusStatus(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-
-    print_req(request);
-
-    nlohmann::json output_tree;
-
-#ifdef _WIN32
-    std::string version_str;
-    bool installed = false;
-    bool version_compatible = false;
-
-    // Check if ViGEmBus driver exists
-    std::filesystem::path driver_path = std::filesystem::path(std::getenv("SystemRoot") ? std::getenv("SystemRoot") : "C:\\Windows") / "System32" / "drivers" / "ViGEmBus.sys";
-
-    if (std::filesystem::exists(driver_path)) {
-      installed = platf::getFileVersionInfo(driver_path, version_str);
-      if (installed) {
-        // Parse version string to check compatibility (>= 1.17.0.0)
-        std::vector<std::string> version_parts;
-        std::stringstream ss(version_str);
-        std::string part;
-        while (std::getline(ss, part, '.')) {
-          version_parts.push_back(part);
-        }
-
-        if (version_parts.size() >= 2) {
-          int major = std::stoi(version_parts[0]);
-          int minor = std::stoi(version_parts[1]);
-          version_compatible = (major > 1) || (major == 1 && minor >= 17);
-        }
-      }
-    }
-
-    output_tree["installed"] = installed;
-    output_tree["version"] = version_str;
-    output_tree["version_compatible"] = version_compatible;
-    output_tree["packaged_version"] = VIGEMBUS_PACKAGED_VERSION;
-#else
-    output_tree["error"] = "ViGEmBus is only available on Windows";
-    output_tree["installed"] = false;
-    output_tree["version"] = "";
-    output_tree["version_compatible"] = false;
-    output_tree["packaged_version"] = "";
-#endif
-
-    send_response(response, output_tree);
-  }
-
-  /**
-   * @brief Install ViGEmBus driver with elevated permissions.
-   * @param response The HTTP response object.
-   * @param request The HTTP request object.
-   *
-   * @api_examples{/api/vigembus/install| POST| null}
-   */
-  void installViGEmBus(resp_https_t response, req_https_t request) {
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-    if (!authenticate(response, request)) {
-      return;
-    }
-
-    print_req(request);
-
-    nlohmann::json output_tree;
-
-#ifdef _WIN32
-    // Get the path to the vigembus installer
-    const std::filesystem::path installer_path = platf::appdata().parent_path() / "scripts" / "vigembus_installer.exe";
-
-    if (!std::filesystem::exists(installer_path)) {
-      output_tree["status"] = false;
-      output_tree["error"] = "ViGEmBus installer not found";
-      send_response(response, output_tree);
-      return;
-    }
-
-    // Run the installer with elevated permissions
-    std::error_code ec;
-    boost::filesystem::path working_dir = boost::filesystem::path(installer_path.string()).parent_path();
-    boost::process::v1::environment env = boost::this_process::environment();
-
-    // Run with elevated permissions, non-interactive
-    const std::string install_cmd = std::format("{} /quiet", installer_path.string());
-    auto child = platf::run_command(true, false, install_cmd, working_dir, env, nullptr, ec, nullptr);
-
-    if (ec) {
-      output_tree["status"] = false;
-      output_tree["error"] = "Failed to start installer: " + ec.message();
-      send_response(response, output_tree);
-      return;
-    }
-
-    // Wait for the installer to complete
-    child.wait(ec);
-
-    if (ec) {
-      output_tree["status"] = false;
-      output_tree["error"] = "Installer failed: " + ec.message();
-    } else {
-      int exit_code = child.exit_code();
-      output_tree["status"] = (exit_code == 0);
-      output_tree["exit_code"] = exit_code;
-      if (exit_code != 0) {
-        output_tree["error"] = std::format("Installer exited with code {}", exit_code);
-      }
-    }
-#else
-    output_tree["status"] = false;
-    output_tree["error"] = "ViGEmBus installation is only available on Windows";
-#endif
-
-    send_response(response, output_tree);
   }
 
   SimpleWeb::StatusCode status_code_from_int(int code) {
@@ -3609,30 +3429,30 @@ namespace confighttp {
   }
 
   std::mutex g_web_files_init_mutex;
-  std::atomic<bool> g_web_files_initialized {false};
+  std::atomic<int> g_web_files_init_mode {-1};  // -1 = uninitialized, 0 = Downloads-only, 1 = allow_home
 
   web_files::transfer_service_t &web_files_service() {
     auto &svc = web_files::default_service();
     const bool allow_home = config::sunshine.web_files_allow_home;
+    const int desired_mode = allow_home ? 1 : 0;
     const auto desired_root = web_files::default_root_dir(allow_home);
-    if (svc.root_dir() != desired_root || !svc.has_extra_blocked_paths_provider()) {
+    // Lazily initialize on first /api/files/* access (avoiding macOS ~/Downloads TCC prompts during startup),
+    // and dynamically re-apply root + default dir whenever web_files_allow_home is toggled at runtime.
+    if (g_web_files_init_mode.load(std::memory_order_acquire) != desired_mode ||
+        svc.root_dir() != desired_root ||
+        !svc.has_extra_blocked_paths_provider()) {
       std::lock_guard<std::mutex> lock(g_web_files_init_mutex);
-      if (svc.root_dir() != desired_root) {
-        svc.set_root_dir(
-          desired_root,
-          allow_home ? std::string(web_files::DEFAULT_SUBDIR) : std::string {}
-        );
-      }
-      if (!svc.has_extra_blocked_paths_provider()) {
-        svc.set_extra_blocked_paths_provider(host_web_files_blocked_paths);
-      }
-    }
-    // Lazily seed default dir and prune orphaned .part files on first /api/files/* access
-    // rather than during confighttp::start(), because touching ~/Downloads on macOS can
-    // block on a TCC folder permission prompt and prevent Web UI port 47990 from binding.
-    if (!g_web_files_initialized.load(std::memory_order_acquire)) {
-      std::lock_guard<std::mutex> lock(g_web_files_init_mutex);
-      if (!g_web_files_initialized.load(std::memory_order_relaxed)) {
+      const int prev_mode = g_web_files_init_mode.load(std::memory_order_relaxed);
+      if (prev_mode != desired_mode || svc.root_dir() != desired_root || !svc.has_extra_blocked_paths_provider()) {
+        if (svc.root_dir() != desired_root) {
+          svc.set_root_dir(
+            desired_root,
+            allow_home ? std::string(web_files::DEFAULT_SUBDIR) : std::string {}
+          );
+        }
+        if (!svc.has_extra_blocked_paths_provider()) {
+          svc.set_extra_blocked_paths_provider(host_web_files_blocked_paths);
+        }
         if (!config::stream.web_file_transfer_dir.empty()) {
           const auto init_dir_res = svc.set_default_dir(config::stream.web_file_transfer_dir);
           if (init_dir_res.http_status != 200) {
@@ -3641,41 +3461,27 @@ namespace confighttp {
                                << init_dir_res.body.value("error", "unknown error");
           }
         }
-        const auto orphans_removed = svc.cleanup_orphaned_part_files();
-        if (orphans_removed > 0) {
-          BOOST_LOG(info) << "FileTransfer: cleaned up "sv << orphans_removed << " orphaned .part staging file(s)"sv;
+        if (prev_mode < 0) {
+          const auto orphans_removed = svc.cleanup_orphaned_part_files();
+          if (orphans_removed > 0) {
+            BOOST_LOG(info) << "FileTransfer: cleaned up "sv << orphans_removed << " orphaned .part staging file(s)"sv;
+          }
         }
-        g_web_files_initialized.store(true, std::memory_order_release);
+        g_web_files_init_mode.store(desired_mode, std::memory_order_release);
       }
     }
     return svc;
   }
 
   void send_file_transfer_result(resp_https_t response, const web_files::api_result_t &result) {
-    SimpleWeb::CaseInsensitiveMultimap headers;
-    headers.emplace("Content-Type", "application/json");
-    headers.emplace("X-Content-Type-Options", "nosniff");
-    headers.emplace("Cache-Control", "no-store");
-    headers.emplace("X-Frame-Options", "DENY");
-    headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
     response->write(
       status_code_from_int(result.http_status),
       result.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
-      headers
+      make_json_security_headers()
     );
   }
 
   void setFileTransferConfig(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-
     try {
       std::stringstream ss;
       ss << request->content.rdbuf();
@@ -3709,14 +3515,7 @@ namespace confighttp {
         } else {
           vars["web_file_transfer_dir"] = config_val;
         }
-        std::stringstream config_stream;
-        for (const auto &[k, v] : vars) {
-          if (v.empty() || !is_valid_config_key(k) || has_control_chars(v)) {
-            continue;
-          }
-          config_stream << k << " = " << v << std::endl;
-        }
-        write_config_file_atomic(config::sunshine.config_file, config_stream.str());
+        write_config_vars_atomic(config::sunshine.config_file, vars);
       }
       send_file_transfer_result(response, res);
     } catch (const std::exception &e) {
@@ -3725,12 +3524,6 @@ namespace confighttp {
   }
 
   void listFiles(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
     try {
       const auto query = request->parse_query_string();
       std::string raw_path;
@@ -3748,12 +3541,6 @@ namespace confighttp {
   }
 
   void downloadFile(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
     const auto query = request->parse_query_string();
     std::string raw_path;
     if (auto it = query.find("path"); it != query.end()) {
@@ -3893,16 +3680,6 @@ namespace confighttp {
   }
 
   void initFileUpload(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-
     try {
       std::stringstream ss;
       ss << request->content.rdbuf();
@@ -3922,16 +3699,6 @@ namespace confighttp {
   }
 
   void uploadFileChunk(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/octet-stream")) {
-      return;
-    }
-
     const auto query = request->parse_query_string();
     auto id_it = query.find("uploadId");
     auto offset_it = query.find("offset");
@@ -3991,16 +3758,6 @@ namespace confighttp {
   }
 
   void finishFileUpload(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-
     try {
       std::stringstream ss;
       ss << request->content.rdbuf();
@@ -4013,16 +3770,6 @@ namespace confighttp {
   }
 
   void abortFileUpload(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
-      return;
-    }
-    if (!check_same_origin(response, request)) {
-      return;
-    }
-    if (!check_content_type(response, request, "application/json")) {
-      return;
-    }
-
     try {
       std::stringstream ss;
       ss << request->content.rdbuf();
@@ -4086,43 +3833,57 @@ namespace confighttp {
     server.resource["^/login/?$"]["GET"] = getLoginPage;
     server.resource["^/welcome/?$"]["GET"] = getWelcomePage;
     server.resource["^/troubleshooting/?$"]["GET"] = getTroubleshootingPage;
-    server.resource["^/api/login$"]["POST"] = postLogin;
-    server.resource["^/api/logout$"]["POST"] = postLogout;
-    server.resource["^/api/pin$"]["POST"] = savePin;
+    constexpr std::size_t kLoginBodyCap = 4 * 1024;
+    constexpr std::size_t kSmallJsonCap = 64 * 1024;
+    constexpr std::size_t kLargeJsonCap = 1024 * 1024;
+    constexpr std::size_t kCoverUploadCap = 16 * 1024 * 1024;
+
+    const route_policy_t kLoginPostPolicy {route_auth_e::origin_only, true, "application/json"sv, kLoginBodyCap};
+    const route_policy_t kLogoutPostPolicy {route_auth_e::origin_only, true, {}, kLoginBodyCap};
+    const route_policy_t kPasswordPostPolicy {route_auth_e::origin_only, true, {}, kSmallJsonCap};
+    const route_policy_t kSmallJsonMutate {route_auth_e::session_api, true, "application/json"sv, kSmallJsonCap};
+    const route_policy_t kLargeJsonMutate {route_auth_e::session_api, true, "application/json"sv, kLargeJsonCap};
+    const route_policy_t kCoverMutate {route_auth_e::session_api, true, "application/json"sv, kCoverUploadCap};
+    const route_policy_t kEmptyBodyMutate {route_auth_e::session_api, true, {}, kSmallJsonCap};
+    const route_policy_t kSameOriginGet {route_auth_e::session_api, true, {}, 0};
+    const route_policy_t kBinaryChunkMutate {route_auth_e::session_api, true, "application/octet-stream"sv, web_files::MAX_CHUNK_SIZE};
+    const route_policy_t kClipboardBlobMutate {route_auth_e::session_api, true, {}, 0};
+
+    server.resource["^/api/login$"]["POST"] = with_route_guard(kLoginPostPolicy, postLogin);
+    server.resource["^/api/logout$"]["POST"] = with_route_guard(kLogoutPostPolicy, postLogout);
+    server.resource["^/api/pin$"]["POST"] = with_route_guard(kSmallJsonMutate, savePin);
     server.resource["^/api/apps$"]["GET"] = getApps;
     server.resource["^/api/logs$"]["GET"] = getLogs;
-    server.resource["^/api/apps$"]["POST"] = saveApp;
+    server.resource["^/api/apps$"]["POST"] = with_route_guard(kLargeJsonMutate, saveApp);
     server.resource["^/api/config$"]["GET"] = getConfig;
-    server.resource["^/api/config$"]["POST"] = saveConfig;
+    server.resource["^/api/config$"]["POST"] = with_route_guard(kLargeJsonMutate, saveConfig);
     server.resource["^/api/configLocale$"]["GET"] = getLocale;
-    server.resource["^/api/restart$"]["POST"] = restart;
-    server.resource["^/api/reset-display-device-persistence$"]["POST"] = resetDisplayDevicePersistence;
-    server.resource["^/api/vigembus/status$"]["GET"] = getViGEmBusStatus;
-    server.resource["^/api/vigembus/install$"]["POST"] = installViGEmBus;
-    server.resource["^/api/password$"]["POST"] = savePassword;
-    server.resource["^/api/apps/([0-9]+)$"]["DELETE"] = deleteApp;
-    server.resource["^/api/clients/unpair-all$"]["POST"] = unpairAll;
+    server.resource["^/api/restart$"]["POST"] = with_route_guard(kSmallJsonMutate, restart);
+    server.resource["^/api/reset-display-device-persistence$"]["POST"] = with_route_guard(kSmallJsonMutate, resetDisplayDevicePersistence);
+    server.resource["^/api/password$"]["POST"] = with_route_guard(kPasswordPostPolicy, savePassword);
+    server.resource["^/api/apps/([0-9]+)$"]["DELETE"] = with_route_guard(kEmptyBodyMutate, deleteApp);
+    server.resource["^/api/clients/unpair-all$"]["POST"] = with_route_guard(kSmallJsonMutate, unpairAll);
     server.resource["^/api/clients/list$"]["GET"] = getClients;
-    server.resource["^/api/clients/scale$"]["POST"] = setClientScale;
-    server.resource["^/api/clients/unpair$"]["POST"] = unpair;
-    server.resource["^/api/apps/close$"]["POST"] = closeApp;
-    server.resource["^/api/covers/upload$"]["POST"] = uploadCover;
+    server.resource["^/api/clients/scale$"]["POST"] = with_route_guard(kSmallJsonMutate, setClientScale);
+    server.resource["^/api/clients/unpair$"]["POST"] = with_route_guard(kSmallJsonMutate, unpair);
+    server.resource["^/api/apps/close$"]["POST"] = with_route_guard(kSmallJsonMutate, closeApp);
+    server.resource["^/api/covers/upload$"]["POST"] = with_route_guard(kCoverMutate, uploadCover);
     server.resource["^/api/covers/([0-9]+)$"]["GET"] = getCover;
     server.resource["^/api/webrtc/config$"]["GET"] = getWebRtcConfig;
-    server.resource["^/api/webrtc/offer$"]["POST"] = postWebRtcOffer;
-    server.resource["^/api/webrtc/stop$"]["POST"] = postWebRtcStop;
-    server.resource["^/api/webrtc/disconnect-all$"]["POST"] = postWebRtcDisconnectAll;
-    server.resource["^/api/webrtc/clipboard/blob$"]["POST"] = postWebRtcClipboardBlob;
+    server.resource["^/api/webrtc/offer$"]["POST"] = with_route_guard(kLargeJsonMutate, postWebRtcOffer);
+    server.resource["^/api/webrtc/stop$"]["POST"] = with_route_guard(kEmptyBodyMutate, postWebRtcStop);
+    server.resource["^/api/webrtc/disconnect-all$"]["POST"] = with_route_guard(kSmallJsonMutate, postWebRtcDisconnectAll);
+    server.resource["^/api/webrtc/clipboard/blob$"]["POST"] = with_route_guard(kClipboardBlobMutate, postWebRtcClipboardBlob);
     server.resource["^/api/webrtc/clipboard/blob/([A-Za-z0-9_\\-]{1,128})$"]["GET"] = getWebRtcClipboardBlob;
     server.resource["^/api/webrtc/clipboard/file-transfer/([0-9a-f]{64})/([0-9]{1,6})$"]["GET"] = getWebRtcClipboardFileDownload;
     server.resource["^/api/webrtc/clipboard/file-transfer/([0-9a-f]{64})$"]["GET"] = getWebRtcClipboardFileDownload;
-    server.resource["^/api/files/config$"]["POST"] = setFileTransferConfig;
-    server.resource["^/api/files/list$"]["GET"] = listFiles;
-    server.resource["^/api/files/download$"]["GET"] = downloadFile;
-    server.resource["^/api/files/upload/init$"]["POST"] = initFileUpload;
-    server.resource["^/api/files/upload/chunk$"]["POST"] = uploadFileChunk;
-    server.resource["^/api/files/upload/finish$"]["POST"] = finishFileUpload;
-    server.resource["^/api/files/upload/abort$"]["POST"] = abortFileUpload;
+    server.resource["^/api/files/config$"]["POST"] = with_route_guard(kSmallJsonMutate, setFileTransferConfig);
+    server.resource["^/api/files/list$"]["GET"] = with_route_guard(kSameOriginGet, listFiles);
+    server.resource["^/api/files/download$"]["GET"] = with_route_guard(kSameOriginGet, downloadFile);
+    server.resource["^/api/files/upload/init$"]["POST"] = with_route_guard(kSmallJsonMutate, initFileUpload);
+    server.resource["^/api/files/upload/chunk$"]["POST"] = with_route_guard(kBinaryChunkMutate, uploadFileChunk);
+    server.resource["^/api/files/upload/finish$"]["POST"] = with_route_guard(kSmallJsonMutate, finishFileUpload);
+    server.resource["^/api/files/upload/abort$"]["POST"] = with_route_guard(kSmallJsonMutate, abortFileUpload);
 
     server.resource["^/images/sunshine.ico$"]["GET"] = getFaviconImage;
     server.resource["^/images/logo-sunshine-45.png$"]["GET"] = getSunshineLogoImage;
@@ -4141,37 +3902,19 @@ namespace confighttp {
 
     auto accept_and_run = [&](auto *server) {
       platf::set_thread_name("confighttp::tcp");
-
-      constexpr int max_bind_attempts = 11;
-      for (int attempt = 1; attempt <= max_bind_attempts; ++attempt) {
-        try {
+      http::run_server_with_bind_retry(
+        "Configuration HTTPS server",
+        port_https,
+        [server, bind_address]() {
           server->start([bind_address](unsigned short port) {
             const auto url_host = bind_address.find(':') == std::string::npos ? bind_address : '[' + bind_address + ']';
             BOOST_LOG(info) << "Configuration UI listening at [https://"sv << url_host << ':' << port << ']';
           });
-          return;
-        } catch (boost::system::system_error &err) {
-          // It's possible the exception gets thrown after calling server->stop() from a different thread
-          if (shutdown_event->peek()) {
-            return;
-          }
-
-          if (err.code() == boost::asio::error::address_in_use && attempt < max_bind_attempts) {
-            BOOST_LOG(warning) << "Configuration HTTPS server port ["sv << port_https
-                               << "] temporarily in use ("sv << err.what()
-                               << "), retrying ("sv << attempt << '/' << (max_bind_attempts - 1) << ')';
-            server->stop();
-            std::this_thread::sleep_for(300ms);
-            continue;
-          }
-
-          BOOST_LOG(fatal) << "Couldn't start Configuration HTTPS server on port ["sv << port_https << "]: "sv << err.what();
-          int zero = 0;
-          lifetime::desired_exit_code.compare_exchange_strong(zero, 1);
-          shutdown_event->raise(true);
-          return;
-        }
-      }
+        },
+        [server]() { server->stop(); },
+        [&shutdown_event]() { return static_cast<bool>(shutdown_event->peek()); },
+        [&shutdown_event]() { shutdown_event->raise(true); }
+      );
     };
     std::thread tcp {accept_and_run, &server};
 
@@ -4179,7 +3922,7 @@ namespace confighttp {
     shutdown_event->view();
 
     webrtc::terminate_sessions();
-    if (g_web_files_initialized.load(std::memory_order_acquire)) {
+    if (g_web_files_init_mode.load(std::memory_order_acquire) >= 0) {
       web_files::default_service().cleanup_all();
     }
     server.stop();

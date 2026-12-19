@@ -5,7 +5,10 @@
 #pragma once
 
 // standard includes
+#include <cstdint>
+#include <functional>
 #include <string>
+#include <string_view>
 
 // lib includes
 #include <curl/curl.h>
@@ -37,6 +40,19 @@ namespace http {
   std::string url_escape(const std::string &url);
   std::string url_get_host(const std::string &url);
   std::string url_get_scheme(const std::string &url);
+
+  /**
+   * @brief Start an HTTP/HTTPS server with bounded EADDRINUSE retry and clean fatal shutdown handling.
+   */
+  void run_server_with_bind_retry(
+    std::string_view server_label,
+    std::uint16_t port,
+    const std::function<void()> &start_fn,
+    const std::function<void()> &stop_fn,
+    const std::function<bool()> &is_shutting_down,
+    const std::function<void()> &trigger_shutdown,
+    int max_attempts = 11
+  );
 
   extern std::string unique_id;
   extern net::net_e origin_web_ui_allowed;
