@@ -281,10 +281,12 @@ TEST(MacosSckPacing, HardwarePtsAgeRemovesCallbackSchedulingJitter) {
   const int64_t ts1 = 100'008'330'000LL - age1;
   EXPECT_EQ(ts1 - ts0, 8'330'000LL);
 
-  // Small negative clock rounding (within -5ms) is preserved; invalid/zero-based PTS falls back to 0.
+  // Negative lookahead within -25ms (e.g. SCK delivering a frame ~5-6ms ahead of target vsync)
+  // is preserved; invalid/zero-based or far-future PTS falls back to 0.
   EXPECT_EQ(macos_sck_pts_age_ns(100.0000, 100.0010, true), -1'000'000LL);
+  EXPECT_EQ(macos_sck_pts_age_ns(100.0000, 100.0060, true), -6'000'000LL);
   EXPECT_EQ(macos_sck_pts_age_ns(100.0, 0.008, true), 0LL);
-  EXPECT_EQ(macos_sck_pts_age_ns(100.0, 100.020, true), 0LL);
+  EXPECT_EQ(macos_sck_pts_age_ns(100.0, 100.030, true), 0LL);
   EXPECT_EQ(macos_sck_pts_age_ns(100.0, 99.995, false), 0LL);
 }
 

@@ -117,14 +117,16 @@ static inline bool macos_sck_fractional_pacer_should_accept(
  *   frame_timestamp = steady_clock::now() - (host_clock_now - sample_pts)
  *
  * Returns 0 (fallback to steady_clock::now()) when @p pts_valid is false or the timestamp is
- * outside [-5ms, +500ms] of host_now_sec (e.g. zero-based synthetic timestamps).
+ * outside [-25ms, +500ms] of host_now_sec (e.g. zero-based synthetic timestamps). ScreenCaptureKit
+ * on macOS routinely delivers composited frames 4-8ms ahead of their target vsync presentation
+ * timestamp (negative age), so -5ms clipped valid frames and introduced 5ms RTP timestamp jumps.
  */
 static inline int64_t macos_sck_pts_age_ns(double host_now_sec, double sample_pts_sec, bool pts_valid) {
   if (!pts_valid || !isfinite(host_now_sec) || !isfinite(sample_pts_sec)) {
     return 0;
   }
   const double age_sec = host_now_sec - sample_pts_sec;
-  if (age_sec < -0.005 || age_sec > 0.500) {
+  if (age_sec < -0.025 || age_sec > 0.500) {
     return 0;
   }
   return (int64_t) llround(age_sec * 1000000000.0);
