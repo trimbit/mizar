@@ -1425,6 +1425,7 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   const hudBarSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayHudBar.vue'), 'utf8');
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
   const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
+  const customizerBodySrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerBody.vue'), 'utf8');
 
   // 1. HUD free resolution setting button, popover, and live resize wiring
   assert.ok(hudBarSrc.includes("btnId === 'resolution'"));
@@ -1433,8 +1434,9 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   assert.ok(hudBarSrc.includes('swapCustomResolution'));
   assert.ok(hudBarSrc.includes("emit('apply-live-resolution'"));
   assert.ok(drawerSrc.includes("emit('apply-live-resolution'"));
-  assert.match(drawerSrc, /resolution:\s*Monitor/);
-  assert.match(customizerSrc, /resolution:\s*Monitor/);
+  assert.match(customizerBodySrc, /resolution:\s*Monitor/);
+  assert.ok(drawerSrc.includes('<HudCustomizerBody'));
+  assert.ok(customizerSrc.includes('<HudCustomizerBody'));
   assert.ok(playAppSrc.includes('@apply-live-resolution="applyLiveResolution"'));
   assert.ok(playAppSrc.includes('@fit-window-now="fitWindowNow"'));
   assert.ok(playAppSrc.includes(':window-resolution="windowResolution"'));
@@ -1452,6 +1454,7 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
 test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual key labels by host platform', () => {
   const hudBarSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayHudBar.vue'), 'utf8');
   const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
+  const customizerBodySrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerBody.vue'), 'utf8');
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
   const overlaySrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsOverlay.vue'), 'utf8');
   const paletteSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsPaletteDrawer.vue'), 'utf8');
@@ -1497,9 +1500,10 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   assert.ok(hudBarSrc.includes("isMacHost ? '⌘' : 'Win'"));
   assert.ok(hudBarSrc.includes('<template v-if="isMacHost">') && hudBarSrc.includes('>Ctrl</button>') && hudBarSrc.includes('>Win</button>'));
   assert.ok(hudBarSrc.includes('visibleCustomProfiles'));
-  assert.ok(customizerSrc.includes("isMacHost ? '⌘' : 'Win'"));
+  assert.ok(customizerBodySrc.includes("isMacHost ? '⌘' : 'Win'"));
+  assert.ok(customizerSrc.includes(':is-mac-host="isMacHost"'));
   assert.ok(drawerSrc.includes("isMacHost ? 'Ctrl ⇄ Cmd' : 'Ctrl ⇄ Win'"));
-  assert.ok(drawerSrc.includes("isMacHost ? '⌘' : 'Win'"));
+  assert.ok(drawerSrc.includes(':is-mac-host="isMacHost"'));
   assert.ok(drawerSrc.includes('visibleCustomProfiles'));
   assert.ok(overlaySrc.includes(':profiles="visibleProfiles"'));
   assert.ok(overlaySrc.includes(':host-platform="hostPlatform"'));
