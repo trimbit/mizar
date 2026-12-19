@@ -89,11 +89,22 @@ namespace virtual_display {
     }
 
     geometry.hidpi = true;
-    geometry.logical_width = round_to_even(static_cast<double>(stream_width) / normalized_scale);
-    // Derive height from the width anchor and the original aspect ratio.
-    geometry.logical_height = round_to_even(
-      static_cast<double>(geometry.logical_width) * static_cast<double>(stream_height) / static_cast<double>(stream_width)
-    );
+    // Exact 2.0x integer Retina: halving even stream dimensions produces exact
+    // integer logical sizes (even when odd, e.g. 1170x2390 -> 585x1195) whose
+    // 2x backing matches the stream 1:1 with zero ScreenCaptureKit resampling.
+    // Rounding logical sizes to even here inflates the backing by 2-6 px for
+    // any stream where width or height is not divisible by 4 (iPhone, iPad
+    // mini, MacBook Pro 16", WebRTC viewports).
+    if (normalized_scale >= MAX_SCALE - SCALE_EPSILON) {
+      geometry.logical_width = std::max(1, static_cast<int>(std::llround(static_cast<double>(stream_width) / MAX_SCALE)));
+      geometry.logical_height = std::max(1, static_cast<int>(std::llround(static_cast<double>(stream_height) / MAX_SCALE)));
+    } else {
+      geometry.logical_width = round_to_even(static_cast<double>(stream_width) / normalized_scale);
+      // Derive height from the width anchor and the original aspect ratio.
+      geometry.logical_height = round_to_even(
+        static_cast<double>(geometry.logical_width) * static_cast<double>(stream_height) / static_cast<double>(stream_width)
+      );
+    }
     if (!safe_dimension(geometry.logical_width) || !safe_dimension(geometry.logical_height)) {
       return std::nullopt;
     }

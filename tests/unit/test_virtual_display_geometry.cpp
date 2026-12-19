@@ -24,6 +24,8 @@ namespace {
     if (hidpi) {
       EXPECT_EQ(geometry.backing_width, logicalWidth * 2);
       EXPECT_EQ(geometry.backing_height, logicalHeight * 2);
+      EXPECT_EQ(geometry.backing_width % 2, 0);
+      EXPECT_EQ(geometry.backing_height % 2, 0);
     } else {
       EXPECT_EQ(geometry.backing_width, streamWidth);
       EXPECT_EQ(geometry.backing_height, streamHeight);
@@ -36,8 +38,10 @@ namespace {
       geometry.effective_scale * geometry.effective_scale,
       1e-9
     );
-    EXPECT_EQ(geometry.logical_width % 2, 0);
-    EXPECT_EQ(geometry.logical_height % 2, 0);
+    if (requestedScale < 2.0 - 1e-9) {
+      EXPECT_EQ(geometry.logical_width % 2, 0);
+      EXPECT_EQ(geometry.logical_height % 2, 0);
+    }
   }
 
   struct geometry_case_t {
@@ -54,12 +58,15 @@ TEST(VirtualDisplayGeometry, RequestedResolutions) {
     {1920, 1080, 1.0, 1920, 1080},
     {1920, 1080, 1.25, 1536, 864},
     {1920, 1080, 1.5, 1280, 720},
+    {1920, 1080, 2.0, 960, 540},
     {2560, 1440, 1.0, 2560, 1440},
     {2560, 1440, 1.25, 2048, 1152},
     {2560, 1440, 1.5, 1706, 960},
+    {2560, 1440, 2.0, 1280, 720},
     {3840, 2160, 1.0, 3840, 2160},
     {3840, 2160, 1.25, 3072, 1728},
     {3840, 2160, 1.5, 2560, 1440},
+    {3840, 2160, 2.0, 1920, 1080},
     {3440, 1440, 1.25, 2752, 1152},
     {1920, 1200, 1.25, 1536, 960},
     {2880, 1800, 1.25, 2304, 1440},
@@ -75,6 +82,30 @@ TEST(VirtualDisplayGeometry, RequestedResolutions) {
     EXPECT_EQ(first->logical_width, second->logical_width);
     EXPECT_EQ(first->logical_height, second->logical_height);
     EXPECT_EQ(virtual_display::product_id(*first), virtual_display::product_id(*second));
+  }
+}
+
+TEST(VirtualDisplayGeometry, IntegerTwoXMatchesStreamOneToOne) {
+  // Even stream resolutions whose half is odd (width/height % 4 == 2) must
+  // keep exact 1:1 backing == stream at 2.0x instead of rounding logical sizes
+  // to even and forcing fractional ScreenCaptureKit downscaling.
+  const geometry_case_t cases[] {
+    {1170, 2390, 2.0, 585, 1195},   // iPhone WebRTC portrait viewport (both odd)
+    {1170, 2532, 2.0, 585, 1266},   // iPhone 13/14/16e (odd width)
+    {1206, 2622, 2.0, 603, 1311},   // iPhone 16 Pro (both odd)
+    {1290, 2796, 2.0, 645, 1398},   // iPhone 14/15 Pro Max (odd width)
+    {2266, 1488, 2.0, 1133, 744},   // iPad mini 6/7 (odd width)
+    {3456, 2234, 2.0, 1728, 1117},  // MacBook Pro 16" (odd height)
+  };
+
+  for (const auto &test : cases) {
+    const auto geometry = virtual_display::calculate(test.stream_width, test.stream_height, 120, test.scale);
+    ASSERT_TRUE(geometry.has_value());
+    expectGeometry(*geometry, test.stream_width, test.stream_height, test.logical_width, test.logical_height,
+                   true, test.scale);
+    EXPECT_EQ(geometry->backing_width, test.stream_width);
+    EXPECT_EQ(geometry->backing_height, test.stream_height);
+    EXPECT_DOUBLE_EQ(geometry->effective_scale, 2.0);
   }
 }
 
