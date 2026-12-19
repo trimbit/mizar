@@ -12,6 +12,7 @@ import {
   clampButtonPosition,
   clampFabPosition,
   clampPanelCoords,
+  clampSideDockY,
   classifySoftKeyboardBehavior,
   computeAlignedPositions,
   computeButtonAnchor,
@@ -21,6 +22,7 @@ import {
   computeDistributedPositions,
   computeDraggedButtonPosition,
   computeDraggedFabPosition,
+  computeDraggedSideDock,
   computeDuplicateOffsetPosition,
   computeFabStyle,
   computeMatchedSizes,
@@ -35,6 +37,7 @@ import {
   getNextTriggerMode,
   getOppositeOrientation,
   getViewportOrientation,
+  partitionProfileButtons,
   rectsOverlapPx,
   resolveButtonGeometryForOrientation,
   resolveFabPositionForOrientation,
@@ -616,4 +619,56 @@ test('computeSwitcherBarPlacement docks tightly beside right/left trigger button
   assert.equal(topCentered.side, 'top');
   assert.equal(topCentered.x, Math.round((1280 - 238) / 2));
   assert.ok(topCentered.y >= 40 && topCentered.y <= 80);
+});
+
+test('side dock clamping, vertical/cross-edge dragging, and pinned/drawer partitioning', () => {
+  assert.equal(clampSideDockY(5), 14);
+  assert.equal(clampSideDockY(95), 86);
+  assert.equal(clampSideDockY(42.3), 42.5);
+  assert.equal(clampSideDockY('bad', 50), 50);
+
+  const draggedVert = computeDraggedSideDock({
+    origY: 50,
+    origEdge: 'right',
+    dyPx: 72,
+    clientX: 1200,
+    viewportW: 1280,
+    viewportH: 720,
+  });
+  assert.equal(draggedVert.edge, 'right');
+  assert.equal(draggedVert.yPct, 60);
+
+  const flippedLeft = computeDraggedSideDock({
+    origY: 50,
+    origEdge: 'right',
+    dyPx: 0,
+    clientX: 300,
+    viewportW: 1280,
+    viewportH: 720,
+  });
+  assert.equal(flippedLeft.edge, 'left');
+
+  const flippedRight = computeDraggedSideDock({
+    origY: 50,
+    origEdge: 'left',
+    dyPx: 0,
+    clientX: 980,
+    viewportW: 1280,
+    viewportH: 720,
+  });
+  assert.equal(flippedRight.edge, 'right');
+
+  const parts = partitionProfileButtons([
+    { id: 'a', placement: 'pinned' },
+    { id: 'b', placement: 'drawer' },
+    { id: 'c' },
+  ]);
+  assert.deepEqual(
+    parts.pinned.map((b) => b.id),
+    ['a', 'c']
+  );
+  assert.deepEqual(
+    parts.drawer.map((b) => b.id),
+    ['b']
+  );
 });

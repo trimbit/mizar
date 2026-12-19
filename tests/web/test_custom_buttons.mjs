@@ -703,3 +703,70 @@ test('Windows host hides macOS virtual keys across profiles, palette, modifiers,
     );
   });
 });
+
+test('dual-layer placement, v6->v7 builtin partition migration, and side dock settings round-trip cleanly', () => {
+  assert.equal(sanitizeButton({ label: 'A', placement: 'drawer' }).placement, 'drawer');
+  assert.equal(sanitizeButton({ label: 'B', placement: 'invalid' }).placement, 'pinned');
+  assert.equal(sanitizeButton({ label: 'C' }).placement, 'pinned');
+
+  // Every built-in profile keeps only core daily buttons pinned and folds secondary ones into side drawer
+  const builtins = createBuiltinProfiles();
+  for (const profile of builtins) {
+    const pinned = profile.buttons.filter((b) => b.placement !== 'drawer');
+    const drawer = profile.buttons.filter((b) => b.placement === 'drawer');
+    assert.ok(pinned.length >= 2 && pinned.length <= 4, `${profile.id} pinned count ${pinned.length}`);
+    assert.ok(drawer.length >= 2, `${profile.id} drawer count ${drawer.length}`);
+  }
+
+  // v6 -> v7 migration upgrades built-in profiles into pinned + drawer while preserving custom profiles
+  withMockLocalStorage((map) => {
+    const v6Desktop = JSON.parse(JSON.stringify(builtins.find((p) => p.id === 'desktop-shortcuts')));
+    for (const b of v6Desktop.buttons) delete b.placement;
+    const customProf = {
+      id: 'user-custom-1',
+      name: 'My Daily',
+      builtin: false,
+      buttons: [{ id: 'u-1', label: 'Esc', type: 'key', vk: 0x1b, xPct: 10, yPct: 20 }],
+    };
+
+    map.set(
+      CUSTOM_BUTTONS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        builtinPresetsVersion: 6,
+        enabled: true,
+        activeProfileId: 'desktop-shortcuts',
+        profiles: [v6Desktop, customProf],
+      })
+    );
+
+    const migrated = loadCustomButtonsState({ isTouch: false, hostPlatform: 'macos' });
+    assert.equal(migrated.builtinPresetsVersion, BUILTIN_PRESETS_VERSION);
+    const desk = migrated.profiles.find((p) => p.id === 'desktop-shortcuts');
+    assert.equal(desk.buttons.find((b) => b.id === 'ds-sw')?.placement, 'pinned');
+    assert.equal(desk.buttons.find((b) => b.id === 'ds-close')?.placement, 'drawer');
+    const userCustom = migrated.profiles.find((p) => p.id === 'user-custom-1');
+    assert.equal(userCustom.buttons[0].placement, 'pinned');
+
+    // Side dock & idle-dim settings persist while drawerOpen always resets to false on reload
+    migrated.drawerOpen = true;
+    migrated.sideDockEdge = 'left';
+    migrated.sideDockY = 64.5;
+    migrated.drawerMode = 'canvas';
+    migrated.drawerAutoCollapse = false;
+    migrated.drawerColumns = 3;
+    migrated.idleDimSeconds = 10;
+    migrated.idleDimOpacity = 0.45;
+    saveCustomButtonsState(migrated);
+
+    const reloaded = loadCustomButtonsState({ isTouch: false, hostPlatform: 'macos' });
+    assert.equal(reloaded.drawerOpen, false);
+    assert.equal(reloaded.sideDockEdge, 'left');
+    assert.equal(reloaded.sideDockY, 64.5);
+    assert.equal(reloaded.drawerMode, 'canvas');
+    assert.equal(reloaded.drawerAutoCollapse, false);
+    assert.equal(reloaded.drawerColumns, 3);
+    assert.equal(reloaded.idleDimSeconds, 10);
+    assert.equal(reloaded.idleDimOpacity, 0.45);
+  });
+});
