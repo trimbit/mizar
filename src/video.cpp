@@ -1416,17 +1416,8 @@ namespace video {
       ctx->max_b_frames = 0;
 
       // Use an infinite GOP length since I-frames are generated on demand
-      // Exception: encoders with FIXED_GOP_SIZE flag don't support on-demand IDR
-      if (encoder.flags & FIXED_GOP_SIZE) {
-        // Fixed GOP for encoders that don't support on-demand IDR (e.g. Media Foundation)
-        ctx->gop_size = 120;  // ~2 seconds at 60 FPS - larger to reduce oversized IDR frame frequency
-        ctx->keyint_min = 120;
-      } else {
-        ctx->gop_size = encoder.flags & LIMITED_GOP_SIZE ?
-                          std::numeric_limits<std::int16_t>::max() :
-                          std::numeric_limits<int>::max();
-        ctx->keyint_min = std::numeric_limits<int>::max();
-      }
+      ctx->gop_size = std::numeric_limits<int>::max();
+      ctx->keyint_min = std::numeric_limits<int>::max();
 
       // Some client decoders have limits on the number of reference frames
       if (config.numRefFrames) {
@@ -1516,10 +1507,6 @@ namespace video {
         ctx->slices = std::max(config.slicesPerFrame, config::video.min_threads);
       }
 
-      if (encoder.flags & SINGLE_SLICE_ONLY) {
-        ctx->slices = 1;
-      }
-
       ctx->thread_type = FF_THREAD_SLICE;
       ctx->thread_count = ctx->slices;
 
@@ -1581,12 +1568,7 @@ namespace video {
       ctx->rc_max_rate = bitrate;
       ctx->bit_rate = bitrate;
 
-      if (encoder.flags & CBR_WITH_VBR) {
-        // Ensure rc_max_bitrate != bit_rate to force VBR mode
-        ctx->bit_rate--;
-      } else {
-        ctx->rc_min_rate = bitrate;
-      }
+      ctx->rc_min_rate = bitrate;
 
       if (encoder.flags & RELAXED_COMPLIANCE) {
         ctx->strict_std_compliance = FF_COMPLIANCE_UNOFFICIAL;
@@ -1732,23 +1714,6 @@ namespace video {
     if (!session) {
       return;
     }
-
-    // As a workaround for NVENC hangs and to generally speed up encoder reinit,
-    // we will complete the encoder teardown in a separate thread if supported.
-    // This will move expensive processing off the encoder thread to allow us
-    // to restart encoding as soon as possible. For cases where the NVENC driver
-    // hang occurs, this thread may probably never exit, but it will allow
-    // streaming to continue without requiring a full restart of Sunshine.
-    auto fail_guard = util::fail_guard([&encoder, &session] {
-      if (encoder.flags & ASYNC_TEARDOWN) {
-        std::thread encoder_teardown_thread {[session = std::move(session)]() mutable {
-          BOOST_LOG(info) << "Starting async encoder teardown";
-          session.reset();
-          BOOST_LOG(info) << "Async encoder teardown complete";
-        }};
-        encoder_teardown_thread.detach();
-      }
-    });
 
     // set max frame time based on client-requested target framerate.
     const auto pacing = compute_min_fps_pacing(config::video.minimum_fps_target, config.framerate, config.framerateX100);
