@@ -969,35 +969,92 @@ export function adjustTemplateForPlatform(tpl, hostPlatform = '') {
   return tpl;
 }
 
-export const SIDE_DOCK_Y_BOUNDS = Object.freeze({ min: 14, max: 86 });
+export const DOCK_POS_BOUNDS = Object.freeze({ minX: 1, maxX: 99, minY: 10, maxY: 90 });
 
-export function clampSideDockY(yPct, fallback = 50) {
-  const num = Number(yPct);
-  const base = Number.isFinite(num) ? num : fallback;
-  const clamped = clampNumber(base, SIDE_DOCK_Y_BOUNDS.min, SIDE_DOCK_Y_BOUNDS.max);
-  return Math.round(clamped * 2) / 2;
+export function clampDockPosition(xPct, yPct, fallbackX = 98, fallbackY = 50) {
+  const rx = Number(xPct);
+  const ry = Number(yPct);
+  return {
+    xPct: roundTenth(clampNumber(Number.isFinite(rx) ? rx : fallbackX, DOCK_POS_BOUNDS.minX, DOCK_POS_BOUNDS.maxX)),
+    yPct: roundTenth(clampNumber(Number.isFinite(ry) ? ry : fallbackY, DOCK_POS_BOUNDS.minY, DOCK_POS_BOUNDS.maxY)),
+  };
 }
 
-export function computeDraggedSideDock({
-  origY = 50,
-  origEdge = 'right',
-  dyPx = 0,
-  clientX = null,
+export function resolveDockVisualEdge(xPct) {
+  const x = Number(xPct);
+  if (!Number.isFinite(x) || x >= 93) return 'right';
+  if (x <= 7) return 'left';
+  return 'float';
+}
+
+export function computeDraggedDockPosition(origX, origY, dxPx, dyPx, viewportW, viewportH) {
+  const vw = Math.max(1, Number(viewportW) || 1);
+  const vh = Math.max(1, Number(viewportH) || 1);
+  let nextX = Number(origX) + (Number(dxPx) / vw) * 100;
+  const nextY = Number(origY) + (Number(dyPx) / vh) * 100;
+  const edgeSnapPct = Math.min(6, (26 / vw) * 100);
+  if (nextX <= edgeSnapPct) nextX = 2;
+  else if (nextX >= 100 - edgeSnapPct) nextX = 98;
+  return clampDockPosition(nextX, nextY);
+}
+
+export function computeDockAutoColumns(buttonCount, viewportW = 1280) {
+  const count = Math.max(1, Number(buttonCount) || 1);
+  const maxCols = Number(viewportW) < 480 ? 2 : 3;
+  if (count <= 3) return 1;
+  if (count <= 8) return Math.min(2, maxCols);
+  return maxCols;
+}
+
+export function computeDockTrayPlacement({
+  dockX = 98,
+  dockY = 50,
+  buttonCount = 4,
   viewportW = 1280,
   viewportH = 720,
 } = {}) {
-  const vh = Math.max(1, Number(viewportH) || 1);
-  const vw = Math.max(1, Number(viewportW) || 1);
-  const yPct = clampSideDockY(Number(origY) + (Number(dyPx) / vh) * 100);
-  let edge = origEdge === 'left' ? 'left' : 'right';
-  if (typeof clientX === 'number' && Number.isFinite(clientX)) {
-    if (edge === 'right' && clientX < vw * 0.35) {
-      edge = 'left';
-    } else if (edge === 'left' && clientX > vw * 0.65) {
-      edge = 'right';
+  const vw = Math.max(280, Number(viewportW) || 1280);
+  const vh = Math.max(280, Number(viewportH) || 720);
+  const cols = computeDockAutoColumns(buttonCount, vw);
+  const rows = Math.max(1, Math.ceil(Math.max(1, buttonCount) / cols));
+  const estW = Math.min(vw - 44, cols * 68 + 26);
+  const estH = Math.min(vh - 96, rows * 44 + 54);
+  const edge = resolveDockVisualEdge(dockX);
+  const anchorX = (clampNumber(dockX, 1, 99) / 100) * vw;
+  const anchorY = (clampNumber(dockY, 10, 90) / 100) * vh;
+
+  const preferLeft = edge === 'right' || (edge === 'float' && anchorX >= vw * 0.5);
+  const gap = edge === 'float' ? 28 : 34;
+  let side = preferLeft ? 'left' : 'right';
+  let x = preferLeft ? anchorX - gap - estW : anchorX + gap;
+  if (preferLeft && x < 10 && anchorX + gap + estW <= vw - 10) {
+    side = 'right';
+    x = anchorX + gap;
+  } else if (!preferLeft && x + estW > vw - 10 && anchorX - gap - estW >= 10) {
+    side = 'left';
+    x = anchorX - gap - estW;
+  }
+  const pos = clampPanelCoords(x, anchorY - estH / 2, estW, estH, vw, vh, 10);
+  return { side, cols, x: pos.x, y: pos.y };
+}
+
+export function groupProfileButtonsByDock(profile) {
+  const pinned = [];
+  const byDock = new Map();
+  const docks = Array.isArray(profile?.docks) ? profile.docks : [];
+  for (const d of docks) {
+    if (d && d.id) byDock.set(d.id, []);
+  }
+  const buttons = Array.isArray(profile?.buttons) ? profile.buttons : [];
+  for (const btn of buttons) {
+    if (!btn || typeof btn !== 'object') continue;
+    if (btn.dockId && byDock.has(btn.dockId)) {
+      byDock.get(btn.dockId).push(btn);
+    } else {
+      pinned.push(btn);
     }
   }
-  return { edge, yPct };
+  return { pinned, byDock };
 }
 
 export function partitionProfileButtons(buttons = []) {
@@ -1006,7 +1063,7 @@ export function partitionProfileButtons(buttons = []) {
   if (!Array.isArray(buttons)) return { pinned, drawer };
   for (const btn of buttons) {
     if (!btn || typeof btn !== 'object') continue;
-    if (btn.placement === 'drawer') {
+    if (btn.dockId || btn.placement === 'drawer') {
       drawer.push(btn);
     } else {
       pinned.push(btn);

@@ -114,93 +114,62 @@
       </div>
     </div>
 
-    <!-- Side Drawer & Idle Dim Settings -->
+    <!-- Multi-Dock Manager & Idle Auto-Dim -->
     <div class="cb-pm-dock-card">
-      <div class="cb-pm-dock-title">{{ $t('play.custom_side_dock_settings') }}</div>
-
-      <div class="cb-pm-dock-row">
-        <span class="cb-pm-dock-label">{{ $t('play.custom_side_edge') }}</span>
-        <div class="cb-seg">
-          <button
-            type="button"
-            class="cb-seg-btn"
-            :class="{ active: sideDockEdge === 'left' }"
-            @click="emit('update-dock-settings', { sideDockEdge: 'left' })"
-          >
-            {{ $t('play.custom_side_left') }}
-          </button>
-          <button
-            type="button"
-            class="cb-seg-btn"
-            :class="{ active: sideDockEdge !== 'left' }"
-            @click="emit('update-dock-settings', { sideDockEdge: 'right' })"
-          >
-            {{ $t('play.custom_side_right') }}
-          </button>
-        </div>
+      <div class="cb-pm-dock-head">
+        <span class="cb-pm-dock-title">{{ $t('play.custom_docks_title') }} ({{ activeDocks.length }}/6)</span>
+        <button
+          type="button"
+          class="cb-tbtn cb-tbtn-accent"
+          :disabled="activeDocks.length >= 6"
+          @click="emit('create-dock', '')"
+        >
+          <Plus :size="12" />
+          <span>{{ $t('play.custom_dock_add') }}</span>
+        </button>
       </div>
 
-      <div class="cb-pm-dock-row">
-        <span class="cb-pm-dock-label">{{ $t('play.custom_drawer_mode') }}</span>
-        <div class="cb-seg">
-          <button
-            type="button"
-            class="cb-seg-btn"
-            :class="{ active: drawerMode !== 'canvas' }"
-            @click="emit('update-dock-settings', { drawerMode: 'tray' })"
-          >
-            {{ $t('play.custom_drawer_mode_tray') }}
-          </button>
-          <button
-            type="button"
-            class="cb-seg-btn"
-            :class="{ active: drawerMode === 'canvas' }"
-            @click="emit('update-dock-settings', { drawerMode: 'canvas' })"
-          >
-            {{ $t('play.custom_drawer_mode_canvas') }}
-          </button>
-        </div>
+      <div v-if="activeDocks.length === 0" class="cb-pm-dock-empty">
+        {{ $t('play.custom_docks_empty') }}
       </div>
 
-      <div v-if="drawerMode !== 'canvas'" class="cb-pm-dock-row">
-        <span class="cb-pm-dock-label">{{ $t('play.custom_drawer_columns') }}</span>
-        <div class="cb-seg">
-          <button
-            v-for="cols in [1, 2, 3]"
-            :key="cols"
-            type="button"
-            class="cb-seg-btn"
-            :class="{ active: drawerColumns === cols }"
-            @click="emit('update-dock-settings', { drawerColumns: cols })"
-          >
-            {{ cols }}
-          </button>
-        </div>
-      </div>
-
-      <div class="cb-pm-dock-row">
-        <span class="cb-pm-dock-label">{{ $t('play.custom_idle_dim') }}</span>
-        <div class="cb-seg">
-          <button
-            v-for="sec in [0, 5, 10, 15]"
-            :key="sec"
-            type="button"
-            class="cb-seg-btn"
-            :class="{ active: idleDimSeconds === sec }"
-            @click="emit('update-dock-settings', { idleDimSeconds: sec })"
-          >
-            {{ sec === 0 ? $t('play.off') : `${sec}s` }}
-          </button>
-        </div>
+      <div v-for="dock in activeDocks" :key="dock.id" class="cb-pm-dock-item">
+        <input
+          type="text"
+          class="cb-input cb-pm-dock-name"
+          :value="dock.label"
+          :placeholder="$t('play.custom_drawer_preview')"
+          maxlength="14"
+          @change="emit('rename-dock', { dockId: dock.id, label: $event.target.value })"
+        />
+        <span class="cb-pm-dock-count">{{ dockButtonCount(dock.id) }}</span>
+        <button
+          type="button"
+          class="cb-tbtn"
+          :class="{ active: !dock.autoCollapse }"
+          :title="dock.autoCollapse ? $t('play.custom_drawer_pin_hint') : $t('play.custom_drawer_unpin_hint')"
+          @click="emit('toggle-dock-autocollapse', dock.id)"
+        >
+          <Pin v-if="!dock.autoCollapse" :size="12" />
+          <PinOff v-else :size="12" />
+        </button>
+        <button
+          type="button"
+          class="cb-tbtn cb-tbtn-danger"
+          :title="$t('play.custom_dock_delete')"
+          @click="emit('delete-dock', dock.id)"
+        >
+          <Trash2 :size="12" />
+        </button>
       </div>
 
       <label class="cb-pm-toggle">
         <input
           type="checkbox"
-          :checked="drawerAutoCollapse"
-          @change="emit('update-dock-settings', { drawerAutoCollapse: $event.target.checked })"
+          :checked="idleDim"
+          @change="emit('toggle-idle-dim', $event.target.checked)"
         />
-        <span>{{ $t('play.custom_drawer_auto_collapse') }}</span>
+        <span>{{ $t('play.custom_idle_dim') }}</span>
       </label>
 
       <label class="cb-pm-toggle">
@@ -241,21 +210,22 @@ import {
   Download,
   FilePlus2,
   Pencil,
+  Pin,
+  PinOff,
+  Plus,
   RotateCcw,
   Trash2,
   Upload,
   X,
 } from 'lucide-vue-next';
 
-defineProps({
+const props = defineProps({
   profiles: { type: Array, required: true },
   activeProfileId: { type: String, default: '' },
+  activeDocks: { type: Array, default: () => [] },
+  activeButtons: { type: Array, default: () => [] },
+  idleDim: { type: Boolean, default: true },
   showFloatingBall: { type: Boolean, default: true },
-  sideDockEdge: { type: String, default: 'right' },
-  drawerMode: { type: String, default: 'tray' },
-  drawerAutoCollapse: { type: Boolean, default: true },
-  drawerColumns: { type: Number, default: 2 },
-  idleDimSeconds: { type: Number, default: 5 },
 });
 
 const emit = defineEmits([
@@ -266,12 +236,20 @@ const emit = defineEmits([
   'duplicate-profile',
   'export-profile',
   'delete-profile',
+  'create-dock',
+  'rename-dock',
+  'delete-dock',
+  'toggle-dock-autocollapse',
+  'toggle-idle-dim',
   'toggle-show-floating-ball',
-  'update-dock-settings',
   'open-import',
   'open-export-all',
   'reset-presets',
 ]);
+
+function dockButtonCount(dockId) {
+  return (props.activeButtons || []).filter((b) => b.dockId === dockId).length;
+}
 
 const newProfileName = ref('');
 const renamingProfileId = ref(null);
@@ -451,17 +429,35 @@ function onDeleteProfile(profileId) {
   letter-spacing: 0.02em;
 }
 
-.cb-pm-dock-row {
+.cb-pm-dock-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.cb-pm-dock-label {
+.cb-pm-dock-empty {
   font-size: 11px;
-  color: rgba(148, 163, 184, 0.95);
-  white-space: nowrap;
+  color: rgba(148, 163, 184, 0.8);
+}
+
+.cb-pm-dock-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cb-pm-dock-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.cb-pm-dock-count {
+  font-size: 10px;
+  color: rgba(148, 163, 184, 0.9);
+  min-width: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .cb-pm-footer {

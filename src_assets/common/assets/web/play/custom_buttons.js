@@ -12,21 +12,14 @@ import { MODIFIER, MOUSE_BUTTON } from './moonlight_input.js';
 import { BUTTON_SIZE_BOUNDS } from './custom_buttons_layout.js';
 
 export const CUSTOM_BUTTONS_STORAGE_KEY = 'lumen.play.customButtons.v1';
-export const BUILTIN_PRESETS_VERSION = 7;
+export const BUILTIN_PRESETS_VERSION = 8;
 export const MAX_IMPORT_JSON_BYTES = 512 * 1024;
 export const MAX_PROFILES_COUNT = 30;
 export const MAX_BUTTONS_PER_PROFILE = 80;
+export const MAX_DOCKS_PER_PROFILE = 6;
 export const PROFILE_DEVICE_OPTIONS = Object.freeze(['desktop', 'mobile']);
 export const ORIENTATION_OPTIONS = Object.freeze(['portrait', 'landscape']);
 export const PLACEMENT_OPTIONS = Object.freeze(['pinned', 'drawer']);
-export const SIDE_DOCK_EDGE_OPTIONS = Object.freeze(['left', 'right']);
-export const DRAWER_MODE_OPTIONS = Object.freeze(['tray', 'canvas']);
-export const IDLE_DIM_OPTIONS = Object.freeze([0, 5, 10, 15]);
-export const DRAWER_COLUMNS_MIN = 1;
-export const DRAWER_COLUMNS_MAX = 3;
-export const IDLE_DIM_OPACITY_MIN = 0.15;
-export const IDLE_DIM_OPACITY_MAX = 0.85;
-export const IDLE_DIM_OPACITY_DEFAULT = 0.38;
 
 const LEGACY_BUILTIN_BUTTON_IDS = Object.freeze({
   'macos-office': [
@@ -676,6 +669,13 @@ export function sanitizeButton(raw = {}) {
     }
   }
 
+  const rawDockId = typeof src.dockId === 'string' && src.dockId.trim() ? src.dockId.trim().slice(0, 32) : null;
+  const placement = rawDockId
+    ? 'drawer'
+    : PLACEMENT_OPTIONS.includes(src.placement)
+      ? src.placement
+      : 'pinned';
+
   const sanitized = {
     id: typeof src.id === 'string' && src.id.trim() ? src.id.trim() : createButtonId(),
     label,
@@ -704,7 +704,8 @@ export function sanitizeButton(raw = {}) {
         : Math.round(clamp(src.opacity, 0.2, 1.0, 0.85) * 100) / 100,
     fontSize: Math.round(clamp(src.fontSize, 10, 22, 13)),
     locked: Boolean(src.locked),
-    placement: PLACEMENT_OPTIONS.includes(src.placement) ? src.placement : 'pinned',
+    dockId: rawDockId,
+    placement,
   };
   if (layouts) {
     sanitized.layouts = layouts;
@@ -725,47 +726,111 @@ const BUILTIN_PROFILE_PLATFORM_MAP = Object.freeze({
   'mobile-windows-terminal': 'windows',
 });
 
-export const BUILTIN_DRAWER_BUTTON_IDS = Object.freeze(
-  new Set([
-    // desktop-shortcuts (keep ⌘Tab, ⌘␣, ⌃↑ pinned)
-    'ds-sp-l', 'ds-sp-r', 'ds-close', 'ds-quit', 'ds-shot',
-    // desktop-minimal (keep ⌘Tab, ⌘␣, 📋 pinned)
-    'dm-mc', 'dm-close',
-    // mobile-onehand (keep Esc, ⌨, R, ↵ pinned)
-    'm1-cmd', 'm1-touch', 'm1-lmb', 'm1-bs',
-    // mobile-office (keep Esc, ⌘Tab, ⌨, R pinned)
-    'mo-cmd', 'mo-ctrl', 'mo-opt', 'mo-shift', 'mo-tab', 'mo-spot',
-    'mo-copy', 'mo-paste', 'mo-undo', 'mo-lmb', 'mo-bs', 'mo-ret',
-    // mobile-terminal (keep Esc, Tab, ⌃C, ⌨ pinned)
-    'mt-up', 'mt-left', 'mt-down', 'mt-right', 'mt-scrup', 'mt-scrdn',
-    'mt-save', 'mt-find', 'mt-bs', 'mt-ret',
-    // desktop-windows-shortcuts (keep AltTab, Win+D, Win+E pinned)
-    'win-tab', 'win-v', 'win-close', 'win-taskmgr', 'win-altf4',
-    // desktop-windows-minimal (keep AltTab, Win+D, 📋 pinned)
-    'dwm-e', 'dwm-close',
-    // mobile-windows-onehand (keep Esc, ⌨, R, ↵ pinned)
-    'mwin1-ctrl', 'mwin1-touch', 'mwin1-lmb', 'mwin1-bs',
-    // mobile-windows-office (keep Esc, AltTab, ⌨, R pinned)
-    'mwin-win', 'mwin-ctrl', 'mwin-alt', 'mwin-shift', 'mwin-tab', 'mwin-d',
-    'mwin-copy', 'mwin-paste', 'mwin-undo', 'mwin-lmb', 'mwin-bs', 'mwin-ret',
-    // mobile-windows-terminal (keep Esc, Tab, Ctrl+C, ⌨ pinned)
-    'mwint-up', 'mwint-left', 'mwint-down', 'mwint-right', 'mwint-scrup', 'mwint-scrdn',
-    'mwint-save', 'mwint-find', 'mwint-bs', 'mwint-ret',
-  ])
-);
+export function createDockId() {
+  return `dock-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
 
-function applyDefaultBuiltinPlacements(profiles) {
-  return profiles.map((p) => ({
-    ...p,
-    buttons: p.buttons.map((b) => ({
-      ...b,
-      placement: BUILTIN_DRAWER_BUTTON_IDS.has(b.id) ? 'drawer' : 'pinned',
-    })),
-  }));
+export function sanitizeDock(raw = {}) {
+  const src = isPlainObject(raw) ? raw : {};
+  return {
+    id: typeof src.id === 'string' && src.id.trim() ? src.id.trim().slice(0, 32) : createDockId(),
+    label: typeof src.label === 'string' ? src.label.trim().slice(0, 14) : '',
+    xPct: Math.round(clamp(src.xPct, 1, 99, 98) * 10) / 10,
+    yPct: Math.round(clamp(src.yPct, 10, 90, 50) * 10) / 10,
+    autoCollapse: src.autoCollapse !== false,
+  };
+}
+
+export const BUILTIN_PROFILE_DOCKS = Object.freeze({
+  'desktop-shortcuts': {
+    docks: [{ id: 'dock-win', label: '窗口', xPct: 98, yPct: 64, autoCollapse: true }],
+    map: { 'ds-sp-l': 'dock-win', 'ds-sp-r': 'dock-win', 'ds-close': 'dock-win', 'ds-quit': 'dock-win', 'ds-shot': 'dock-win' },
+  },
+  'desktop-minimal': {
+    docks: [{ id: 'dock-more', label: '更多', xPct: 98, yPct: 62, autoCollapse: true }],
+    map: { 'dm-mc': 'dock-more', 'dm-close': 'dock-more' },
+  },
+  'mobile-onehand': {
+    docks: [{ id: 'dock-ext', label: '扩展', xPct: 98, yPct: 50, autoCollapse: true }],
+    map: { 'm1-cmd': 'dock-ext', 'm1-touch': 'dock-ext', 'm1-lmb': 'dock-ext', 'm1-bs': 'dock-ext' },
+  },
+  'mobile-office': {
+    docks: [
+      { id: 'dock-mod', label: '修饰', xPct: 2, yPct: 48, autoCollapse: true },
+      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 48, autoCollapse: true },
+    ],
+    map: {
+      'mo-cmd': 'dock-mod', 'mo-ctrl': 'dock-mod', 'mo-opt': 'dock-mod', 'mo-shift': 'dock-mod', 'mo-tab': 'dock-mod', 'mo-lmb': 'dock-mod',
+      'mo-spot': 'dock-edit', 'mo-copy': 'dock-edit', 'mo-paste': 'dock-edit', 'mo-undo': 'dock-edit', 'mo-bs': 'dock-edit', 'mo-ret': 'dock-edit',
+    },
+  },
+  'mobile-terminal': {
+    docks: [
+      { id: 'dock-nav', label: '方向', xPct: 2, yPct: 52, autoCollapse: false },
+      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 52, autoCollapse: true },
+    ],
+    map: {
+      'mt-up': 'dock-nav', 'mt-left': 'dock-nav', 'mt-down': 'dock-nav', 'mt-right': 'dock-nav', 'mt-scrup': 'dock-nav', 'mt-scrdn': 'dock-nav',
+      'mt-save': 'dock-edit', 'mt-find': 'dock-edit', 'mt-bs': 'dock-edit', 'mt-ret': 'dock-edit',
+    },
+  },
+  'desktop-windows-shortcuts': {
+    docks: [{ id: 'dock-win', label: '窗口', xPct: 98, yPct: 64, autoCollapse: true }],
+    map: { 'win-tab': 'dock-win', 'win-v': 'dock-win', 'win-close': 'dock-win', 'win-taskmgr': 'dock-win', 'win-altf4': 'dock-win' },
+  },
+  'desktop-windows-minimal': {
+    docks: [{ id: 'dock-more', label: '更多', xPct: 98, yPct: 62, autoCollapse: true }],
+    map: { 'dwm-e': 'dock-more', 'dwm-close': 'dock-more' },
+  },
+  'mobile-windows-onehand': {
+    docks: [{ id: 'dock-ext', label: '扩展', xPct: 98, yPct: 50, autoCollapse: true }],
+    map: { 'mwin1-ctrl': 'dock-ext', 'mwin1-touch': 'dock-ext', 'mwin1-lmb': 'dock-ext', 'mwin1-bs': 'dock-ext' },
+  },
+  'mobile-windows-office': {
+    docks: [
+      { id: 'dock-mod', label: '修饰', xPct: 2, yPct: 48, autoCollapse: true },
+      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 48, autoCollapse: true },
+    ],
+    map: {
+      'mwin-win': 'dock-mod', 'mwin-ctrl': 'dock-mod', 'mwin-alt': 'dock-mod', 'mwin-shift': 'dock-mod', 'mwin-tab': 'dock-mod', 'mwin-lmb': 'dock-mod',
+      'mwin-d': 'dock-edit', 'mwin-copy': 'dock-edit', 'mwin-paste': 'dock-edit', 'mwin-undo': 'dock-edit', 'mwin-bs': 'dock-edit', 'mwin-ret': 'dock-edit',
+    },
+  },
+  'mobile-windows-terminal': {
+    docks: [
+      { id: 'dock-nav', label: '方向', xPct: 2, yPct: 52, autoCollapse: false },
+      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 52, autoCollapse: true },
+    ],
+    map: {
+      'mwint-up': 'dock-nav', 'mwint-left': 'dock-nav', 'mwint-down': 'dock-nav', 'mwint-right': 'dock-nav', 'mwint-scrup': 'dock-nav', 'mwint-scrdn': 'dock-nav',
+      'mwint-save': 'dock-edit', 'mwint-find': 'dock-edit', 'mwint-bs': 'dock-edit', 'mwint-ret': 'dock-edit',
+    },
+  },
+});
+
+function applyDefaultBuiltinDocks(profiles) {
+  return profiles.map((p) => {
+    const spec = BUILTIN_PROFILE_DOCKS[p.id];
+    if (!spec) return { ...p, docks: Array.isArray(p.docks) ? p.docks.map(sanitizeDock) : [] };
+    return {
+      ...p,
+      docks: spec.docks.map(sanitizeDock),
+      buttons: p.buttons.map((b) => {
+        const dockId = spec.map[b.id] || null;
+        return {
+          ...b,
+          dockId,
+          placement: dockId ? 'drawer' : 'pinned',
+          // Outside pinned buttons are freely draggable out-of-the-box
+          locked: dockId ? b.locked : false,
+        };
+      }),
+    };
+  });
 }
 
 export function createBuiltinProfiles() {
-  return applyDefaultBuiltinPlacements([
+  return applyDefaultBuiltinDocks([
     {
       id: 'desktop-shortcuts',
       name: '桌面 · 防拦截快捷键',
@@ -1585,21 +1650,14 @@ export function createDefaultCustomButtonsState({ isTouch = false, hostPlatform 
     builtinPresetsVersion: BUILTIN_PRESETS_VERSION,
     enabled: false,
     collapsed: false,
-    drawerOpen: false,
-    drawerMode: 'tray',
-    drawerAutoCollapse: true,
-    drawerColumns: 2,
-    sideDockEdge: 'right',
-    sideDockY: 50,
-    idleDimSeconds: 5,
-    idleDimOpacity: IDLE_DIM_OPACITY_DEFAULT,
+    idleDim: true,
     showFloatingBall: true,
     fabPos: { xPct: 95, yPct: 32 },
     fabPosByOrientation: {
       portrait: { xPct: 93, yPct: 26 },
       landscape: { xPct: 95, yPct: 32 },
     },
-    globalOpacity: 0.85,
+    globalOpacity: 0.88,
     snapToGrid: true,
     activeProfileId: getRecommendedProfileId(profiles, { isTouch, hostPlatform }),
     profiles,
@@ -1608,7 +1666,23 @@ export function createDefaultCustomButtonsState({ isTouch = false, hostPlatform 
 
 export function sanitizeProfile(raw = {}) {
   const src = isPlainObject(raw) ? raw : {};
+  const seenDockIds = new Set();
+  const docks = Array.isArray(src.docks)
+    ? src.docks
+        .filter(isPlainObject)
+        .slice(0, MAX_DOCKS_PER_PROFILE)
+        .map((d) => {
+          const clean = sanitizeDock(d);
+          while (seenDockIds.has(clean.id)) {
+            clean.id = createDockId();
+          }
+          seenDockIds.add(clean.id);
+          return clean;
+        })
+    : [];
+
   const seenIds = new Set();
+  let needsLegacyDock = false;
   const buttons = Array.isArray(src.buttons)
     ? src.buttons
         .filter(isPlainObject)
@@ -1619,9 +1693,30 @@ export function sanitizeProfile(raw = {}) {
             clean.id = createButtonId();
           }
           seenIds.add(clean.id);
+          if (clean.dockId && !seenDockIds.has(clean.dockId)) {
+            clean.dockId = null;
+            clean.placement = 'pinned';
+          } else if (!clean.dockId && clean.placement === 'drawer') {
+            needsLegacyDock = true;
+          }
           return clean;
         })
     : [];
+
+  if (needsLegacyDock) {
+    let targetDock = docks[0];
+    if (!targetDock) {
+      targetDock = sanitizeDock({ id: 'dock-main', label: '', xPct: 98, yPct: 50, autoCollapse: true });
+      docks.push(targetDock);
+      seenDockIds.add(targetDock.id);
+    }
+    for (const b of buttons) {
+      if (!b.dockId && b.placement === 'drawer') {
+        b.dockId = targetDock.id;
+      }
+    }
+  }
+
   const device = PROFILE_DEVICE_OPTIONS.includes(src.device) ? src.device : null;
   const id = typeof src.id === 'string' && src.id.trim() ? src.id.trim() : createProfileId();
   const builtin = Boolean(src.builtin);
@@ -1638,6 +1733,7 @@ export function sanitizeProfile(raw = {}) {
     device,
     platform,
     builtin,
+    docks,
     buttons,
   };
 }
@@ -1754,20 +1850,26 @@ export function loadCustomButtonsState({ isTouch = false, hostPlatform = '' } = 
           return changed ? { ...p, buttons: nextButtons } : p;
         });
       }
-      if (storedPresetVer < 7) {
-        // v6 -> v7 upgrade: partition built-in profiles into everyday pinned buttons + side-drawer buttons
-        // while preserving any user-customized layout geometry, labels, or custom profiles.
+      if (storedPresetVer < 8) {
+        // v6/v7 -> v8 upgrade: partition built-in profiles into draggable pinned buttons + multi-dock sidebars
+        // while preserving any custom profiles and button geometry/labels.
         profiles = profiles.map((p) => {
           if (!p.builtin || !Array.isArray(p.buttons)) return p;
-          let changed = false;
-          const nextButtons = p.buttons.map((b) => {
-            if (BUILTIN_DRAWER_BUTTON_IDS.has(b.id) && b.placement !== 'drawer') {
-              changed = true;
-              return { ...b, placement: 'drawer' };
-            }
-            return b;
-          });
-          return changed ? { ...p, buttons: nextButtons } : p;
+          const spec = BUILTIN_PROFILE_DOCKS[p.id];
+          if (!spec) return p;
+          return {
+            ...p,
+            docks: spec.docks.map(sanitizeDock),
+            buttons: p.buttons.map((b) => {
+              const dockId = spec.map[b.id] || null;
+              return {
+                ...b,
+                dockId,
+                placement: dockId ? 'drawer' : 'pinned',
+                locked: dockId ? b.locked : false,
+              };
+            }),
+          };
         });
       }
     }
@@ -1790,40 +1892,23 @@ export function loadCustomButtonsState({ isTouch = false, hostPlatform = '' } = 
       isPlainObject(parsed.fabPos) ? fabPos : fallback.fabPosByOrientation.portrait
     );
 
-    const sideDockEdge = SIDE_DOCK_EDGE_OPTIONS.includes(parsed.sideDockEdge)
-      ? parsed.sideDockEdge
-      : 'right';
-    const sideDockY = Math.round(clamp(parsed.sideDockY, 14, 86, 50) * 2) / 2;
-    const drawerMode = DRAWER_MODE_OPTIONS.includes(parsed.drawerMode)
-      ? parsed.drawerMode
-      : 'tray';
-    const drawerColumns = Math.round(
-      clamp(parsed.drawerColumns, DRAWER_COLUMNS_MIN, DRAWER_COLUMNS_MAX, 2)
-    );
-    const rawIdleDim = Number(parsed.idleDimSeconds);
-    const idleDimSeconds = IDLE_DIM_OPTIONS.includes(rawIdleDim) ? rawIdleDim : 5;
-    const idleDimOpacity =
-      Math.round(
-        clamp(parsed.idleDimOpacity, IDLE_DIM_OPACITY_MIN, IDLE_DIM_OPACITY_MAX, IDLE_DIM_OPACITY_DEFAULT) * 100
-      ) / 100;
+    const idleDim =
+      typeof parsed.idleDim === 'boolean'
+        ? parsed.idleDim
+        : Number(parsed.idleDimSeconds) === 0
+          ? false
+          : true;
 
     return {
       version: 1,
       builtinPresetsVersion: BUILTIN_PRESETS_VERSION,
       enabled: Boolean(parsed.enabled),
       collapsed: Boolean(parsed.collapsed),
-      drawerOpen: false,
-      drawerMode,
-      drawerAutoCollapse: parsed.drawerAutoCollapse !== false,
-      drawerColumns,
-      sideDockEdge,
-      sideDockY,
-      idleDimSeconds,
-      idleDimOpacity,
+      idleDim,
       showFloatingBall: parsed.showFloatingBall !== false,
       fabPos,
       fabPosByOrientation,
-      globalOpacity: Math.round(clamp(parsed.globalOpacity, 0.25, 1.0, 0.85) * 100) / 100,
+      globalOpacity: Math.round(clamp(parsed.globalOpacity, 0.25, 1.0, 0.88) * 100) / 100,
       snapToGrid: parsed.snapToGrid !== false,
       activeProfileId,
       profiles,
@@ -1847,7 +1932,6 @@ export function saveCustomButtonsState(state) {
       fabPos,
       isPlainObject(src.fabPosByOrientation?.portrait) ? src.fabPosByOrientation.portrait : null
     );
-    const rawIdleDim = Number(src.idleDimSeconds);
     const payload = {
       version: 1,
       builtinPresetsVersion:
@@ -1856,22 +1940,11 @@ export function saveCustomButtonsState(state) {
           : BUILTIN_PRESETS_VERSION,
       enabled: Boolean(src.enabled),
       collapsed: Boolean(src.collapsed),
-      drawerMode: DRAWER_MODE_OPTIONS.includes(src.drawerMode) ? src.drawerMode : 'tray',
-      drawerAutoCollapse: src.drawerAutoCollapse !== false,
-      drawerColumns: Math.round(
-        clamp(src.drawerColumns, DRAWER_COLUMNS_MIN, DRAWER_COLUMNS_MAX, 2)
-      ),
-      sideDockEdge: SIDE_DOCK_EDGE_OPTIONS.includes(src.sideDockEdge) ? src.sideDockEdge : 'right',
-      sideDockY: Math.round(clamp(src.sideDockY, 14, 86, 50) * 2) / 2,
-      idleDimSeconds: IDLE_DIM_OPTIONS.includes(rawIdleDim) ? rawIdleDim : 5,
-      idleDimOpacity:
-        Math.round(
-          clamp(src.idleDimOpacity, IDLE_DIM_OPACITY_MIN, IDLE_DIM_OPACITY_MAX, IDLE_DIM_OPACITY_DEFAULT) * 100
-        ) / 100,
+      idleDim: src.idleDim !== false,
       showFloatingBall: src.showFloatingBall !== false,
       fabPos,
       fabPosByOrientation,
-      globalOpacity: Math.round(clamp(src.globalOpacity, 0.25, 1.0, 0.85) * 100) / 100,
+      globalOpacity: Math.round(clamp(src.globalOpacity, 0.25, 1.0, 0.88) * 100) / 100,
       snapToGrid: Boolean(src.snapToGrid),
       activeProfileId: src.activeProfileId,
       profiles: Array.isArray(src.profiles)
@@ -1890,6 +1963,7 @@ export function exportProfileJson(profile) {
       exportedAt: new Date().toISOString(),
       profile: {
         name: clean.name,
+        docks: clean.docks,
         buttons: clean.buttons,
       },
     },
@@ -1905,6 +1979,7 @@ export function exportAllProfilesJson(state) {
         return {
           name: clean.name,
           builtin: clean.builtin,
+          docks: clean.docks,
           buttons: clean.buttons,
         };
       })

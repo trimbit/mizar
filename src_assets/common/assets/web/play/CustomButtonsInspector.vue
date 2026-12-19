@@ -449,30 +449,20 @@
         </div>
       </template>
 
-      <!-- TAB 3: LAYOUT (Placement / Free Move / Fixed Lock / Precision Nudge / Layer Order) -->
+      <!-- TAB 3: LAYOUT (Dock Assignment / Free Move / Fixed Lock / Precision Nudge / Layer Order) -->
       <template v-else>
         <div class="cb-ins-row">
           <span class="cb-ins-label">{{ $t('play.custom_placement_label') }}</span>
-          <div class="cb-seg">
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: button.placement !== 'drawer' }"
-              @click="setButtonPlacement(button, 'pinned')"
-            >
-              <Pin :size="11" />
-              <span>{{ $t('play.custom_placement_pinned') }}</span>
-            </button>
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: button.placement === 'drawer' }"
-              @click="setButtonPlacement(button, 'drawer')"
-            >
-              <PanelRight :size="11" />
-              <span>{{ $t('play.custom_placement_drawer') }}</span>
-            </button>
-          </div>
+          <select
+            class="cb-select"
+            :value="button.dockId || ''"
+            @change="emit('assign-dock', $event.target.value || null)"
+          >
+            <option value="">{{ $t('play.custom_placement_pinned') }}</option>
+            <option v-for="d in docks" :key="d.id" :value="d.id">
+              {{ d.label || $t('play.custom_drawer_preview') }}
+            </option>
+          </select>
         </div>
 
         <div class="cb-ins-row">
@@ -598,8 +588,6 @@ import {
   Copy,
   Lock,
   Move,
-  PanelRight,
-  Pin,
   Redo2,
   RotateCcw,
   Trash2,
@@ -641,6 +629,7 @@ const ACTION_TYPES = [
 
 const props = defineProps({
   button: { type: Object, default: null },
+  docks: { type: Array, default: () => [] },
   geometry: { type: Object, default: null },
   hostPlatform: { type: String, default: '' },
   tab: { type: String, default: 'action' },
@@ -653,6 +642,7 @@ const props = defineProps({
 const emit = defineEmits([
   'update:tab',
   'update-geometry',
+  'assign-dock',
   'toggle-lock',
   'duplicate',
   'delete',
@@ -886,13 +876,6 @@ function setButtonLocked(btn, locked) {
   if (Boolean(btn.locked) === Boolean(locked)) return;
   emit('push-undo');
   btn.locked = Boolean(locked);
-}
-
-function setButtonPlacement(btn, placement) {
-  const next = placement === 'drawer' ? 'drawer' : 'pinned';
-  if ((btn.placement || 'pinned') === next) return;
-  emit('push-undo');
-  btn.placement = next;
 }
 
 function quickPlace(btn, where) {
