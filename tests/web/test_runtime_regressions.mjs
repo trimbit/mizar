@@ -809,11 +809,11 @@ test('PlayHudBar floats attachments out-of-flow for bottom flip-up and CustomBut
     'play-hud-wrapper-bottom must not flex-reverse the wrapper and push the pill off-screen'
   );
 
-  const toolbarSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsToolbar.vue'), 'utf8');
+  const editorSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsEditor.vue'), 'utf8');
   assert.match(
-    toolbarSrc,
-    /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.cb-edit-bar\s*\{[\s\S]*?top:\s*max\(58px,\s*calc\(env\(safe-area-inset-top,\s*0px\)\s*\+\s*56px\)\);/,
-    'Mobile .cb-edit-bar must clear the 45px mobile HUD pill cleanly'
+    editorSrc,
+    /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.cb-top-toolbar\s*\{[\s\S]*?top:\s*max\(60px,\s*calc\(env\(safe-area-inset-top\)\s*\+\s*52px\)\);/,
+    'Mobile .cb-top-toolbar must clear the 45px mobile HUD pill cleanly'
   );
 });
 
@@ -1162,8 +1162,9 @@ test('Play overlay architecture uses a single stacking root, pointer-events pass
   // Verify scattered translate3d/translateZ(0) band-aids have been removed from overlay subcomponents.
   for (const file of [
     'PlayHudBar.vue',
+    'PlayHudPopovers.vue',
     'CustomButtonsOverlay.vue',
-    'CustomButtonsToolbar.vue',
+    'CustomButtonsEditor.vue',
     'CustomButtonsInspector.vue',
     'CustomButtonsPaletteDrawer.vue',
     'CustomButtonsProfilePanel.vue',
@@ -1473,15 +1474,19 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   const streamSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stream_session.js'), 'utf8');
   const viewportSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stage_viewport.js'), 'utf8');
   const hudBarSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayHudBar.vue'), 'utf8');
+  const popoversSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayHudPopovers.vue'), 'utf8');
+  const resPickerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayResolutionPicker.vue'), 'utf8');
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
   const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
   const customizerBodySrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerBody.vue'), 'utf8');
 
   // 1. HUD free resolution setting button, popover, and live resize wiring
   assert.ok(hudBarSrc.includes("btnId === 'resolution'"));
-  assert.ok(hudBarSrc.includes("activePopover === 'resolution'"));
-  assert.ok(hudBarSrc.includes('submitCustomResolution'));
-  assert.ok(hudBarSrc.includes('swapCustomResolution'));
+  assert.ok(popoversSrc.includes("activePopover === 'resolution'"));
+  assert.ok(resPickerSrc.includes('submitCustom'));
+  assert.ok(resPickerSrc.includes('swapCustom'));
+  assert.ok(popoversSrc.includes('<PlayResolutionPicker'));
+  assert.ok(drawerSrc.includes('<PlayResolutionPicker'));
   assert.ok(hudBarSrc.includes("emit('apply-live-resolution'"));
   assert.ok(drawerSrc.includes("emit('apply-live-resolution'"));
   assert.match(customizerBodySrc, /resolution:\s*Monitor/);

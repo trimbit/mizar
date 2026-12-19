@@ -329,7 +329,8 @@ test('trigger mode helpers and adjustTemplateForPlatform respect hostPlatform', 
   assert.equal(getNextTriggerMode('scroll', 'hold'), 'autotap');
 
   const copyAllTpl = {
-    label: '全选复制',
+    templateId: 'select_all_copy',
+    label: 'Select All & Copy',
     type: 'macro',
     macroSteps: [
       { kind: 'combo', modifiers: [0x5b], vk: 0x41 },
