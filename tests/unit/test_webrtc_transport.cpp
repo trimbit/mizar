@@ -7,6 +7,8 @@
 #include "src/config.h"
 #include "src/rtsp.h"
 #include "src/stream.h"
+#include "src/video.h"
+#include "src/video_colorspace.h"
 #include "src/webrtc_transport.h"
 #include "tests/tests_common.h"
 
@@ -1953,6 +1955,136 @@ TEST(WebRtcTransportTest, IdrColorSpacePacketStampsOnlyMarkerIdrPacketsWithExist
   EXPECT_EQ(moved.data(), orig_ptr);
   EXPECT_EQ(moved.size(), orig_size);
   EXPECT_TRUE(idr_packets.back()->empty());
+}
+
+TEST(WebRtcTransportTest, NegotiateVideoProfileSupports10Bit444DisplayP3AndHdrWithSafeFallback) {
+  webrtc::offer_video_info_t chrome_offer {};
+  chrome_offer.present = true;
+  chrome_offer.mid = "0";
+  chrome_offer.h265_pt = 49;
+  chrome_offer.h265_fmtp = "level-id=180;profile-id=1;tier-flag=0;tx-mode=SRST";
+  chrome_offer.h265_rtx_pt = 50;
+  chrome_offer.h265_main10_pt = 51;
+  chrome_offer.h265_main10_fmtp = "level-id=180;profile-id=2;tier-flag=0;tx-mode=SRST";
+  chrome_offer.h265_main10_rtx_pt = 52;
+  chrome_offer.h265_rext_pt = 53;
+  chrome_offer.h265_rext_fmtp = "level-id=180;profile-id=4;tier-flag=0;tx-mode=SRST";
+  chrome_offer.h265_rext_rtx_pt = 54;
+
+  const webrtc::host_video_capabilities_t full_caps {
+    .supports_10bit = true,
+    .supports_yuv444 = true,
+    .supports_10bit_yuv444 = true,
+  };
+
+  // 1) 10-bit Display P3 Full Range selects Main10 PT=51 and Display P3 CICP (12, 13, 1)
+  const auto p3_10 = webrtc::negotiate_video_profile(
+    chrome_offer,
+    webrtc::video_profile_request_t {
+      .codec = webrtc::video_codec_e::hevc,
+      .bit_depth = 10,
+      .chroma = "420",
+      .color_space = "p3",
+      .hdr_mode = "sdr",
+      .full_range = true,
+    },
+    full_caps
+  );
+  EXPECT_EQ(p3_10.payload_type, 51);
+  EXPECT_EQ(p3_10.rtx_payload_type, 52);
+  EXPECT_EQ(p3_10.hevc_profile_id, 2);
+  EXPECT_EQ(p3_10.bit_depth, 10);
+  EXPECT_EQ(p3_10.chroma, "420");
+  EXPECT_EQ(p3_10.color_space, "p3");
+  EXPECT_EQ(p3_10.hdr_mode, "sdr");
+  EXPECT_EQ(p3_10.encoder_csc_mode, 0x7);
+  EXPECT_EQ(p3_10.dynamic_range, 1);
+  EXPECT_EQ(p3_10.chroma_sampling_type, 0);
+  EXPECT_EQ(p3_10.rtp_color_space, (webrtc::rtp_color_space_t {12, 13, 1, true}));
+  EXPECT_NE(webrtc::select_hevc_answer_fmtp(1170, 2390, 120, p3_10.offer_fmtp, p3_10.hevc_profile_id).find("profile-id=2"), std::string::npos);
+
+  // 2) 10-bit 4:4:4 selects RExt PT=53 (profile-id=4)
+  const auto yuv444_10 = webrtc::negotiate_video_profile(
+    chrome_offer,
+    webrtc::video_profile_request_t {
+      .codec = webrtc::video_codec_e::hevc,
+      .bit_depth = 10,
+      .chroma = "444",
+      .color_space = "p3",
+      .hdr_mode = "sdr",
+      .full_range = true,
+    },
+    full_caps
+  );
+  EXPECT_EQ(yuv444_10.payload_type, 53);
+  EXPECT_EQ(yuv444_10.rtx_payload_type, 54);
+  EXPECT_EQ(yuv444_10.hevc_profile_id, 4);
+  EXPECT_EQ(yuv444_10.bit_depth, 10);
+  EXPECT_EQ(yuv444_10.chroma, "444");
+  EXPECT_EQ(yuv444_10.chroma_sampling_type, 1);
+  EXPECT_EQ(yuv444_10.dynamic_range, 1);
+
+  // 3) HDR10 PQ selects BT.2020 PQ CICP (9, 16, 9) and dynamic_range=1
+  const auto hdr_pq = webrtc::negotiate_video_profile(
+    chrome_offer,
+    webrtc::video_profile_request_t {
+      .codec = webrtc::video_codec_e::hevc,
+      .bit_depth = 8,
+      .chroma = "420",
+      .color_space = "bt709",
+      .hdr_mode = "pq",
+      .full_range = false,
+    },
+    full_caps
+  );
+  EXPECT_EQ(hdr_pq.payload_type, 51);
+  EXPECT_EQ(hdr_pq.bit_depth, 10);
+  EXPECT_EQ(hdr_pq.color_space, "bt2020");
+  EXPECT_EQ(hdr_pq.hdr_mode, "pq");
+  EXPECT_EQ(hdr_pq.dynamic_range, 1);
+  EXPECT_EQ(hdr_pq.rtp_color_space, (webrtc::rtp_color_space_t {9, 16, 9, false}));
+
+  // 4) Safari-style Main-only Offer safely falls back to 8-bit 4:2:0 while preserving Display P3
+  webrtc::offer_video_info_t safari_offer {};
+  safari_offer.present = true;
+  safari_offer.mid = "0";
+  safari_offer.h265_pt = 35;
+  safari_offer.h265_fmtp = "level-id=180;profile-id=1;tier-flag=0;tx-mode=SRST";
+  const auto safari_fallback = webrtc::negotiate_video_profile(
+    safari_offer,
+    webrtc::video_profile_request_t {
+      .codec = webrtc::video_codec_e::hevc,
+      .bit_depth = 10,
+      .chroma = "444",
+      .color_space = "p3",
+      .hdr_mode = "sdr",
+      .full_range = true,
+    },
+    full_caps
+  );
+  EXPECT_EQ(safari_fallback.payload_type, 35);
+  EXPECT_EQ(safari_fallback.hevc_profile_id, 1);
+  EXPECT_EQ(safari_fallback.bit_depth, 8);
+  EXPECT_EQ(safari_fallback.chroma, "420");
+  EXPECT_EQ(safari_fallback.color_space, "p3");
+  EXPECT_EQ(safari_fallback.hdr_mode, "sdr");
+  EXPECT_EQ(safari_fallback.encoder_csc_mode, 0x7);
+  EXPECT_EQ(safari_fallback.dynamic_range, 0);
+  EXPECT_EQ(safari_fallback.chroma_sampling_type, 0);
+
+  // 5) Core colorspace mapping resolves encoderCscMode=0x7 to Display P3 Full Range (SMPTE432 / sRGB / BT.709)
+  video::config_t vcfg {};
+  vcfg.encoderCscMode = 0x7;
+  vcfg.dynamicRange = 0;
+  const auto scs = video::colorspace_from_client_config(vcfg, false);
+  EXPECT_EQ(scs.colorspace, video::colorspace_e::display_p3);
+  EXPECT_TRUE(scs.full_range);
+  EXPECT_EQ(scs.bit_depth, 8u);
+  const auto avcs = video::avcodec_colorspace_from_sunshine_colorspace(scs);
+  EXPECT_EQ(avcs.primaries, AVCOL_PRI_SMPTE432);
+  EXPECT_EQ(avcs.transfer_function, AVCOL_TRC_IEC61966_2_1);
+  EXPECT_EQ(avcs.matrix, AVCOL_SPC_BT709);
+  EXPECT_EQ(avcs.range, AVCOL_RANGE_JPEG);
 }
 #endif
 

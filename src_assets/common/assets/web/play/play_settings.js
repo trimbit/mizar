@@ -162,6 +162,10 @@ export function createDefaultPlayForm({ isCoarsePointer = false } = {}) {
     scale: 1.0,
     codec: 'auto',
     fullRange: true,
+    bitDepth: 8,
+    chromaSubsampling: '420',
+    colorSpace: 'bt709',
+    hdrMode: 'sdr',
     enableAbr: false,
     enableAdaptiveResolution: false,
     forceRelay: false,
@@ -235,6 +239,10 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
   }
   if (['auto', 'av1', 'hevc', 'h264'].includes(saved.codec)) out.codec = saved.codec;
   if (typeof saved.fullRange === 'boolean') out.fullRange = saved.fullRange;
+  if (saved.bitDepth === 8 || saved.bitDepth === 10) out.bitDepth = saved.bitDepth;
+  if (['420', '444'].includes(saved.chromaSubsampling)) out.chromaSubsampling = saved.chromaSubsampling;
+  if (['bt709', 'p3', 'bt2020'].includes(saved.colorSpace)) out.colorSpace = saved.colorSpace;
+  if (['sdr', 'pq', 'hlg'].includes(saved.hdrMode)) out.hdrMode = saved.hdrMode;
   if (typeof saved.enableAbr === 'boolean') out.enableAbr = saved.enableAbr;
   if (typeof saved.enableAdaptiveResolution === 'boolean') out.enableAdaptiveResolution = saved.enableAdaptiveResolution;
   if (typeof saved.forceRelay === 'boolean') out.forceRelay = saved.forceRelay;
@@ -941,6 +949,10 @@ export function buildConnectOptions(form, serverConfig, { width, height, iceServ
       audioVbr: Boolean(form.audioVbr),
       audioSilenceSuppression: Boolean(form.audioSilenceSuppression),
       fullRange: Boolean(form.fullRange),
+      bitDepth: Number(form.bitDepth) === 10 ? 10 : 8,
+      chromaSubsampling: form.chromaSubsampling === '444' ? '444' : '420',
+      colorSpace: ['p3', 'bt2020'].includes(form.colorSpace) ? form.colorSpace : 'bt709',
+      hdrMode: ['pq', 'hlg'].includes(form.hdrMode) ? form.hdrMode : 'sdr',
       enableAbr: Boolean(form.enableAbr),
       enableAdaptiveResolution: Boolean(caps.adaptiveResolution && form.enableAdaptiveResolution),
       forceRelay: Boolean(form.forceRelay && hasTurnRelay),
@@ -1115,6 +1127,10 @@ const SCENE_PRESET_KEYS = [
   'scale',
   'codec',
   'fullRange',
+  'bitDepth',
+  'chromaSubsampling',
+  'colorSpace',
+  'hdrMode',
   'jitterMode',
   'enableAbr',
   'enableAdaptiveResolution',

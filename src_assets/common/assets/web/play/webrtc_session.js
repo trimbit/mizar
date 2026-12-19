@@ -301,6 +301,14 @@ export function normalizeServerCapabilities(cfg = {}) {
   const isMac = platform === 'macos' || platform === 'darwin' || platform === '';
   const caps = cfg && typeof cfg.capabilities === 'object' && cfg.capabilities !== null ? cfg.capabilities : null;
   const pick = (key, fallback) => (caps && typeof caps[key] === 'boolean' ? caps[key] : fallback);
+  const pickCodecMap = (key) => {
+    const raw = caps && typeof caps[key] === 'object' && caps[key] !== null ? caps[key] : null;
+    return {
+      h264: Boolean(raw?.h264),
+      hevc: Boolean(raw?.hevc),
+      av1: Boolean(raw?.av1),
+    };
+  };
   return {
     hidpiScale: pick('hidpiScale', isMac || isWin),
     localCursor: pick('localCursor', isMac && !isWin),
@@ -309,7 +317,53 @@ export function normalizeServerCapabilities(cfg = {}) {
     mic: pick('mic', Boolean(cfg?.micEnabled)),
     clipboard: pick('clipboard', Boolean(cfg?.clipboardEnabled)),
     fileTransfer: pick('fileTransfer', true),
+    displayP3: pick('displayP3', true),
+    hdr: pick('hdr', false),
+    tenBit: pickCodecMap('tenBit'),
+    yuv444: pickCodecMap('yuv444'),
+    tenBitYuv444: pickCodecMap('tenBitYuv444'),
   };
+}
+
+export function detectBrowserVideoCapabilities() {
+  const out = {
+    hevcMain10: false,
+    hevc444: false,
+    av1: false,
+    av1High: false,
+    displayP3: false,
+  };
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    try {
+      out.displayP3 = window.matchMedia('(color-gamut: p3)').matches;
+    } catch {
+      // Ignore matchMedia errors
+    }
+  }
+  if (
+    typeof RTCRtpReceiver === 'undefined' ||
+    typeof RTCRtpReceiver.getCapabilities !== 'function'
+  ) {
+    return out;
+  }
+  try {
+    const caps = RTCRtpReceiver.getCapabilities('video');
+    const codecs = Array.isArray(caps?.codecs) ? caps.codecs : [];
+    for (const codec of codecs) {
+      const mime = String(codec?.mimeType || '').toLowerCase();
+      const fmtp = String(codec?.sdpFmtpLine || '').toLowerCase();
+      if (mime === 'video/h265' || mime === 'video/hevc') {
+        if (/(?:^|;)\s*profile-id\s*=\s*2(?:\s*;|$)/.test(fmtp)) out.hevcMain10 = true;
+        if (/(?:^|;)\s*profile-id\s*=\s*4(?:\s*;|$)/.test(fmtp)) out.hevc444 = true;
+      } else if (mime === 'video/av1') {
+        out.av1 = true;
+        if (/(?:^|;)\s*profile\s*=\s*1(?:\s*;|$)/.test(fmtp)) out.av1High = true;
+      }
+    }
+  } catch {
+    // Ignore capability probe errors
+  }
+  return out;
 }
 
 export function buildOfferPayload(options = {}, sdp = '', { micActive = false, effectiveForceRelay = false, clientId } = {}) {
@@ -337,6 +391,10 @@ export function buildOfferPayload(options = {}, sdp = '', { micActive = false, e
     audioVbr: options.audioVbr !== false,
     audioSilenceSuppression: options.audioSilenceSuppression !== false,
     fullRange: Boolean(options.fullRange),
+    bitDepth: Number(options.bitDepth) === 10 ? 10 : 8,
+    chromaSubsampling: options.chromaSubsampling === '444' ? '444' : '420',
+    colorSpace: ['p3', 'bt2020'].includes(options.colorSpace) ? options.colorSpace : 'bt709',
+    hdrMode: ['pq', 'hlg'].includes(options.hdrMode) ? options.hdrMode : 'sdr',
     enableAbr: Boolean(options.enableAbr),
     enableAdaptiveResolution: Boolean(options.enableAdaptiveResolution),
     forceRelay: Boolean(effectiveForceRelay),

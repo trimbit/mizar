@@ -42,6 +42,10 @@ namespace webrtc {
     bool audio_vbr = true;
     bool audio_silence_suppression = true;
     bool full_range = false;
+    int bit_depth = 8;
+    std::string chroma_subsampling = "420";
+    std::string color_space = "bt709";
+    std::string hdr_mode = "sdr";
     bool enable_abr = false;
     bool enable_adaptive_resolution = false;
     bool force_relay = false;
@@ -63,6 +67,12 @@ namespace webrtc {
     int audio_packet_duration_ms = 20;
     bool audio_vbr = true;
     bool audio_silence_suppression = true;
+    int bit_depth = 8;
+    std::string chroma_subsampling = "420";
+    std::string color_space = "bt709";
+    std::string hdr_mode = "sdr";
+    bool full_range = false;
+    int hevc_profile_id = 1;
   };
 
   struct offer_response_t {
@@ -300,6 +310,10 @@ namespace webrtc {
     std::uint32_t video_rtx_ssrc = 2;
     std::string cname = "lumen-v";
     std::string msid = "lumen-video-stream";
+    int payload_type_override = -1;
+    int rtx_payload_type_override = -1;
+    std::string offer_fmtp_override;
+    int hevc_profile_id = 1;
   };
 
   /**
@@ -312,6 +326,16 @@ namespace webrtc {
 
   /**
    * @brief Stamp the RTP color-space header extension onto the marker-bearing packet of an IDR frame.
+   */
+  bool stamp_idr_color_space_packet(
+    std::vector<std::byte> &packet,
+    bool is_idr,
+    std::uint8_t color_space_ext_id,
+    const rtp_color_space_t &color_space
+  );
+
+  /**
+   * @brief Stamp the SDR BT.709 RTP color-space header extension onto the marker-bearing packet of an IDR frame.
    */
   bool stamp_idr_color_space_packet(
     std::vector<std::byte> &packet,

@@ -802,3 +802,63 @@ test('buildStreamingViewportContent preserves viewport-fit=cover and disables pi
     'width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no'
   );
 });
+
+test('unlocked colorSpace, bitDepth, chromaSubsampling, and hdrMode normalize and propagate into connect/offer payloads', async () => {
+  const { buildOfferPayload, normalizeServerCapabilities } = await import(
+    '../../src_assets/common/assets/web/play/webrtc_session.js'
+  );
+  const normalized = normalizePlaySettings({
+    colorSpace: 'p3',
+    bitDepth: 10,
+    chromaSubsampling: '444',
+    hdrMode: 'pq',
+    fullRange: true,
+  });
+  assert.equal(normalized.colorSpace, 'p3');
+  assert.equal(normalized.bitDepth, 10);
+  assert.equal(normalized.chromaSubsampling, '444');
+  assert.equal(normalized.hdrMode, 'pq');
+
+  const invalid = normalizePlaySettings({
+    colorSpace: 'invalid',
+    bitDepth: 12,
+    chromaSubsampling: '422',
+    hdrMode: 'dv',
+  });
+  assert.equal(invalid.colorSpace, 'bt709');
+  assert.equal(invalid.bitDepth, 8);
+  assert.equal(invalid.chromaSubsampling, '420');
+  assert.equal(invalid.hdrMode, 'sdr');
+
+  const caps = normalizeServerCapabilities({
+    platform: 'macos',
+    capabilities: {
+      displayP3: true,
+      hdr: true,
+      tenBit: { h264: false, hevc: true, av1: false },
+      yuv444: { h264: false, hevc: true, av1: false },
+      tenBitYuv444: { h264: false, hevc: true, av1: false },
+    },
+  });
+  assert.equal(caps.displayP3, true);
+  assert.equal(caps.hdr, true);
+  assert.equal(caps.tenBit.hevc, true);
+  assert.equal(caps.yuv444.hevc, true);
+  assert.equal(caps.tenBitYuv444.hevc, true);
+
+  const { options } = buildConnectOptions(
+    normalized,
+    { capabilities: caps, micEnabled: true, clipboardEnabled: true },
+    { width: 1170, height: 2390, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(options.colorSpace, 'p3');
+  assert.equal(options.bitDepth, 10);
+  assert.equal(options.chromaSubsampling, '444');
+  assert.equal(options.hdrMode, 'pq');
+
+  const payload = buildOfferPayload(options, 'v=0\r\n', { clientId: 'test-client-1' });
+  assert.equal(payload.colorSpace, 'p3');
+  assert.equal(payload.bitDepth, 10);
+  assert.equal(payload.chromaSubsampling, '444');
+  assert.equal(payload.hdrMode, 'pq');
+});

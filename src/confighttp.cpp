@@ -1321,6 +1321,24 @@ namespace confighttp {
       {"clipboardFiles", clipboard_enabled},
       {"fileTransfer", true},
       {"disconnectAll", true},
+      {"displayP3", true},
+      {"tenBit", {
+                   {"h264", video::last_encoder_probe_supported_dynamic_range_for_codec[0]},
+                   {"hevc", video::last_encoder_probe_supported_dynamic_range_for_codec[1]},
+                   {"av1", video::last_encoder_probe_supported_dynamic_range_for_codec[2]},
+                 }},
+      {"yuv444", {
+                   {"h264", video::last_encoder_probe_supported_yuv444_for_codec[0]},
+                   {"hevc", video::last_encoder_probe_supported_yuv444_for_codec[1]},
+                   {"av1", video::last_encoder_probe_supported_yuv444_for_codec[2]},
+                 }},
+      {"tenBitYuv444", {
+                         {"h264", video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[0]},
+                         {"hevc", video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[1]},
+                         {"av1", video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[2]},
+                       }},
+      {"hdr", video::last_encoder_probe_supported_dynamic_range_for_codec[1] ||
+                video::last_encoder_probe_supported_dynamic_range_for_codec[2]},
     };
 
     nlohmann::json out {
@@ -1428,6 +1446,10 @@ namespace confighttp {
       offer_req.audio_vbr = body.value("audioVbr", true);
       offer_req.audio_silence_suppression = body.value("audioSilenceSuppression", true);
       offer_req.full_range = body.value("fullRange", false);
+      offer_req.bit_depth = body.value("bitDepth", 8);
+      offer_req.chroma_subsampling = body.value("chromaSubsampling", std::string("420"));
+      offer_req.color_space = body.value("colorSpace", std::string("bt709"));
+      offer_req.hdr_mode = body.value("hdrMode", std::string("sdr"));
       offer_req.enable_abr = body.value("enableAbr", false);
       offer_req.enable_adaptive_resolution = body.value("enableAdaptiveResolution", false);
       offer_req.force_relay = body.value("forceRelay", false);
@@ -1498,6 +1520,12 @@ namespace confighttp {
                        {"audioPacketDurationMs", result.negotiated.audio_packet_duration_ms},
                        {"audioVbr", result.negotiated.audio_vbr},
                        {"audioSilenceSuppression", result.negotiated.audio_silence_suppression},
+                       {"bitDepth", result.negotiated.bit_depth},
+                       {"chromaSubsampling", result.negotiated.chroma_subsampling},
+                       {"colorSpace", result.negotiated.color_space},
+                       {"hdrMode", result.negotiated.hdr_mode},
+                       {"fullRange", result.negotiated.full_range},
+                       {"hevcProfileId", result.negotiated.hevc_profile_id},
                      }},
     };
     send_response(response, out);

@@ -139,7 +139,7 @@ namespace webrtc {
         std::uint8_t playout_delay_ext_id = 0;
         std::uint8_t mid_ext_id = 0;
         std::uint8_t color_space_ext_id = 0;
-        bool full_range = false;
+        rtp_color_space_t rtp_color_space {};
         std::string video_mid;
         std::uint8_t audio_pt = 111;
         std::uint32_t audio_ssrc = 0;
@@ -1966,7 +1966,7 @@ namespace webrtc {
               *packets.back(),
               true,
               cfg_.color_space_ext_id,
-              cfg_.full_range
+              cfg_.rtp_color_space
             );
           }
           std::size_t total_wire_bytes = 0;
@@ -2528,33 +2528,38 @@ namespace webrtc {
       const video_answer_sdp_options_t &opts
     ) {
       const int pt_raw =
-        opts.codec == video_codec_e::av1 ? video_info.av1_pt :
-        opts.codec == video_codec_e::hevc ? video_info.h265_pt :
-        video_info.h264_pt;
+        (opts.payload_type_override >= 0) ? opts.payload_type_override :
+        (opts.codec == video_codec_e::av1 ? video_info.av1_pt :
+         opts.codec == video_codec_e::hevc ? video_info.h265_pt :
+         video_info.h264_pt);
       if (pt_raw < 0) {
         return std::nullopt;
       }
       const int rtx_pt_raw =
-        opts.codec == video_codec_e::av1 ? video_info.av1_rtx_pt :
-        opts.codec == video_codec_e::hevc ? video_info.h265_rtx_pt :
-        video_info.h264_rtx_pt;
+        (opts.payload_type_override >= 0) ? opts.rtx_payload_type_override :
+        (opts.codec == video_codec_e::av1 ? video_info.av1_rtx_pt :
+         opts.codec == video_codec_e::hevc ? video_info.h265_rtx_pt :
+         video_info.h264_rtx_pt);
       const std::uint8_t video_pt = static_cast<std::uint8_t>(pt_raw);
       const bool rtx_negotiated = (rtx_pt_raw >= 0);
       const std::uint8_t video_rtx_pt = rtx_negotiated ? static_cast<std::uint8_t>(rtx_pt_raw) : 0u;
 
       rtc::Description::Video video_desc(video_info.mid, rtc::Description::Direction::SendOnly);
       if (opts.codec == video_codec_e::av1) {
-        if (video_info.av1_fmtp.empty()) {
+        const std::string &av1_fmtp = !opts.offer_fmtp_override.empty() ? opts.offer_fmtp_override : video_info.av1_fmtp;
+        if (av1_fmtp.empty()) {
           video_desc.addAV1Codec(video_pt);
         } else {
-          video_desc.addAV1Codec(video_pt, video_info.av1_fmtp);
+          video_desc.addAV1Codec(video_pt, av1_fmtp);
         }
       } else if (opts.codec == video_codec_e::hevc) {
-        video_desc.addH265Codec(video_pt, select_hevc_answer_fmtp(opts.width, opts.height, opts.fps, video_info.h265_fmtp));
+        const std::string_view offer_fmtp = !opts.offer_fmtp_override.empty() ? std::string_view(opts.offer_fmtp_override) : std::string_view(video_info.h265_fmtp);
+        video_desc.addH265Codec(video_pt, select_hevc_answer_fmtp(opts.width, opts.height, opts.fps, offer_fmtp, opts.hevc_profile_id));
       } else {
-        const std::string fmtp = video_info.h264_fmtp.empty() ?
+        const std::string &h264_offer_fmtp = !opts.offer_fmtp_override.empty() ? opts.offer_fmtp_override : video_info.h264_fmtp;
+        const std::string fmtp = h264_offer_fmtp.empty() ?
                                    rtc::DEFAULT_H264_VIDEO_PROFILE :
-                                   video_info.h264_fmtp;
+                                   h264_offer_fmtp;
         video_desc.addH264Codec(video_pt, fmtp);
       }
       if (video_desc.hasPayloadType(video_pt)) {
@@ -2631,7 +2636,7 @@ namespace webrtc {
     std::vector<std::byte> &packet,
     bool is_idr,
     std::uint8_t color_space_ext_id,
-    bool full_range
+    const rtp_color_space_t &color_space
   ) {
     if (!is_idr || color_space_ext_id == 0 || packet.size() < 12) {
       return false;
@@ -2639,7 +2644,16 @@ namespace webrtc {
     if ((std::to_integer<std::uint8_t>(packet[1]) & 0x80u) == 0u) {
       return false;
     }
-    return stamp_color_space_extension(packet, color_space_ext_id, full_range);
+    return stamp_color_space_extension(packet, color_space_ext_id, color_space);
+  }
+
+  bool stamp_idr_color_space_packet(
+    std::vector<std::byte> &packet,
+    bool is_idr,
+    std::uint8_t color_space_ext_id,
+    bool full_range
+  ) {
+    return stamp_idr_color_space_packet(packet, is_idr, color_space_ext_id, rtp_color_space_t {1, 1, 1, full_range});
   }
 
   std::vector<resolution_step_t> build_resolution_ladder(int base_width, int base_height) {
@@ -3156,15 +3170,30 @@ namespace webrtc {
     const std::uint32_t video_rtx_ssrc = (video_ssrc + 1u) | 1u;
     const std::uint32_t audio_ssrc = (video_rtx_ssrc + 1u) | 1u;
 
-    const std::uint8_t video_pt = static_cast<std::uint8_t>(
-      selected_codec == video_codec_e::av1 ? video_info.av1_pt :
-      selected_codec == video_codec_e::hevc ? video_info.h265_pt :
-      video_info.h264_pt
+    const std::size_t codec_cap_idx =
+      (selected_codec == video_codec_e::av1) ? 2u :
+      (selected_codec == video_codec_e::hevc ? 1u : 0u);
+    const host_video_capabilities_t host_caps {
+      .supports_10bit = video::last_encoder_probe_supported_dynamic_range_for_codec[codec_cap_idx],
+      .supports_yuv444 = video::last_encoder_probe_supported_yuv444_for_codec[codec_cap_idx],
+      .supports_10bit_yuv444 = video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[codec_cap_idx],
+    };
+    const auto negotiated_profile = negotiate_video_profile(
+      video_info,
+      video_profile_request_t {
+        .codec = selected_codec,
+        .bit_depth = req.bit_depth,
+        .chroma = req.chroma_subsampling,
+        .color_space = req.color_space,
+        .hdr_mode = req.hdr_mode,
+        .full_range = req.full_range,
+      },
+      host_caps
     );
-    const int rtx_pt_raw =
-      selected_codec == video_codec_e::av1 ? video_info.av1_rtx_pt :
-      selected_codec == video_codec_e::hevc ? video_info.h265_rtx_pt :
-      video_info.h264_rtx_pt;
+    launch_session->enable_hdr = (negotiated_profile.hdr_mode != "sdr");
+
+    const std::uint8_t video_pt = static_cast<std::uint8_t>(negotiated_profile.payload_type);
+    const int rtx_pt_raw = negotiated_profile.rtx_payload_type;
     const bool rtx_negotiated = (rtx_pt_raw >= 0);
     const std::uint8_t video_rtx_pt = rtx_negotiated ? static_cast<std::uint8_t>(rtx_pt_raw) : 0u;
 
@@ -3189,6 +3218,10 @@ namespace webrtc {
           .video_rtx_ssrc = video_rtx_ssrc,
           .cname = video_cname,
           .msid = video_msid,
+          .payload_type_override = negotiated_profile.payload_type,
+          .rtx_payload_type_override = negotiated_profile.rtx_payload_type,
+          .offer_fmtp_override = negotiated_profile.offer_fmtp,
+          .hevc_profile_id = negotiated_profile.hevc_profile_id,
         }
       );
 
@@ -3237,12 +3270,12 @@ namespace webrtc {
     );
     stream_cfg.monitor.slicesPerFrame = 1;
     stream_cfg.monitor.numRefFrames = 1;
-    stream_cfg.monitor.encoderCscMode = req.full_range ? 0x3 : 0x2;  // BT.709 full vs limited range
+    stream_cfg.monitor.encoderCscMode = negotiated_profile.encoder_csc_mode;
     stream_cfg.monitor.videoFormat =
       (selected_codec == video_codec_e::av1) ? 2 :
       (selected_codec == video_codec_e::hevc ? 1 : 0);
-    stream_cfg.monitor.dynamicRange = 0;
-    stream_cfg.monitor.chromaSamplingType = 0;
+    stream_cfg.monitor.dynamicRange = negotiated_profile.dynamic_range;
+    stream_cfg.monitor.chromaSamplingType = negotiated_profile.chroma_sampling_type;
     stream_cfg.monitor.enableIntraRefresh = 0;
 
     stream_cfg.packetsize = packetsize;
@@ -3277,7 +3310,7 @@ namespace webrtc {
     sink_cfg.playout_delay_ext_id = 0;
     sink_cfg.mid_ext_id = video_info.mid_ext_id;
     sink_cfg.color_space_ext_id = video_info.color_space_ext_id;
-    sink_cfg.full_range = req.full_range;
+    sink_cfg.rtp_color_space = negotiated_profile.rtp_color_space;
     sink_cfg.video_mid = video_info.mid;
     sink_cfg.audio_pt = has_opus ? static_cast<std::uint8_t>(audio_info.opus_pt) : 0u;
     sink_cfg.audio_ssrc = audio_ssrc;
@@ -3487,6 +3520,12 @@ namespace webrtc {
       .audio_packet_duration_ms = audio_cfg.packet_duration_ms,
       .audio_vbr = audio_cfg.vbr,
       .audio_silence_suppression = audio_cfg.silence_suppression,
+      .bit_depth = negotiated_profile.bit_depth,
+      .chroma_subsampling = negotiated_profile.chroma,
+      .color_space = negotiated_profile.color_space,
+      .hdr_mode = negotiated_profile.hdr_mode,
+      .full_range = negotiated_profile.full_range,
+      .hevc_profile_id = negotiated_profile.hevc_profile_id,
     };
 
     BOOST_LOG(info) << "WebRTC ["sv << session_id << "]: session started codec="sv << resp.negotiated.codec
@@ -3494,11 +3533,13 @@ namespace webrtc {
                     << ", offered=["sv << video_info.offered_codecs << "], hevc_mode="sv << video::active_hevc_mode
                     << ", av1_mode="sv << video::active_av1_mode << ")"sv
                     << " "sv << width << 'x' << height << '@' << fps
+                    << " "sv << negotiated_profile.bit_depth << "bit/"sv << negotiated_profile.chroma
+                    << " cs="sv << negotiated_profile.color_space << '/' << negotiated_profile.hdr_mode
                     << " bitrate="sv << bitrate_kbps << "Kbps (video="sv << stream_cfg.monitor.bitrate << "Kbps)"sv
                     << " audio="sv << audio_cfg.bitrate_kbps << "Kbps/"sv << audio_cfg.packet_duration_ms << "ms/"sv
                     << (audio_cfg.vbr ? "vbr"sv : "cbr"sv) << '/'
                     << (audio_cfg.silence_suppression ? "dtx"sv : "cont"sv)
-                    << " range="sv << (req.full_range ? "full"sv : "limited"sv)
+                    << " range="sv << (negotiated_profile.full_range ? "full"sv : "limited"sv)
                     << " abr="sv << (req.enable_abr ? "on"sv : "off"sv)
                     << " rtx="sv << (rtx_negotiated ? "on"sv : "off"sv)
                     << " pd_ext=0"sv

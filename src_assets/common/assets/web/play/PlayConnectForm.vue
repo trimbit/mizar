@@ -387,6 +387,52 @@
           </div>
 
           <div class="row g-3 mb-4">
+            <!-- Color Space / Gamut -->
+            <div class="col-md-3 col-6">
+              <label for="play-color-space" class="form-label">{{ $t('play.color_space') }}</label>
+              <select id="play-color-space" class="form-select" v-model="form.colorSpace" :disabled="connecting">
+                <option value="bt709">{{ $t('play.color_space_bt709') }}</option>
+                <option value="p3">{{ $t('play.color_space_p3') }}</option>
+                <option value="bt2020">{{ $t('play.color_space_bt2020') }}</option>
+              </select>
+            </div>
+
+            <!-- Color Depth -->
+            <div class="col-md-3 col-6">
+              <label for="play-bit-depth" class="form-label">{{ $t('play.bit_depth') }}</label>
+              <select id="play-bit-depth" class="form-select" v-model.number="form.bitDepth" :disabled="connecting">
+                <option :value="8">{{ $t('play.bit_depth_8') }}</option>
+                <option :value="10">{{ $t('play.bit_depth_10') }}</option>
+              </select>
+            </div>
+
+            <!-- Chroma Subsampling -->
+            <div class="col-md-3 col-6">
+              <label for="play-chroma" class="form-label">{{ $t('play.chroma_subsampling') }}</label>
+              <select id="play-chroma" class="form-select" v-model="form.chromaSubsampling" :disabled="connecting">
+                <option value="420">{{ $t('play.chroma_420') }}</option>
+                <option value="444">{{ $t('play.chroma_444') }}</option>
+              </select>
+            </div>
+
+            <!-- HDR Dynamic Range -->
+            <div class="col-md-3 col-6">
+              <label for="play-hdr-mode" class="form-label">{{ $t('play.hdr_mode') }}</label>
+              <select id="play-hdr-mode" class="form-select" v-model="form.hdrMode" :disabled="connecting">
+                <option value="sdr">{{ $t('play.hdr_sdr') }}</option>
+                <option value="pq">{{ $t('play.hdr_pq') }}</option>
+                <option value="hlg">{{ $t('play.hdr_hlg') }}</option>
+              </select>
+            </div>
+            <div
+              v-if="form.bitDepth === 10 || form.chromaSubsampling === '444' || form.hdrMode !== 'sdr' || form.colorSpace === 'bt2020'"
+              class="col-12 form-text mt-1"
+            >
+              {{ $t('play.video_profile_browser_fallback_hint') }}
+            </div>
+          </div>
+
+          <div class="row g-3 mb-4">
             <!-- Color Range -->
             <div class="col-md-4">
               <label for="play-color-range" class="form-label">{{ $t('play.color_range') }}</label>

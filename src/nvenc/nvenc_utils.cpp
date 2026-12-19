@@ -68,6 +68,13 @@ namespace nvenc {
         colorspace.matrix = NV_ENC_VUI_MATRIX_COEFFS_BT709;
         break;
 
+      case video::colorspace_e::display_p3:
+        // Display P3 (ITU-T H.273 CICP: primaries=12 SMPTE432, transfer=13 sRGB, matrix=1 BT.709)
+        colorspace.primaries = static_cast<NV_ENC_VUI_COLOR_PRIMARIES>(12);
+        colorspace.tranfer_function = static_cast<NV_ENC_VUI_TRANSFER_CHARACTERISTIC>(13);
+        colorspace.matrix = NV_ENC_VUI_MATRIX_COEFFS_BT709;
+        break;
+
       case video::colorspace_e::bt2020sdr:
         // Rec. 2020
         colorspace.primaries = NV_ENC_VUI_COLOR_PRIMARIES_BT2020;

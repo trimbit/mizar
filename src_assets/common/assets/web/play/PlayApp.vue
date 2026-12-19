@@ -936,8 +936,16 @@ const negotiatedSummary = computed(() => {
   const n = negotiated.value;
   const ren = stats.renderWidth > 0 ? ` | render ${stats.renderWidth}×${stats.renderHeight} (${windowSize.dpr}× DPR)` : '';
   const hidpi = liveScale.value > 1.005 ? ` · ${formatScaleLabel(liveScale.value)} HiDPI` : '';
+  const profileTags = [];
+  if (n.bitDepth === 10) profileTags.push('10-bit');
+  if (n.chromaSubsampling === '444') profileTags.push('4:4:4');
+  if (n.hdrMode === 'pq') profileTags.push('HDR10');
+  else if (n.hdrMode === 'hlg') profileTags.push('HLG');
+  else if (n.colorSpace === 'p3') profileTags.push('P3');
+  else if (n.colorSpace === 'bt2020') profileTags.push('BT.2020');
+  const profileStr = profileTags.length > 0 ? ` ${profileTags.join(' ')}` : '';
   const mode = webglActive.value ? 'WebGL2' : 'Native';
-  return `${(n.codec || '').toUpperCase()} ${stats.videoWidth || n.width}×${stats.videoHeight || n.height} @ ${n.fps}fps${hidpi} (${mode}${ren})`;
+  return `${(n.codec || '').toUpperCase()}${profileStr} ${stats.videoWidth || n.width}×${stats.videoHeight || n.height} @ ${n.fps}fps${hidpi} (${mode}${ren})`;
 });
 
 function showHudToast(text) {
@@ -1661,6 +1669,20 @@ async function startStream(opts = {}) {
       return { ok: false, error: 'Session cancelled' };
     }
     negotiated.value = result.negotiated;
+    if (webglRenderer && result.negotiated?.colorSpace) {
+      webglRenderer.setColorSpace(result.negotiated.colorSpace);
+    }
+    const reqMissing = [];
+    if (form.chromaSubsampling === '444' && result.negotiated?.chromaSubsampling !== '444') {
+      reqMissing.push('4:4:4');
+    }
+    if ((form.bitDepth === 10 || form.hdrMode !== 'sdr' || form.colorSpace === 'bt2020') && result.negotiated?.bitDepth !== 10) {
+      reqMissing.push('10-bit');
+    }
+    if (reqMissing.length > 0) {
+      const actualLabel = `${result.negotiated?.bitDepth || 8}-bit ${result.negotiated?.chromaSubsampling === '444' ? '4:4:4' : '4:2:0'}`;
+      showHudToast(t('play.video_profile_fallback_toast', { actual: actualLabel, requested: reqMissing.join(' / ') }));
+    }
     liveScale.value = snapScaleOption(result.negotiated?.scale ?? form.scale);
     scaleUpdating.value = false;
     isStreaming.value = true;
@@ -1783,6 +1805,7 @@ function startRendererIfNeeded() {
     canvasEl: canvasRef.value,
     sharpness: form.sharpness,
     fitMode: form.videoFitMode || 'contain',
+    colorSpace: negotiated.value?.colorSpace || form.colorSpace || 'bt709',
     onFallback: (reason) => {
       webglActive.value = false;
       webglRenderer = null;

@@ -2074,6 +2074,11 @@ namespace video {
         transfer = kCVImageBufferTransferFunction_ITU_R_709_2;
         matrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
         break;
+      case colorspace_e::display_p3:
+        primaries = kCVImageBufferColorPrimaries_P3_D65;
+        transfer = kCVImageBufferTransferFunction_sRGB;
+        matrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
+        break;
       case colorspace_e::bt2020sdr:
         primaries = kCVImageBufferColorPrimaries_ITU_R_2020;
         transfer = kCVImageBufferTransferFunction_ITU_R_2020;

@@ -720,15 +720,23 @@ namespace webrtc {
   bool stamp_color_space_extension(
     std::vector<std::byte> &rtp_packet,
     std::uint8_t ext_id,
-    bool full_range
+    const rtp_color_space_t &color_space
   ) {
     const std::array<std::byte, 4> payload {
-      std::byte {1},  // BT.709 primaries
-      std::byte {1},  // BT.709 transfer
-      std::byte {1},  // BT.709 matrix
-      static_cast<std::byte>((full_range ? 2u : 1u) << 4),  // RangeID (2=Full, 1=Limited), chroma siting 0/0
+      static_cast<std::byte>(color_space.primaries),
+      static_cast<std::byte>(color_space.transfer),
+      static_cast<std::byte>(color_space.matrix),
+      static_cast<std::byte>((color_space.full_range ? 2u : 1u) << 4),  // RangeID (2=Full, 1=Limited), chroma siting 0/0
     };
     return stamp_one_byte_rtp_extension(rtp_packet, ext_id, payload.data(), payload.size());
+  }
+
+  bool stamp_color_space_extension(
+    std::vector<std::byte> &rtp_packet,
+    std::uint8_t ext_id,
+    bool full_range
+  ) {
+    return stamp_color_space_extension(rtp_packet, ext_id, rtp_color_space_t {1, 1, 1, full_range});
   }
 
   double fast_abr_tracker_t::rr_fraction_loss_pct(std::uint8_t fraction_lost) noexcept {

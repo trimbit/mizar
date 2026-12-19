@@ -13,6 +13,7 @@ namespace video {
   enum class colorspace_e {
     rec601,  ///< Rec. 601
     rec709,  ///< Rec. 709
+    display_p3,  ///< Display P3 (DCI-P3 D65 primaries, sRGB transfer, Rec. 709 matrix)
     bt2020sdr,  ///< Rec. 2020 SDR
     bt2020,  ///< Rec. 2020 HDR (ST 2084 PQ)
     bt2020hlg,  ///< Rec. 2020 HDR (ARIB STD-B67 HLG)

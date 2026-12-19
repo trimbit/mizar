@@ -112,11 +112,12 @@ function compileShader(gl, type, source) {
 }
 
 export class WebGlVideoRenderer {
-  constructor({ videoEl, canvasEl, sharpness = 0.35, fitMode = 'contain', onFallback }) {
+  constructor({ videoEl, canvasEl, sharpness = 0.35, fitMode = 'contain', colorSpace = 'bt709', onFallback }) {
     this.videoEl = videoEl;
     this.canvasEl = canvasEl;
     this.sharpness = Number(sharpness) || 0;
     this.fitMode = fitMode === 'cover' || fitMode === 'fill' ? fitMode : 'contain';
+    this.colorSpace = colorSpace === 'p3' ? 'p3' : 'bt709';
     this.onFallback = onFallback || (() => {});
 
     this.gl = null;
@@ -238,6 +239,7 @@ export class WebGlVideoRenderer {
     }
 
     this.gl = gl;
+    this._applyColorSpace(gl);
     this.contextLost = false;
     this.consecutiveRenderErrors = 0;
     this.layoutDirty = true;
@@ -271,6 +273,7 @@ export class WebGlVideoRenderer {
         this.onFallback('WebGL2 context restore failed');
         return;
       }
+      this._applyColorSpace(this.gl);
       this.contextLost = false;
       this.consecutiveRenderErrors = 0;
       this.layoutDirty = true;
@@ -310,6 +313,29 @@ export class WebGlVideoRenderer {
     this.syncSize(true);
     this._scheduleNextFrame();
     return true;
+  }
+
+  _applyColorSpace(gl) {
+    if (!gl) return;
+    const glCs = this.colorSpace === 'p3' ? 'display-p3' : 'srgb';
+    try {
+      if ('drawingBufferColorSpace' in gl) {
+        gl.drawingBufferColorSpace = glCs;
+      }
+      if ('unpackColorSpace' in gl) {
+        gl.unpackColorSpace = glCs;
+      }
+    } catch {
+      // Browser does not support requested WebGL2 color space; keep default sRGB.
+    }
+  }
+
+  setColorSpace(colorSpace) {
+    const next = colorSpace === 'p3' ? 'p3' : 'bt709';
+    if (this.colorSpace === next) return;
+    this.colorSpace = next;
+    this._applyColorSpace(this.gl);
+    this.renderOnce();
   }
 
   setSharpness(sharpness) {

@@ -342,6 +342,26 @@ namespace webrtc {
   );
 
   /**
+   * @brief ITU-T H.273 CICP color-space descriptor for the WebRTC color-space RTP header extension.
+   */
+  struct rtp_color_space_t {
+    std::uint8_t primaries = 1;  ///< 1=BT.709, 9=BT.2020, 12=SMPTE432 (Display P3 D65)
+    std::uint8_t transfer = 1;  ///< 1=BT.709, 13=sRGB/P3, 14=BT.2020-10bit, 16=PQ, 18=HLG
+    std::uint8_t matrix = 1;  ///< 1=BT.709, 9=BT.2020-NCL
+    bool full_range = false;  ///< true=Full (RangeID 2), false=Limited (RangeID 1)
+    bool operator==(const rtp_color_space_t &) const = default;
+  };
+
+  /**
+   * @brief Stamp or insert a 1-byte RTP header extension for color-space (4 bytes) in-place.
+   */
+  bool stamp_color_space_extension(
+    std::vector<std::byte> &rtp_packet,
+    std::uint8_t ext_id,
+    const rtp_color_space_t &color_space
+  );
+
+  /**
    * @brief Stamp or insert a 1-byte RTP header extension for SDR BT.709 color-space (4 bytes) in-place.
    */
   bool stamp_color_space_extension(

@@ -862,6 +862,14 @@ namespace platf {
                   disp->sc_capture.sdrColorMatrix = (NSString *) kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
                   disp->sc_capture.sdrColorSpaceName = (NSString *) kCGColorSpaceSRGB;
                   break;
+                case video::colorspace_e::display_p3:
+                  disp->sc_capture.sdrColorMatrix = (NSString *) kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+                  disp->sc_capture.sdrColorSpaceName = (NSString *) kCGColorSpaceDisplayP3;
+                  break;
+                case video::colorspace_e::bt2020sdr:
+                  disp->sc_capture.sdrColorMatrix = nil;
+                  disp->sc_capture.sdrColorSpaceName = (NSString *) kCGColorSpaceITUR_2020;
+                  break;
                 default:
                   disp->sc_capture.sdrColorMatrix = nil;
                   disp->sc_capture.sdrColorSpaceName = nil;

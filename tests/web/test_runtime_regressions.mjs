@@ -557,6 +557,13 @@ test('getOrCreateClientId persists stable UUID and buildOfferPayload forwards us
 });
 
 test('normalizeServerCapabilities respects explicit capabilities and falls back safely on legacy configs', () => {
+  const defaultVideoCaps = {
+    displayP3: true,
+    hdr: false,
+    tenBit: { h264: false, hevc: false, av1: false },
+    yuv444: { h264: false, hevc: false, av1: false },
+    tenBitYuv444: { h264: false, hevc: false, av1: false },
+  };
   // Explicit capabilities from new backend (Windows)
   assert.deepEqual(
     normalizeServerCapabilities({
@@ -581,6 +588,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: true,
       clipboard: false,
       fileTransfer: true,
+      ...defaultVideoCaps,
     }
   );
 
@@ -598,6 +606,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: false,
       clipboard: true,
       fileTransfer: true,
+      ...defaultVideoCaps,
     }
   );
 
@@ -616,6 +625,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: true,
       clipboard: false,
       fileTransfer: true,
+      ...defaultVideoCaps,
     }
   );
 
@@ -632,6 +642,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: false,
       clipboard: false,
       fileTransfer: true,
+      ...defaultVideoCaps,
     }
   );
 });

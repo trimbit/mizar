@@ -50,6 +50,11 @@ namespace video {
           colorspace.colorspace = colorspace_e::bt2020sdr;
           break;
 
+        case 3:
+          // Display P3 (DCI-P3 D65 primaries, sRGB transfer, Rec. 709 matrix)
+          colorspace.colorspace = colorspace_e::display_p3;
+          break;
+
         default:
           BOOST_LOG(error) << "Unknown video colorspace in csc, falling back to Rec. 709";
           colorspace.colorspace = colorspace_e::rec709;
@@ -110,6 +115,14 @@ namespace video {
         avcodec_colorspace.software_format = SWS_CS_ITU709;
         break;
 
+      case colorspace_e::display_p3:
+        // Display P3 (SMPTE EG 432-1 D65 primaries, sRGB transfer, Rec. 709 YCbCr matrix)
+        avcodec_colorspace.primaries = AVCOL_PRI_SMPTE432;
+        avcodec_colorspace.transfer_function = AVCOL_TRC_IEC61966_2_1;
+        avcodec_colorspace.matrix = AVCOL_SPC_BT709;
+        avcodec_colorspace.software_format = SWS_CS_ITU709;
+        break;
+
       case colorspace_e::bt2020sdr:
         // Rec. 2020
         avcodec_colorspace.primaries = AVCOL_PRI_BT2020;
@@ -153,6 +166,7 @@ namespace video {
           Kb = 0.114;
           break;
         case colorspace_e::rec709:
+        case colorspace_e::display_p3:
         default:
           Kr = 0.2126;
           Kb = 0.0722;
@@ -255,6 +269,7 @@ namespace video {
         result = &colors[0];
         break;
       case colorspace_e::rec709:
+      case colorspace_e::display_p3:
       default:
         result = &colors[4];
         break;
