@@ -21,6 +21,10 @@ const STATS_TELEMETRY_JITTER_TOLERANCE_MS = 250;
 const JITTER_CLEAN_HOLD_MS = 3000;
 const ULTRA_JITTER_LOSS_THRESHOLD_PCT = 0.5;
 const ULTRA_JITTER_MIN_ELEVATED_MS = 4;
+const BALANCED_BASE_TARGET_MS = 20;
+const BALANCED_LOSS_THRESHOLD_PCT = 0.5;
+const BALANCED_RTT_SPIKE_THRESHOLD_MS = 30;
+const BALANCED_JITTER_THRESHOLD_MS = 15;
 const DECODER_WATCHDOG_INTERVAL_MS = 700;
 const DECODER_WATCHDOG_MIN_WINDOW_MS = 600;
 const DECODER_WATCHDOG_MAX_WINDOW_MS = 2500;
@@ -35,7 +39,8 @@ export function resolveStatsPollingIntervalMs({
   jitterMode = 'ultra',
   jitterElevated = false,
 } = {}) {
-  if (uiVisible || abrActive || jitterMode === 'balanced' || jitterElevated) {
+  void jitterMode;
+  if (uiVisible || abrActive || jitterElevated) {
     return STATS_INTERVAL_ACTIVE_MS;
   }
   return STATS_INTERVAL_IDLE_MS;
@@ -77,18 +82,18 @@ export function resolveJitterBufferTarget({
   let nextCleanSinceMs = cleanSinceMs;
 
   if (jitterMode === 'balanced') {
-    if (lossPct > 0) {
+    if (lossPct >= BALANCED_LOSS_THRESHOLD_PCT) {
       nextCleanSinceMs = null;
       targetMs = Math.round(clamp(1.5 * rttMs + 15, 25, 60));
-    } else if (rttSpikeMs >= 15 || jitterMs >= 6) {
+    } else if (rttSpikeMs >= BALANCED_RTT_SPIKE_THRESHOLD_MS || jitterMs >= BALANCED_JITTER_THRESHOLD_MS) {
       nextCleanSinceMs = null;
-      targetMs = Math.round(clamp(20 + rttSpikeMs * 0.6 + jitterMs * 2, 25, 60));
+      targetMs = Math.round(clamp(BALANCED_BASE_TARGET_MS + rttSpikeMs * 0.5 + jitterMs, 25, 60));
     } else {
       if (nextCleanSinceMs === null) {
         nextCleanSinceMs = now;
       }
       if (now - nextCleanSinceMs >= JITTER_CLEAN_HOLD_MS) {
-        targetMs = 20;
+        targetMs = BALANCED_BASE_TARGET_MS;
       }
     }
   } else if (lossPct >= ULTRA_JITTER_LOSS_THRESHOLD_PCT) {
@@ -1632,8 +1637,9 @@ export class WebRtcStreamSession {
     this.setStatsPollingMode({ jitterMode: normalized });
   }
 
-  _isUltraJitterElevated() {
-    return this.jitterMode === 'ultra' && (this.lastAppliedJitterTargetMs ?? 0) > 0;
+  _isJitterElevated() {
+    const baseTarget = this.jitterMode === 'balanced' ? BALANCED_BASE_TARGET_MS : 0;
+    return (this.lastAppliedJitterTargetMs ?? baseTarget) > baseTarget;
   }
 
   _syncStatsPollingInterval() {
@@ -1641,7 +1647,7 @@ export class WebRtcStreamSession {
       uiVisible: this.statsUiVisible,
       abrActive: this.statsAbrActive,
       jitterMode: this.jitterMode,
-      jitterElevated: this._isUltraJitterElevated(),
+      jitterElevated: this._isJitterElevated(),
     });
     if (nextMs !== this.statsIntervalMs) {
       const becameFaster = nextMs < this.statsIntervalMs;

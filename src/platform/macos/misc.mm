@@ -23,11 +23,14 @@
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <Foundation/Foundation.h>
+#include <mach/mach.h>
+#include <mach/thread_info.h>
 #include <mach-o/dyld.h>
 #include <net/if_dl.h>
 #include <crt_externs.h>
 #include <pwd.h>
 #include <sys/qos.h>
+#include <sys/resource.h>
 #include <sys/sysctl.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 
@@ -96,6 +99,29 @@ namespace platf {
 #pragma clang diagnostic pop
     // Record that we determined that we have the screen capture permission.
     screen_capture_allowed = true;
+
+    // Verify macOS launchd is not clamping this process to Utility QoS (PRI <= 20) or Darwin BG,
+    // which silently defeats QOS_CLASS_USER_INTERACTIVE on capture/encode/pacer/input threads.
+    {
+      const int darwin_bg = getpriority(PRIO_DARWIN_PROCESS, 0);
+      thread_extended_info_data_t tinfo {};
+      mach_msg_type_number_t tcount = THREAD_EXTENDED_INFO_COUNT;
+      const kern_return_t kr = thread_info(
+        mach_thread_self(),
+        THREAD_EXTENDED_INFO,
+        reinterpret_cast<thread_info_t>(&tinfo),
+        &tcount
+      );
+      if (darwin_bg == PRIO_DARWIN_BG || (kr == KERN_SUCCESS && tinfo.pth_curpri <= 20)) {
+        BOOST_LOG(warning)
+          << "macOS scheduler is throttling this process (darwin_bg="sv << darwin_bg
+          << ", curpri="sv << (kr == KERN_SUCCESS ? tinfo.pth_curpri : -1)
+          << "); real-time capture, WebRTC pacing, and touch timers may stutter. "sv
+          << "Ensure ~/Library/LaunchAgents/com.lumen.stream.plist includes "sv
+          << "<key>ProcessType</key><string>Interactive</string> and reload via launchctl bootout/bootstrap."sv;
+      }
+    }
+
     return std::make_unique<deinit_t>();
   }
 

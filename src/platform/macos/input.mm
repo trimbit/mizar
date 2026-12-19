@@ -1126,6 +1126,17 @@ const KeyCodeMap kKeyCodesMap[] = {
       return host ? host->display : CGMainDisplayID();
     }
 
+    double active_stream_display_refresh_hz(const macos_input_t *host) {
+      const auto display = active_stream_display_id(host);
+      CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
+      if (!mode) {
+        return 60.0;
+      }
+      const double hz = CGDisplayModeGetRefreshRate(mode);
+      CFRelease(mode);
+      return macos::clamp_display_refresh_hz(hz);
+    }
+
     std::optional<CGPoint> map_normalized_to_display_point(const macos_input_t *host, float norm_x, float norm_y) {
       if (!std::isfinite(norm_x) || !std::isfinite(norm_y)) {
         return std::nullopt;
@@ -1269,6 +1280,7 @@ const KeyCodeMap kKeyCodesMap[] = {
       dispatch_queue_t queue {};
       dispatch_source_t timer {};
       bool timer_running {false};
+      std::int64_t timer_period_us {0};
       bool alive {true};
 
       CGPoint cursor_loc {};
@@ -1386,18 +1398,25 @@ const KeyCodeMap kKeyCodesMap[] = {
         return;
       }
       const bool want = st.alive && st.engine.needs_timer();
-      if (want && !st.timer_running) {
-        // Exact 120Hz cadence (8.333ms) with tight 0.5ms leeway so inertial momentum
-        // ticks align smoothly with 120Hz virtual display vblanks.
-        dispatch_source_set_timer(
-          st.timer,
-          dispatch_time(DISPATCH_TIME_NOW, 8333 * NSEC_PER_USEC),
-          8333 * NSEC_PER_USEC,
-          500 * NSEC_PER_USEC
-        );
-        dispatch_resume(st.timer);
-        st.timer_running = true;
-      } else if (!want && st.timer_running) {
+      if (want) {
+        const auto period_us = macos::scroll_timer_period_us(st.engine.display_refresh_hz());
+        const auto leeway_us = macos::scroll_timer_leeway_us(period_us);
+        if (!st.timer_running || st.timer_period_us != period_us) {
+          // Align scroll draining and inertial momentum ticks to the active display's
+          // native refresh period (30..240 Hz) with strict timer delivery.
+          dispatch_source_set_timer(
+            st.timer,
+            dispatch_time(DISPATCH_TIME_NOW, period_us * NSEC_PER_USEC),
+            static_cast<std::uint64_t>(period_us) * NSEC_PER_USEC,
+            static_cast<std::uint64_t>(leeway_us) * NSEC_PER_USEC
+          );
+          st.timer_period_us = period_us;
+        }
+        if (!st.timer_running) {
+          dispatch_resume(st.timer);
+          st.timer_running = true;
+        }
+      } else if (st.timer_running) {
         dispatch_suspend(st.timer);
         st.timer_running = false;
       }
@@ -1497,6 +1516,8 @@ const KeyCodeMap kKeyCodesMap[] = {
       explicit macos_client_input_t(macos_input_t *host):
           state {std::make_shared<macos_touch_client_state_t>()} {
         state->host = host;
+        state->engine.set_display_refresh_hz(active_stream_display_refresh_hz(host));
+        state->engine.set_isochronous_scroll_drain_enabled(true);
         state->source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
         dispatch_queue_attr_t touch_qos = dispatch_queue_attr_make_with_qos_class(
           DISPATCH_QUEUE_SERIAL,
@@ -1630,6 +1651,11 @@ const KeyCodeMap kKeyCodesMap[] = {
           pt = *mapped;
           should_probe_drag =
             (touch.eventType == LI_TOUCH_EVENT_DOWN && client->state->engine.active_pointer_count() == 0);
+          if (should_probe_drag) {
+            client->state->engine.set_display_refresh_hz(
+              active_stream_display_refresh_hz(client->state->host)
+            );
+          }
         }
       }
     }

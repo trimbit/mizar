@@ -392,6 +392,16 @@ LAUNCHER
 chmod +x "$BIN_DIR/lumen"
 ok "Installed read-only launcher to $BIN_DIR/lumen"
 
+LAUNCH_AGENT_PLIST="$HOME/Library/LaunchAgents/com.lumen.stream.plist"
+if [ -f "$LAUNCH_AGENT_PLIST" ]; then
+    LAUNCH_PROCESS_TYPE="$(plutil -extract ProcessType raw "$LAUNCH_AGENT_PLIST" 2>/dev/null || true)"
+    if [ "$LAUNCH_PROCESS_TYPE" != "Interactive" ]; then
+        warn "$LAUNCH_AGENT_PLIST is missing <key>ProcessType</key><string>Interactive</string> (found: '${LAUNCH_PROCESS_TYPE:-unset}')."
+        warn "Without Interactive ProcessType, macOS clamps all threads to Utility QoS (PRI=20), causing frame-pacing and scroll stutter."
+        warn "See docs/launchagent/com.lumen.stream.plist.example, then reload with: launchctl bootout gui/\$(id -u)/com.lumen.stream && launchctl bootstrap gui/\$(id -u) \"$LAUNCH_AGENT_PLIST\""
+    fi
+fi
+
 echo ""
 echo -e "${GREEN}Lumen installed successfully.${NC}"
 echo "  App:     $INSTALL_DIR/Lumen.app"

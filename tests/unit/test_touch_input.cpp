@@ -447,4 +447,68 @@ TEST(MacosTouchInputTest, CapsLockResetSuppressesStrayDisconnectSwitch) {
   EXPECT_EQ(timeout_act.effect, caps_lock_effect_e::none);
 }
 
+TEST(MacosTouchInputTest, ScrollTimerAdaptsAcrossDisplayRefreshRates) {
+  EXPECT_EQ(scroll_timer_period_us(60.0), 16667);
+  EXPECT_EQ(scroll_timer_period_us(90.0), 11111);
+  EXPECT_EQ(scroll_timer_period_us(120.0), 8333);
+  EXPECT_EQ(scroll_timer_period_us(144.0), 6944);
+  EXPECT_EQ(scroll_timer_period_us(240.0), 4167);
+  // Out-of-range / invalid refresh rates clamp safely.
+  EXPECT_EQ(scroll_timer_period_us(0.0), 16667);
+  EXPECT_EQ(scroll_timer_period_us(10.0), 33333);
+  EXPECT_EQ(scroll_timer_period_us(480.0), 4167);
+  EXPECT_GE(scroll_timer_leeway_us(scroll_timer_period_us(240.0)), 200);
+  EXPECT_LE(scroll_timer_leeway_us(scroll_timer_period_us(30.0)), 500);
+}
+
+TEST(MacosTouchInputTest, IsochronousScrollDrainSmoothsJitterAndConservesDisplacement) {
+  touch_config_t cfg {};
+  cfg.display_refresh_hz = 120.0;
+  cfg.enable_isochronous_scroll_drain = true;
+  touch_engine_t engine(cfg);
+
+  engine.on_touch(touch_event::down, 1, 300.0, 500.0, 1000);
+  // Initial scroll_phase::began still fires immediately for 0ms gesture start latency.
+  auto began = engine.on_touch(touch_event::move, 1, 300.0, 480.0, 1016);
+  ASSERT_EQ(began.size(), 2u);
+  EXPECT_EQ(began[1].phase, scroll_phase::began);
+  EXPECT_EQ(began[1].scroll_dy, -20);
+
+  // Jittery 60Hz-ish network burst: -40pt arrives at once; move queues into drain instead of jumping.
+  auto move = engine.on_touch(touch_event::move, 1, 300.0, 440.0, 1033);
+  EXPECT_TRUE(move.empty());
+  EXPECT_TRUE(engine.needs_timer());
+
+  // Display-rate 120Hz ticks (every ~8ms) smoothly emit monotonically shrinking steps.
+  int drained = 0;
+  int emitted_ticks = 0;
+  std::int64_t t = 1016;
+  for (int i = 0; i < 6; ++i) {
+    t += 8;
+    auto tick = engine.on_tick(t);
+    for (const auto &a : tick) {
+      if (a.type == touch_action_type_e::scroll && a.phase == scroll_phase::changed) {
+        drained += a.scroll_dy;
+        ++emitted_ticks;
+      }
+    }
+  }
+  EXPECT_GE(emitted_ticks, 2);
+  // Lifting flushes any residual fractional drain and still preserves flick momentum.
+  auto up = engine.on_touch(touch_event::up, 1, 300.0, 440.0, t + 4);
+  bool saw_ended = false;
+  for (const auto &a : up) {
+    if (a.type == touch_action_type_e::scroll) {
+      if (a.phase == scroll_phase::changed) {
+        drained += a.scroll_dy;
+      } else if (a.phase == scroll_phase::ended) {
+        saw_ended = true;
+      }
+    }
+  }
+  EXPECT_TRUE(saw_ended);
+  EXPECT_EQ(drained, -40);
+  EXPECT_TRUE(engine.is_momentum_active());
+}
+
 #endif

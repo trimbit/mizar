@@ -5,7 +5,9 @@
 #pragma once
 
 // standard includes
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -460,6 +462,22 @@ namespace webrtc {
   using rtx_packet_cache_t = rtx_cache_t;
 
 #if !defined(SUNSHINE_ENABLE_WEBRTC) || SUNSHINE_ENABLE_WEBRTC
+  /**
+   * @brief Compute a universal playout-delay ceiling (in 10ms RTP header extension units)
+   *        across arbitrary target refresh rates and client decoders.
+   *
+   * libwebrtc bounds total playout delay (jitter_buffer + max_decode_time + 10ms render_delay).
+   * Allocating 30ms base (10ms render + ~10ms cross-client HW decode + 10ms jitter headroom)
+   * plus one frame period (clamped to 40..100ms) keeps playoutDelayMin=0 for sub-ms desktop
+   * decoders while preventing slower mobile/WebKit decoders from starving and dropping frames.
+   */
+  inline std::uint16_t compute_default_playout_delay_max_10ms(double target_fps) noexcept {
+    const double fps = (std::isfinite(target_fps) && target_fps > 0.0) ? std::clamp(target_fps, 15.0, 240.0) : 60.0;
+    const double budget_ms = 30.0 + (1000.0 / fps);
+    const auto units = static_cast<int>(std::ceil(budget_ms / 10.0));
+    return static_cast<std::uint16_t>(std::clamp(units, 4, 10));
+  }
+
   struct video_rtp_packetizer_config_t {
     bool use_hevc = false;
     video_codec_e codec = video_codec_e::h264;
@@ -468,6 +486,8 @@ namespace webrtc {
     std::uint8_t payload_type = 96;
     int packetsize = 1200;
     std::uint8_t playout_delay_ext_id = 0;
+    std::uint16_t playout_delay_min_10ms = 0;
+    std::uint16_t playout_delay_max_10ms = 5;
     std::uint8_t mid_ext_id = 0;
     std::string mid;
   };

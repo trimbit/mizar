@@ -23,7 +23,8 @@ import { WebGlVideoRenderer } from '../../src_assets/common/assets/web/play/webg
 test('resolveStatsPollingIntervalMs adapts between 1Hz active and 5s idle', () => {
   assert.equal(resolveStatsPollingIntervalMs({ uiVisible: true, abrActive: false, jitterMode: 'ultra' }), 1000);
   assert.equal(resolveStatsPollingIntervalMs({ uiVisible: false, abrActive: true, jitterMode: 'ultra' }), 1000);
-  assert.equal(resolveStatsPollingIntervalMs({ uiVisible: false, abrActive: false, jitterMode: 'balanced' }), 1000);
+  assert.equal(resolveStatsPollingIntervalMs({ uiVisible: false, abrActive: false, jitterMode: 'balanced', jitterElevated: false }), 5000);
+  assert.equal(resolveStatsPollingIntervalMs({ uiVisible: false, abrActive: false, jitterMode: 'balanced', jitterElevated: true }), 1000);
   assert.equal(resolveStatsPollingIntervalMs({ uiVisible: false, abrActive: false, jitterMode: 'ultra' }), 5000);
 });
 
@@ -75,7 +76,20 @@ test('resolveJitterBufferTarget elevates balanced buffer on zero-loss RTT spikes
   });
   assert.equal(state.targetMs, 20);
 
-  // Sudden Wi-Fi scan RTT spike (10ms -> 70ms) with 0% loss raises balanced target above 20ms.
+  // Mild LAN Wi-Fi jitter (6-12ms) or brief <30ms RTT wobble with 0% loss must NOT thrash
+  // balanced mode's 20ms target (which would cause periodic WebKit/libwebrtc resync micro-stutters).
+  const mildJitter = resolveJitterBufferTarget({
+    jitterMode: 'balanced',
+    lossPct: 0,
+    rttMs: 22,
+    jitterMs: 8,
+    baselineRttMs: state.nextBaselineRttMs,
+    now: 4300,
+    cleanSinceMs: state.nextCleanSinceMs,
+  });
+  assert.equal(mildJitter.targetMs, 20);
+
+  // Severe Wi-Fi scan RTT spike (10ms -> 70ms) with 0% loss raises balanced target above 20ms.
   const spike = resolveJitterBufferTarget({
     jitterMode: 'balanced',
     lossPct: 0,
@@ -979,10 +993,10 @@ test('WebRtcStreamSession syncs runtime jitterMode and avoids idle telemetry int
   assert.equal(session.jitterMode, 'ultra');
   assert.equal(session.statsIntervalMs, 5000);
 
-  // Runtime switch to balanced updates session.jitterMode, applies 20ms target immediately, and switches to 1s polling.
+  // Runtime switch to balanced updates session.jitterMode, applies 20ms target immediately, and keeps 5s idle polling when not elevated.
   session.setJitterMode('balanced');
   assert.equal(session.jitterMode, 'balanced');
-  assert.equal(session.statsIntervalMs, 1000);
+  assert.equal(session.statsIntervalMs, 5000);
   assert.deepEqual(jitterWrites, [20]);
 
   // Switching back to ultra via setStatsPollingMode applies 0ms target and returns to 5s idle polling.

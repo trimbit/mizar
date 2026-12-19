@@ -602,6 +602,14 @@ TEST(WebRtcRtpTest, VideoPacketizerAndRtcpHandlerDispatchCallbacks) {
   EXPECT_EQ(ext15_video.color_space_ext_id, 0u);
 
   // Verify stamping color-space onto a packet produced with pre-existing mid + playout-delay extensions.
+  EXPECT_EQ(webrtc::compute_default_playout_delay_max_10ms(240.0), 4u);
+  EXPECT_EQ(webrtc::compute_default_playout_delay_max_10ms(144.0), 4u);
+  EXPECT_EQ(webrtc::compute_default_playout_delay_max_10ms(120.0), 4u);
+  EXPECT_EQ(webrtc::compute_default_playout_delay_max_10ms(90.0), 5u);
+  EXPECT_EQ(webrtc::compute_default_playout_delay_max_10ms(60.0), 5u);
+  EXPECT_EQ(webrtc::compute_default_playout_delay_max_10ms(30.0), 7u);
+  EXPECT_EQ(webrtc::compute_default_playout_delay_max_10ms(0.0), 5u);
+
   auto hevc_pktzr = webrtc::create_video_rtp_packetizer(webrtc::video_rtp_packetizer_config_t {
     .codec = webrtc::video_codec_e::hevc,
     .ssrc = 0x33445566u,
@@ -609,9 +617,14 @@ TEST(WebRtcRtpTest, VideoPacketizerAndRtcpHandlerDispatchCallbacks) {
     .payload_type = 102u,
     .packetsize = 1200,
     .playout_delay_ext_id = 5u,
+    .playout_delay_min_10ms = 0u,
+    .playout_delay_max_10ms = webrtc::compute_default_playout_delay_max_10ms(120.0),
     .mid_ext_id = 1u,
     .mid = "0",
   });
+  ASSERT_TRUE(hevc_pktzr.config != nullptr);
+  EXPECT_EQ(hevc_pktzr.config->playoutDelayMin, 0u);
+  EXPECT_EQ(hevc_pktzr.config->playoutDelayMax, 4u);
   ASSERT_TRUE(hevc_pktzr.packetizer != nullptr);
   const std::vector<std::uint8_t> hevc_au {
     0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0xAA, 0xBB,

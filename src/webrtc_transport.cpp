@@ -161,18 +161,14 @@ namespace webrtc {
           .payload_type = cfg_.video_pt,
           .packetsize = cfg_.packetsize,
           .playout_delay_ext_id = cfg_.playout_delay_ext_id,
+          .playout_delay_min_10ms = 0,
+          .playout_delay_max_10ms = compute_default_playout_delay_max_10ms(cfg_.target_fps),
           .mid_ext_id = cfg_.mid_ext_id,
           .mid = cfg_.video_mid,
         });
         video_rtp_config_ = std::move(built.config);
         packetizer_ = std::move(built.packetizer);
         if (video_rtp_config_) {
-          // Keep min playout delay at 0ms while using a 40ms ceiling (4 * 10ms).
-          // libwebrtc bounds total playout delay (jitter_buffer + max_decode + 10ms render_delay):
-          // max=0 or max=2 (20ms) starves WebKit/iOS Safari (~5-9ms GPUProcess HEVC decode) down
-          // to jb=0.9ms and causes frame drops, while max=10 (100ms) lets jb drift to 50-75ms.
-          video_rtp_config_->playoutDelayMin = 0;
-          video_rtp_config_->playoutDelayMax = 4;
           video_rtp_clock_.set_start_timestamp(video_rtp_config_->startTimestamp);
         }
       }

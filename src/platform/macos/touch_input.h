@@ -87,7 +87,30 @@ namespace platf::macos {
     double stop_speed_pt_per_ms {0.025};
     // Close to iOS UIScrollViewDecelerationRateNormal (0.998 / ms).
     double momentum_decay_per_ms {0.9978};
+    // Active display refresh rate (Hz) used to pace scroll draining and momentum ticks
+    // in lockstep with the stream display's native vblank cadence (30..240 Hz).
+    double display_refresh_hz {60.0};
+    // When true (host timer active), active-drag scroll deltas feed an exponential
+    // display-rate drain in on_tick() so Wi-Fi/WAN arrival jitter and lower client touch
+    // sampling rates are smoothly resampled onto the display's native refresh cadence.
+    bool enable_isochronous_scroll_drain {false};
   };
+
+  inline double clamp_display_refresh_hz(double refresh_hz) {
+    if (!std::isfinite(refresh_hz) || refresh_hz <= 0.0) {
+      return 60.0;
+    }
+    return std::clamp(refresh_hz, 30.0, 240.0);
+  }
+
+  inline std::int64_t scroll_timer_period_us(double refresh_hz) {
+    const double hz = clamp_display_refresh_hz(refresh_hz);
+    return std::llround(1'000'000.0 / hz);
+  }
+
+  inline std::int64_t scroll_timer_leeway_us(std::int64_t period_us) {
+    return std::clamp<std::int64_t>(period_us / 16, 200, 500);
+  }
 
   struct pen_tilt_axes_t {
     double tilt_x {0.0};
@@ -194,6 +217,55 @@ namespace platf::macos {
     std::vector<touch_action_t> on_tick(std::int64_t now_ms) {
       std::vector<touch_action_t> actions;
 
+      if (has_pending_scroll_drain()) {
+        const std::int64_t raw_dt = (last_drain_tick_ms_ > 0) ? (now_ms - last_drain_tick_ms_) : 0;
+        if (raw_dt <= 0) {
+          if (last_drain_tick_ms_ == 0) {
+            last_drain_tick_ms_ = now_ms;
+          }
+          return actions;
+        }
+        last_drain_tick_ms_ = now_ms;
+        const double dt = static_cast<double>(std::clamp<std::int64_t>(raw_dt, 1, 50));
+        const double frame_ms = 1000.0 / display_refresh_hz();
+
+        double emit_x = 0.0;
+        double emit_y = 0.0;
+        bool drain_completed = false;
+        if (dt >= 3.0 * frame_ms || (std::abs(scroll_drain_x_) < 1.5 && std::abs(scroll_drain_y_) < 1.5)) {
+          emit_x = scroll_drain_x_;
+          emit_y = scroll_drain_y_;
+          clear_scroll_drain();
+          drain_completed = true;
+        } else {
+          // Frame-rate-independent continuous-time exponential drain (tau = 1 display frame).
+          const double alpha = 1.0 - std::exp(-dt / frame_ms);
+          emit_x = scroll_drain_x_ * alpha;
+          emit_y = scroll_drain_y_ * alpha;
+          scroll_drain_x_ -= emit_x;
+          scroll_drain_y_ -= emit_y;
+        }
+
+        scroll_rem_x_ += emit_x;
+        scroll_rem_y_ += emit_y;
+        auto extract_scroll_px = [drain_completed](double &rem) -> std::int32_t {
+          if (drain_completed && std::abs(rem - std::round(rem)) < 1e-6) {
+            const auto rounded = static_cast<std::int32_t>(std::lround(rem));
+            rem = 0.0;
+            return rounded;
+          }
+          const auto truncated = static_cast<std::int32_t>(std::trunc(rem));
+          rem -= static_cast<double>(truncated);
+          return truncated;
+        };
+        const auto ix = extract_scroll_px(scroll_rem_x_);
+        const auto iy = extract_scroll_px(scroll_rem_y_);
+        if (ix != 0 || iy != 0) {
+          emit_scroll(actions, ix, iy, scroll_phase::changed, momentum_phase::none);
+        }
+        return actions;
+      }
+
       if (state_ == state_e::single_pending && !braked_momentum_ &&
           (now_ms - single_down_ms_) >= config_.long_press_ms) {
         state_ = state_e::single_long_press_consumed;
@@ -262,8 +334,24 @@ namespace platf::macos {
      * @brief Returns true when the host should run a periodic tick timer.
      */
     bool needs_timer() const {
-      return (momentum_active_ && pointers_.empty()) ||
+      return has_pending_scroll_drain() ||
+             (momentum_active_ && pointers_.empty()) ||
              (state_ == state_e::single_pending && !braked_momentum_);
+    }
+
+    double display_refresh_hz() const {
+      return clamp_display_refresh_hz(config_.display_refresh_hz);
+    }
+
+    void set_display_refresh_hz(double refresh_hz) {
+      config_.display_refresh_hz = clamp_display_refresh_hz(refresh_hz);
+    }
+
+    void set_isochronous_scroll_drain_enabled(bool enabled) {
+      config_.enable_isochronous_scroll_drain = enabled;
+      if (!enabled) {
+        clear_scroll_drain();
+      }
     }
 
     bool is_momentum_active() const {
@@ -518,6 +606,8 @@ namespace platf::macos {
 
       emit_move(actions, anchor_x, anchor_y);
       emit_scroll(actions, ix, iy, scroll_phase::began, momentum_phase::none);
+      clear_scroll_drain();
+      last_drain_tick_ms_ = now_ms;
       push_velocity_sample(dx, dy, now_ms);
     }
 
@@ -531,6 +621,17 @@ namespace platf::macos {
       double dy = 0.0;
       apply_axis_lock(raw_dx, raw_dy, dx, dy);
 
+      push_velocity_sample(dx, dy, now_ms);
+
+      if (config_.enable_isochronous_scroll_drain) {
+        scroll_drain_x_ += dx;
+        scroll_drain_y_ += dy;
+        if (last_drain_tick_ms_ == 0) {
+          last_drain_tick_ms_ = now_ms;
+        }
+        return;
+      }
+
       scroll_rem_x_ += dx;
       scroll_rem_y_ += dy;
       const auto ix = static_cast<std::int32_t>(std::trunc(scroll_rem_x_));
@@ -541,10 +642,32 @@ namespace platf::macos {
       if (ix != 0 || iy != 0) {
         emit_scroll(actions, ix, iy, scroll_phase::changed, momentum_phase::none);
       }
-      push_velocity_sample(dx, dy, now_ms);
     }
 
     void finish_scroll(std::int64_t now_ms, bool allow_momentum, std::vector<touch_action_t> &actions) {
+      if (std::abs(scroll_drain_x_) > 1e-6 || std::abs(scroll_drain_y_) > 1e-6 ||
+          std::abs(scroll_rem_x_ - std::round(scroll_rem_x_)) < 1e-6 ||
+          std::abs(scroll_rem_y_ - std::round(scroll_rem_y_)) < 1e-6) {
+        scroll_rem_x_ += scroll_drain_x_;
+        scroll_rem_y_ += scroll_drain_y_;
+        clear_scroll_drain();
+        auto flush_px = [](double &rem) -> std::int32_t {
+          if (std::abs(rem - std::round(rem)) < 1e-6) {
+            const auto rounded = static_cast<std::int32_t>(std::lround(rem));
+            rem = 0.0;
+            return rounded;
+          }
+          const auto truncated = static_cast<std::int32_t>(std::trunc(rem));
+          rem -= static_cast<double>(truncated);
+          return truncated;
+        };
+        const auto ix = flush_px(scroll_rem_x_);
+        const auto iy = flush_px(scroll_rem_y_);
+        if (ix != 0 || iy != 0) {
+          emit_scroll(actions, ix, iy, scroll_phase::changed, momentum_phase::none);
+        }
+      }
+      last_drain_tick_ms_ = 0;
       emit_scroll(actions, 0, 0, scroll_phase::ended, momentum_phase::none);
       if (allow_momentum) {
         double vx = 0.0;
@@ -569,6 +692,8 @@ namespace platf::macos {
         emit_button(actions, touch_mouse_button_e::left, false, 1);
       }
       if (state_ == state_e::single_scroll || state_ == state_e::two_finger_scroll) {
+        clear_scroll_drain();
+        last_drain_tick_ms_ = 0;
         emit_scroll(
           actions,
           0,
@@ -938,10 +1063,26 @@ namespace platf::macos {
     std::int64_t last_tap_ms_ {0};
     int last_tap_count_ {0};
 
+    bool is_scrolling_state() const {
+      return state_ == state_e::single_scroll || state_ == state_e::two_finger_scroll;
+    }
+
+    bool has_pending_scroll_drain() const {
+      return is_scrolling_state() && (std::abs(scroll_drain_x_) > 1e-6 || std::abs(scroll_drain_y_) > 1e-6);
+    }
+
+    void clear_scroll_drain() {
+      scroll_drain_x_ = 0.0;
+      scroll_drain_y_ = 0.0;
+    }
+
     double scroll_last_x_ {0.0};
     double scroll_last_y_ {0.0};
     double scroll_rem_x_ {0.0};
     double scroll_rem_y_ {0.0};
+    double scroll_drain_x_ {0.0};
+    double scroll_drain_y_ {0.0};
+    std::int64_t last_drain_tick_ms_ {0};
     axis_lock_e axis_lock_ {axis_lock_e::none};
     double off_axis_accum_ {0.0};
 
