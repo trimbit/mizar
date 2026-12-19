@@ -59,11 +59,11 @@
             <div class="d-flex align-items-start mb-3">
               <div class="featured-app-icon me-3">
                 <img
-                  v-if="app.icon"
+                  v-if="app.icon && !failedIconIds[app.id]"
                   :src="app.icon + '?size=64'"
                   :alt="app.name"
                   class="rounded"
-                  @error="handleIconError($event)"
+                  @error="handleIconError(app.id)"
                 />
                 <div v-else class="featured-app-icon-placeholder">
                   <box :size="32" class="icon"></box>
@@ -272,6 +272,7 @@
         currentAppScreenshots: [],
         touchStartX: 0,
         touchEndX: 0,
+        failedIconIds: {},
       };
     },
     computed: {
@@ -337,9 +338,8 @@
         };
         return names[platform] || platform;
       },
-      handleIconError(event) {
-        // Hide broken icon and show placeholder
-        event.target.style.display = 'none';
+      handleIconError(appId) {
+        this.failedIconIds[appId] = true;
       },
       openScreenshot(url, screenshots) {
         this.currentAppScreenshots = screenshots || [];

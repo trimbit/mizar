@@ -32,7 +32,7 @@ onMounted(() => {
             type="button"
             aria-expanded="false"
             data-bs-toggle="dropdown"
-            aria-label="{{ $t('navbar.toggle_theme') }} ({{ $t('navbar.theme_auto') }})">
+            :aria-label="`${$t('navbar.toggle_theme')} (${$t('navbar.theme_auto')})`">
       <span class="theme-icon-active">
         <MonitorSmartphone :size="18" class="icon"></MonitorSmartphone>
       </span>

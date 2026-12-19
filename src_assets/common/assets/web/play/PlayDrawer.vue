@@ -3,6 +3,7 @@
     <aside
       v-if="open"
       ref="rootRef"
+      data-play-ui-surface="drawer"
       v-bind="$attrs"
       class="play-shell-drawer"
       :class="[

@@ -429,7 +429,7 @@
         }
       },
       created() {
-        fetch("/api/config")
+        fetch("./api/config")
           .then((r) => r.json())
           .then((r) => {
             this.platform = r.platform;
@@ -446,7 +446,7 @@
         this.refreshLogs();
         this.refreshClients();
       },
-      beforeDestroy() {
+      beforeUnmount() {
         clearInterval(this.logInterval);
       },
       methods: {
@@ -609,7 +609,7 @@
         },
         ddResetPersistence() {
           this.ddResetPressed = true;
-          fetch("/api/reset-display-device-persistence", {
+          fetch("./api/reset-display-device-persistence", {
             method: "POST",
             headers: {
               "Content-Type": "application/json"
@@ -625,7 +625,7 @@
             });
         },
         refreshViGEmBusStatus() {
-          fetch("/api/vigembus/status")
+          fetch("./api/vigembus/status")
             .then((r) => r.json())
             .then((r) => {
               this.vigembus = {
@@ -643,7 +643,7 @@
           this.vigemBusInstallPressed = true;
           this.vigemBusInstallStatus = null;
           this.vigemBusInstallError = null;
-          fetch("/api/vigembus/install", {
+          fetch("./api/vigembus/install", {
             method: "POST",
             headers: {
               "Content-Type": "application/json"

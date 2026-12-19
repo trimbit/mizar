@@ -95,7 +95,7 @@ export default {
   methods: {
     async logout() {
       try {
-        await fetch('/api/logout', {
+        await fetch('./api/logout', {
           method: 'POST',
           credentials: 'same-origin'
         })

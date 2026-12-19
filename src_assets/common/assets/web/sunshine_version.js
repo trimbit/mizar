@@ -4,7 +4,7 @@ class SunshineVersion {
       this.release = release;
       this.version = release.tag_name;
       this.versionName = release.name;
-      this.versionTag = release.tag_tag;
+      this.versionTag = release.tag_name;
     } else if (version) {
       this.release = null;
       this.version = version;

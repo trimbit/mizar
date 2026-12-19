@@ -2,6 +2,7 @@
   <!-- Collapsible & freely movable top HUD pill (expanded / compact / icon-only + edge-dock + edge auto-hide) -->
   <div
     ref="hudRef"
+    data-play-ui-surface="hud"
     class="play-hud-wrapper"
     :class="[
       {
@@ -611,8 +612,8 @@
           <input
             type="range"
             class="form-range play-pop-range"
-            min="1"
-            max="150"
+            :min="BITRATE_MIN_MBPS"
+            :max="BITRATE_MAX_MBPS"
             step="1"
             :value="liveBitrateMbps"
             @input="emit('update:liveBitrateMbps', Number($event.target.value))"
@@ -953,6 +954,8 @@ import {
 } from './hud_config.js';
 import { getVisibleProfilesForPlatform, isMacHostPlatform } from './custom_buttons.js';
 import {
+  BITRATE_MAX_MBPS,
+  BITRATE_MIN_MBPS,
   RESOLUTION_MAX_HEIGHT,
   RESOLUTION_MAX_WIDTH,
   RESOLUTION_MIN_HEIGHT,

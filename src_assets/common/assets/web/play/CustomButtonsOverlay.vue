@@ -96,6 +96,7 @@
     <button
       v-if="!editing && (state.showFloatingBall || state.collapsed)"
       type="button"
+      data-play-ui-surface="custom-buttons-fab"
       class="cb-fab"
       :class="{ 'cb-fab-collapsed': state.collapsed }"
       :style="fabStyle"
@@ -261,6 +262,7 @@
     <div
       v-if="!editing && isStreaming && activeSwitcher"
       ref="switcherBarRef"
+      data-play-ui-surface="custom-buttons-switcher"
       class="cb-switcher-bar"
       :class="[
         `cb-switcher-side-${switcherPlacement.side}`,
@@ -976,7 +978,6 @@ function vibrateTap() {
 const switcherBarRef = ref(null);
 const activeSwitcher = ref(null);
 let switcherOutsidePointer = null;
-let switcherAutoCommitTimer = null;
 let switcherWheelAccum = 0;
 let switcherWheelLastEventAt = 0;
 let switcherWheelLastStepAt = 0;
@@ -1008,10 +1009,6 @@ const switcherPlacement = computed(() => {
 const switcherBarStyle = computed(() => computePanelInlineStyle(switcherPlacement.value));
 
 function clearSwitcherAutoCommit() {
-  if (switcherAutoCommitTimer) {
-    clearTimeout(switcherAutoCommitTimer);
-    switcherAutoCommitTimer = null;
-  }
   switcherOutsidePointer = null;
   switcherWheelAccum = 0;
 }
@@ -2107,7 +2104,7 @@ function onWindowPointerDownCapture(e) {
   if (
     target instanceof Element &&
     (switcherBarRef.value?.contains(target) ||
-      target.closest('.cb-btn, .play-hud, .play-hud-vkeys-bar, .play-drawer, .play-drawer-backdrop'))
+      target.closest('[data-play-ui-surface], .cb-btn'))
   ) {
     switcherOutsidePointer = null;
     return;
@@ -2155,10 +2152,7 @@ function onWindowPointerUp(e) {
     switcherOutsidePointer = null;
     if (e.type === 'pointerup' && Math.hypot(dx, dy) < 12) {
       clearSwitcherAutoCommit();
-      switcherAutoCommitTimer = setTimeout(() => {
-        switcherAutoCommitTimer = null;
-        runtimeDispatcher.commitSwitcher();
-      }, 45);
+      runtimeDispatcher.commitSwitcher();
     }
   }
   if (panelDragSession && panelDragSession.pointerId === e.pointerId) {

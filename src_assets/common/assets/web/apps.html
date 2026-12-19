@@ -19,11 +19,11 @@
         <div class="card app-card h-100">
           <div class="app-poster-container">
             <img
-              v-if="app['image-path']"
-              :src="'/api/covers/' + i"
+              v-if="app['image-path'] && !failedCoverIndices[i]"
+              :src="'./api/covers/' + i"
               class="app-poster"
               :alt="app.name"
-              @error="handleImageError"
+              @error="handleImageError(i)"
             />
             <div v-else class="app-poster-placeholder">
               <span class="app-initial">{{ app.name.charAt(0).toUpperCase() }}</span>
@@ -87,7 +87,7 @@
                   inverse-values
         ></Checkbox>
         <div class="mb-3">
-          <label for="appName" class="form-label">{{ $t('apps.cmd_prep_name') }}</label>
+          <label class="form-label">{{ $t('apps.cmd_prep_name') }}</label>
           <div class="form-text">{{ $t('apps.cmd_prep_desc') }}</div>
           <div class="d-flex justify-content-start mb-3 mt-3" v-if="editForm['prep-cmd'].length === 0">
             <button class="btn btn-success" @click="addPrepCmd">
@@ -142,7 +142,7 @@
         </div>
         <!-- detached -->
         <div class="mb-3">
-          <label for="appName" class="form-label">{{ $t('apps.detached_cmds') }}</label>
+          <label class="form-label">{{ $t('apps.detached_cmds') }}</label>
           <div v-for="(c,i) in editForm.detached" class="d-flex justify-content-between align-items-center my-2">
             <input type="text" v-model="editForm.detached[i]" class="form-control monospace">
             <button class="btn btn-danger btn-sm ms-2" @click="editForm.detached.splice(i,1)">
@@ -267,7 +267,7 @@
                         </div>
                       </div>
                     </div>
-                    <div v-for="(cover,i) in coverCandidates" :key="'i'" class="col-12 col-sm-6 col-lg-3 mb-3"
+                    <div v-for="(cover,i) in coverCandidates" :key="cover.key || i" class="col-12 col-sm-6 col-lg-3 mb-3"
                       @click="useCover(cover)">
                       <div class="cover-container result">
                         <img class="rounded" :src="cover.url" />
@@ -422,6 +422,7 @@
         coverCandidates: [],
         coverSearchQuery: "",
         platform: "",
+        failedCoverIndices: {},
       };
     },
     created() {
@@ -622,13 +623,8 @@
           if (r.status === 200) document.location.reload();
         });
       },
-      handleImageError(event) {
-        // Hide the broken image and show placeholder instead
-        event.target.style.display = 'none';
-        const placeholder = event.target.nextElementSibling;
-        if (placeholder && placeholder.classList.contains('app-poster-placeholder')) {
-          placeholder.style.display = 'flex';
-        }
+      handleImageError(index) {
+        this.failedCoverIndices[index] = true;
       }
     },
   });

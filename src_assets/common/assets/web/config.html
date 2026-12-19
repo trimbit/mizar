@@ -10,7 +10,7 @@
   <div class="container">
     <h1 class="my-4">{{ $t('config.configuration') }}</h1>
 
-    <!-- Search Bar with Autocomplete -->
+    <!-- Search Bar with Reactive Result Jump -->
     <div class="mb-3">
       <div class="input-group">
         <span class="input-group-text">
@@ -19,23 +19,31 @@
         <input
           type="text"
           class="form-control"
-          v-model="searchQuery"
+          v-model.trim="searchQuery"
           :placeholder="$t('config.search_options')"
-          @input="handleSearch"
-          list="config-options"
+          @keydown.enter.prevent="jumpToFirstResult"
         />
       </div>
-      <datalist id="config-options">
-        <option v-for="option in allConfigOptions" :key="option.key" :value="option.label">
-          {{ option.tab }} - {{ option.label }}
-        </option>
-      </datalist>
       <div v-if="searchQuery && searchResults.length === 0" class="text-muted small mt-1">
         No results found for "{{ searchQuery }}"
       </div>
-      <div v-else-if="searchQuery" class="text-muted small mt-1">
-        Found {{ searchResults.length }} result(s)
-      </div>
+      <template v-else-if="searchQuery">
+        <div class="text-muted small mt-1">
+          Found {{ searchResults.length }} result(s)
+        </div>
+        <div class="list-group mt-2" style="max-height: 240px; overflow-y: auto;">
+          <button
+            v-for="option in searchResults"
+            :key="option.tabId + ':' + option.key"
+            type="button"
+            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2"
+            @click="jumpToOption(option)"
+          >
+            <span>{{ option.label }}</span>
+            <span class="badge text-bg-secondary">{{ option.tab }}</span>
+          </button>
+        </div>
+      </template>
     </div>
 
     <div class="form" v-if="config">
@@ -132,7 +140,6 @@
   import Advanced from './configs/tabs/Advanced.vue'
   import AudioVideo from './configs/tabs/AudioVideo.vue'
   import ContainerEncoders from './configs/tabs/ContainerEncoders.vue'
-  import {$tp, usePlatformI18n} from './platform-i18n'
   import {
     Check,
     Cpu,
@@ -401,7 +408,6 @@
           this.config = r;
           this.platform = this.config.platform;
 
-          var app = document.getElementById("app");
           if (this.platform === "windows") {
             this.tabs = this.tabs.filter((el) => {
               return el.id !== "vt" && el.id !== "vaapi";
@@ -428,8 +434,12 @@
           // Parse the special options before population if available
           const specialOptions = ["dd_mode_remapping", "global_prep_cmd"]
           for (const optionKey of specialOptions) {
-            if (this.config.hasOwnProperty(optionKey)) {
-              this.config[optionKey] = JSON.parse(this.config[optionKey]);
+            if (Object.prototype.hasOwnProperty.call(this.config, optionKey) && typeof this.config[optionKey] === "string") {
+              try {
+                this.config[optionKey] = JSON.parse(this.config[optionKey]);
+              } catch (err) {
+                console.error(`Failed to parse config option ${optionKey}:`, err);
+              }
             }
           }
 
@@ -442,6 +452,8 @@
               }
             });
           });
+
+          this.navigateToHash();
         });
     },
     methods: {
@@ -526,105 +538,69 @@
           }
         });
       },
-      handleSearch() {
-        // Clear all highlighting
-        document.querySelectorAll('.config-search-highlight').forEach(el => {
-          el.classList.remove('config-search-highlight');
-        });
-
-        if (!this.searchQuery) {
-          // Show all form groups when search is cleared
-          document.querySelectorAll('.mb-3').forEach(el => {
-            el.style.display = '';
-          });
-          return;
+      clearHighlight() {
+        if (this._highlightTimer) {
+          clearTimeout(this._highlightTimer);
+          this._highlightTimer = null;
         }
-
-        const results = this.searchResults;
-
-        if (results.length === 0) {
-          return;
+        if (this._highlightedEl) {
+          this._highlightedEl.classList.remove('config-search-highlight');
+          this._highlightedEl = null;
         }
-
-        // Switch to the tab of the first result
-        if (results.length > 0 && results[0].tabId !== this.currentTab) {
-          this.currentTab = results[0].tabId;
-        }
-
-        // Wait for tab content to render
+      },
+      scrollToOptionKey(optionKey, { highlight = false } = {}) {
         this.$nextTick(() => {
-          // Hide all form groups first
-          document.querySelectorAll('.config-page .mb-3').forEach(el => {
-            el.style.display = 'none';
-          });
-
-          // Show only matching elements
-          results.forEach(result => {
-            const element = document.getElementById(result.key);
-
-            if (element) {
-              // Show the element's container
-              const container = element.closest('.mb-3');
-              if (container) {
-                container.style.display = '';
-              }
-            }
-          });
-
-          // Scroll to and highlight the first result
-          if (results.length > 0) {
-            const firstElement = document.getElementById(results[0].key);
-            if (firstElement) {
-              const container = firstElement.closest('.mb-3');
-              if (container) {
-                container.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                container.classList.add('config-search-highlight');
-                setTimeout(() => {
-                  container.classList.remove('config-search-highlight');
-                }, 3000);
-              }
-            }
+          const el = document.getElementById(optionKey);
+          if (!el) return;
+          const container = el.closest('.mb-3') || el;
+          container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (highlight) {
+            this.clearHighlight();
+            container.classList.add('config-search-highlight');
+            this._highlightedEl = container;
+            this._highlightTimer = setTimeout(() => {
+              this.clearHighlight();
+            }, 3000);
           }
         });
       },
+      jumpToOption(option) {
+        if (!option) return;
+        this.currentTab = option.tabId;
+        this.scrollToOptionKey(option.key, { highlight: true });
+      },
+      jumpToFirstResult() {
+        if (this.searchResults.length > 0) {
+          this.jumpToOption(this.searchResults[0]);
+        }
+      },
+      navigateToHash() {
+        if (!this.config) return;
+        const hash = window.location.hash;
+        if (!hash) return;
+        const stripped = hash.substring(1);
+        if (!stripped) return;
+
+        for (const tab of this.tabs) {
+          if (tab.id === stripped) {
+            this.currentTab = tab.id;
+            return;
+          }
+          if (Object.prototype.hasOwnProperty.call(tab.options, stripped)) {
+            this.currentTab = tab.id;
+            this.scrollToOptionKey(stripped, { highlight: true });
+            return;
+          }
+        }
+      },
     },
     mounted() {
-      // Handle hashchange events
-      const handleHash = () => {
-        let hash = window.location.hash;
-        if (hash) {
-          // remove the # from the hash
-          let stripped_hash = hash.substring(1);
-
-          this.tabs.forEach(tab => {
-            Object.keys(tab.options).forEach(key => {
-              if (tab.id === stripped_hash || key === stripped_hash) {
-                this.currentTab = tab.id;
-              }
-              if (key === stripped_hash) {
-                // sleep for 2 seconds to allow the page to load
-                setTimeout(() => {
-                  let element = document.getElementById(stripped_hash);
-                  if (element) {
-                    window.location.hash = hash;
-                  }
-                }, 2000);
-              }
-
-              if (this.currentTab === tab.id) {
-                // stop looping
-                return true;
-              }
-            });
-          });
-        }
-      };
-
-      // Call handleHash for the initial load
-      handleHash();
-
-      // Add hashchange event listener
-      window.addEventListener("hashchange", handleHash);
+      this.navigateToHash();
+      window.addEventListener("hashchange", this.navigateToHash);
+    },
+    beforeUnmount() {
+      window.removeEventListener("hashchange", this.navigateToHash);
+      this.clearHighlight();
     },
   });
 
