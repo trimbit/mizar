@@ -704,29 +704,59 @@ test('Windows host hides macOS virtual keys across profiles, palette, modifiers,
   });
 });
 
-test('dual-layer placement, v6->v7 builtin partition migration, and side dock settings round-trip cleanly', () => {
-  assert.equal(sanitizeButton({ label: 'A', placement: 'drawer' }).placement, 'drawer');
-  assert.equal(sanitizeButton({ label: 'B', placement: 'invalid' }).placement, 'pinned');
+test('multi-dock model, v7->v8 builtin migration, and draggable pinned buttons round-trip cleanly', () => {
+  assert.equal(sanitizeButton({ label: 'A', dockId: 'dock-1' }).dockId, 'dock-1');
+  assert.equal(sanitizeButton({ label: 'A', dockId: 'dock-1' }).placement, 'drawer');
+  assert.equal(sanitizeButton({ label: 'C' }).dockId, null);
   assert.equal(sanitizeButton({ label: 'C' }).placement, 'pinned');
 
-  // Every built-in profile keeps only core daily buttons pinned and folds secondary ones into side drawer
+  // Every built-in profile has 1-2 docks, unlocked draggable outside buttons, and folded dock buttons
   const builtins = createBuiltinProfiles();
   for (const profile of builtins) {
-    const pinned = profile.buttons.filter((b) => b.placement !== 'drawer');
-    const drawer = profile.buttons.filter((b) => b.placement === 'drawer');
+    assert.ok(Array.isArray(profile.docks) && profile.docks.length >= 1, `${profile.id} should define docks`);
+    const pinned = profile.buttons.filter((b) => !b.dockId);
+    const docked = profile.buttons.filter((b) => Boolean(b.dockId));
     assert.ok(pinned.length >= 2 && pinned.length <= 4, `${profile.id} pinned count ${pinned.length}`);
-    assert.ok(drawer.length >= 2, `${profile.id} drawer count ${drawer.length}`);
+    assert.ok(docked.length >= 2, `${profile.id} docked count ${docked.length}`);
+    assert.ok(pinned.every((b) => b.locked === false), `${profile.id} pinned buttons should be draggable`);
   }
+  // Mobile office / terminal ship with 2 independent collapsible docks (left + right)
+  assert.equal(builtins.find((p) => p.id === 'mobile-office')?.docks.length, 2);
+  assert.equal(builtins.find((p) => p.id === 'mobile-terminal')?.docks.length, 2);
 
-  // v6 -> v7 migration upgrades built-in profiles into pinned + drawer while preserving custom profiles
+  // Legacy profile with placement='drawer' and no docks auto-synthesizes a default dock
+  const upgradedLegacy = sanitizeProfile({
+    id: 'legacy-1',
+    name: 'Legacy',
+    buttons: [
+      { id: 'b1', label: 'Esc', placement: 'pinned' },
+      { id: 'b2', label: 'Tab', placement: 'drawer' },
+    ],
+  });
+  assert.equal(upgradedLegacy.docks.length, 1);
+  assert.equal(upgradedLegacy.buttons[1].dockId, upgradedLegacy.docks[0].id);
+
+  // v6/v7 -> v8 migration upgrades built-in profiles into multi-dock while preserving custom profiles
   withMockLocalStorage((map) => {
     const v6Desktop = JSON.parse(JSON.stringify(builtins.find((p) => p.id === 'desktop-shortcuts')));
-    for (const b of v6Desktop.buttons) delete b.placement;
+    delete v6Desktop.docks;
+    for (const b of v6Desktop.buttons) {
+      delete b.dockId;
+      delete b.placement;
+      b.locked = true;
+    }
     const customProf = {
       id: 'user-custom-1',
       name: 'My Daily',
       builtin: false,
-      buttons: [{ id: 'u-1', label: 'Esc', type: 'key', vk: 0x1b, xPct: 10, yPct: 20 }],
+      docks: [
+        { id: 'd-a', label: '左侧', xPct: 2, yPct: 35, autoCollapse: true },
+        { id: 'd-b', label: '悬浮', xPct: 55, yPct: 72, autoCollapse: false },
+      ],
+      buttons: [
+        { id: 'u-1', label: 'Esc', type: 'key', vk: 0x1b, xPct: 10, yPct: 20, dockId: null },
+        { id: 'u-2', label: 'Tab', type: 'key', vk: 0x09, xPct: 20, yPct: 20, dockId: 'd-b' },
+      ],
     };
 
     map.set(
@@ -735,6 +765,7 @@ test('dual-layer placement, v6->v7 builtin partition migration, and side dock se
         version: 1,
         builtinPresetsVersion: 6,
         enabled: true,
+        idleDimSeconds: 0,
         activeProfileId: 'desktop-shortcuts',
         profiles: [v6Desktop, customProf],
       })
@@ -742,31 +773,26 @@ test('dual-layer placement, v6->v7 builtin partition migration, and side dock se
 
     const migrated = loadCustomButtonsState({ isTouch: false, hostPlatform: 'macos' });
     assert.equal(migrated.builtinPresetsVersion, BUILTIN_PRESETS_VERSION);
+    assert.equal(migrated.idleDim, false);
     const desk = migrated.profiles.find((p) => p.id === 'desktop-shortcuts');
-    assert.equal(desk.buttons.find((b) => b.id === 'ds-sw')?.placement, 'pinned');
-    assert.equal(desk.buttons.find((b) => b.id === 'ds-close')?.placement, 'drawer');
-    const userCustom = migrated.profiles.find((p) => p.id === 'user-custom-1');
-    assert.equal(userCustom.buttons[0].placement, 'pinned');
+    assert.equal(desk.docks.length, 1);
+    assert.equal(desk.buttons.find((b) => b.id === 'ds-sw')?.dockId, null);
+    assert.equal(desk.buttons.find((b) => b.id === 'ds-sw')?.locked, false);
+    assert.equal(desk.buttons.find((b) => b.id === 'ds-close')?.dockId, 'dock-win');
 
-    // Side dock & idle-dim settings persist while drawerOpen always resets to false on reload
-    migrated.drawerOpen = true;
-    migrated.sideDockEdge = 'left';
-    migrated.sideDockY = 64.5;
-    migrated.drawerMode = 'canvas';
-    migrated.drawerAutoCollapse = false;
-    migrated.drawerColumns = 3;
-    migrated.idleDimSeconds = 10;
-    migrated.idleDimOpacity = 0.45;
+    // Multi-dock positions and transient _open stripping persist cleanly
+    const userCustom = migrated.profiles.find((p) => p.id === 'user-custom-1');
+    assert.equal(userCustom.docks.length, 2);
+    userCustom.docks[1]._open = true;
+    migrated.idleDim = true;
     saveCustomButtonsState(migrated);
 
     const reloaded = loadCustomButtonsState({ isTouch: false, hostPlatform: 'macos' });
-    assert.equal(reloaded.drawerOpen, false);
-    assert.equal(reloaded.sideDockEdge, 'left');
-    assert.equal(reloaded.sideDockY, 64.5);
-    assert.equal(reloaded.drawerMode, 'canvas');
-    assert.equal(reloaded.drawerAutoCollapse, false);
-    assert.equal(reloaded.drawerColumns, 3);
-    assert.equal(reloaded.idleDimSeconds, 10);
-    assert.equal(reloaded.idleDimOpacity, 0.45);
+    assert.equal(reloaded.idleDim, true);
+    const reloadedCustom = reloaded.profiles.find((p) => p.id === 'user-custom-1');
+    assert.equal(reloadedCustom.docks.length, 2);
+    assert.equal(reloadedCustom.docks[1].xPct, 55);
+    assert.equal(reloadedCustom.docks[1].yPct, 72);
+    assert.equal(reloadedCustom.docks[1]._open, undefined);
   });
 });

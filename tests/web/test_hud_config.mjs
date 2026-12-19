@@ -355,27 +355,22 @@ test('autoHideSec, edgeDockIcon, edgeAutoHide, touch defaults, mobile preset, an
   assert.equal(orderCfg.buttonOrder[lastIdx], 'disconnect');
   assert.equal(moveHudButtonToIndex(orderCfg, 'nonexistent', 2), false);
 
-  // Lock position and perf overlay view/corner normalize cleanly
+  // Lock position and objective perf overlay mode normalize cleanly
   const defCfg = createDefaultHudConfig();
   assert.equal(defCfg.lockPosition, false);
   assert.equal(defCfg.perfOverlayMode, 'graph');
-  assert.equal(defCfg.perfOverlayCorner, 'top-left');
 
   const normPerf = normalizeHudConfig({
     lockPosition: true,
     perfOverlayMode: 'detail',
-    perfOverlayCorner: 'bottom-right',
   });
   assert.equal(normPerf.lockPosition, true);
   assert.equal(normPerf.perfOverlayMode, 'detail');
-  assert.equal(normPerf.perfOverlayCorner, 'bottom-right');
 
   const normInvalidPerf = normalizeHudConfig({
     lockPosition: 'yes',
     perfOverlayMode: 'bogus',
-    perfOverlayCorner: 'center',
   });
   assert.equal(normInvalidPerf.lockPosition, false);
   assert.equal(normInvalidPerf.perfOverlayMode, 'graph');
-  assert.equal(normInvalidPerf.perfOverlayCorner, 'top-left');
 });

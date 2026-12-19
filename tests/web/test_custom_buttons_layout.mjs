@@ -10,9 +10,9 @@ import {
   applyOrientationLayoutToButton,
   autoArrangeButtonsForOrientation,
   clampButtonPosition,
+  clampDockPosition,
   clampFabPosition,
   clampPanelCoords,
-  clampSideDockY,
   classifySoftKeyboardBehavior,
   computeAlignedPositions,
   computeButtonAnchor,
@@ -20,9 +20,11 @@ import {
   computeButtonStyle,
   computeCircleSize,
   computeDistributedPositions,
+  computeDockAutoColumns,
+  computeDockTrayPlacement,
   computeDraggedButtonPosition,
+  computeDraggedDockPosition,
   computeDraggedFabPosition,
-  computeDraggedSideDock,
   computeDuplicateOffsetPosition,
   computeFabStyle,
   computeMatchedSizes,
@@ -37,9 +39,11 @@ import {
   getNextTriggerMode,
   getOppositeOrientation,
   getViewportOrientation,
+  groupProfileButtonsByDock,
   partitionProfileButtons,
   rectsOverlapPx,
   resolveButtonGeometryForOrientation,
+  resolveDockVisualEdge,
   resolveFabPositionForOrientation,
   resolveNonOverlappingLayout,
   supportsTriggerMode,
@@ -621,54 +625,45 @@ test('computeSwitcherBarPlacement docks tightly beside right/left trigger button
   assert.ok(topCentered.y >= 40 && topCentered.y <= 80);
 });
 
-test('side dock clamping, vertical/cross-edge dragging, and pinned/drawer partitioning', () => {
-  assert.equal(clampSideDockY(5), 14);
-  assert.equal(clampSideDockY(95), 86);
-  assert.equal(clampSideDockY(42.3), 42.5);
-  assert.equal(clampSideDockY('bad', 50), 50);
+test('multi-dock free drag, edge snap, inward tray placement, and button grouping', () => {
+  assert.deepEqual(clampDockPosition(-5, 99), { xPct: 1, yPct: 90 });
+  assert.deepEqual(clampDockPosition(52.34, 48.66), { xPct: 52.3, yPct: 48.7 });
 
-  const draggedVert = computeDraggedSideDock({
-    origY: 50,
-    origEdge: 'right',
-    dyPx: 72,
-    clientX: 1200,
-    viewportW: 1280,
-    viewportH: 720,
+  assert.equal(resolveDockVisualEdge(2), 'left');
+  assert.equal(resolveDockVisualEdge(98), 'right');
+  assert.equal(resolveDockVisualEdge(50), 'float');
+
+  // Dragging to middle floats freely; dragging near left/right edge magnetically snaps
+  const floated = computeDraggedDockPosition(98, 50, -640, 72, 1280, 720);
+  assert.equal(resolveDockVisualEdge(floated.xPct), 'float');
+  assert.equal(floated.yPct, 60);
+
+  const snappedLeft = computeDraggedDockPosition(50, 50, -630, 0, 1280, 720);
+  assert.equal(snappedLeft.xPct, 2);
+
+  assert.equal(computeDockAutoColumns(2, 1280), 1);
+  assert.equal(computeDockAutoColumns(6, 1280), 2);
+  assert.equal(computeDockAutoColumns(10, 1280), 3);
+  assert.equal(computeDockAutoColumns(10, 390), 2);
+
+  const rightTray = computeDockTrayPlacement({ dockX: 98, dockY: 50, buttonCount: 5, viewportW: 1280, viewportH: 720 });
+  assert.equal(rightTray.side, 'left');
+  assert.ok(rightTray.x > 900 && rightTray.x < 1200);
+
+  const leftTray = computeDockTrayPlacement({ dockX: 2, dockY: 50, buttonCount: 5, viewportW: 1280, viewportH: 720 });
+  assert.equal(leftTray.side, 'right');
+  assert.ok(leftTray.x >= 10 && leftTray.x < 120);
+
+  const grouped = groupProfileButtonsByDock({
+    docks: [{ id: 'd1' }, { id: 'd2' }],
+    buttons: [
+      { id: 'p1', dockId: null },
+      { id: 'b1', dockId: 'd1' },
+      { id: 'b2', dockId: 'd2' },
+      { id: 'orphan', dockId: 'missing' },
+    ],
   });
-  assert.equal(draggedVert.edge, 'right');
-  assert.equal(draggedVert.yPct, 60);
-
-  const flippedLeft = computeDraggedSideDock({
-    origY: 50,
-    origEdge: 'right',
-    dyPx: 0,
-    clientX: 300,
-    viewportW: 1280,
-    viewportH: 720,
-  });
-  assert.equal(flippedLeft.edge, 'left');
-
-  const flippedRight = computeDraggedSideDock({
-    origY: 50,
-    origEdge: 'left',
-    dyPx: 0,
-    clientX: 980,
-    viewportW: 1280,
-    viewportH: 720,
-  });
-  assert.equal(flippedRight.edge, 'right');
-
-  const parts = partitionProfileButtons([
-    { id: 'a', placement: 'pinned' },
-    { id: 'b', placement: 'drawer' },
-    { id: 'c' },
-  ]);
-  assert.deepEqual(
-    parts.pinned.map((b) => b.id),
-    ['a', 'c']
-  );
-  assert.deepEqual(
-    parts.drawer.map((b) => b.id),
-    ['b']
-  );
+  assert.deepEqual(grouped.pinned.map((b) => b.id), ['p1', 'orphan']);
+  assert.deepEqual(grouped.byDock.get('d1').map((b) => b.id), ['b1']);
+  assert.deepEqual(grouped.byDock.get('d2').map((b) => b.id), ['b2']);
 });
