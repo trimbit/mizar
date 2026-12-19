@@ -140,7 +140,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayBitrateControl.vue",
       "win_path": "src_assets/common/play/src/PlayBitrateControl.vue",
-      "sha256": "a7ed16c62c1992c25395ceddcb6e5f4373c88cdc253813199348eb89c3f416a5"
+      "sha256": "b5ec4d806edcfd0652d8218e627bd9ac76cc15c6b06c32bccac6ab95743bab1b"
     },
     {
       "group": "web_play",
@@ -189,7 +189,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayResolutionPicker.vue",
       "win_path": "src_assets/common/play/src/PlayResolutionPicker.vue",
-      "sha256": "70481fdcfdbc6c1e8ad219e4787ca1c0dbf334b44d0db4c2dcaca0db3cf58e9a"
+      "sha256": "99e6b9ccada051f13f08f022fceba5b4e40109310ff1f98e8d8c02ee20983561"
     },
     {
       "group": "web_play",

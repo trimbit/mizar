@@ -75,13 +75,6 @@ import {
   sanitizeStreamResolution,
 } from './play_settings.js';
 
-const DEFAULT_PRESETS = [
-  { label: '720p', width: 1280, height: 720 },
-  { label: '1080p', width: 1920, height: 1080 },
-  { label: '1440p', width: 2560, height: 1440 },
-  { label: '4K', width: 3840, height: 2160 },
-];
-
 const props = defineProps({
   currentResolution: { type: Object, default: null },
   fallbackWidth: { type: Number, default: 1920 },
@@ -92,7 +85,15 @@ const props = defineProps({
     default: 'drawer',
     validator: (v) => ['popover', 'drawer'].includes(v),
   },
-  presets: { type: Array, default: () => DEFAULT_PRESETS },
+  presets: {
+    type: Array,
+    default: () => [
+      { label: '720p', width: 1280, height: 720 },
+      { label: '1080p', width: 1920, height: 1080 },
+      { label: '1440p', width: 2560, height: 1440 },
+      { label: '4K', width: 3840, height: 2160 },
+    ],
+  },
   showHeader: { type: Boolean, default: true },
 });
 

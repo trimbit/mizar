@@ -68,8 +68,6 @@
 <script setup>
 import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS } from './play_settings.js';
 
-const DEFAULT_PRESETS = [10, 20, 40, 80, 150];
-
 const props = defineProps({
   modelValue: { type: Number, required: true },
   variant: {
@@ -77,7 +75,7 @@ const props = defineProps({
     default: 'drawer',
     validator: (v) => ['popover', 'drawer', 'form'].includes(v),
   },
-  presets: { type: Array, default: () => DEFAULT_PRESETS },
+  presets: { type: Array, default: () => [10, 20, 40, 80, 150] },
   showPresets: { type: Boolean, default: true },
   showHeader: { type: Boolean, default: true },
   disabled: { type: Boolean, default: false },
