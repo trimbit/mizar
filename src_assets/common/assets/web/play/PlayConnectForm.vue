@@ -25,7 +25,7 @@
             @click="emit('load-config')"
             :title="$t('play.refresh_config')"
           >
-            <RefreshCw :size="15" :class="{ 'spin-icon': loadingConfig }" />
+            <RefreshCw :size="15" :class="{ 'play-ui-spin': loadingConfig }" />
           </button>
         </div>
       </div>
@@ -195,11 +195,35 @@
               </span>
             </div>
             <div class="play-presets-actions">
+              <div v-if="savingPreset" class="input-group input-group-sm play-preset-save-inline">
+                <input
+                  ref="presetNameInputRef"
+                  type="text"
+                  class="form-control"
+                  maxlength="40"
+                  :placeholder="$t('play.preset_save_prompt')"
+                  v-model="presetNameDraft"
+                  @keydown.enter.prevent="confirmSaveScenePreset"
+                  @keydown.esc.prevent="cancelSaveScenePreset"
+                />
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  :disabled="!presetNameDraft.trim()"
+                  @click="confirmSaveScenePreset"
+                >
+                  {{ $t('play.custom_apply_btn') }}
+                </button>
+                <button type="button" class="btn btn-outline-secondary" @click="cancelSaveScenePreset">
+                  ×
+                </button>
+              </div>
               <button
+                v-else
                 type="button"
                 class="btn btn-sm btn-outline-secondary"
                 :disabled="connecting"
-                @click="onSaveScenePreset"
+                @click="startSaveScenePreset"
               >
                 + {{ $t('play.preset_save_current') }}
               </button>
@@ -316,8 +340,8 @@
                 id="play-custom-w"
                 type="number"
                 class="form-control"
-                min="640"
-                max="7680"
+                :min="RESOLUTION_MIN_WIDTH"
+                :max="RESOLUTION_MAX_WIDTH"
                 step="2"
                 v-model.number="form.customWidth"
                 :disabled="connecting"
@@ -329,8 +353,8 @@
                 id="play-custom-h"
                 type="number"
                 class="form-control"
-                min="360"
-                max="4320"
+                :min="RESOLUTION_MIN_HEIGHT"
+                :max="RESOLUTION_MAX_HEIGHT"
                 step="2"
                 v-model.number="form.customHeight"
                 :disabled="connecting"
@@ -341,37 +365,13 @@
           <div class="row g-3 mb-3 align-items-end">
             <!-- Bitrate -->
             <div class="col-md-8">
-              <div class="d-flex justify-content-between align-items-center mb-1">
-                <label for="play-bitrate" class="form-label mb-0">{{ $t('play.bitrate') }}</label>
-                <div class="input-group input-group-sm" style="width: 118px;">
-                  <input
-                    type="number"
-                    class="form-control text-end"
-                    :min="BITRATE_MIN_MBPS"
-                    :max="BITRATE_MAX_MBPS"
-                    step="1"
-                    v-model.number="form.bitrateMbps"
-                    :disabled="connecting"
-                  />
-                  <span class="input-group-text">Mbps</span>
-                </div>
-              </div>
-              <input
-                id="play-bitrate"
-                type="range"
-                class="form-range"
-                :min="BITRATE_MIN_MBPS"
-                :max="BITRATE_MAX_MBPS"
-                step="1"
-                v-model.number="form.bitrateMbps"
+              <PlayBitrateControl
+                variant="form"
+                input-id="play-bitrate"
+                :show-presets="false"
                 :disabled="connecting"
+                v-model="form.bitrateMbps"
               />
-              <div class="d-flex justify-content-between small text-muted">
-                <span>1 Mbps</span>
-                <span>50 Mbps</span>
-                <span>150 Mbps</span>
-                <span>500 Mbps</span>
-              </div>
             </div>
 
             <!-- Codec -->
@@ -851,15 +851,18 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { FolderUp, MonitorPlay, Play, Power, RefreshCw, SlidersHorizontal } from 'lucide-vue-next';
+import PlayBitrateControl from './PlayBitrateControl.vue';
 import {
   BACKGROUND_FPS_OPTIONS,
-  BITRATE_MAX_MBPS,
-  BITRATE_MIN_MBPS,
   BUILTIN_SCENE_PRESETS,
   FPS_MAX,
   FPS_MIN,
   FPS_OPTIONS,
   HIDPI_SCALE_OPTIONS,
+  RESOLUTION_MAX_HEIGHT,
+  RESOLUTION_MAX_WIDTH,
+  RESOLUTION_MIN_HEIGHT,
+  RESOLUTION_MIN_WIDTH,
   RESOLUTION_PRESETS,
   SHARPNESS_PRESETS,
   clampStreamFps,
@@ -901,12 +904,28 @@ const emit = defineEmits([
 ]);
 
 const backupFileInputRef = ref(null);
+const savingPreset = ref(false);
+const presetNameDraft = ref('');
+const presetNameInputRef = ref(null);
 
-function onSaveScenePreset() {
-  const name = typeof window !== 'undefined' ? window.prompt(t('play.preset_save_prompt'), '') : '';
-  if (name && name.trim()) {
-    emit('save-scene-preset', name.trim());
-  }
+function startSaveScenePreset() {
+  savingPreset.value = true;
+  presetNameDraft.value = '';
+  nextTick(() => {
+    presetNameInputRef.value?.focus();
+  });
+}
+
+function cancelSaveScenePreset() {
+  savingPreset.value = false;
+  presetNameDraft.value = '';
+}
+
+function confirmSaveScenePreset() {
+  const name = presetNameDraft.value.trim();
+  if (!name) return;
+  emit('save-scene-preset', name);
+  cancelSaveScenePreset();
 }
 
 function triggerBackupImport() {
@@ -1237,16 +1256,7 @@ const activeSessionBadges = computed(() => {
   width: 100%;
 }
 
-.spin-icon {
-  animation: play-spin 0.9s linear infinite;
-}
-
-@keyframes play-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+.play-preset-save-inline {
+  width: 220px;
 }
 </style>

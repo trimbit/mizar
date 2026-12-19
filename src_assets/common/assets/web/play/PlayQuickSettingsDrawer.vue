@@ -59,96 +59,32 @@
 
       <!-- Bitrate & ABR -->
       <div class="play-drawer-section">
-        <div class="play-drawer-row">
-          <span>{{ $t('play.bitrate') }}: <strong>{{ liveBitrateMbps }} Mbps</strong></span>
-          <label class="play-toggle-inline">
-            <input type="checkbox" :checked="form.enableAbr" @change="emit('toggle-live-abr', $event.target.checked)" />
-            <span>ABR</span>
-          </label>
-        </div>
-        <div class="play-drawer-chips mb-2">
-          <button
-            v-for="mbps in BITRATE_QUICK_PRESETS"
-            :key="mbps"
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: Math.round(liveBitrateMbps) === mbps }"
-            @click="selectBitratePreset(mbps)"
-          >
-            {{ mbps }} Mbps
-          </button>
-        </div>
-        <input
-          type="range"
-          class="form-range"
-          :min="BITRATE_MIN_MBPS"
-          :max="BITRATE_MAX_MBPS"
-          step="1"
-          :value="liveBitrateMbps"
-          @input="emit('update:liveBitrateMbps', Number($event.target.value))"
-          @change="emit('commit-live-bitrate')"
-        />
+        <PlayBitrateControl
+          variant="drawer"
+          :model-value="liveBitrateMbps"
+          :presets="BITRATE_QUICK_PRESETS"
+          @update:model-value="emit('update:liveBitrateMbps', $event)"
+          @commit="emit('commit-live-bitrate', $event)"
+        >
+          <template #header-end>
+            <label class="play-toggle-inline">
+              <input type="checkbox" :checked="form.enableAbr" @change="emit('toggle-live-abr', $event.target.checked)" />
+              <span>ABR</span>
+            </label>
+          </template>
+        </PlayBitrateControl>
       </div>
 
       <!-- Live Resolution -->
       <div class="play-drawer-section">
-        <div class="play-drawer-row">
-          <span>{{ $t('play.resolution') }}</span>
-          <strong v-if="currentResolutionLabel">{{ currentResolutionLabel }}</strong>
-        </div>
-        <div class="play-drawer-chips mb-2">
-          <button
-            v-for="preset in RESOLUTION_QUICK_PRESETS"
-            :key="preset.label"
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{
-              active:
-                currentResolution?.width === preset.width &&
-                currentResolution?.height === preset.height,
-            }"
-            @click="applyQuickResolution(preset.width, preset.height)"
-          >
-            {{ preset.label }}
-          </button>
-        </div>
-        <form class="play-qs-res-form" @submit.prevent="submitCustomResolution">
-          <input
-            type="number"
-            inputmode="numeric"
-            class="play-qs-res-input"
-            :min="RESOLUTION_MIN_WIDTH"
-            :max="RESOLUTION_MAX_WIDTH"
-            step="2"
-            :aria-label="$t('play.custom_width')"
-            :placeholder="$t('play.custom_width')"
-            v-model.number="customResWidth"
-          />
-          <span class="play-qs-res-sep">×</span>
-          <input
-            type="number"
-            inputmode="numeric"
-            class="play-qs-res-input"
-            :min="RESOLUTION_MIN_HEIGHT"
-            :max="RESOLUTION_MAX_HEIGHT"
-            step="2"
-            :aria-label="$t('play.custom_height')"
-            :placeholder="$t('play.custom_height')"
-            v-model.number="customResHeight"
-          />
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :title="$t('play.swap_resolution')"
-            :aria-label="$t('play.swap_resolution')"
-            @click="swapCustomResolution"
-          >
-            <ArrowLeftRight :size="12" />
-          </button>
-          <button type="submit" class="play-chip play-chip-compact active">
-            {{ $t('play.custom_apply_btn') }}
-          </button>
-        </form>
+        <PlayResolutionPicker
+          variant="drawer"
+          :active="open"
+          :current-resolution="currentResolution"
+          :fallback-width="form.customWidth"
+          :fallback-height="form.customHeight"
+          @apply="emit('apply-live-resolution', $event)"
+        />
       </div>
 
       <!-- Display & Render -->
@@ -398,7 +334,7 @@
             :disabled="displaysRefreshing"
             @click="emit('refresh-host-displays')"
           >
-            <RefreshCw :size="11" :class="{ 'play-spin': displaysRefreshing }" />
+            <RefreshCw :size="11" :class="{ 'play-ui-spin': displaysRefreshing }" />
           </button>
         </div>
         <div class="play-drawer-chips">
@@ -545,36 +481,14 @@
             Gaming
           </button>
         </div>
-        <div class="play-drawer-chips mt-2">
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.touchMode === 'ios' }"
-            @click="form.touchMode = 'ios'"
-          >
-            {{ $t('play.touch_ios') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.touchMode === 'trackpad' }"
-            @click="form.touchMode = 'trackpad'"
-          >
-            {{ $t('play.touch_trackpad') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.touchMode === 'direct' }"
-            @click="form.touchMode = 'direct'"
-          >
-            {{ $t('play.touch_direct') }}
-          </button>
-        </div>
-        <div v-if="form.touchMode === 'trackpad'" class="play-drawer-row mt-2">
-          <span>{{ $t('play.trackpad_sensitivity') }}: <strong>{{ form.trackpadSensitivity.toFixed(1) }}×</strong></span>
-          <input type="range" class="form-range w-50" min="0.6" max="3.0" step="0.1" v-model.number="form.trackpadSensitivity" />
-        </div>
+        <PlayTouchModePicker
+          class="mt-2"
+          variant="drawer"
+          :mode="form.touchMode"
+          :sensitivity="form.trackpadSensitivity"
+          @select="onSelectTouchMode"
+          @update:sensitivity="form.trackpadSensitivity = $event"
+        />
       </div>
 
       <!-- Input Toggles -->
@@ -651,8 +565,14 @@
           <button type="button" class="play-chip" @click="emit('send-host-action', 'sleep_display')">
             {{ $t('play.action_sleep_display') }}
           </button>
-          <button type="button" class="play-chip" @click="onConfirmSleepHost">
-            {{ $t('play.action_sleep_host') }}
+          <button
+            type="button"
+            class="play-chip"
+            :class="{ 'play-chip-danger': sleepArmed }"
+            :title="sleepArmed ? $t('play.action_sleep_confirm') : $t('play.action_sleep_host')"
+            @click="onConfirmSleepHost"
+          >
+            {{ sleepArmed ? $t('play.action_sleep_confirm') : $t('play.action_sleep_host') }}
           </button>
           <button type="button" class="play-chip" @click="emit('tap-key', 0x1b)">Esc</button>
           <button type="button" class="play-chip" @click="emit('tap-key', 0x09)">Tab</button>
@@ -760,10 +680,8 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
-import { useI18n } from 'vue-i18n';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
-  ArrowLeftRight,
   Gamepad2,
   LayoutGrid,
   Mic,
@@ -781,28 +699,17 @@ import {
 } from 'lucide-vue-next';
 import PlayDrawer from './PlayDrawer.vue';
 import HudCustomizerBody from './HudCustomizerBody.vue';
+import PlayBitrateControl from './PlayBitrateControl.vue';
+import PlayResolutionPicker from './PlayResolutionPicker.vue';
+import PlayTouchModePicker from './PlayTouchModePicker.vue';
 import { getVisibleProfilesForPlatform } from './custom_buttons.js';
 import {
   BACKGROUND_FPS_OPTIONS,
-  BITRATE_MAX_MBPS,
-  BITRATE_MIN_MBPS,
   HIDPI_SCALE_OPTIONS,
-  RESOLUTION_MAX_HEIGHT,
-  RESOLUTION_MAX_WIDTH,
-  RESOLUTION_MIN_HEIGHT,
-  RESOLUTION_MIN_WIDTH,
   formatScaleLabel,
-  sanitizeStreamResolution,
 } from './play_settings.js';
 
 const BITRATE_QUICK_PRESETS = [5, 10, 20, 40, 80, 150, 300];
-const RESOLUTION_QUICK_PRESETS = [
-  { label: '720p', width: 1280, height: 720 },
-  { label: '1080p', width: 1920, height: 1080 },
-  { label: '1440p', width: 2560, height: 1440 },
-  { label: '4K', width: 3840, height: 2160 },
-];
-const { t } = useI18n();
 
 const TABS = [
   { id: 'media', i18nKey: 'play.qs_tab_media', icon: Tv },
@@ -864,6 +771,7 @@ const emit = defineEmits([
   'switch-host-display',
   'refresh-host-displays',
   'select-cursor-mode',
+  'select-touch-mode',
   'toggle-host-cursor',
   'reset-viewport-zoom',
   'toggle-custom-buttons',
@@ -904,61 +812,25 @@ const videoProfilePendingReconnect = computed(() => {
     Boolean(props.form.fullRange) !== Boolean(n.fullRange)
   );
 });
-const customResWidth = ref(1920);
-const customResHeight = ref(1080);
+const sleepArmed = ref(false);
+let sleepArmTimer = null;
 
-const currentResolutionLabel = computed(() => {
-  const w = props.currentResolution?.width || 0;
-  const h = props.currentResolution?.height || 0;
-  return w > 0 && h > 0 ? `${w}×${h}` : '';
-});
-
-function syncCustomResDraft() {
-  const w = props.currentResolution?.width || props.form?.customWidth || 1920;
-  const h = props.currentResolution?.height || props.form?.customHeight || 1080;
-  customResWidth.value = w;
-  customResHeight.value = h;
+function clearSleepArm() {
+  if (sleepArmTimer) {
+    clearTimeout(sleepArmTimer);
+    sleepArmTimer = null;
+  }
+  sleepArmed.value = false;
 }
 
 watch(
   () => props.open,
   (isOpen) => {
-    if (isOpen) {
-      syncCustomResDraft();
-    }
-  },
-  { immediate: true }
-);
-
-watch(
-  () => [props.currentResolution?.width, props.currentResolution?.height],
-  ([w, h]) => {
-    if (w > 0 && h > 0 && !props.open) {
-      customResWidth.value = w;
-      customResHeight.value = h;
-    }
+    if (!isOpen) clearSleepArm();
   }
 );
 
-function applyQuickResolution(width, height) {
-  customResWidth.value = width;
-  customResHeight.value = height;
-  emit('apply-live-resolution', { width, height });
-}
-
-function swapCustomResolution() {
-  const prevW = customResWidth.value;
-  customResWidth.value = customResHeight.value;
-  customResHeight.value = prevW;
-}
-
-function submitCustomResolution() {
-  const safe = sanitizeStreamResolution(customResWidth.value, customResHeight.value);
-  if (!safe) return;
-  customResWidth.value = safe.width;
-  customResHeight.value = safe.height;
-  emit('apply-live-resolution', safe);
-}
+onBeforeUnmount(clearSleepArm);
 
 watch(
   () => props.initialTab,
@@ -975,17 +847,22 @@ function setActiveTab(tabId) {
   }
 }
 
-function selectBitratePreset(mbps) {
-  emit('update:liveBitrateMbps', mbps);
-  emit('commit-live-bitrate', mbps);
+function onSelectTouchMode(mode) {
+  props.form.touchMode = mode;
+  emit('select-touch-mode', mode);
 }
 
 function onConfirmSleepHost() {
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    if (!window.confirm(t('play.action_sleep_confirm'))) {
-      return;
-    }
+  if (!sleepArmed.value) {
+    sleepArmed.value = true;
+    clearTimeout(sleepArmTimer);
+    sleepArmTimer = setTimeout(() => {
+      sleepArmTimer = null;
+      sleepArmed.value = false;
+    }, 4000);
+    return;
   }
+  clearSleepArm();
   emit('send-host-action', 'sleep');
 }
 
@@ -1027,7 +904,7 @@ defineExpose({
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
-  cursor: pointer !important;
+  cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
@@ -1119,19 +996,6 @@ defineExpose({
   opacity: 0.85;
 }
 
-@keyframes play-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.play-spin {
-  animation: play-spin 0.8s linear infinite;
-}
-
 .play-drawer-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1148,7 +1012,7 @@ defineExpose({
   background: var(--play-surface-control);
   color: var(--play-text);
   font-size: 11px;
-  cursor: pointer !important;
+  cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
@@ -1183,14 +1047,14 @@ defineExpose({
 
 .play-chip:disabled {
   opacity: 0.45;
-  cursor: not-allowed !important;
+  cursor: not-allowed;
 }
 
 .play-toggle-inline {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  cursor: pointer !important;
+  cursor: pointer;
   font-size: 11px;
 }
 
@@ -1198,40 +1062,6 @@ defineExpose({
   font-size: 10px;
   color: #94a3b8;
   line-height: 1.4;
-}
-
-.play-qs-res-form {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.play-qs-res-input {
-  flex: 1 1 0;
-  min-width: 0;
-  width: 0;
-  height: 30px;
-  padding: 0 7px;
-  border-radius: var(--play-radius-control);
-  border: 1px solid var(--play-border-strong);
-  background: var(--play-surface-control);
-  color: var(--play-text);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  outline: none;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.play-qs-res-input:focus {
-  border-color: var(--play-accent-border);
-}
-
-.play-qs-res-sep {
-  font-size: 12px;
-  color: var(--play-text-muted);
-  flex-shrink: 0;
 }
 
 /* ---------- Mobile Landscape & Coarse Pointer ---------- */

@@ -19,7 +19,7 @@
       tabindex="-1"
       :aria-label="title || undefined"
       @mousedown="onMouseDown"
-      @keydown="onKeyDown"
+      @keydown.stop
       @keyup.stop
     >
       <div
@@ -77,6 +77,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
+import { useEscapeKey } from './use_escape_stack.js';
 
 defineOptions({
   inheritAttrs: false,
@@ -206,43 +207,26 @@ function onMouseDown(e) {
   }
 }
 
-function onKeyDown(e) {
-  e.stopPropagation();
-  if (e.key === 'Escape' && !e.isComposing) {
-    e.preventDefault();
+useEscapeKey(
+  () => props.open,
+  () => {
     emit('close');
   }
-}
-
-function onWindowKeyDown(e) {
-  if (!props.open || e.key !== 'Escape' || e.isComposing) return;
-  e.preventDefault();
-  e.stopImmediatePropagation();
-  emit('close');
-}
-
-function detachEscapeListener() {
-  window.removeEventListener('keydown', onWindowKeyDown, { capture: true });
-}
+);
 
 watch(
   () => props.open,
   (isOpen) => {
-    if (isOpen) {
-      window.addEventListener('keydown', onWindowKeyDown, { capture: true });
-    } else {
-      detachEscapeListener();
+    if (!isOpen) {
       detachSheetDragListeners();
       sheetDragSession = null;
       sheetDragging.value = false;
       sheetDragY.value = 0;
     }
-  },
-  { immediate: true }
+  }
 );
 
 onBeforeUnmount(() => {
-  detachEscapeListener();
   detachSheetDragListeners();
   sheetDragSession = null;
 });
@@ -279,7 +263,7 @@ defineExpose({
   border: 1px solid var(--play-border-strong);
   color: var(--play-text);
   box-shadow: var(--play-shadow-drawer);
-  cursor: default !important;
+  cursor: default;
   overflow: hidden;
   user-select: none;
 }
@@ -311,7 +295,7 @@ defineExpose({
   padding: 9px 0 4px;
   flex-shrink: 0;
   touch-action: none;
-  cursor: grab !important;
+  cursor: grab;
 }
 
 .play-shell-drawer-sheet-pill {

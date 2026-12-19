@@ -19,9 +19,9 @@ export const FAB_POS_BOUNDS = Object.freeze({
 
 export const BUTTON_SIZE_BOUNDS = Object.freeze({
   minW: 32,
-  maxW: 160,
+  maxW: 180,
   minH: 28,
-  maxH: 110,
+  maxH: 120,
   minCircle: 36,
   maxCircle: 110,
 });
@@ -81,8 +81,8 @@ export function resolveButtonGeometryForOrientation(btn, orientation = 'landscap
   const orient = orientation === 'portrait' ? 'portrait' : 'landscape';
   const baseX = clampNumber(Number(btn?.xPct ?? 50), BUTTON_POS_BOUNDS.minX, BUTTON_POS_BOUNDS.maxX);
   const baseY = clampNumber(Number(btn?.yPct ?? 50), BUTTON_POS_BOUNDS.minY, BUTTON_POS_BOUNDS.maxY);
-  const baseW = Math.round(clampNumber(Number(btn?.width ?? 54), BUTTON_SIZE_BOUNDS.minW, 180));
-  const baseH = Math.round(clampNumber(Number(btn?.height ?? 42), BUTTON_SIZE_BOUNDS.minH, 120));
+  const baseW = Math.round(clampNumber(Number(btn?.width ?? 54), BUTTON_SIZE_BOUNDS.minW, BUTTON_SIZE_BOUNDS.maxW));
+  const baseH = Math.round(clampNumber(Number(btn?.height ?? 42), BUTTON_SIZE_BOUNDS.minH, BUTTON_SIZE_BOUNDS.maxH));
 
   const explicit = btn?.layouts?.[orient];
   if (explicit && typeof explicit === 'object') {
@@ -95,14 +95,14 @@ export function resolveButtonGeometryForOrientation(btn, orientation = 'landscap
           clampNumber(
             Number.isFinite(Number(explicit.width)) ? Number(explicit.width) : baseW,
             BUTTON_SIZE_BOUNDS.minW,
-            180
+            BUTTON_SIZE_BOUNDS.maxW
           )
         ),
         height: Math.round(
           clampNumber(
             Number.isFinite(Number(explicit.height)) ? Number(explicit.height) : baseH,
             BUTTON_SIZE_BOUNDS.minH,
-            120
+            BUTTON_SIZE_BOUNDS.maxH
           )
         ),
         hasExplicitLayout: true,
@@ -136,8 +136,8 @@ export function applyOrientationLayoutToButton(btn, orientation, patch = {}) {
     btn.layouts[other] = {
       xPct: roundTenth(clampNumber(Number(btn.xPct ?? 50), BUTTON_POS_BOUNDS.minX, BUTTON_POS_BOUNDS.maxX)),
       yPct: roundTenth(clampNumber(Number(btn.yPct ?? 50), BUTTON_POS_BOUNDS.minY, BUTTON_POS_BOUNDS.maxY)),
-      width: Math.round(clampNumber(Number(btn.width ?? 54), BUTTON_SIZE_BOUNDS.minW, 180)),
-      height: Math.round(clampNumber(Number(btn.height ?? 42), BUTTON_SIZE_BOUNDS.minH, 120)),
+      width: Math.round(clampNumber(Number(btn.width ?? 54), BUTTON_SIZE_BOUNDS.minW, BUTTON_SIZE_BOUNDS.maxW)),
+      height: Math.round(clampNumber(Number(btn.height ?? 42), BUTTON_SIZE_BOUNDS.minH, BUTTON_SIZE_BOUNDS.maxH)),
     };
   }
 
@@ -161,14 +161,14 @@ export function applyOrientationLayoutToButton(btn, orientation, patch = {}) {
       clampNumber(
         patch.width !== undefined ? Number(patch.width) : current.width,
         BUTTON_SIZE_BOUNDS.minW,
-        180
+        BUTTON_SIZE_BOUNDS.maxW
       )
     ),
     height: Math.round(
       clampNumber(
         patch.height !== undefined ? Number(patch.height) : current.height,
         BUTTON_SIZE_BOUNDS.minH,
-        120
+        BUTTON_SIZE_BOUNDS.maxH
       )
     ),
   };
@@ -955,7 +955,7 @@ export function adjustTemplateForPlatform(tpl, hostPlatform = '') {
   const isMac = normalized === 'macos' || normalized === 'darwin';
   if (
     tpl?.type === 'macro' &&
-    tpl?.label === '全选复制' &&
+    tpl?.templateId === 'select_all_copy' &&
     Array.isArray(tpl.macroSteps) &&
     !isMac
   ) {

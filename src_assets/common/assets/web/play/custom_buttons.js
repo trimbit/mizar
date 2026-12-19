@@ -9,6 +9,8 @@
 
 import { MODIFIER, MOUSE_BUTTON } from './moonlight_input.js';
 
+import { BUTTON_SIZE_BOUNDS } from './custom_buttons_layout.js';
+
 export const CUSTOM_BUTTONS_STORAGE_KEY = 'lumen.play.customButtons.v1';
 export const BUILTIN_PRESETS_VERSION = 6;
 export const MAX_IMPORT_JSON_BYTES = 512 * 1024;
@@ -339,6 +341,7 @@ export const WIDGET_PALETTE_GROUPS = Object.freeze([
       { label: '⛶', type: 'action', action: 'fullscreen', trigger: 'tap', shape: 'pill', width: 46, height: 38, fontSize: 14 },
       { label: '◧', type: 'action', action: 'collapse_buttons', trigger: 'tap', shape: 'pill', width: 46, height: 38, fontSize: 14 },
       {
+        templateId: 'select_all_copy',
         label: '全选复制',
         type: 'macro',
         trigger: 'tap',
@@ -428,7 +431,7 @@ export function getWidgetPaletteGroupsForPlatform(hostPlatform = '') {
         return {
           ...g,
           items: g.items.map((item) =>
-            item.type === 'macro' && item.label === '全选复制' && Array.isArray(item.macroSteps)
+            item.type === 'macro' && item.templateId === 'select_all_copy' && Array.isArray(item.macroSteps)
               ? {
                   ...item,
                   macroSteps: item.macroSteps.map((step) =>
@@ -509,8 +512,8 @@ function sanitizeButtonLayoutEntry(raw, fallback) {
   return {
     xPct: Math.round(clamp(raw.xPct, 2, 98, fallback.xPct) * 10) / 10,
     yPct: Math.round(clamp(raw.yPct, 6, 96, fallback.yPct) * 10) / 10,
-    width: Math.round(clamp(raw.width, 32, 180, fallback.width)),
-    height: Math.round(clamp(raw.height, 28, 120, fallback.height)),
+    width: Math.round(clamp(raw.width, BUTTON_SIZE_BOUNDS.minW, BUTTON_SIZE_BOUNDS.maxW, fallback.width)),
+    height: Math.round(clamp(raw.height, BUTTON_SIZE_BOUNDS.minH, BUTTON_SIZE_BOUNDS.maxH, fallback.height)),
   };
 }
 
@@ -633,8 +636,22 @@ export function sanitizeButton(raw = {}) {
       : {};
   const xPct = Math.round(clamp(src.xPct, 2, 98, clamp(fallbackGeom.xPct, 2, 98, 50)) * 10) / 10;
   const yPct = Math.round(clamp(src.yPct, 6, 96, clamp(fallbackGeom.yPct, 6, 96, 50)) * 10) / 10;
-  const width = Math.round(clamp(src.width, 32, 180, clamp(fallbackGeom.width, 32, 180, 54)));
-  const height = Math.round(clamp(src.height, 28, 120, clamp(fallbackGeom.height, 28, 120, 42)));
+  const width = Math.round(
+    clamp(
+      src.width,
+      BUTTON_SIZE_BOUNDS.minW,
+      BUTTON_SIZE_BOUNDS.maxW,
+      clamp(fallbackGeom.width, BUTTON_SIZE_BOUNDS.minW, BUTTON_SIZE_BOUNDS.maxW, 54)
+    )
+  );
+  const height = Math.round(
+    clamp(
+      src.height,
+      BUTTON_SIZE_BOUNDS.minH,
+      BUTTON_SIZE_BOUNDS.maxH,
+      clamp(fallbackGeom.height, BUTTON_SIZE_BOUNDS.minH, BUTTON_SIZE_BOUNDS.maxH, 42)
+    )
+  );
   const baseGeom = { xPct, yPct, width, height };
 
   let layouts = null;

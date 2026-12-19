@@ -505,6 +505,7 @@ const emit = defineEmits(['set-hud-state', 'reset-position', 'reset-defaults']);
 const btnListRef = ref(null);
 const draggingBtnId = ref(null);
 let btnDragPointerId = null;
+let btnDragMetrics = null;
 
 const SCALE_SHORTCUTS = [0.85, 1.0, 1.15];
 const OPACITY_SHORTCUTS = [0.45, 0.75, 0.95];
@@ -585,33 +586,46 @@ function onBtnDragStart(e, btnId) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   draggingBtnId.value = btnId;
   btnDragPointerId = e.pointerId;
+  btnDragMetrics = captureBtnDragMetrics();
   window.addEventListener('pointermove', onBtnDragMove);
   window.addEventListener('pointerup', onBtnDragEnd);
   window.addEventListener('pointercancel', onBtnDragEnd);
 }
 
-function onBtnDragMove(e) {
-  if (!draggingBtnId.value || e.pointerId !== btnDragPointerId || !btnListRef.value) return;
-  const rows = Array.from(btnListRef.value.querySelectorAll('[data-btn-id]'));
-  if (rows.length <= 1) return;
+function captureBtnDragMetrics() {
+  if (!btnListRef.value) return null;
+  const rows = btnListRef.value.querySelectorAll('[data-btn-id]');
+  const count = rows.length;
+  if (count <= 1) return null;
+  const firstRect = rows[0].getBoundingClientRect();
+  const secondRect = rows[1].getBoundingClientRect();
+  const rowStep = Math.max(1, secondRect.top - firstRect.top || firstRect.height);
+  const scrollContainer = btnListRef.value.closest('.play-shell-drawer-body');
+  const scrollRect = scrollContainer ? scrollContainer.getBoundingClientRect() : null;
+  return {
+    count,
+    firstTop: firstRect.top,
+    startScrollTop: scrollContainer ? scrollContainer.scrollTop : 0,
+    rowStep,
+    scrollContainer,
+    scrollTopEdge: scrollRect ? scrollRect.top + 36 : 0,
+    scrollBottomEdge: scrollRect ? scrollRect.bottom - 36 : 0,
+  };
+}
 
-  let targetIdx = rows.length - 1;
-  for (let i = 0; i < rows.length; i += 1) {
-    const rect = rows[i].getBoundingClientRect();
-    if (e.clientY < rect.top + rect.height / 2) {
-      targetIdx = i;
-      break;
-    }
-  }
+function onBtnDragMove(e) {
+  if (!draggingBtnId.value || e.pointerId !== btnDragPointerId || !btnDragMetrics) return;
+  const m = btnDragMetrics;
+  const scrollDelta = m.scrollContainer ? m.scrollContainer.scrollTop - m.startScrollTop : 0;
+  const offsetY = e.clientY - (m.firstTop - scrollDelta);
+  const targetIdx = Math.max(0, Math.min(m.count - 1, Math.floor(offsetY / m.rowStep)));
   moveHudButtonToIndex(props.config, draggingBtnId.value, targetIdx);
 
-  const scrollContainer = btnListRef.value.closest('.play-shell-drawer-body');
-  if (scrollContainer) {
-    const scRect = scrollContainer.getBoundingClientRect();
-    if (e.clientY < scRect.top + 36) {
-      scrollContainer.scrollTop -= 8;
-    } else if (e.clientY > scRect.bottom - 36) {
-      scrollContainer.scrollTop += 8;
+  if (m.scrollContainer) {
+    if (e.clientY < m.scrollTopEdge) {
+      m.scrollContainer.scrollTop -= 8;
+    } else if (e.clientY > m.scrollBottomEdge) {
+      m.scrollContainer.scrollTop += 8;
     }
   }
 }
@@ -620,6 +634,7 @@ function onBtnDragEnd(e) {
   if (btnDragPointerId !== null && e.pointerId !== btnDragPointerId) return;
   draggingBtnId.value = null;
   btnDragPointerId = null;
+  btnDragMetrics = null;
   detachBtnDragListeners();
 }
 
@@ -627,6 +642,7 @@ onBeforeUnmount(() => {
   detachBtnDragListeners();
   draggingBtnId.value = null;
   btnDragPointerId = null;
+  btnDragMetrics = null;
 });
 </script>
 
@@ -794,7 +810,7 @@ onBeforeUnmount(() => {
   padding: 0;
   color: var(--play-accent-text);
   font-size: 11px;
-  cursor: pointer !important;
+  cursor: pointer;
 }
 
 @media (hover: hover) {
@@ -830,7 +846,7 @@ onBeforeUnmount(() => {
   border: 2px solid rgba(255, 255, 255, 0.22);
   background: var(--swatch-color);
   color: var(--play-accent-fg);
-  cursor: pointer !important;
+  cursor: pointer;
   transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
 }
 
@@ -871,7 +887,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   opacity: 0;
-  cursor: pointer !important;
+  cursor: pointer;
 }
 
 .hc-slider-block {
@@ -899,7 +915,7 @@ onBeforeUnmount(() => {
   background: var(--play-surface-control);
   color: var(--play-text-secondary);
   font-size: 10px;
-  cursor: pointer !important;
+  cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
@@ -931,7 +947,7 @@ onBeforeUnmount(() => {
   background: var(--play-surface-control);
   color: var(--play-text);
   font-size: 11px;
-  cursor: pointer !important;
+  cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
@@ -949,7 +965,7 @@ onBeforeUnmount(() => {
 
 .hc-chip:disabled {
   opacity: 0.4;
-  cursor: not-allowed !important;
+  cursor: not-allowed;
 }
 
 .hc-btn-list {
@@ -989,14 +1005,14 @@ onBeforeUnmount(() => {
   width: 20px;
   height: 24px;
   color: var(--play-text-muted);
-  cursor: grab !important;
+  cursor: grab;
   touch-action: none;
   flex-shrink: 0;
   border-radius: 4px;
 }
 
 .hc-drag-handle:active {
-  cursor: grabbing !important;
+  cursor: grabbing;
   color: var(--play-text);
 }
 
@@ -1011,7 +1027,7 @@ onBeforeUnmount(() => {
   color: inherit;
   padding: 0;
   text-align: left;
-  cursor: pointer !important;
+  cursor: pointer;
 }
 
 .hc-btn-check {
@@ -1084,7 +1100,7 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.06);
   color: #cbd5e1;
-  cursor: pointer !important;
+  cursor: pointer;
 }
 
 @media (hover: hover) {
@@ -1096,7 +1112,7 @@ onBeforeUnmount(() => {
 
 .hc-order-btn:disabled {
   opacity: 0.28;
-  cursor: default !important;
+  cursor: default;
 }
 
 @media (max-height: 500px) {

@@ -7,258 +7,181 @@
     @contextmenu.prevent
   >
     <template v-if="visible">
-    <!-- Edit Mode Backdrop Grid (isolated below HUD & floating panels so .cb-layer needs no stacking context) -->
-    <div
-      v-if="editing"
-      class="cb-edit-backdrop"
-      @pointerdown.stop="onBackdropPointerDown"
-    ></div>
+      <!-- Edit Mode Backdrop Grid -->
+      <div
+        v-if="editing"
+        class="cb-edit-backdrop"
+        @pointerdown.stop="onBackdropPointerDown"
+      ></div>
 
-    <!-- Alignment Guide Lines (VoidLink-style snapping feedback during drag) -->
-    <div
-      v-if="editing && guideX !== null"
-      class="cb-guide cb-guide-v"
-      :style="{ left: `${guideX}%` }"
-    ></div>
-    <div
-      v-if="editing && guideY !== null"
-      class="cb-guide cb-guide-h"
-      :style="{ top: `${guideY}%` }"
-    ></div>
+      <!-- Alignment Guide Lines -->
+      <div
+        v-if="editing && guideX !== null"
+        class="cb-guide cb-guide-v"
+        :style="{ left: `${guideX}%` }"
+      ></div>
+      <div
+        v-if="editing && guideY !== null"
+        class="cb-guide cb-guide-h"
+        :style="{ top: `${guideY}%` }"
+      ></div>
 
-    <!-- Custom On-Screen Buttons (hidden in runtime mode when collapsed) -->
-    <template v-if="editing || !state.collapsed">
+      <!-- Custom On-Screen Buttons (hidden in runtime mode when collapsed) -->
+      <template v-if="editing || !state.collapsed">
+        <button
+          v-for="btn in activeButtons"
+          :key="btn.id"
+          type="button"
+          class="cb-btn"
+          :class="[
+            `cb-shape-${btn.shape}`,
+            `cb-tone-${btn.tone}`,
+            {
+              'cb-btn-pressed': !editing && pressedIds.has(btn.id),
+              'cb-btn-toggled': !editing && isButtonActiveVisual(btn),
+              'cb-btn-autotap': !editing && autoTapTimers.has(btn.id),
+              'cb-btn-runtime-movable': !editing && !btn.locked,
+              'cb-btn-editing': editing,
+              'cb-btn-selected': editing && selectedIds.has(btn.id),
+              'cb-btn-locked': btn.locked,
+              'cb-btn-dragging': (editing && dragState?.activeIds?.has(btn.id)) || (!editing && runtimeDraggingIds.has(btn.id)),
+              'cb-btn-right-holding': rightHoldingBtnId === btn.id,
+            },
+          ]"
+          :style="buttonStyle(btn)"
+          @contextmenu.prevent.stop
+          @mousemove.stop
+          @pointerdown.stop="onButtonPointerDown(btn, $event)"
+          @pointermove.stop="onButtonPointerMove(btn, $event)"
+          @pointerup.stop="onButtonPointerUp(btn, $event)"
+          @pointercancel.stop="onButtonPointerUp(btn, $event)"
+          @lostpointercapture="onButtonLostCapture(btn, $event)"
+          @click.stop="onButtonClick(btn)"
+          @dblclick.stop="onButtonDblClick(btn)"
+        >
+          <span class="cb-btn-label">{{ btn.label }}</span>
+
+          <!-- Runtime trigger indicator dots -->
+          <span
+            v-if="!editing && (btn.trigger === 'toggle' || btn.trigger === 'autotap' || btn.trigger === 'switcher')"
+            class="cb-dot-toggle"
+            :class="{
+              active: toggledIds.has(btn.id) || autoTapTimers.has(btn.id) || activeSwitcher?.id === btn.id,
+              autotap: btn.trigger === 'autotap',
+            }"
+          ></span>
+
+          <!-- Edit mode badges: fixed vs free-move -->
+          <span v-if="editing && btn.locked" class="cb-badge-lock" :title="$t('play.custom_locked')">
+            <Lock :size="9" />
+          </span>
+          <span v-else-if="editing && !btn.locked" class="cb-badge-move" :title="$t('play.custom_free_move')">
+            <Move :size="9" />
+          </span>
+
+          <!-- Corner resize handle for single selected button in Edit Mode -->
+          <span
+            v-if="editing && singleSelectedButton?.id === btn.id"
+            class="cb-resize-handle"
+            :title="$t('play.custom_resize_hint')"
+            @pointerdown.prevent.stop="onResizePointerDown(btn, $event)"
+            @pointermove.stop="onResizePointerMove($event)"
+            @pointerup.prevent.stop="onResizePointerUp($event)"
+            @pointercancel.prevent.stop="onResizePointerUp($event)"
+          ></span>
+        </button>
+      </template>
+
+      <!-- Draggable Floating Collapse/Edit Ball (Runtime Mode) -->
       <button
-        v-for="btn in activeButtons"
-        :key="btn.id"
+        v-if="!editing && (state.showFloatingBall || state.collapsed)"
         type="button"
-        class="cb-btn"
-        :class="[
-          `cb-shape-${btn.shape}`,
-          `cb-tone-${btn.tone}`,
-          {
-            'cb-btn-pressed': !editing && pressedIds.has(btn.id),
-            'cb-btn-toggled': !editing && isButtonActiveVisual(btn),
-            'cb-btn-autotap': !editing && autoTapTimers.has(btn.id),
-            'cb-btn-runtime-movable': !editing && !btn.locked,
-            'cb-btn-editing': editing,
-            'cb-btn-selected': editing && selectedIds.has(btn.id),
-            'cb-btn-locked': btn.locked,
-            'cb-btn-dragging': (editing && dragState?.activeIds?.has(btn.id)) || (!editing && runtimeDraggingIds.has(btn.id)),
-            'cb-btn-right-holding': rightHoldingBtnId === btn.id,
-          },
-        ]"
-        :style="buttonStyle(btn)"
-        @contextmenu.prevent.stop
-        @mousemove.stop
-        @pointerdown.stop="onButtonPointerDown(btn, $event)"
-        @pointermove.stop="onButtonPointerMove(btn, $event)"
-        @pointerup.stop="onButtonPointerUp(btn, $event)"
-        @pointercancel.stop="onButtonPointerUp(btn, $event)"
-        @lostpointercapture="onButtonLostCapture(btn, $event)"
-        @click.stop="onButtonClick(btn, $event)"
-        @dblclick.stop="onButtonDblClick(btn)"
+        data-play-ui-surface="custom-buttons-fab"
+        class="cb-fab"
+        :class="{ 'cb-fab-collapsed': state.collapsed }"
+        :style="fabStyle"
+        :title="$t('play.custom_fab_hint')"
+        @pointerdown.prevent.stop="onFabPointerDown($event)"
+        @pointermove.stop="onFabPointerMove($event)"
+        @pointerup.prevent.stop="onFabPointerUp($event)"
+        @pointercancel.prevent.stop="onFabPointerCancel($event)"
       >
-        <span class="cb-btn-label">{{ btn.label }}</span>
-
-        <!-- Runtime mode trigger indicator dots -->
-        <span
-          v-if="!editing && (btn.trigger === 'toggle' || btn.trigger === 'autotap' || btn.trigger === 'switcher')"
-          class="cb-dot-toggle"
-          :class="{
-            active: toggledIds.has(btn.id) || autoTapTimers.has(btn.id) || activeSwitcher?.id === btn.id,
-            autotap: btn.trigger === 'autotap',
-          }"
-        ></span>
-
-        <!-- Edit mode badges: fixed (pinned during stream) vs free-move (draggable during stream) -->
-        <span v-if="editing && btn.locked" class="cb-badge-lock" :title="$t('play.custom_locked')">
-          <Lock :size="9" />
-        </span>
-        <span v-else-if="editing && !btn.locked" class="cb-badge-move" :title="$t('play.custom_free_move')">
-          <Move :size="9" />
-        </span>
-
-        <!-- Corner resize handle for single selected button in Edit Mode -->
-        <span
-          v-if="editing && singleSelectedButton?.id === btn.id"
-          class="cb-resize-handle"
-          :title="$t('play.custom_resize_hint')"
-          @pointerdown.prevent.stop="onResizePointerDown(btn, $event)"
-          @pointermove.stop="onResizePointerMove($event)"
-          @pointerup.prevent.stop="onResizePointerUp($event)"
-          @pointercancel.prevent.stop="onResizePointerUp($event)"
-        ></span>
+        <Layers v-if="state.collapsed" :size="14" />
+        <EyeOff v-else :size="13" />
+        <span v-if="state.collapsed" class="cb-fab-count">{{ activeButtons.length }}</span>
       </button>
+
+      <!-- Lazy-Loaded Editor Shell (mounted ONLY in edit mode) -->
+      <CustomButtonsEditor
+        v-if="editing"
+        :state="state"
+        :profiles="visibleProfiles"
+        :active-profile="activeProfile"
+        :host-platform="hostPlatform"
+        :drawer-open="editorDrawerOpen"
+        v-model:drawer-tab="editorDrawerTab"
+        v-model:inspector-tab="inspectorTab"
+        :transfer-modal="transferModal"
+        :multi-select-mode="multiSelectMode"
+        :all-buttons-locked="allButtonsLocked"
+        :can-undo="undoStack.length > 0"
+        :can-redo="redoStack.length > 0"
+        :selected-count="selectedIds.size"
+        :single-selected-button="singleSelectedButton"
+        :single-selected-geometry="singleSelectedGeometry"
+        :opened-via-quick-right-hold="openedViaQuickRightHold"
+        :active-orientation="activeOrientation"
+        :is-orientation-preview="isOrientationPreview"
+        :has-buttons="activeButtons.length > 0"
+        @open-drawer-tab="openEditorTab"
+        @close-drawer="closeEditorDrawer"
+        @select-profile="selectProfile"
+        @toggle-edit-orientation="toggleEditOrientation"
+        @auto-arrange-orientation="autoArrangeActiveOrientation"
+        @copy-other-orientation="copyFromOtherOrientation"
+        @undo="undo"
+        @redo="redo"
+        @toggle-multi-select="toggleMultiSelectMode"
+        @toggle-snap-grid="toggleSnapToGrid"
+        @toggle-lock-all="toggleLockAll"
+        @open-transfer="openTransferModal"
+        @close-transfer="transferModal.open = false"
+        @apply-import="onApplyImport"
+        @update:global-opacity="(v) => (state.globalOpacity = v)"
+        @prepare-control-undo="prepareControlUndo"
+        @commit-control-undo="commitControlUndoIfPending"
+        @clear-control-undo="clearPendingControlUndo"
+        @cancel-editing="cancelEditing"
+        @finish-editing="finishEditing"
+        @cycle-trigger-mode="cycleTriggerMode"
+        @toggle-selected-lock="toggleSelectedLock"
+        @duplicate-selected="duplicateSelectedButtons"
+        @delete-selected="deleteSelectedButtons"
+        @align-selected="alignSelected"
+        @distribute-selected="distributeSelected"
+        @match-size-selected="matchSizeSelected"
+        @set-batch-lock="setBatchLock"
+        @clear-selection="clearSelection"
+        @update-geometry="updateSelectedGeometry"
+        @cancel-inspector="cancelInspector"
+        @confirm-inspector="confirmInspector"
+        @push-undo="pushProfileUndoSnapshot()"
+        @nudge="nudgeSelected"
+        @move-layer="moveButtonLayer"
+        @add-blank="addBlankCustomButton"
+        @add-template="addButtonFromTemplate"
+        @create-blank-profile="createBlankProfile"
+        @save-current-as-profile="saveCurrentAsNewProfile"
+        @rename-profile="commitProfileRename"
+        @duplicate-profile="duplicateProfileById"
+        @delete-profile="deleteProfileById"
+        @toggle-show-floating-ball="toggleShowFloatingBall"
+        @reset-presets="resetPresets"
+        @toast="(msg) => emit('toast', msg)"
+      />
     </template>
 
-    <!-- VoidLink-style Draggable Floating Collapse/Edit Ball (Runtime Mode) -->
-    <button
-      v-if="!editing && (state.showFloatingBall || state.collapsed)"
-      type="button"
-      data-play-ui-surface="custom-buttons-fab"
-      class="cb-fab"
-      :class="{ 'cb-fab-collapsed': state.collapsed }"
-      :style="fabStyle"
-      :title="$t('play.custom_fab_hint')"
-      @pointerdown.prevent.stop="onFabPointerDown($event)"
-      @pointermove.stop="onFabPointerMove($event)"
-      @pointerup.prevent.stop="onFabPointerUp($event)"
-      @pointercancel.prevent.stop="onFabPointerCancel($event)"
-    >
-      <Layers v-if="state.collapsed" :size="14" />
-      <EyeOff v-else :size="13" />
-      <span v-if="state.collapsed" class="cb-fab-count">{{ activeButtons.length }}</span>
-    </button>
-
-    <!-- Edit Mode Toolbars: Top Bar, Empty Hint, Single-Button Quick Bar, Multi-Select Batch Bar -->
-    <CustomButtonsToolbar
-      v-if="editing"
-      :profiles="visibleProfiles"
-      :active-profile-id="state.activeProfileId"
-      :profile-manager-open="profileManagerOpen"
-      :palette-open="paletteOpen"
-      :transfer-modal-open="transferModal.open"
-      :inspector-open="inspectorOpen"
-      :multi-select-mode="multiSelectMode"
-      :snap-to-grid="state.snapToGrid"
-      :all-buttons-locked="allButtonsLocked"
-      :global-opacity="state.globalOpacity"
-      :can-undo="undoStack.length > 0"
-      :can-redo="redoStack.length > 0"
-      :selected-count="selectedIds.size"
-      :single-selected-button="singleSelectedButton"
-      :dragging-panel-key="draggingPanelKey"
-      :active-orientation="activeOrientation"
-      :is-orientation-preview="isOrientationPreview"
-      :has-buttons="activeButtons.length > 0"
-      :edit-bar-style="panelStyle('editBar')"
-      :quick-bar-style="panelStyle('quickBar')"
-      :batch-bar-style="panelStyle('batchBar')"
-      :on-panel-el="registerPanelEl"
-      @panel-pointerdown="onPanelPointerDown"
-      @reset-panel-position="resetPanelPosition"
-      @select-profile="selectProfile"
-      @toggle-profile-manager="toggleProfileManager"
-      @toggle-palette="togglePalette"
-      @toggle-edit-orientation="toggleEditOrientation"
-      @auto-arrange-orientation="autoArrangeActiveOrientation"
-      @copy-other-orientation="copyFromOtherOrientation"
-      @undo="undo"
-      @redo="redo"
-      @toggle-multi-select="toggleMultiSelectMode"
-      @toggle-snap-grid="toggleSnapToGrid"
-      @toggle-lock-all="toggleLockAll"
-      @open-transfer="(mode) => openTransferModal(mode)"
-      @update:global-opacity="(v) => (state.globalOpacity = v)"
-      @prepare-control-undo="prepareControlUndo"
-      @commit-control-undo="commitControlUndoIfPending"
-      @clear-control-undo="clearPendingControlUndo"
-      @cancel-editing="cancelEditing"
-      @finish-editing="finishEditing"
-      @cycle-trigger-mode="cycleTriggerMode"
-      @toggle-selected-lock="toggleSelectedLock"
-      @open-inspector="openInspector"
-      @duplicate-selected="duplicateSelectedButtons"
-      @delete-selected="deleteSelectedButtons"
-      @align-selected="alignSelected"
-      @distribute-selected="distributeSelected"
-      @match-size-selected="matchSizeSelected"
-      @set-batch-lock="setBatchLock"
-      @clear-selection="clearSelection"
-    />
-
-    <!-- Movable & Translucent Profile Manager Panel -->
-    <CustomButtonsProfilePanel
-      :open="editing && profileManagerOpen"
-      :profiles="visibleProfiles"
-      :active-profile-id="state.activeProfileId"
-      :show-floating-ball="state.showFloatingBall"
-      :dragging="draggingPanelKey === 'profileManager'"
-      :panel-style="panelStyle('profileManager')"
-      :on-panel-el="registerPanelEl"
-      @close="profileManagerOpen = false"
-      @panel-pointerdown="onPanelPointerDown"
-      @reset-panel-position="resetPanelPosition"
-      @select-profile="selectProfile"
-      @create-blank-profile="createBlankProfile"
-      @save-current-as-profile="saveCurrentAsNewProfile"
-      @rename-profile="commitProfileRename"
-      @duplicate-profile="duplicateProfileById"
-      @export-profile="(id) => openTransferModal('export', id)"
-      @delete-profile="deleteProfileById"
-      @toggle-show-floating-ball="toggleShowFloatingBall"
-      @open-import="openTransferModal('import')"
-      @open-export-all="openTransferModal('export', '__all__')"
-      @reset-presets="resetPresets"
-    />
-
-    <!-- Quick Widget Palette Drawer -->
-    <CustomButtonsPaletteDrawer
-      :open="editing && paletteOpen"
-      :host-platform="hostPlatform"
-      :dragging="draggingPanelKey === 'palette'"
-      :panel-style="panelStyle('palette')"
-      :on-panel-el="registerPanelEl"
-      @close="paletteOpen = false"
-      @panel-pointerdown="onPanelPointerDown"
-      @reset-panel-position="resetPanelPosition"
-      @add-blank="addBlankCustomButton"
-      @add-template="addButtonFromTemplate"
-    />
-
-    <!-- Detailed 3-Tab Button Property Inspector -->
-    <CustomButtonsInspector
-      :open="editing && Boolean(singleSelectedButton) && inspectorOpen"
-      :button="singleSelectedButton"
-      :host-platform="hostPlatform"
-      v-model:tab="inspectorTab"
-      :global-opacity="state.globalOpacity"
-      :can-undo="undoStack.length > 0"
-      :can-redo="redoStack.length > 0"
-      :opened-via-quick-right-hold="openedViaQuickRightHold"
-      :dragging="draggingPanelKey === 'inspector'"
-      :panel-style="panelStyle('inspector')"
-      :on-panel-el="registerPanelEl"
-      @panel-pointerdown="onPanelPointerDown"
-      @reset-panel-position="resetPanelPosition"
-      @toggle-lock="toggleSelectedLock"
-      @duplicate="duplicateSelectedButtons"
-      @delete="deleteSelectedButtons"
-      @close="closeInspector"
-      @undo="undo"
-      @redo="redo"
-      @cancel="cancelInspector"
-      @confirm="confirmInspector"
-      @push-undo="pushUndoSnapshot()"
-      @prepare-control-undo="prepareControlUndo"
-      @commit-control-undo="commitControlUndoIfPending"
-      @clear-control-undo="clearPendingControlUndo"
-      @nudge="nudgeSelected"
-      @move-layer="moveButtonLayer"
-    />
-
-    <!-- JSON Import / Export Modal -->
-    <CustomButtonsTransferModal
-      :open="transferModal.open"
-      :open-nonce="transferModal.openNonce"
-      :initial-mode="transferModal.mode"
-      :initial-target-id="transferModal.targetId"
-      :state="state"
-      :active-profile="activeProfile"
-      :has-custom-pos="Boolean(panelPositions.transferModal)"
-      :dragging="draggingPanelKey === 'transferModal'"
-      :panel-style="panelStyle('transferModal')"
-      :on-panel-el="registerPanelEl"
-      @close="transferModal.open = false"
-      @panel-pointerdown="onPanelPointerDown"
-      @reset-panel-position="resetPanelPosition"
-      @apply-import="onApplyImport"
-      @toast="(msg) => emit('toast', msg)"
-    />
-    </template>
-
-    <!-- Active Hold-Modifier Switcher Micro-Bar (anchored next to button, or top-center for Quick Drawer) -->
+    <!-- Active Hold-Modifier Switcher Micro-Bar (Alt+Tab / ⌘Tab) -->
     <div
       v-if="!editing && isStreaming && activeSwitcher"
       ref="switcherBarRef"
@@ -323,14 +246,10 @@
 </template>
 
 <script setup>
-import { computed, getCurrentInstance, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, toRaw, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { Check, ChevronLeft, ChevronRight, EyeOff, Layers, Lock, Move, X } from 'lucide-vue-next';
 import './custom_buttons_ui.css';
-import CustomButtonsToolbar from './CustomButtonsToolbar.vue';
-import CustomButtonsProfilePanel from './CustomButtonsProfilePanel.vue';
-import CustomButtonsPaletteDrawer from './CustomButtonsPaletteDrawer.vue';
-import CustomButtonsInspector from './CustomButtonsInspector.vue';
-import CustomButtonsTransferModal from './CustomButtonsTransferModal.vue';
 import {
   BUILTIN_PRESETS_VERSION,
   createBuiltinProfiles,
@@ -349,7 +268,6 @@ import {
   applyFabPositionForOrientation,
   applyOrientationLayoutToButton,
   autoArrangeButtonsForOrientation,
-  clampPanelCoords,
   computeAlignedPositions,
   computeButtonAnchor as computeButtonAnchorGeometry,
   computeButtonStyle,
@@ -373,6 +291,9 @@ import {
   resolveNonOverlappingLayout,
 } from './custom_buttons_layout.js';
 import { createCustomButtonsRuntime } from './custom_buttons_runtime.js';
+import { useEscapeKey } from './use_escape_stack.js';
+
+const CustomButtonsEditor = defineAsyncComponent(() => import('./CustomButtonsEditor.vue'));
 
 const MAX_UNDO_HISTORY = 40;
 const RIGHT_HOLD_EDIT_MS = 380;
@@ -390,16 +311,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:editing', 'client-action', 'update-kb-anchor', 'toast']);
-const instance = getCurrentInstance();
-
-function t(key, params, fallback = '') {
-  const fn = instance?.proxy?.$t;
-  const translated = typeof fn === 'function' ? fn(key, params) : key;
-  if (translated && translated !== key) return translated;
-  if (!fallback) return translated || key;
-  if (!params) return fallback;
-  return fallback.replace(/\{(\w+)\}/g, (_, k) => (params[k] !== undefined ? String(params[k]) : `{${k}}`));
-}
+const { t } = useI18n();
 
 const measuredViewport = reactive({
   width: typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280,
@@ -413,7 +325,6 @@ function updateMeasuredViewport() {
   measuredViewport.width = window.innerWidth || 1280;
   measuredViewport.height = window.innerHeight || 720;
   measuredViewport.visualHeight = window.visualViewport?.height || window.innerHeight || 720;
-  clampAllPanelPositions();
 }
 
 const effectiveViewport = computed(() => {
@@ -448,48 +359,25 @@ const layoutViewport = computed(() => {
   if (!isOrientationPreview.value) {
     return { width: vw, height: vh };
   }
-  if (activeOrientation.value === 'portrait') {
-    return { width: Math.min(vw, vh), height: Math.max(vw, vh) };
-  }
-  return { width: Math.max(vw, vh), height: Math.min(vw, vh) };
+  return activeOrientation.value === 'portrait'
+    ? { width: Math.min(vw, vh), height: Math.max(vw, vh) }
+    : { width: Math.max(vw, vh), height: Math.min(vw, vh) };
 });
 
 function orientationDisplayName(orient) {
-  return orient === 'portrait'
-    ? t('play.custom_orient_portrait', null, '竖屏')
-    : t('play.custom_orient_landscape', null, '横屏');
+  return orient === 'portrait' ? t('play.custom_orient_portrait') : t('play.custom_orient_landscape');
 }
 
 const rootRef = ref(null);
-const panelElements = new Map();
-
-function registerPanelEl(key, el) {
-  if (el) panelElements.set(key, el);
-  else panelElements.delete(key);
-}
-
 const selectedIds = reactive(new Set());
 const multiSelectMode = ref(false);
-const inspectorOpen = ref(false);
+const editorDrawerOpen = ref(false);
+const editorDrawerTab = ref('palette'); // 'inspector' | 'palette' | 'profiles'
 const inspectorTab = ref('action');
-const paletteOpen = ref(false);
-const profileManagerOpen = ref(false);
 const guideX = ref(null);
 const guideY = ref(null);
 const rightHoldingBtnId = ref(null);
 const openedViaQuickRightHold = ref(false);
-
-const panelPositions = reactive({
-  editBar: null,
-  profileManager: null,
-  palette: null,
-  quickBar: null,
-  batchBar: null,
-  inspector: null,
-  transferModal: null,
-});
-const draggingPanelKey = ref(null);
-let panelDragSession = null;
 
 let rightHoldState = null;
 let pendingInspectBtnId = null;
@@ -498,12 +386,11 @@ let pendingOpenAction = null; // { kind: 'profiles' } | { kind: 'transfer', mode
 const undoStack = ref([]);
 const redoStack = ref([]);
 let editSessionBaseline = null;
-let inspectorSession = null; // { baseline, undoLen }
+let inspectorSession = null;
 let pendingControlUndoSnapshot = null;
 
 const transferModal = reactive({
   open: false,
-  openNonce: 0,
   mode: 'export',
   targetId: null,
 });
@@ -511,8 +398,8 @@ const transferModal = reactive({
 // Runtime active state
 const pressedIds = reactive(new Set());
 const toggledIds = reactive(new Set());
-const autoTapTimers = reactive(new Map()); // btnId -> intervalId
-const runtimeDrags = new Map(); // pointerId -> { btn, startX, startY, origX, origY, moved, holdTimer, holdLatched, isAction, el }
+const autoTapTimers = reactive(new Map());
+const runtimeDrags = new Map();
 const runtimeDraggingIds = reactive(new Set());
 let suppressClickBtnId = null;
 let suppressClickTimer = null;
@@ -565,6 +452,10 @@ const singleSelectedButton = computed(() => {
   return activeButtons.value.find((b) => b.id === onlyId) || null;
 });
 
+const singleSelectedGeometry = computed(() =>
+  singleSelectedButton.value ? getButtonGeom(singleSelectedButton.value) : null
+);
+
 const allButtonsLocked = computed(() => {
   return activeButtons.value.length > 0 && activeButtons.value.every((b) => b.locked);
 });
@@ -574,171 +465,115 @@ const fabStyle = computed(() => {
   return computeFabStyle(pos);
 });
 
-let isSyncingInspectorGeom = false;
-let inspectorFallbackOther = null;
-
-function restoreInspectorFallbackIfUnused() {
-  if (!inspectorFallbackOther) return;
-  const { id, geom, activeOrient } = inspectorFallbackOther;
-  inspectorFallbackOther = null;
-  const target = activeButtons.value.find((b) => b.id === id);
-  if (!target || target.layouts?.[activeOrient]) return;
-  isSyncingInspectorGeom = true;
-  target.xPct = geom.xPct;
-  target.yPct = geom.yPct;
-  target.width = geom.width;
-  target.height = geom.height;
-  isSyncingInspectorGeom = false;
-}
-
-function syncSelectedButtonForInspector() {
-  restoreInspectorFallbackIfUnused();
-  const btn = singleSelectedButton.value;
-  if (!props.editing || !inspectorOpen.value || !btn) return;
-  const orient = activeOrientation.value;
-  const other = getOppositeOrientation(orient);
-  const g = getButtonGeom(btn);
-  const needsSync =
-    btn.xPct !== g.xPct || btn.yPct !== g.yPct || btn.width !== g.width || btn.height !== g.height;
-  if (!btn.layouts?.[other]) {
-    inspectorFallbackOther = {
-      id: btn.id,
-      orient: other,
-      activeOrient: orient,
-      geom: { xPct: btn.xPct, yPct: btn.yPct, width: btn.width, height: btn.height },
-    };
-  }
-  if (needsSync) {
-    isSyncingInspectorGeom = true;
-    btn.xPct = g.xPct;
-    btn.yPct = g.yPct;
-    btn.width = g.width;
-    btn.height = g.height;
-    isSyncingInspectorGeom = false;
+function deepClonePlain(val) {
+  const raw = toRaw(val);
+  try {
+    return structuredClone(raw);
+  } catch (_) {
+    return JSON.parse(JSON.stringify(raw));
   }
 }
 
-watch(
-  () => [props.editing, inspectorOpen.value, singleSelectedButton.value?.id, activeOrientation.value],
-  () => {
-    syncSelectedButtonForInspector();
-  }
-);
+/* ---------- Undo / Redo (Active-Profile Scoped structuredClone) ---------- */
 
-watch(
-  () => {
-    const btn = singleSelectedButton.value;
-    return btn ? [btn.id, btn.xPct, btn.yPct, btn.width, btn.height] : null;
-  },
-  (nextVal, prevVal) => {
-    if (!props.editing || !inspectorOpen.value || isSyncingInspectorGeom) return;
-    if (!nextVal || !prevVal || nextVal[0] !== prevVal[0]) return;
-    const btn = singleSelectedButton.value;
-    if (!btn) return;
-    const orient = activeOrientation.value;
-    const other = getOppositeOrientation(orient);
-    if (inspectorFallbackOther && inspectorFallbackOther.id === btn.id) {
-      if (!btn.layouts || typeof btn.layouts !== 'object') {
-        btn.layouts = {};
-      }
-      if (!btn.layouts[other]) {
-        btn.layouts[other] = { ...inspectorFallbackOther.geom };
-      }
-      inspectorFallbackOther = null;
-    }
-    isSyncingInspectorGeom = true;
-    applyOrientationLayoutToButton(btn, orient, {
-      xPct: btn.xPct,
-      yPct: btn.yPct,
-      width: btn.width,
-      height: btn.height,
-    });
-    isSyncingInspectorGeom = false;
-  },
-  { flush: 'sync' }
-);
-
-function panelStyle(key) {
-  return computePanelInlineStyle(panelPositions[key]);
-}
-
-function clampPanelPosition(key) {
-  const pos = panelPositions[key];
-  const el = panelElements.get(key);
-  if (!pos || !el) return;
-  const rect = el.getBoundingClientRect();
-  if (!rect.width && !rect.height) return;
-  const clamped = clampPanelCoords(pos.x, pos.y, rect.width, rect.height, window.innerWidth, window.innerHeight);
-  pos.x = clamped.x;
-  pos.y = clamped.y;
-}
-
-function clampAllPanelPositions() {
-  for (const key of Object.keys(panelPositions)) {
-    clampPanelPosition(key);
-  }
-}
-
-watch(
-  () => [props.editing, profileManagerOpen.value, inspectorOpen.value, paletteOpen.value, transferModal.open, selectedIds.size],
-  () => {
-    nextTick(() => {
-      clampAllPanelPositions();
-    });
-  }
-);
-
-function resetPanelPosition(key) {
-  panelPositions[key] = null;
-}
-
-function onPanelPointerDown(key, e) {
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  if (e.target instanceof Element && e.target.closest('button, input, select, textarea, a, label')) {
-    return;
-  }
-  const el = panelElements.get(key);
-  if (!el) return;
-
-  e.preventDefault();
-  const rect = el.getBoundingClientRect();
-  panelDragSession = {
-    key,
-    pointerId: e.pointerId,
-    startX: e.clientX,
-    startY: e.clientY,
-    origX: rect.left,
-    origY: rect.top,
-    width: rect.width,
-    height: rect.height,
-    moved: false,
+function snapshotActiveProfile() {
+  const prof = activeProfile.value;
+  if (!prof) return snapshotFullEditState();
+  return {
+    scope: 'profile',
+    profileId: prof.id,
+    globalOpacity: props.state.globalOpacity,
+    snapToGrid: Boolean(props.state.snapToGrid),
+    showFloatingBall: props.state.showFloatingBall !== false,
+    profile: deepClonePlain(prof),
   };
 }
 
-function handlePanelDragMove(e) {
-  if (!panelDragSession || panelDragSession.pointerId !== e.pointerId) return;
-  const dx = e.clientX - panelDragSession.startX;
-  const dy = e.clientY - panelDragSession.startY;
-  if (!panelDragSession.moved) {
-    if (Math.hypot(dx, dy) < 3) return;
-    panelDragSession.moved = true;
-    draggingPanelKey.value = panelDragSession.key;
-  }
-  panelPositions[panelDragSession.key] = clampPanelCoords(
-    panelDragSession.origX + dx,
-    panelDragSession.origY + dy,
-    panelDragSession.width,
-    panelDragSession.height,
-    window.innerWidth,
-    window.innerHeight
-  );
+function snapshotFullEditState() {
+  return {
+    scope: 'all',
+    activeProfileId: props.state.activeProfileId,
+    globalOpacity: props.state.globalOpacity,
+    snapToGrid: Boolean(props.state.snapToGrid),
+    showFloatingBall: props.state.showFloatingBall !== false,
+    profiles: props.state.profiles.map((p) => deepClonePlain(p)),
+  };
 }
 
-function finishPanelDrag(e) {
-  if (!panelDragSession || (e && panelDragSession.pointerId !== e.pointerId)) return;
-  panelDragSession = null;
-  draggingPanelKey.value = null;
+function restoreEditState(snap) {
+  if (!snap) return;
+  props.state.globalOpacity = snap.globalOpacity;
+  props.state.snapToGrid = Boolean(snap.snapToGrid);
+  props.state.showFloatingBall = snap.showFloatingBall !== false;
+
+  if (snap.scope === 'profile') {
+    const idx = props.state.profiles.findIndex((p) => p.id === snap.profileId);
+    if (idx >= 0) {
+      props.state.profiles.splice(idx, 1, deepClonePlain(snap.profile));
+      props.state.activeProfileId = snap.profileId;
+    }
+  } else {
+    const cloned = snap.profiles.map((p) => deepClonePlain(p));
+    props.state.profiles.splice(0, props.state.profiles.length, ...cloned);
+    props.state.activeProfileId = cloned.some((p) => p.id === snap.activeProfileId)
+      ? snap.activeProfileId
+      : cloned[0]?.id || '';
+  }
+  pruneSelection();
 }
+
+function pushUndoEntry(snap) {
+  undoStack.value.push(snap);
+  if (undoStack.value.length > MAX_UNDO_HISTORY) {
+    undoStack.value.shift();
+  }
+  redoStack.value = [];
+}
+
+function pushProfileUndoSnapshot(explicitSnap = null) {
+  pushUndoEntry(explicitSnap || snapshotActiveProfile());
+}
+
+function pushFullUndoSnapshot() {
+  pushUndoEntry(snapshotFullEditState());
+}
+
+function prepareControlUndo(e) {
+  if (!props.editing) return;
+  if (e?.target instanceof Element && e.target.closest('select')) return;
+  if (!pendingControlUndoSnapshot) {
+    pendingControlUndoSnapshot = snapshotActiveProfile();
+  }
+}
+
+function commitControlUndoIfPending(e) {
+  if (!props.editing || !pendingControlUndoSnapshot) return;
+  if (e?.target instanceof Element && e.target.closest('select')) return;
+  pushProfileUndoSnapshot(pendingControlUndoSnapshot);
+  pendingControlUndoSnapshot = null;
+}
+
+function clearPendingControlUndo() {
+  pendingControlUndoSnapshot = null;
+}
+
+function undo() {
+  if (undoStack.value.length === 0) return;
+  pendingControlUndoSnapshot = null;
+  const prev = undoStack.value.pop();
+  redoStack.value.push(prev.scope === 'all' ? snapshotFullEditState() : snapshotActiveProfile());
+  restoreEditState(prev);
+}
+
+function redo() {
+  if (redoStack.value.length === 0) return;
+  pendingControlUndoSnapshot = null;
+  const next = redoStack.value.pop();
+  undoStack.value.push(next.scope === 'all' ? snapshotFullEditState() : snapshotActiveProfile());
+  restoreEditState(next);
+}
+
+/* ---------- Drawer & Inspector Session Coordination ---------- */
 
 function clearRightHold() {
   if (rightHoldState?.timer) {
@@ -750,7 +585,7 @@ function clearRightHold() {
 
 function beginInspectorSession() {
   inspectorSession = {
-    baseline: snapshotEditState(),
+    baseline: snapshotActiveProfile(),
     undoLen: undoStack.value.length,
   };
 }
@@ -759,10 +594,22 @@ function clearInspectorSession() {
   inspectorSession = null;
 }
 
-function closeInspector() {
-  restoreInspectorFallbackIfUnused();
+function openEditorTab(tab) {
+  openedViaQuickRightHold.value = false;
+  if (tab === 'inspector' && singleSelectedButton.value && !(editorDrawerOpen.value && editorDrawerTab.value === 'inspector')) {
+    beginInspectorSession();
+  }
+  if (editorDrawerOpen.value && editorDrawerTab.value === tab) {
+    editorDrawerOpen.value = false;
+    return;
+  }
+  editorDrawerTab.value = tab;
+  editorDrawerOpen.value = true;
+}
+
+function closeEditorDrawer() {
   clearInspectorSession();
-  inspectorOpen.value = false;
+  editorDrawerOpen.value = false;
 }
 
 function openButtonEditorDirectly(btn) {
@@ -772,14 +619,19 @@ function openButtonEditorDirectly(btn) {
     openedViaQuickRightHold.value = false;
     selectedIds.clear();
     selectedIds.add(btn.id);
-    profileManagerOpen.value = false;
-    paletteOpen.value = false;
     beginInspectorSession();
-    inspectorOpen.value = true;
+    editorDrawerTab.value = 'inspector';
+    editorDrawerOpen.value = true;
   } else {
     pendingInspectBtnId = btn.id;
     emit('update:editing', true);
   }
+}
+
+function updateSelectedGeometry(patch) {
+  const btn = singleSelectedButton.value;
+  if (!btn || !patch) return;
+  applyOrientationLayoutToButton(btn, activeOrientation.value, patch);
 }
 
 watch(
@@ -792,13 +644,11 @@ watch(
 function initEditModeSession() {
   releaseAllVirtualInputs();
   props.state.collapsed = false;
-  profileManagerOpen.value = false;
-  paletteOpen.value = false;
   multiSelectMode.value = false;
   undoStack.value = [];
   redoStack.value = [];
   pendingControlUndoSnapshot = null;
-  editSessionBaseline = snapshotEditState();
+  editSessionBaseline = snapshotFullEditState();
   clearInspectorSession();
   openedViaQuickRightHold.value = false;
 
@@ -810,19 +660,21 @@ function initEditModeSession() {
       selectedIds.add(targetId);
       beginInspectorSession();
       openedViaQuickRightHold.value = true;
-      inspectorOpen.value = true;
+      editorDrawerTab.value = 'inspector';
+      editorDrawerOpen.value = true;
     } else {
-      inspectorOpen.value = false;
+      editorDrawerOpen.value = false;
     }
   } else {
-    inspectorOpen.value = false;
+    editorDrawerOpen.value = false;
   }
 
   if (pendingOpenAction) {
     const act = pendingOpenAction;
     pendingOpenAction = null;
     if (act.kind === 'profiles') {
-      profileManagerOpen.value = true;
+      editorDrawerTab.value = 'profiles';
+      editorDrawerOpen.value = true;
     } else if (act.kind === 'transfer') {
       openTransferModal(act.mode || 'export');
     }
@@ -832,87 +684,16 @@ function initEditModeSession() {
 watch(
   () => props.isStreaming,
   (streaming) => {
-    if (!streaming) {
-      releaseAllVirtualInputs();
-    }
+    if (!streaming) releaseAllVirtualInputs();
   }
 );
 
 watch(
   () => props.state.collapsed,
   (collapsed) => {
-    if (collapsed) {
-      releaseAllVirtualInputs();
-    }
+    if (collapsed) releaseAllVirtualInputs();
   }
 );
-
-function snapshotEditState() {
-  return {
-    activeProfileId: props.state.activeProfileId,
-    globalOpacity: props.state.globalOpacity,
-    snapToGrid: Boolean(props.state.snapToGrid),
-    showFloatingBall: props.state.showFloatingBall !== false,
-    profiles: props.state.profiles.map((p) => sanitizeProfile(JSON.parse(JSON.stringify(p)))),
-  };
-}
-
-function restoreEditState(snap) {
-  if (!snap) return;
-  const clonedProfiles = snap.profiles.map((p) => sanitizeProfile(JSON.parse(JSON.stringify(p))));
-  props.state.profiles.splice(0, props.state.profiles.length, ...clonedProfiles);
-  props.state.activeProfileId = clonedProfiles.some((p) => p.id === snap.activeProfileId)
-    ? snap.activeProfileId
-    : clonedProfiles[0]?.id || '';
-  props.state.globalOpacity = snap.globalOpacity;
-  props.state.snapToGrid = Boolean(snap.snapToGrid);
-  props.state.showFloatingBall = snap.showFloatingBall !== false;
-  pruneSelection();
-}
-
-function pushUndoSnapshot(explicitSnap = null) {
-  const snap = explicitSnap || snapshotEditState();
-  undoStack.value.push(snap);
-  if (undoStack.value.length > MAX_UNDO_HISTORY) {
-    undoStack.value.shift();
-  }
-  redoStack.value = [];
-}
-
-function prepareControlUndo(e) {
-  if (!props.editing) return;
-  if (e?.target instanceof Element && e.target.closest('select')) return;
-  if (!pendingControlUndoSnapshot) {
-    pendingControlUndoSnapshot = snapshotEditState();
-  }
-}
-
-function commitControlUndoIfPending(e) {
-  if (!props.editing || !pendingControlUndoSnapshot) return;
-  if (e?.target instanceof Element && e.target.closest('select')) return;
-  pushUndoSnapshot(pendingControlUndoSnapshot);
-  pendingControlUndoSnapshot = null;
-}
-
-function clearPendingControlUndo() {
-  pendingControlUndoSnapshot = null;
-}
-
-function undo() {
-  if (undoStack.value.length === 0) return;
-  pendingControlUndoSnapshot = null;
-  redoStack.value.push(snapshotEditState());
-  const prev = undoStack.value.pop();
-  restoreEditState(prev);
-}
-
-function redo() {
-  if (redoStack.value.length === 0) return;
-  pendingControlUndoSnapshot = null;
-  undoStack.value.push(snapshotEditState());
-  const next = redoStack.value.pop();
-  restoreEditState(next);
-}
 
 function pruneSelection() {
   const valid = new Set(activeButtons.value.map((b) => b.id));
@@ -920,13 +701,13 @@ function pruneSelection() {
     if (!valid.has(id)) selectedIds.delete(id);
   }
   if (selectedIds.size !== 1) {
-    closeInspector();
+    clearInspectorSession();
   }
 }
 
 function clearSelection() {
   selectedIds.clear();
-  closeInspector();
+  clearInspectorSession();
 }
 
 function isButtonActiveVisual(btn) {
@@ -959,8 +740,6 @@ function buttonStyle(btn) {
 }
 
 function onLayerMouseDown(e) {
-  // In runtime mode, prevent default mousedown so tapping custom buttons NEVER steals
-  // focus from the hidden soft-keyboard input (fixing soft keyboard dismissing on tap).
   if (!props.editing) {
     e.preventDefault();
   }
@@ -974,6 +753,8 @@ function vibrateTap() {
     } catch (_) {}
   }
 }
+
+/* ---------- Hold-Modifier Switcher Micro-Bar ---------- */
 
 const switcherBarRef = ref(null);
 const activeSwitcher = ref(null);
@@ -1023,9 +804,7 @@ const runtimeDispatcher = createCustomButtonsRuntime({
   autoTapTimers,
   onSwitcherChange: (next) => {
     activeSwitcher.value = next;
-    if (!next) {
-      clearSwitcherAutoCommit();
-    }
+    if (!next) clearSwitcherAutoCommit();
   },
 });
 
@@ -1059,18 +838,6 @@ function startQuickSwitcher(spec) {
   });
 }
 
-function fireSinglePulse(btn) {
-  runtimeDispatcher.fireSinglePulse(btn);
-}
-
-function triggerButtonDown(btn, pointerId) {
-  runtimeDispatcher.triggerButtonDown(btn, pointerId);
-}
-
-function triggerButtonUp(pointerId) {
-  runtimeDispatcher.triggerButtonUp(pointerId);
-}
-
 function clearRuntimeDrag(pointerId) {
   const rd = runtimeDrags.get(pointerId);
   if (!rd) return null;
@@ -1092,10 +859,9 @@ function releaseAllVirtualInputs() {
   runtimeDispatcher.releaseAllInputs();
 }
 
-// Button pointer & click handlers
+/* ---------- Button Pointer & Drag Handlers ---------- */
+
 function onButtonPointerDown(btn, e) {
-  // Right-click long-press on any virtual button opens its editor directly
-  // without firing the button's remote key/mouse/client action.
   if (e.button === 2) {
     e.preventDefault();
     clearRightHold();
@@ -1111,9 +877,7 @@ function onButtonPointerDown(btn, e) {
       timer: setTimeout(() => {
         const current = rightHoldState;
         clearRightHold();
-        if (current) {
-          openButtonEditorDirectly(current.btn);
-        }
+        if (current) openButtonEditorDirectly(current.btn);
       }, RIGHT_HOLD_EDIT_MS),
     };
     return;
@@ -1121,23 +885,18 @@ function onButtonPointerDown(btn, e) {
 
   if (props.editing) {
     e.preventDefault();
-    profileManagerOpen.value = false;
     openedViaQuickRightHold.value = false;
 
     const addMode = multiSelectMode.value || e.shiftKey;
     if (addMode) {
-      if (selectedIds.has(btn.id)) {
-        selectedIds.delete(btn.id);
-      } else {
-        selectedIds.add(btn.id);
-      }
-      if (selectedIds.size !== 1) inspectorOpen.value = false;
+      if (selectedIds.has(btn.id)) selectedIds.delete(btn.id);
+      else selectedIds.add(btn.id);
+      if (selectedIds.size !== 1) clearInspectorSession();
     } else if (!selectedIds.has(btn.id)) {
       selectedIds.clear();
       selectedIds.add(btn.id);
     }
 
-    // In Edit Mode, ALL selected buttons (both Fixed and Free-Move) can be repositioned freely
     const movable = activeButtons.value.filter((b) => selectedIds.has(b.id));
     if (movable.length === 0) return;
 
@@ -1164,8 +923,7 @@ function onButtonPointerDown(btn, e) {
     return;
   }
 
-  // Runtime mode:
-  // 1) Action buttons MUST execute in @click so iOS/mobile Safari preserves user activation
+  // Runtime mode: action buttons fire in @click so iOS Safari preserves user activation
   if (btn.type === 'action') {
     pressedIds.add(btn.id);
     if (!btn.locked) {
@@ -1192,13 +950,11 @@ function onButtonPointerDown(btn, e) {
   } catch (_) {}
   pressedIds.add(btn.id);
 
-  // 2) Fixed button (btn.locked === true): 0ms instant response
   if (btn.locked) {
-    triggerButtonDown(btn, e.pointerId);
+    runtimeDispatcher.triggerButtonDown(btn, e.pointerId);
     return;
   }
 
-  // 3) Free-Move button (btn.locked === false): directly draggable in runtime mode
   const g = getButtonGeom(btn);
   const rd = {
     btn,
@@ -1217,7 +973,7 @@ function onButtonPointerDown(btn, e) {
       rd.holdTimer = null;
       if (runtimeDrags.get(e.pointerId) === rd && !rd.moved) {
         rd.holdLatched = true;
-        triggerButtonDown(btn, e.pointerId);
+        runtimeDispatcher.triggerButtonDown(btn, e.pointerId);
       }
     }, 170);
   }
@@ -1243,7 +999,6 @@ function handleRuntimeDragMove(e) {
       } catch (_) {}
     }
   }
-
   const next = computeDraggedButtonPosition(
     rd.origX,
     rd.origY,
@@ -1252,21 +1007,15 @@ function handleRuntimeDragMove(e) {
     effectiveViewport.value.width,
     effectiveViewport.value.height
   );
-  applyOrientationLayoutToButton(rd.btn, activeOrientation.value, {
-    xPct: next.xPct,
-    yPct: next.yPct,
-  });
+  applyOrientationLayoutToButton(rd.btn, activeOrientation.value, { xPct: next.xPct, yPct: next.yPct });
 }
 
 function finishRuntimeDrag(btn, pointerId, cancelled = false) {
   const rd = clearRuntimeDrag(pointerId);
   if (!rd) {
-    if (btn.type !== 'action') {
-      triggerButtonUp(pointerId);
-    }
+    if (btn.type !== 'action') runtimeDispatcher.triggerButtonUp(pointerId);
     return;
   }
-
   if (rd.moved) {
     if (rd.isAction) {
       suppressClickBtnId = btn.id;
@@ -1280,27 +1029,23 @@ function finishRuntimeDrag(btn, pointerId, cancelled = false) {
     }
     return;
   }
-
   if (rd.holdLatched) {
-    triggerButtonUp(pointerId);
+    runtimeDispatcher.triggerButtonUp(pointerId);
     return;
   }
-
   if (cancelled || rd.isAction) return;
 
   if (btn.trigger === 'hold') {
     vibrateTap();
-    fireSinglePulse(btn);
+    runtimeDispatcher.fireSinglePulse(btn);
   } else {
-    triggerButtonDown(btn, pointerId);
+    runtimeDispatcher.triggerButtonDown(btn, pointerId);
   }
 }
 
 function onButtonPointerMove(btn, e) {
   if (rightHoldState && rightHoldState.pointerId === e.pointerId) {
-    const dx = e.clientX - rightHoldState.startX;
-    const dy = e.clientY - rightHoldState.startY;
-    if (Math.hypot(dx, dy) >= 10) {
+    if (Math.hypot(e.clientX - rightHoldState.startX, e.clientY - rightHoldState.startY) >= 10) {
       clearRightHold();
     }
     return;
@@ -1316,7 +1061,7 @@ function onButtonPointerMove(btn, e) {
   if (!dragState.value.moved && Math.hypot(dxPx, dyPx) < 3) return;
 
   if (!dragState.value.snapshotPushed) {
-    pushUndoSnapshot();
+    pushProfileUndoSnapshot();
     dragState.value.snapshotPushed = true;
   }
   dragState.value.moved = true;
@@ -1338,10 +1083,7 @@ function onButtonPointerMove(btn, e) {
   for (const item of activeButtons.value) {
     const nextPos = nextPositions.get(item.id);
     if (!nextPos) continue;
-    applyOrientationLayoutToButton(item, activeOrientation.value, {
-      xPct: nextPos.xPct,
-      yPct: nextPos.yPct,
-    });
+    applyOrientationLayoutToButton(item, activeOrientation.value, { xPct: nextPos.xPct, yPct: nextPos.yPct });
   }
 
   guideX.value = snapped.guideX;
@@ -1366,11 +1108,8 @@ function onButtonPointerUp(btn, e) {
     }
     return;
   }
-
   pressedIds.delete(btn.id);
-  if (btn.type !== 'action') {
-    e.preventDefault();
-  }
+  if (btn.type !== 'action') e.preventDefault();
   finishRuntimeDrag(btn, e.pointerId, e.type === 'pointercancel');
 }
 
@@ -1387,14 +1126,12 @@ function onButtonLostCapture(btn, e) {
     }
     return;
   }
-
   pressedIds.delete(btn.id);
   finishRuntimeDrag(btn, e.pointerId, true);
 }
 
 function onButtonClick(btn) {
-  if (props.editing) return;
-  if (btn.type !== 'action') return;
+  if (props.editing || btn.type !== 'action') return;
   if (suppressClickBtnId === btn.id) {
     suppressClickBtnId = null;
     return;
@@ -1416,20 +1153,18 @@ function onButtonDblClick(btn) {
   openedViaQuickRightHold.value = false;
   selectedIds.clear();
   selectedIds.add(btn.id);
-  paletteOpen.value = false;
-  profileManagerOpen.value = false;
   beginInspectorSession();
-  inspectorOpen.value = true;
+  editorDrawerTab.value = 'inspector';
+  editorDrawerOpen.value = true;
 }
 
 function onBackdropPointerDown() {
   if (!props.editing) return;
   clearSelection();
-  profileManagerOpen.value = false;
-  paletteOpen.value = false;
 }
 
-// Floating ball interactions (tap = collapse/expand, drag = reposition, long-press = edit mode)
+/* ---------- Floating Ball Interactions ---------- */
+
 function clearFabLongPress() {
   if (fabLongPressTimer) {
     clearTimeout(fabLongPressTimer);
@@ -1500,9 +1235,10 @@ function onFabPointerCancel(e) {
   }
 }
 
-// Corner drag resize (works for all buttons in Edit Mode)
+/* ---------- Corner Drag Resize ---------- */
+
 function onResizePointerDown(btn, e) {
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   try {
     e.currentTarget?.setPointerCapture?.(e.pointerId);
   } catch (_) {}
@@ -1538,15 +1274,14 @@ function onResizePointerUp(e) {
   }
 }
 
-// Edit toolbar & session actions
+/* ---------- Edit Session & Batch Operations ---------- */
+
 function finishEditing() {
   const hadEdits = undoStack.value.length > 0;
   editSessionBaseline = null;
   clearInspectorSession();
   emit('update:editing', false);
-  if (hadEdits) {
-    emit('toast', t('play.custom_edit_saved'));
-  }
+  if (hadEdits) emit('toast', t('play.custom_edit_saved'));
 }
 
 function cancelEditing() {
@@ -1571,12 +1306,10 @@ function cancelInspector() {
     clearInspectorSession();
     pendingControlUndoSnapshot = null;
     restoreEditState(baseline);
-    if (undoStack.value.length > undoLen) {
-      undoStack.value.length = undoLen;
-    }
+    if (undoStack.value.length > undoLen) undoStack.value.length = undoLen;
     redoStack.value = [];
   }
-  inspectorOpen.value = false;
+  editorDrawerOpen.value = false;
 }
 
 function confirmInspector() {
@@ -1584,11 +1317,11 @@ function confirmInspector() {
     finishEditing();
     return;
   }
-  closeInspector();
+  closeEditorDrawer();
 }
 
 function toggleSnapToGrid() {
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   props.state.snapToGrid = !props.state.snapToGrid;
 }
 
@@ -1599,7 +1332,7 @@ function toggleEditOrientation() {
 
 function autoArrangeActiveOrientation() {
   if (activeButtons.value.length === 0) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   const orient = activeOrientation.value;
   const arranged = autoArrangeButtonsForOrientation(activeButtons.value, {
     viewportW: layoutViewport.value.width,
@@ -1617,15 +1350,12 @@ function autoArrangeActiveOrientation() {
       height: item.height,
     });
   }
-  emit(
-    'toast',
-    t('play.custom_orient_arranged', { orient: orientationDisplayName(orient) }, '已为{orient}自动整理布局')
-  );
+  emit('toast', t('play.custom_orient_arranged', { orient: orientationDisplayName(orient) }));
 }
 
 function copyFromOtherOrientation() {
   if (activeButtons.value.length === 0) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   const orient = activeOrientation.value;
   const other = getOppositeOrientation(orient);
   for (const btn of activeButtons.value) {
@@ -1637,33 +1367,12 @@ function copyFromOtherOrientation() {
       height: srcGeom.height,
     });
   }
-  emit(
-    'toast',
-    t('play.custom_orient_copy_done', { orient: orientationDisplayName(other) }, '已从{orient}复制布局')
-  );
+  emit('toast', t('play.custom_orient_copy_done', { orient: orientationDisplayName(other) }));
 }
 
 function toggleShowFloatingBall(checked) {
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   props.state.showFloatingBall = Boolean(checked);
-}
-
-function toggleProfileManager() {
-  openedViaQuickRightHold.value = false;
-  profileManagerOpen.value = !profileManagerOpen.value;
-  if (profileManagerOpen.value) {
-    paletteOpen.value = false;
-    closeInspector();
-  }
-}
-
-function togglePalette() {
-  openedViaQuickRightHold.value = false;
-  paletteOpen.value = !paletteOpen.value;
-  if (paletteOpen.value) {
-    profileManagerOpen.value = false;
-    closeInspector();
-  }
 }
 
 function toggleMultiSelectMode() {
@@ -1676,19 +1385,11 @@ function toggleMultiSelectMode() {
   }
 }
 
-function openInspector() {
-  openedViaQuickRightHold.value = false;
-  paletteOpen.value = false;
-  profileManagerOpen.value = false;
-  beginInspectorSession();
-  inspectorOpen.value = true;
-}
-
 function selectProfile(id) {
   if (props.state.activeProfileId === id) return;
   if (props.state.profiles.some((p) => p.id === id)) {
     openedViaQuickRightHold.value = false;
-    pushUndoSnapshot();
+    pushFullUndoSnapshot();
     props.state.activeProfileId = id;
     clearSelection();
   }
@@ -1696,15 +1397,11 @@ function selectProfile(id) {
 
 function addButtonFromTemplate(tpl) {
   if (!activeProfile.value) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   const placement = computeNewButtonPlacement(activeProfile.value.buttons.length);
   const adjustedTpl = adjustTemplateForPlatform(tpl, props.hostPlatform);
   const btn = createNewButton(
-    {
-      ...adjustedTpl,
-      xPct: placement.xPct,
-      yPct: placement.yPct,
-    },
+    { ...adjustedTpl, xPct: placement.xPct, yPct: placement.yPct },
     { hostPlatform: props.hostPlatform }
   );
   activeProfile.value.buttons.push(btn);
@@ -1723,29 +1420,27 @@ function addBlankCustomButton() {
     width: 54,
     height: 42,
   });
-  paletteOpen.value = false;
-  inspectorOpen.value = true;
   inspectorTab.value = 'action';
+  editorDrawerTab.value = 'inspector';
+  editorDrawerOpen.value = true;
 }
 
 function toggleLockAll() {
   if (activeButtons.value.length === 0) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   const next = !allButtonsLocked.value;
-  for (const b of activeButtons.value) {
-    b.locked = next;
-  }
+  for (const b of activeButtons.value) b.locked = next;
 }
 
 function toggleSelectedLock() {
   if (!singleSelectedButton.value) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   singleSelectedButton.value.locked = !singleSelectedButton.value.locked;
 }
 
 function setBatchLock(locked) {
   if (selectedIds.size === 0) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   for (const b of activeButtons.value) {
     if (selectedIds.has(b.id)) b.locked = locked;
   }
@@ -1753,14 +1448,14 @@ function setBatchLock(locked) {
 
 function duplicateSelectedButtons() {
   if (!activeProfile.value || selectedIds.size === 0) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   const srcList = activeButtons.value.filter((b) => selectedIds.has(b.id));
   const newIds = [];
   for (const src of srcList) {
     const g = getButtonGeom(src);
     const pos = computeDuplicateOffsetPosition(g.xPct, g.yPct);
     const copy = sanitizeButton({
-      ...JSON.parse(JSON.stringify(src)),
+      ...deepClonePlain(src),
       id: createButtonId(),
       locked: false,
       xPct: pos.xPct,
@@ -1782,7 +1477,7 @@ function duplicateSelectedButtons() {
 
 function deleteSelectedButtons() {
   if (!activeProfile.value || selectedIds.size === 0) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   for (let i = activeProfile.value.buttons.length - 1; i >= 0; i--) {
     if (selectedIds.has(activeProfile.value.buttons[i].id)) {
       activeProfile.value.buttons.splice(i, 1);
@@ -1791,7 +1486,6 @@ function deleteSelectedButtons() {
   pruneSelection();
 }
 
-// Multi-select Alignment, Distribution, Match Size, Nudge & Layer Order
 function getSelectedMovable() {
   return activeButtons.value
     .filter((b) => selectedIds.has(b.id))
@@ -1808,34 +1502,30 @@ function applyButtonPatches(patches) {
 }
 
 function alignSelected(mode) {
-  const list = getSelectedMovable();
-  const patches = computeAlignedPositions(list, mode);
-  if (patches.length === 0) return;
-  pushUndoSnapshot();
+  const patches = computeAlignedPositions(getSelectedMovable(), mode);
+  if (!patches.length) return;
+  pushProfileUndoSnapshot();
   applyButtonPatches(patches);
 }
 
 function distributeSelected(axis) {
-  const list = getSelectedMovable();
-  const patches = computeDistributedPositions(list, axis);
-  if (patches.length === 0) return;
-  pushUndoSnapshot();
+  const patches = computeDistributedPositions(getSelectedMovable(), axis);
+  if (!patches.length) return;
+  pushProfileUndoSnapshot();
   applyButtonPatches(patches);
 }
 
 function matchSizeSelected() {
-  const list = getSelectedMovable();
-  const patches = computeMatchedSizes(list);
-  if (patches.length === 0) return;
-  pushUndoSnapshot();
+  const patches = computeMatchedSizes(getSelectedMovable());
+  if (!patches.length) return;
+  pushProfileUndoSnapshot();
   applyButtonPatches(patches);
 }
 
 function nudgeSelected(dx, dy) {
-  const list = getSelectedMovable();
-  const patches = computeNudgedPositions(list, dx, dy);
-  if (patches.length === 0) return;
-  pushUndoSnapshot();
+  const patches = computeNudgedPositions(getSelectedMovable(), dx, dy);
+  if (!patches.length) return;
+  pushProfileUndoSnapshot();
   applyButtonPatches(patches);
 }
 
@@ -1844,31 +1534,32 @@ function moveButtonLayer(btn, dir) {
   const arr = activeProfile.value.buttons;
   const idx = arr.findIndex((b) => b.id === btn.id);
   if (idx < 0) return;
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   const [item] = arr.splice(idx, 1);
   if (dir === 'front') arr.push(item);
   else arr.unshift(item);
 }
 
 function cycleTriggerMode(btn) {
-  pushUndoSnapshot();
+  pushProfileUndoSnapshot();
   btn.trigger = getNextTriggerMode(btn.type, btn.trigger);
 }
 
-// Profile management
+/* ---------- Profile Management ---------- */
+
 function commitProfileRename({ profileId, name }) {
   const target = props.state.profiles.find((p) => p.id === profileId);
   if (!target) return;
   const trimmed = String(name || '').trim().slice(0, 40);
   if (trimmed && trimmed !== target.name) {
-    pushUndoSnapshot();
+    pushFullUndoSnapshot();
     target.name = trimmed;
   }
 }
 
 function createBlankProfile(rawName = '') {
   openedViaQuickRightHold.value = false;
-  pushUndoSnapshot();
+  pushFullUndoSnapshot();
   const customName = String(rawName || '').trim().slice(0, 40);
   const p = {
     id: createProfileId(),
@@ -1879,22 +1570,22 @@ function createBlankProfile(rawName = '') {
   props.state.profiles.push(p);
   props.state.activeProfileId = p.id;
   clearSelection();
-  profileManagerOpen.value = false;
-  paletteOpen.value = true;
+  editorDrawerTab.value = 'palette';
+  editorDrawerOpen.value = true;
   emit('toast', t('play.custom_profile_created', { name: p.name }));
 }
 
 function saveCurrentAsNewProfile(rawName = '') {
   if (!activeProfile.value) return;
   openedViaQuickRightHold.value = false;
-  pushUndoSnapshot();
+  pushFullUndoSnapshot();
   const customName = String(rawName || '').trim().slice(0, 40);
   const copy = {
     id: createProfileId(),
     name: customName || `${activeProfile.value.name} (${t('play.custom_copy_suffix')})`.slice(0, 40),
     builtin: false,
     buttons: activeProfile.value.buttons.map((b) =>
-      sanitizeButton({ ...JSON.parse(JSON.stringify(b)), id: createButtonId() })
+      sanitizeButton({ ...deepClonePlain(b), id: createButtonId() })
     ),
   };
   props.state.profiles.push(copy);
@@ -1907,14 +1598,12 @@ function duplicateProfileById(profileId) {
   const src = props.state.profiles.find((p) => p.id === profileId);
   if (!src) return;
   openedViaQuickRightHold.value = false;
-  pushUndoSnapshot();
+  pushFullUndoSnapshot();
   const copy = {
     id: createProfileId(),
     name: `${src.name} (${t('play.custom_copy_suffix')})`.slice(0, 40),
     builtin: false,
-    buttons: src.buttons.map((b) =>
-      sanitizeButton({ ...JSON.parse(JSON.stringify(b)), id: createButtonId() })
-    ),
+    buttons: src.buttons.map((b) => sanitizeButton({ ...deepClonePlain(b), id: createButtonId() })),
   };
   props.state.profiles.push(copy);
   props.state.activeProfileId = copy.id;
@@ -1927,7 +1616,7 @@ function deleteProfileById(profileId) {
   const idx = props.state.profiles.findIndex((p) => p.id === profileId);
   if (idx < 0) return;
   openedViaQuickRightHold.value = false;
-  pushUndoSnapshot();
+  pushFullUndoSnapshot();
   props.state.profiles.splice(idx, 1);
   if (!props.state.profiles.some((p) => p.id === props.state.activeProfileId)) {
     props.state.activeProfileId = props.state.profiles[0].id;
@@ -1937,7 +1626,7 @@ function deleteProfileById(profileId) {
 
 function resetPresets() {
   openedViaQuickRightHold.value = false;
-  pushUndoSnapshot();
+  pushFullUndoSnapshot();
   const builtins = createBuiltinProfiles();
   const customOnly = props.state.profiles.filter((p) => !p.builtin);
   props.state.profiles.splice(0, props.state.profiles.length, ...builtins, ...customOnly);
@@ -1955,19 +1644,15 @@ function resetPresets() {
   emit('toast', t('play.custom_presets_restored'));
 }
 
-// JSON Import / Export modal coordination
 function openTransferModal(mode = 'export', targetId = null) {
   openedViaQuickRightHold.value = false;
-  profileManagerOpen.value = false;
-  paletteOpen.value = false;
   transferModal.mode = mode;
   transferModal.targetId = targetId;
   transferModal.open = true;
-  transferModal.openNonce += 1;
 }
 
 function onApplyImport({ parsed, importName, importStrategy }) {
-  pushUndoSnapshot();
+  pushFullUndoSnapshot();
   if (typeof parsed.globalOpacity === 'number' && Number.isFinite(parsed.globalOpacity)) {
     props.state.globalOpacity = Math.round(Math.max(0.25, Math.min(1.0, parsed.globalOpacity)) * 100) / 100;
   }
@@ -1995,41 +1680,56 @@ function onApplyImport({ parsed, importName, importStrategy }) {
       sanitizeProfile({ ...p, id: createProfileId(), builtin: false })
     );
     props.state.profiles.push(...addedList);
-    if (addedList[0]) {
-      props.state.activeProfileId = addedList[0].id;
-    }
+    if (addedList[0]) props.state.activeProfileId = addedList[0].id;
     clearSelection();
     transferModal.open = false;
     emit('toast', t('play.custom_imported_multi', { count: addedList.length }));
   }
 }
 
-// Edit-mode global keyboard guard & shortcuts (registered before StreamInputHandler attaches)
+/* ---------- Unified Escape Stack & Keyboard Shortcuts ---------- */
+
 function isEditableEl(el) {
   if (!el || !el.tagName) return false;
   const tag = el.tagName.toUpperCase();
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
 }
 
+useEscapeKey(
+  () => Boolean(!props.editing && activeSwitcher.value),
+  (e) => {
+    if (isEditableEl(e.target)) return false;
+    onSwitcherCancel();
+  }
+);
+
+useEscapeKey(
+  () => Boolean(props.editing),
+  (e) => {
+    if (isEditableEl(e.target)) return false;
+    if (transferModal.open) {
+      transferModal.open = false;
+    } else if (editorDrawerOpen.value) {
+      if (editorDrawerTab.value === 'inspector') cancelInspector();
+      else editorDrawerOpen.value = false;
+    } else if (selectedIds.size > 0) {
+      clearSelection();
+    } else {
+      cancelEditing();
+    }
+  }
+);
+
 function onEditKeyDown(e) {
   if (!props.editing) {
-    if (activeSwitcher.value && !isEditableEl(e.target)) {
-      if (e.code === 'Escape') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        onSwitcherCancel();
-        return;
-      }
-      if (e.code === 'Enter' || e.code === 'NumpadEnter') {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        onSwitcherConfirm();
-        return;
-      }
+    if (activeSwitcher.value && !isEditableEl(e.target) && (e.code === 'Enter' || e.code === 'NumpadEnter')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onSwitcherConfirm();
     }
     return;
   }
-  if (isEditableEl(e.target)) return;
+  if (isEditableEl(e.target) || e.key === 'Escape') return;
 
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -2044,15 +1744,6 @@ function onEditKeyDown(e) {
     redo();
     return;
   }
-  if (e.code === 'Escape') {
-    if (transferModal.open) transferModal.open = false;
-    else if (profileManagerOpen.value) profileManagerOpen.value = false;
-    else if (paletteOpen.value) paletteOpen.value = false;
-    else if (inspectorOpen.value) cancelInspector();
-    else if (selectedIds.size > 0) clearSelection();
-    else cancelEditing();
-    return;
-  }
   if (selectedIds.size > 0) {
     const step = e.shiftKey ? 2 : 0.5;
     if (e.code === 'ArrowLeft') nudgeSelected(-step, 0);
@@ -2064,8 +1755,7 @@ function onEditKeyDown(e) {
 }
 
 function onEditKeyUp(e) {
-  if (!props.editing) return;
-  if (isEditableEl(e.target)) return;
+  if (!props.editing || isEditableEl(e.target)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
 }
@@ -2075,20 +1765,12 @@ function handleWindowBlur() {
 }
 
 function handleVisibilityChange() {
-  if (document.hidden) {
-    releaseAllVirtualInputs();
-  }
+  if (document.hidden) releaseAllVirtualInputs();
 }
 
 function onWindowPointerMove(e) {
-  if (panelDragSession && panelDragSession.pointerId === e.pointerId) {
-    handlePanelDragMove(e);
-    return;
-  }
   if (rightHoldState && rightHoldState.pointerId === e.pointerId) {
-    const dx = e.clientX - rightHoldState.startX;
-    const dy = e.clientY - rightHoldState.startY;
-    if (Math.hypot(dx, dy) >= 10) {
+    if (Math.hypot(e.clientX - rightHoldState.startX, e.clientY - rightHoldState.startY) >= 10) {
       clearRightHold();
     }
     return;
@@ -2103,17 +1785,12 @@ function onWindowPointerDownCapture(e) {
   const target = e.target;
   if (
     target instanceof Element &&
-    (switcherBarRef.value?.contains(target) ||
-      target.closest('[data-play-ui-surface], .cb-btn'))
+    (switcherBarRef.value?.contains(target) || target.closest('[data-play-ui-surface], .cb-btn'))
   ) {
     switcherOutsidePointer = null;
     return;
   }
-  switcherOutsidePointer = {
-    id: e.pointerId,
-    x: e.clientX,
-    y: e.clientY,
-  };
+  switcherOutsidePointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
 }
 
 function onWindowWheelCapture(e) {
@@ -2126,7 +1803,10 @@ function onWindowWheelCapture(e) {
   if (!delta) return;
 
   const now = Date.now();
-  if (now - switcherWheelLastEventAt > 240 || (switcherWheelAccum !== 0 && Math.sign(delta) !== Math.sign(switcherWheelAccum))) {
+  if (
+    now - switcherWheelLastEventAt > 240 ||
+    (switcherWheelAccum !== 0 && Math.sign(delta) !== Math.sign(switcherWheelAccum))
+  ) {
     switcherWheelAccum = 0;
   }
   switcherWheelLastEventAt = now;
@@ -2154,10 +1834,6 @@ function onWindowPointerUp(e) {
       clearSwitcherAutoCommit();
       runtimeDispatcher.commitSwitcher();
     }
-  }
-  if (panelDragSession && panelDragSession.pointerId === e.pointerId) {
-    finishPanelDrag(e);
-    return;
   }
   if (rightHoldState && rightHoldState.pointerId === e.pointerId) {
     clearRightHold();
@@ -2213,11 +1889,8 @@ function detachGlobalListeners() {
 watch(
   isOverlayActive,
   (active) => {
-    if (active) {
-      attachGlobalListeners();
-    } else {
-      detachGlobalListeners();
-    }
+    if (active) attachGlobalListeners();
+    else detachGlobalListeners();
   },
   { immediate: true }
 );
@@ -2229,7 +1902,6 @@ watch(
       initEditModeSession();
     } else if (wasEdit) {
       editOrientationOverride.value = null;
-      restoreInspectorFallbackIfUnused();
       pendingInspectBtnId = null;
       pendingOpenAction = null;
       editSessionBaseline = null;
@@ -2237,11 +1909,8 @@ watch(
       pendingControlUndoSnapshot = null;
       openedViaQuickRightHold.value = false;
       clearRightHold();
-      finishPanelDrag();
       clearSelection();
-      profileManagerOpen.value = false;
-      paletteOpen.value = false;
-      inspectorOpen.value = false;
+      editorDrawerOpen.value = false;
       multiSelectMode.value = false;
       transferModal.open = false;
       dragState.value = null;
@@ -2257,7 +1926,6 @@ onBeforeUnmount(() => {
   clearFabLongPress();
   clearRightHold();
   clearSwitcherAutoCommit();
-  finishPanelDrag();
   clearTimeout(suppressClickTimer);
   detachGlobalListeners();
   releaseAllVirtualInputs();
@@ -2269,9 +1937,8 @@ function containsNode(node) {
 
 function openProfileManager() {
   if (props.editing) {
-    profileManagerOpen.value = true;
-    paletteOpen.value = false;
-    closeInspector();
+    editorDrawerTab.value = 'profiles';
+    editorDrawerOpen.value = true;
     transferModal.open = false;
   } else {
     pendingOpenAction = { kind: 'profiles' };
@@ -2317,7 +1984,7 @@ defineExpose({
     linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
   background-size: 5vw 5vh;
-  cursor: default !important;
+  cursor: default;
 }
 
 /* Alignment Guides */
@@ -2360,9 +2027,9 @@ defineExpose({
   backdrop-filter: var(--play-blur-bar);
   -webkit-backdrop-filter: var(--play-blur-bar);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
-  cursor: pointer !important;
+  cursor: pointer;
   transition: transform 110ms ease, opacity 140ms ease, background-color 90ms ease, border-color 90ms ease, box-shadow 90ms ease;
-  z-index: 1060;
+  z-index: var(--play-z-hud);
 }
 
 .cb-btn-label {
@@ -2372,19 +2039,10 @@ defineExpose({
   pointer-events: none;
 }
 
-.cb-shape-rounded {
-  border-radius: 10px;
-}
+.cb-shape-rounded { border-radius: 10px; }
+.cb-shape-pill { border-radius: 999px; }
+.cb-shape-circle { border-radius: 50%; }
 
-.cb-shape-pill {
-  border-radius: 999px;
-}
-
-.cb-shape-circle {
-  border-radius: 50%;
-}
-
-/* Color tones */
 .cb-tone-ghost {
   background: rgba(15, 23, 42, 0.16);
   border-color: rgba(255, 255, 255, 0.34);
@@ -2393,44 +2051,28 @@ defineExpose({
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
-.cb-tone-blue {
-  background: rgba(30, 58, 138, 0.72);
-  border-color: rgba(96, 165, 250, 0.45);
-}
+.cb-tone-blue { background: rgba(30, 58, 138, 0.72); border-color: rgba(96, 165, 250, 0.45); }
+.cb-tone-green { background: rgba(20, 83, 45, 0.72); border-color: rgba(74, 222, 128, 0.42); }
+.cb-tone-amber { background: rgba(120, 53, 15, 0.74); border-color: rgba(251, 191, 36, 0.45); }
+.cb-tone-red { background: rgba(127, 29, 29, 0.74); border-color: rgba(248, 113, 113, 0.45); }
 
-.cb-tone-green {
-  background: rgba(20, 83, 45, 0.72);
-  border-color: rgba(74, 222, 128, 0.42);
-}
-
-.cb-tone-amber {
-  background: rgba(120, 53, 15, 0.74);
-  border-color: rgba(251, 191, 36, 0.45);
-}
-
-.cb-tone-red {
-  background: rgba(127, 29, 29, 0.74);
-  border-color: rgba(248, 113, 113, 0.45);
-}
-
-/* Pressed / Toggled / Auto-Tap runtime feedback */
 .cb-btn-pressed {
   transform: translate(-50%, -50%) scale(0.93);
-  background: rgba(59, 130, 246, 0.85) !important;
-  border-color: rgba(191, 219, 254, 0.9) !important;
+  background: rgba(59, 130, 246, 0.85);
+  border-color: rgba(191, 219, 254, 0.9);
   color: #ffffff;
 }
 
 .cb-btn-toggled {
-  background: rgba(37, 99, 235, 0.88) !important;
-  border-color: rgba(147, 197, 253, 0.95) !important;
+  background: rgba(37, 99, 235, 0.88);
+  border-color: rgba(147, 197, 253, 0.95);
   box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.45), 0 4px 16px rgba(37, 99, 235, 0.5);
   color: #ffffff;
 }
 
 .cb-btn-autotap {
-  background: rgba(13, 148, 136, 0.9) !important;
-  border-color: rgba(94, 234, 212, 0.95) !important;
+  background: rgba(13, 148, 136, 0.9);
+  border-color: rgba(94, 234, 212, 0.95);
   animation: cb-pulse 0.85s ease-in-out infinite;
 }
 
@@ -2440,45 +2082,39 @@ defineExpose({
 }
 
 .cb-btn-right-holding {
-  border-color: rgba(56, 189, 248, 0.95) !important;
+  border-color: rgba(56, 189, 248, 0.95);
   animation: cb-right-hold 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes cb-right-hold {
-  0% {
-    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.75);
-  }
-  100% {
-    box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.45), 0 0 18px rgba(56, 189, 248, 0.55);
-  }
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.75); }
+  100% { box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.45), 0 0 18px rgba(56, 189, 248, 0.55); }
 }
 
-/* Edit Mode & Runtime Movable button states */
-.cb-btn-runtime-movable {
-  cursor: grab !important;
+.cb-btn-runtime-movable,
+.cb-btn-editing {
+  cursor: grab;
 }
 
 .cb-btn-editing {
-  cursor: grab !important;
   border-style: dashed;
 }
 
 .cb-btn-editing.cb-btn-locked {
-  cursor: grab !important;
   border-style: solid;
 }
 
 .cb-btn-dragging {
-  cursor: grabbing !important;
-  z-index: 1063;
+  cursor: grabbing;
+  z-index: var(--play-z-popover);
   transition: none;
   box-shadow: 0 8px 24px rgba(14, 165, 233, 0.45);
 }
 
 .cb-btn-selected {
-  z-index: 1062;
+  z-index: var(--play-z-fab);
   border-style: solid;
-  border-color: #38bdf8 !important;
+  border-color: #38bdf8;
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.55), 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 
@@ -2537,12 +2173,12 @@ defineExpose({
   border-radius: 50%;
   background: #38bdf8;
   border: 2px solid #0f172a;
-  cursor: nwse-resize !important;
+  cursor: nwse-resize;
   touch-action: none;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
-/* VoidLink-style Floating Collapse/Edit Ball */
+/* Draggable Floating Collapse/Edit Ball */
 .cb-fab {
   position: fixed;
   transform: translate(-50%, -50%);
@@ -2566,7 +2202,7 @@ defineExpose({
   -webkit-backdrop-filter: var(--play-blur-bar);
   box-shadow: var(--play-shadow-bar);
   opacity: 0.68;
-  cursor: grab !important;
+  cursor: grab;
   transition: opacity 150ms ease, background-color 150ms ease, border-color 140ms ease;
 }
 
@@ -2606,8 +2242,6 @@ defineExpose({
   cursor: default !important;
 }
 
-/* Invisible hover bridge between trigger button and docked micro-bar so moving across the 8px gap
-   neither hides the local cursor nor forwards mousemove to the remote window switcher. */
 .cb-switcher-side-left::before,
 .cb-switcher-side-right::before,
 .cb-switcher-side-above::before,
@@ -2615,36 +2249,13 @@ defineExpose({
   content: '';
   position: absolute;
   pointer-events: auto;
-  cursor: default !important;
+  cursor: default;
 }
 
-.cb-switcher-side-left::before {
-  top: -4px;
-  bottom: -4px;
-  right: -12px;
-  width: 12px;
-}
-
-.cb-switcher-side-right::before {
-  top: -4px;
-  bottom: -4px;
-  left: -12px;
-  width: 12px;
-}
-
-.cb-switcher-side-above::before {
-  left: -4px;
-  right: -4px;
-  bottom: -12px;
-  height: 12px;
-}
-
-.cb-switcher-side-below::before {
-  left: -4px;
-  right: -4px;
-  top: -12px;
-  height: 12px;
-}
+.cb-switcher-side-left::before { top: -4px; bottom: -4px; right: -12px; width: 12px; }
+.cb-switcher-side-right::before { top: -4px; bottom: -4px; left: -12px; width: 12px; }
+.cb-switcher-side-above::before { left: -4px; right: -4px; bottom: -12px; height: 12px; }
+.cb-switcher-side-below::before { left: -4px; right: -4px; top: -12px; height: 12px; }
 
 .cb-switcher-badge {
   display: inline-flex;
@@ -2655,7 +2266,7 @@ defineExpose({
   font-weight: 700;
   color: var(--play-text);
   white-space: nowrap;
-  cursor: default !important;
+  cursor: default;
 }
 
 .cb-switcher-dot {
@@ -2685,13 +2296,8 @@ defineExpose({
   transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
 }
 
-.cb-sw-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.cb-sw-btn:active {
-  transform: scale(0.95);
-}
+.cb-sw-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.cb-sw-btn:active { transform: scale(0.95); }
 
 .cb-sw-btn-confirm {
   background: var(--play-accent-bg);
@@ -2700,14 +2306,8 @@ defineExpose({
   padding: 0 11px;
 }
 
-.cb-sw-btn-confirm.cb-sw-btn-icon-only {
-  padding: 0 8px;
-}
-
-.cb-sw-btn-cancel {
-  border-color: rgba(239, 68, 68, 0.35);
-  color: #fca5a5;
-}
+.cb-sw-btn-confirm.cb-sw-btn-icon-only { padding: 0 8px; }
+.cb-sw-btn-cancel { border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
 
 @media (max-width: 768px), (pointer: coarse) {
   .cb-resize-handle {
@@ -2731,8 +2331,6 @@ defineExpose({
     font-size: 13px;
   }
 
-  .cb-sw-btn-confirm {
-    padding: 0 13px;
-  }
+  .cb-sw-btn-confirm { padding: 0 13px; }
 }
 </style>
