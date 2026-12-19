@@ -44,54 +44,49 @@ list(APPEND SUNSHINE_EXTERNAL_LIBRARIES
 
 set(APPLE_PLIST_FILE "${SUNSHINE_SOURCE_ASSETS_DIR}/macos/assets/Info.plist")
 
-set(PLATFORM_TARGET_FILES
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/av_audio.h"
+set(MACOS_OBJC_SOURCES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/av_audio.mm"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/audio_capture.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/audio_consumer_gate.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/coreaudio_helpers.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/av_img_t.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/av_video.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/av_video.m"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture.m"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_audio.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_audio.m"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/gamepad.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/gamepad.m"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/hid_gamepad.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hid_gamepad.m"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display.m"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/capture_guard.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/capture_guard.mm"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_capture.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_dynamic_metadata.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_dynamic_metadata.cpp"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_luminance_analyzer.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_luminance_analyzer.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/display.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/clipboard.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/input.mm"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/keyboard_input.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/unicode_input.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/microphone.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/misc.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/vt_encoder.mm")
+
+set(PLATFORM_TARGET_FILES
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/av_audio.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/audio_capture.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/audio_consumer_gate.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/coreaudio_helpers.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/av_img_t.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/gamepad.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/hid_gamepad.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/capture_guard.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_capture.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_dynamic_metadata.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_dynamic_metadata.cpp"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_luminance_analyzer.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/keyboard_input.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/unicode_input.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/misc.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/vt_encoder.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/vt_encoder.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/publish.cpp"
+        ${MACOS_OBJC_SOURCES}
         "${CMAKE_SOURCE_DIR}/third-party/TPCircularBuffer/TPCircularBuffer.c"
         "${CMAKE_SOURCE_DIR}/third-party/TPCircularBuffer/TPCircularBuffer.h"
         ${APPLE_PLIST_FILE})
 
-# virtual_display.m uses ARC (required for CGVirtualDisplay private API lifecycle management)
+# Uniformly enable Objective-C ARC across all macOS platform Objective-C / Objective-C++ TUs
 set_source_files_properties(
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display.m"
-        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-
-set_source_files_properties(
-        "${CMAKE_SOURCE_DIR}/src/platform/macos/clipboard.mm"
+        ${MACOS_OBJC_SOURCES}
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 
 if(SUNSHINE_ENABLE_TRAY)

@@ -56,8 +56,8 @@
 - (void)dealloc {
     if (self.eventSource) {
         CFRelease(self.eventSource);
+        self.eventSource = NULL;
     }
-    [super dealloc];
 }
 
 - (void)disconnect {

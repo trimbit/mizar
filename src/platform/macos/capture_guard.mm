@@ -62,8 +62,6 @@ namespace platf {
 - (void)dealloc {
   delete cb_guard;
   cb_guard = nullptr;
-
-  [super dealloc];
 }
 
 - (BOOL)pullImage:(std::shared_ptr<platf::img_t> *)img_out {

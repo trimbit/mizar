@@ -1,16 +1,12 @@
 /**
  * @file src/platform/macos/hdr_luminance_analyzer.mm
- * @brief Zero-copy 2-pass Metal compute luminance analyzer implementation (explicit MRC).
+ * @brief Zero-copy 2-pass Metal compute luminance analyzer implementation (ARC).
  */
 #include "src/platform/macos/hdr_luminance_analyzer.h"
 
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
-
-#if __has_feature(objc_arc)
-  #error "hdr_luminance_analyzer.mm manages Metal object lifetimes with explicit MRC retain/release"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -356,14 +352,10 @@ kernel void hdr_luminance_pass2(
       for (auto &slot : ring) {
         if (slot.last_cmd_buf) {
           [slot.last_cmd_buf waitUntilCompleted];
-          [slot.last_cmd_buf release];
           slot.last_cmd_buf = nil;
         }
-        [slot.group_buf release];
         slot.group_buf = nil;
-        [slot.global_hist_buf release];
         slot.global_hist_buf = nil;
-        [slot.output_buf release];
         slot.output_buf = nil;
       }
       if (texture_cache) {
@@ -371,13 +363,9 @@ kernel void hdr_luminance_pass2(
         CFRelease(texture_cache);
         texture_cache = nullptr;
       }
-      [pass1_pso release];
       pass1_pso = nil;
-      [pass2_pso release];
       pass2_pso = nil;
-      [queue release];
       queue = nil;
-      [device release];
       device = nil;
     }
 
@@ -408,7 +396,6 @@ kernel void hdr_luminance_pass2(
         // Reset global histogram if Pass 1 aborted before Pass 2 could clear it.
         std::memset([slot.global_hist_buf contents], 0, sizeof(std::uint32_t) * 256);
       }
-      [slot.last_cmd_buf release];
       slot.last_cmd_buf = nil;
       slot.completion->state.store(slot_completion_t::kFree, std::memory_order_release);
     }
@@ -461,25 +448,19 @@ kernel void hdr_luminance_pass2(
 
       id<MTLFunction> pass1_fn = [library newFunctionWithName:@"hdr_luminance_pass1"];
       id<MTLFunction> pass2_fn = [library newFunctionWithName:@"hdr_luminance_pass2"];
-      [library release];
       if (!pass1_fn || !pass2_fn) {
-        [pass1_fn release];
-        [pass2_fn release];
         BOOST_LOG(error) << "HDR luminance analyzer: failed to resolve Metal compute kernels"sv;
         return false;
       }
 
       impl_->pass1_pso = [impl_->device newComputePipelineStateWithFunction:pass1_fn error:&mtl_error];
-      [pass1_fn release];
       if (!impl_->pass1_pso) {
-        [pass2_fn release];
         BOOST_LOG(error) << "HDR luminance analyzer: pass1 PSO creation failed: "sv
                          << (mtl_error ? [[mtl_error localizedDescription] UTF8String] : "unknown");
         return false;
       }
 
       impl_->pass2_pso = [impl_->device newComputePipelineStateWithFunction:pass2_fn error:&mtl_error];
-      [pass2_fn release];
       if (!impl_->pass2_pso) {
         BOOST_LOG(error) << "HDR luminance analyzer: pass2 PSO creation failed: "sv
                          << (mtl_error ? [[mtl_error localizedDescription] UTF8String] : "unknown");
@@ -670,8 +651,7 @@ kernel void hdr_luminance_pass2(
         impl_->harvest_slot(slot);
         ++impl_->next_submit;
       } else {
-        [slot.last_cmd_buf release];
-        slot.last_cmd_buf = [cmd_buf retain];
+        slot.last_cmd_buf = cmd_buf;
         slot.completion->succeeded.store(false, std::memory_order_relaxed);
         slot.completion->state.store(slot_completion_t::kPending, std::memory_order_release);
 
@@ -703,7 +683,6 @@ kernel void hdr_luminance_pass2(
     for (auto &slot : impl_->ring) {
       if (slot.last_cmd_buf) {
         [slot.last_cmd_buf waitUntilCompleted];
-        [slot.last_cmd_buf release];
         slot.last_cmd_buf = nil;
       }
       // Allocate a fresh completion token so any still-unwinding async handler

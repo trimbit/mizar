@@ -110,27 +110,30 @@ static const uint8_t kHIDReportDescriptor[] = {
 }
 
 + (BOOL)isAvailable {
-    // Probe by attempting to create a minimal IOHIDUserDevice.
-    // This will fail when SIP is enabled (entitlement check).
-    NSDictionary *props = @{
-        @kIOHIDVendorIDKey:  @(0x1209),  // Generic (pid.codes open-source VID)
-        @kIOHIDProductIDKey: @(0x5853), // Not in SDL's known controller database
-        @kIOHIDReportDescriptorKey: [NSData dataWithBytes:kHIDReportDescriptor
-                                                   length:sizeof(kHIDReportDescriptor)],
-    };
+    static BOOL available = NO;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        // Probe once per process so repeated capability/gamepad checks do not churn
+        // kernel IOHIDUserDevice objects.
+        NSDictionary *props = @{
+            @kIOHIDVendorIDKey:  @(0x1209),  // Generic (pid.codes open-source VID)
+            @kIOHIDProductIDKey: @(0x5853), // Not in SDL's known controller database
+            @kIOHIDReportDescriptorKey: [NSData dataWithBytes:kHIDReportDescriptor
+                                                       length:sizeof(kHIDReportDescriptor)],
+        };
 
-    IOHIDUserDeviceRef testDevice = IOHIDUserDeviceCreateWithProperties(
-        kCFAllocatorDefault,
-        (__bridge CFDictionaryRef)props,
-        0
-    );
+        IOHIDUserDeviceRef testDevice = IOHIDUserDeviceCreateWithProperties(
+            kCFAllocatorDefault,
+            (__bridge CFDictionaryRef)props,
+            0
+        );
 
-    if (testDevice) {
-        CFRelease(testDevice);
-        return YES;
-    }
-
-    return NO;
+        if (testDevice) {
+            CFRelease(testDevice);
+            available = YES;
+        }
+    });
+    return available;
 }
 
 - (instancetype)initWithIndex:(int)index {
@@ -140,14 +143,13 @@ static const uint8_t kHIDReportDescriptor[] = {
         _isConnected = NO;
         _hidDevice = NULL;
         _hidQueue = nil;
-        _cancelSem = NULL;
+        _cancelSem = nil;
     }
     return self;
 }
 
 - (void)dealloc {
     [self disconnect];
-    [super dealloc];
 }
 
 - (BOOL)createDevice {
@@ -179,10 +181,7 @@ static const uint8_t kHIDReportDescriptor[] = {
 
     if (!_hidDevice) {
         NSLog(@"[HIDGamepad] Failed to create IOHIDUserDevice for gamepad %d", _gamepadIndex);
-        if (_hidQueue) {
-            dispatch_release(_hidQueue);
-            _hidQueue = nil;
-        }
+        _hidQueue = nil;
         return NO;
     }
 
@@ -190,15 +189,11 @@ static const uint8_t kHIDReportDescriptor[] = {
     _cancelSem = dispatch_semaphore_create(0);
     IOHIDUserDeviceRef devToRelease = _hidDevice;
     dispatch_semaphore_t cancelSem = _cancelSem;
-    if (cancelSem) {
-        dispatch_retain(cancelSem);
-    }
     IOHIDUserDeviceSetDispatchQueue(_hidDevice, _hidQueue);
     IOHIDUserDeviceSetCancelHandler(_hidDevice, ^{
         CFRelease(devToRelease);
         if (cancelSem) {
             dispatch_semaphore_signal(cancelSem);
-            dispatch_release(cancelSem);
         }
     });
     IOHIDUserDeviceActivate(_hidDevice);
@@ -313,19 +308,14 @@ static uint16_t mapButtons(uint32_t sf) {
 
     _hidDevice = NULL;
     _hidQueue = nil;
-    _cancelSem = NULL;
+    _cancelSem = nil;
 
     if (queue) {
         IOHIDUserDeviceCancel(device);
         if (cancelSem) {
             dispatch_semaphore_wait(cancelSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-            dispatch_release(cancelSem);
         }
-        dispatch_release(queue);
     } else {
-        if (cancelSem) {
-            dispatch_release(cancelSem);
-        }
         CFRelease(device);
     }
 

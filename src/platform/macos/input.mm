@@ -116,7 +116,6 @@ namespace platf {
 const KeyCodeMap kKeyCodesMap[] = {
   { 0x08 /* VKEY_BACK */,                      kVK_Delete              },
   { 0x09 /* VKEY_TAB */,                       kVK_Tab                 },
-  { 0x0A /* VKEY_BACKTAB */,                   0x21E4                  },
   { 0x0C /* VKEY_CLEAR */,                     kVK_ANSI_KeypadClear    },
   { 0x0D /* VKEY_RETURN */,                    kVK_Return              },
   { 0x10 /* VKEY_SHIFT */,                     kVK_Shift               },
@@ -125,11 +124,9 @@ const KeyCodeMap kKeyCodesMap[] = {
   { 0x13 /* VKEY_PAUSE */,                     -1                      },
   { 0x14 /* VKEY_CAPITAL */,                   kVK_CapsLock            },
   { 0x15 /* VKEY_KANA */,                      kVK_JIS_Kana            },
-  { 0x15 /* VKEY_HANGUL */,                    -1                      },
   { 0x17 /* VKEY_JUNJA */,                     -1                      },
   { 0x18 /* VKEY_FINAL */,                     -1                      },
   { 0x19 /* VKEY_HANJA */,                     -1                      },
-  { 0x19 /* VKEY_KANJI */,                     -1                      },
   { 0x1B /* VKEY_ESCAPE */,                    kVK_Escape              },
   { 0x1C /* VKEY_CONVERT */,                   -1                      },
   { 0x1D /* VKEY_NONCONVERT */,                -1                      },
@@ -438,7 +435,7 @@ const KeyCodeMap kKeyCodesMap[] = {
         );
         std::string current_id;
         if (current_id_ref) {
-          if (const char *utf8 = [(NSString *) current_id_ref UTF8String]) {
+          if (const char *utf8 = [(__bridge NSString *) current_id_ref UTF8String]) {
             current_id = utf8;
           }
         }
@@ -457,11 +454,11 @@ const KeyCodeMap kKeyCodesMap[] = {
         }
 
         NSDictionary *filter = @{
-          (NSString *) kTISPropertyInputSourceCategory: (NSString *) kTISCategoryKeyboardInputSource,
-          (NSString *) kTISPropertyInputSourceIsSelectCapable: @YES,
-          (NSString *) kTISPropertyInputSourceIsEnabled: @YES,
+          (__bridge NSString *) kTISPropertyInputSourceCategory: (__bridge NSString *) kTISCategoryKeyboardInputSource,
+          (__bridge NSString *) kTISPropertyInputSourceIsSelectCapable: @YES,
+          (__bridge NSString *) kTISPropertyInputSourceIsEnabled: @YES,
         };
-        CFArrayRef list = TISCreateInputSourceList((CFDictionaryRef) filter, false);
+        CFArrayRef list = TISCreateInputSourceList((__bridge CFDictionaryRef) filter, false);
 
         TISInputSourceRef ascii_target = nullptr;
         TISInputSourceRef first_non_ascii = nullptr;
@@ -489,7 +486,7 @@ const KeyCodeMap kKeyCodesMap[] = {
                   TISGetInputSourceProperty(src, kTISPropertyInputSourceID)
                 );
                 if (id_ref) {
-                  const char *utf8 = [(NSString *) id_ref UTF8String];
+                  const char *utf8 = [(__bridge NSString *) id_ref UTF8String];
                   if (utf8 && preferred_non_ascii_id == utf8) {
                     preferred_non_ascii = src;
                   }
@@ -509,7 +506,7 @@ const KeyCodeMap kKeyCodesMap[] = {
           CFStringRef target_id_ref = static_cast<CFStringRef>(
             TISGetInputSourceProperty(target, kTISPropertyInputSourceID)
           );
-          const char *target_id = target_id_ref ? [(NSString *) target_id_ref UTF8String] : "(unknown)";
+          const char *target_id = target_id_ref ? [(__bridge NSString *) target_id_ref UTF8String] : "(unknown)";
           BOOST_LOG(info) << "keyboard_update: Caps Lock short tap switched input source to "sv
                           << (target_id ? target_id : "(unknown)") << " (status="sv << status << ")"sv;
         } else {
@@ -749,7 +746,6 @@ const KeyCodeMap kKeyCodesMap[] = {
           BOOST_LOG(info) << "Gamepad "sv << i << " allocated (HID virtual device mode)"sv;
           return i;
         }
-        [hid release];
         BOOST_LOG(warning) << "Gamepad "sv << i << ": HID creation failed, falling back to emulation"sv;
       }
 
@@ -775,14 +771,12 @@ const KeyCodeMap kKeyCodesMap[] = {
       case gamepad_mode_e::HID:
         if (macos_input->hid_gamepads[nr]) {
           [macos_input->hid_gamepads[nr] disconnect];
-          [macos_input->hid_gamepads[nr] release];
           macos_input->hid_gamepads[nr] = nil;
         }
         break;
       case gamepad_mode_e::EMULATION:
         if (macos_input->emulation_gamepads[nr]) {
           [macos_input->emulation_gamepads[nr] disconnect];
-          [macos_input->emulation_gamepads[nr] release];
           macos_input->emulation_gamepads[nr] = nil;
         }
         break;
@@ -1567,8 +1561,8 @@ const KeyCodeMap kKeyCodesMap[] = {
       }
 
       ~macos_client_input_t() override {
-        dispatch_source_t timer_to_release = nullptr;
-        dispatch_queue_t queue_to_release = nullptr;
+        dispatch_source_t timer_to_release = nil;
+        dispatch_queue_t queue_to_release = nil;
         CGEventSourceRef source_to_release = nullptr;
         {
           std::lock_guard guard {state->mutex};
@@ -1583,21 +1577,17 @@ const KeyCodeMap kKeyCodesMap[] = {
             }
             dispatch_source_cancel(state->timer);
             timer_to_release = state->timer;
-            state->timer = nullptr;
+            state->timer = nil;
             state->timer_running = false;
           }
           queue_to_release = state->queue;
-          state->queue = nullptr;
+          state->queue = nil;
           source_to_release = state->source;
           state->source = nullptr;
           state->host = nullptr;
         }
-        if (timer_to_release) {
-          dispatch_release(timer_to_release);
-        }
-        if (queue_to_release) {
-          dispatch_release(queue_to_release);
-        }
+        (void) timer_to_release;
+        (void) queue_to_release;
         if (source_to_release) {
           CFRelease(source_to_release);
         }
@@ -1947,12 +1937,10 @@ const KeyCodeMap kKeyCodesMap[] = {
     for (int i = 0; i < MAX_GAMEPADS; i++) {
       if (input->hid_gamepads[i] != nil) {
         [input->hid_gamepads[i] disconnect];
-        [input->hid_gamepads[i] release];
         input->hid_gamepads[i] = nil;
       }
       if (input->emulation_gamepads[i] != nil) {
         [input->emulation_gamepads[i] disconnect];
-        [input->emulation_gamepads[i] release];
         input->emulation_gamepads[i] = nil;
       }
       input->gamepad_modes[i] = gamepad_mode_e::NONE;
@@ -2187,14 +2175,9 @@ const KeyCodeMap kKeyCodesMap[] = {
       struct main_capture_state_t {
         std::mutex mtx;
         std::optional<system_cursor_shape_t> result;
-        dispatch_semaphore_t sem = nullptr;
+        dispatch_semaphore_t sem = nil;
         main_capture_state_t() {
           sem = dispatch_semaphore_create(0);
-        }
-        ~main_capture_state_t() {
-          if (sem) {
-            dispatch_release(sem);
-          }
         }
       };
       auto state = std::make_shared<main_capture_state_t>();

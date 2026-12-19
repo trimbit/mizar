@@ -105,7 +105,7 @@ struct AudioConverterInputData {
   UInt32 inputFrames;  ///< Total number of input frames available
   UInt32 framesProvided;  ///< Number of frames already provided to converter
   UInt32 deviceChannels;  ///< Number of channels in the device audio
-  AVAudio *avAudio;  ///< Reference to the AVAudio instance
+  __unsafe_unretained AVAudio *avAudio;  ///< Non-owning reference to the AVAudio instance (RT-safe)
 };
 
 /**
@@ -113,7 +113,7 @@ struct AudioConverterInputData {
  * Contains configuration and conversion data for real-time audio processing.
  */
 typedef struct {
-  AVAudio *avAudio;  ///< Reference to AVAudio instance
+  __unsafe_unretained AVAudio *avAudio;  ///< Non-owning reference to AVAudio instance (malloc/RT-safe)
   UInt32 clientRequestedChannels;  ///< Number of channels requested by client
   UInt32 clientRequestedSampleRate;  ///< Sample rate requested by client
   UInt32 clientRequestedFrameSize;  ///< Frame size requested by client
@@ -144,8 +144,8 @@ typedef struct {
 }
 
 // AVFoundation microphone capture properties
-@property (nonatomic, retain, nullable) AVCaptureSession *audioCaptureSession;  ///< AVFoundation capture session for microphone input
-@property (nonatomic, assign, nullable) AVCaptureConnection *audioConnection;  ///< Audio connection within the capture session
+@property (nonatomic, strong, nullable) AVCaptureSession *audioCaptureSession;  ///< AVFoundation capture session for microphone input
+@property (nonatomic, weak, nullable) AVCaptureConnection *audioConnection;  ///< Audio connection within the capture session
 @property (nonatomic, assign) BOOL hostAudioEnabled;  ///< Whether host audio playback should be enabled (affects tap mute behavior)
 
 /**

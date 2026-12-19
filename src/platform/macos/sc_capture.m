@@ -8,7 +8,6 @@
 #import "sc_capture_pacing.h"
 
 // system includes
-#import <Block.h>
 #import <os/lock.h>
 #import <time.h>
 
@@ -100,12 +99,8 @@ API_AVAILABLE(macos(12.3))
         // to default QoS). 0 is the highest relative priority within QOS_CLASS_USER_INTERACTIVE.
         dispatch_queue_attr_t qos = dispatch_queue_attr_make_with_qos_class(
             DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
-        dispatch_queue_t vq = dispatch_queue_create("dev.lizardbyte.sunshine.videoQueue", qos);
-        self.videoQueue = vq;
-        dispatch_release(vq);
-        dispatch_queue_t aq = dispatch_queue_create("dev.lizardbyte.sunshine.audioQueue", qos);
-        self.audioQueue = aq;
-        dispatch_release(aq);
+        self.videoQueue = dispatch_queue_create("dev.lizardbyte.sunshine.videoQueue", qos);
+        self.audioQueue = dispatch_queue_create("dev.lizardbyte.sunshine.audioQueue", qos);
 
         // Ensure display is awake before querying ScreenCaptureKit shareable content
         macos_wake_display();
@@ -125,10 +120,8 @@ API_AVAILABLE(macos(12.3))
         }];
 
         dispatch_semaphore_wait(initSemaphore, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-        dispatch_release(initSemaphore);
 
         if (!initSuccess) {
-            [self release];
             return nil;
         }
     }
@@ -137,33 +130,6 @@ API_AVAILABLE(macos(12.3))
 
 - (void)dealloc {
     [self stopCapture];
-    [_stream release];
-    _stream = nil;
-    [_shareableContent release];
-    _shareableContent = nil;
-    if (_videoQueue) {
-        dispatch_release(_videoQueue);
-        _videoQueue = nil;
-    }
-    if (_audioQueue) {
-        dispatch_release(_audioQueue);
-        _audioQueue = nil;
-    }
-    if (_captureSignal) {
-        dispatch_release(_captureSignal);
-        _captureSignal = nil;
-    }
-    [_videoCallback release];
-    _videoCallback = nil;
-    [_audioCallback release];
-    _audioCallback = nil;
-    [_sdrColorMatrix release];
-    [_sdrColorSpaceName release];
-    [_hdrColorSpaceName release];
-    [_lastCaptureConfigSummary release];
-    [_activeConfig release];
-    _activeConfig = nil;
-    [super dealloc];
 }
 
 - (void)setFrameWidth:(int)frameWidth {
@@ -193,19 +159,15 @@ API_AVAILABLE(macos(12.3))
 - (void)setSdrColorMatrix:(NSString *)sdrColorMatrix {
     NSString *copied = [sdrColorMatrix copy];
     os_unfair_lock_lock(&_stateLock);
-    NSString *old = _sdrColorMatrix;
     _sdrColorMatrix = copied;
     os_unfair_lock_unlock(&_stateLock);
-    [old release];
 }
 
 - (void)setSdrColorSpaceName:(NSString *)sdrColorSpaceName {
     NSString *copied = [sdrColorSpaceName copy];
     os_unfair_lock_lock(&_stateLock);
-    NSString *old = _sdrColorSpaceName;
     _sdrColorSpaceName = copied;
     os_unfair_lock_unlock(&_stateLock);
-    [old release];
 }
 
 - (void)setStopping:(BOOL)stopping {
@@ -248,7 +210,7 @@ API_AVAILABLE(macos(12.3))
     os_unfair_lock_lock(&_stateLock);
     NSString *copy = [_lastCaptureConfigSummary copy];
     os_unfair_lock_unlock(&_stateLock);
-    return [copy autorelease];
+    return copy;
 }
 
 - (SCDisplay *)findDisplayWithID:(CGDirectDisplayID)displayID {
@@ -279,7 +241,6 @@ API_AVAILABLE(macos(12.3))
         }
 
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        dispatch_retain(sem);
         __block BOOL success = NO;
 
         [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *error) {
@@ -288,13 +249,11 @@ API_AVAILABLE(macos(12.3))
                 success = YES;
             }
             dispatch_semaphore_signal(sem);
-            dispatch_release(sem);
         }];
 
         const NSTimeInterval remaining = deadline - [[NSProcessInfo processInfo] systemUptime];
         const NSTimeInterval waitSec = remaining > 0.2 ? (remaining < 2.0 ? remaining : 2.0) : 0.5;
         dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(waitSec * (NSTimeInterval)NSEC_PER_SEC)));
-        dispatch_release(sem);
 
         if (success) {
             display = [self findDisplayWithID:displayID];
@@ -325,18 +284,14 @@ API_AVAILABLE(macos(12.3))
                 dispatch_semaphore_signal(stopSem);
             }];
             dispatch_semaphore_wait(stopSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-            dispatch_release(stopSem);
             self.stream = nil;
-            [_activeConfig release];
             _activeConfig = nil;
         }
 
         self.stopping = NO;  // Reset stopping flag for new capture cycle
         self.videoCallback = videoCallback;
         self.audioCallback = audioCallback;
-        dispatch_semaphore_t sig = dispatch_semaphore_create(0);
-        self.captureSignal = sig;
-        dispatch_release(sig);
+        self.captureSignal = dispatch_semaphore_create(0);
 
         SCDisplay *display = [self findDisplayWithIDRetrying:self.displayID];
         if (!display) {
@@ -472,13 +427,9 @@ API_AVAILABLE(macos(12.3))
             fourcc, appliedColorSpace, appliedColorMatrix];
         NSString *summaryCopy = [summary copy];
         os_unfair_lock_lock(&_stateLock);
-        NSString *oldSummary = _lastCaptureConfigSummary;
         _lastCaptureConfigSummary = summaryCopy;
         os_unfair_lock_unlock(&_stateLock);
-        [oldSummary release];
         NSLog(@"[SCCapture] %@", summary);
-        [captureSdrColorMatrix release];
-        [captureSdrColorSpaceName release];
 
         // Enable audio capture - this is the key feature!
         if (self.captureAudio) {
@@ -491,16 +442,11 @@ API_AVAILABLE(macos(12.3))
         // Create and configure the stream
         NSError *error = nil;
         SCStream *newStream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:self];
-        [filter release];
-        [_activeConfig release];
-        _activeConfig = [config retain];
-        [config release];
+        _activeConfig = config;
         self.stream = newStream;
-        [newStream release];
 
         if (!self.stream) {
             NSLog(@"[SCCapture] Failed to create SCStream");
-            [_activeConfig release];
             _activeConfig = nil;
             self.captureSignal = nil;
             self.videoCallback = nil;
@@ -512,7 +458,6 @@ API_AVAILABLE(macos(12.3))
         if (![self.stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.videoQueue error:&error]) {
             NSLog(@"[SCCapture] Failed to add video output: %@", error.localizedDescription);
             self.stream = nil;
-            [_activeConfig release];
             _activeConfig = nil;
             self.captureSignal = nil;
             self.videoCallback = nil;
@@ -545,11 +490,9 @@ API_AVAILABLE(macos(12.3))
         }];
 
         dispatch_semaphore_wait(startSemaphore, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-        dispatch_release(startSemaphore);
 
         if (!startSuccess) {
             self.stream = nil;
-            [_activeConfig release];
             _activeConfig = nil;
             self.captureSignal = nil;
             self.videoCallback = nil;
@@ -577,11 +520,9 @@ API_AVAILABLE(macos(12.3))
             }];
 
             dispatch_semaphore_wait(stopSemaphore, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-            dispatch_release(stopSemaphore);
             self.stream = nil;
         }
 
-        [_activeConfig release];
         _activeConfig = nil;
 
         if (self.captureSignal) {
@@ -609,7 +550,6 @@ API_AVAILABLE(macos(12.3))
 
         _activeConfig.showsCursor = showsCursor;
         dispatch_semaphore_t updateSem = dispatch_semaphore_create(0);
-        dispatch_retain(updateSem);
         __block BOOL updated = NO;
 
         [self.stream updateConfiguration:_activeConfig completionHandler:^(NSError *error) {
@@ -620,11 +560,9 @@ API_AVAILABLE(macos(12.3))
                 updated = YES;
             }
             dispatch_semaphore_signal(updateSem);
-            dispatch_release(updateSem);
         }];
 
         const long waitRes = dispatch_semaphore_wait(updateSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-        dispatch_release(updateSem);
         return (waitRes == 0 && updated);
     }
 }
@@ -651,7 +589,7 @@ API_AVAILABLE(macos(12.3))
         if (attachmentsArray && CFArrayGetCount(attachmentsArray) > 0) {
             CFDictionaryRef attachments = (CFDictionaryRef) CFArrayGetValueAtIndex(attachmentsArray, 0);
             if (attachments && CFGetTypeID(attachments) == CFDictionaryGetTypeID()) {
-                NSNumber *statusValue = (NSNumber *) CFDictionaryGetValue(attachments, (__bridge const void *) SCStreamFrameInfoStatus);
+                NSNumber *statusValue = (__bridge NSNumber *) CFDictionaryGetValue(attachments, (__bridge const void *) SCStreamFrameInfoStatus);
                 if (statusValue && [statusValue isKindOfClass:[NSNumber class]]) {
                     frameStatus = statusValue.integerValue;
                 }
@@ -708,18 +646,18 @@ API_AVAILABLE(macos(12.3))
         // while deliberately preserving YCbCrMatrix=ITU_R_709_2 so VideoToolbox's pixel transfer converts
         // 709->2020 cleanly and the Metal luminance analyzer reads the buffer's actual YCbCr matrix.
         if (self.hdrColorSpaceName.length > 0 &&
-            [self.hdrColorSpaceName isEqualToString:(NSString *) kCGColorSpaceITUR_2100_HLG]) {
+            [self.hdrColorSpaceName isEqualToString:(__bridge NSString *) kCGColorSpaceITUR_2100_HLG]) {
             macos_tag_hlg_pixel_buffer(pixelBuffer, false);
         }
 
         // Take our own reference to the callback under the lock, then deliver outside of it:
-        // stopCapture can be called from another thread at any point and releases the callback.
+        // stopCapture can be called from another thread at any point and clears the callback.
         VideoFrameCallbackBlock callback = nil;
         CMSampleBufferRef delivered = NULL;
 
         @synchronized(self) {
             if (!self.stopping && self.videoCallback) {
-                callback = Block_copy(self.videoCallback);
+                callback = self.videoCallback;
                 delivered = (CMSampleBufferRef) CFRetain(sampleBuffer);
             }
         }
@@ -731,7 +669,6 @@ API_AVAILABLE(macos(12.3))
         bool continueCapture = callback(delivered) ? true : false;
 
         CFRelease(delivered);
-        Block_release(callback);
 
         if (!continueCapture) {
             self.stopping = YES;
@@ -744,7 +681,7 @@ API_AVAILABLE(macos(12.3))
 
         @synchronized(self) {
             if (!self.stopping && self.audioCallback) {
-                callback = Block_copy(self.audioCallback);
+                callback = self.audioCallback;
             }
         }
 
@@ -753,7 +690,6 @@ API_AVAILABLE(macos(12.3))
         }
 
         callback(sampleBuffer);
-        Block_release(callback);
     }
 }
 
@@ -799,7 +735,6 @@ bool macos_wait_for_display_in_sck(uint32_t display_id, int timeout_ms) {
                 const long waitRes = dispatch_semaphore_wait(
                     sem,
                     dispatch_time(DISPATCH_TIME_NOW, (int64_t) (waitSec * (NSTimeInterval) NSEC_PER_SEC)));
-                dispatch_release(sem);
 
                 if (waitRes == 0 && found) {
                     const long long elapsedMs = (long long) ((([[NSProcessInfo processInfo] systemUptime] - startTime) * 1000.0) + 0.5);

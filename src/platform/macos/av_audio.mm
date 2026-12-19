@@ -53,7 +53,6 @@ namespace platf {
       });
 
       dispatch_semaphore_wait(permission_resolved, DISPATCH_TIME_FOREVER);
-      dispatch_release(permission_resolved);
     }
 
     if (!permission_granted.load()) {
@@ -307,9 +306,7 @@ namespace platf {
 
   BOOST_LOG(info) << "Setting up microphone: "sv << [[device localizedName] UTF8String] << " with "sv << sampleRate << "Hz, "sv << frameSize << " frames, "sv << (int) channels << " channels"sv;
 
-  AVCaptureSession *session = [[AVCaptureSession alloc] init];
-  self.audioCaptureSession = session;
-  [session release];
+  self.audioCaptureSession = [[AVCaptureSession alloc] init];
 
   NSError *nsError = nil;
   AVCaptureDeviceInput *audioInput = [AVCaptureDeviceInput deviceInputWithDevice:device error:&nsError];
@@ -344,14 +341,12 @@ namespace platf {
   dispatch_queue_t recordingQueue = dispatch_queue_create("audioSamplingQueue", qos);
 
   [audioOutput setSampleBufferDelegate:self queue:recordingQueue];
-  dispatch_release(recordingQueue);
 
   if ([self.audioCaptureSession canAddOutput:audioOutput]) {
     [self.audioCaptureSession addOutput:audioOutput];
     BOOST_LOG(debug) << "Successfully added audio output to capture session"sv;
   } else {
     BOOST_LOG(error) << "Cannot add audio output to capture session"sv;
-    [audioOutput release];
     self.audioCaptureSession = nil;
     return -1;
   }
@@ -364,8 +359,6 @@ namespace platf {
 
   [self.audioCaptureSession startRunning];
   BOOST_LOG(info) << "Audio capture session started successfully"sv;
-
-  [audioOutput release];
 
   return 0;
 }
@@ -450,8 +443,6 @@ namespace platf {
     return -1;
   }
 
-  [tapDescription release];
-
   BOOST_LOG(debug) << "System tap setup completed successfully!"sv;
   return 0;
 }
@@ -535,10 +526,7 @@ namespace platf {
     BOOST_LOG(debug) << "IOProc data freed"sv;
   }
 
-  if (tapDescription) {
-    [tapDescription release];
-    BOOST_LOG(debug) << "Tap description released"sv;
-  }
+  (void) tapDescription;
 
   BOOST_LOG(debug) << "System tap context cleanup completed"sv;
 }
@@ -559,10 +547,7 @@ namespace platf {
   // Initialize the circular buffer with proper size for the channel count
   TPCircularBufferInit(&self->audioSampleBuffer, ringBufferSize);
 
-  // Initialize real-time safe semaphore for synchronization (cleanup any existing one first)
-  if (self->audioSemaphore) {
-    dispatch_release(self->audioSemaphore);
-  }
+  // Initialize real-time safe semaphore for synchronization
   self->audioSemaphore = dispatch_semaphore_create(0);
   self->consumerWaiting.store(false);
   self->converterFailures.store(0);
@@ -577,8 +562,7 @@ namespace platf {
   // Signal any waiting threads before cleanup and release semaphore
   if (self->audioSemaphore) {
     platf::audio_consumer_wake(self->audioSemaphore);  // Wake up any waiting threads
-    dispatch_release(self->audioSemaphore);
-    self->audioSemaphore = NULL;
+    self->audioSemaphore = nil;
   }
 
   // Cleanup the circular buffer
@@ -610,7 +594,6 @@ namespace platf {
   [self cleanupAudioBuffer];
 
   BOOST_LOG(debug) << "AVAudio dealloc completed"sv;
-  [super dealloc];
 }
 
 // MARK: - System Tap Initialization
@@ -675,7 +658,7 @@ namespace platf {
   CATapDescription *tapDescription = [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excludeProcesses];
 
   // Set unique name and UUID for this instance
-  NSString *uniqueName = [NSString stringWithFormat:@"SunshineAVAudio-Tap-%p", (void *) self];
+  NSString *uniqueName = [NSString stringWithFormat:@"SunshineAVAudio-Tap-%p", (__bridge void *) self];
   NSUUID *uniqueUUID = [[NSUUID alloc] init];
 
   tapDescription.name = uniqueName;
@@ -705,11 +688,8 @@ namespace platf {
   // Use direct API call like the reference implementation
   OSStatus status = AudioHardwareCreateProcessTap(tapDescription, &self->tapObjectID);
 
-  [uniqueUUID release];
-
   if (status != noErr) {
     BOOST_LOG(error) << "AudioHardwareCreateProcessTap failed: "sv << ca::Status(status);
-    [tapDescription release];
     return nil;
   }
 
@@ -746,7 +726,7 @@ namespace platf {
   };
 
   BOOST_LOG(debug) << "Creating aggregate device with tap UID: "sv << [tapUIDString UTF8String];
-  OSStatus status = AudioHardwareCreateAggregateDevice((CFDictionaryRef) aggregateProperties, &self->aggregateDeviceID);
+  OSStatus status = AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef) aggregateProperties, &self->aggregateDeviceID);
   if (status != noErr && status != 'ExtA') {
     BOOST_LOG(error) << "AudioHardwareCreateAggregateDevice failed: " << ca::Status(status);
     return status;

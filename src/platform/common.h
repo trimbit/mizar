@@ -65,10 +65,6 @@ namespace video {
   struct config_t;
 }  // namespace video
 
-namespace nvenc {
-  class nvenc_base;
-}
-
 namespace platf {
   // Limited by bits in activeGamepadMask
   constexpr auto MAX_GAMEPADS = 16;
@@ -458,12 +454,6 @@ namespace platf {
     };
   };
 
-  struct nvenc_encode_device_t: encode_device_t {
-    virtual bool init_encoder(const video::config_t &client_config, const video::sunshine_colorspace_t &colorspace) = 0;
-
-    nvenc::nvenc_base *nvenc = nullptr;
-  };
-
 #ifdef __APPLE__
   struct vt_encode_device_t: encode_device_t {
     using resolution_fn_t = std::function<void(void *display, int width, int height)>;
@@ -554,10 +544,6 @@ namespace platf {
     virtual int dummy_img(img_t *img) = 0;
 
     virtual std::unique_ptr<avcodec_encode_device_t> make_avcodec_encode_device(pix_fmt_e pix_fmt) {
-      return nullptr;
-    }
-
-    virtual std::unique_ptr<nvenc_encode_device_t> make_nvenc_encode_device(pix_fmt_e pix_fmt) {
       return nullptr;
     }
 

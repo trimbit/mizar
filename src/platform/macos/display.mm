@@ -16,7 +16,6 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/platform/macos/av_img_t.h"
-#include "src/platform/macos/av_video.h"
 #include "src/platform/macos/capture_guard.h"
 #include "src/platform/macos/hdr_capture.h"
 #include "src/platform/macos/macos_colorimetry.h"
@@ -184,180 +183,7 @@ namespace platf {
     return true;
   }
 
-  // ── AVFoundation capture backend (AVCaptureScreenInput) ──────────────
-
-  struct av_display_t: public display_t {
-    AVVideo *av_capture {};
-    CGDirectDisplayID display_id {};
-
-    ~av_display_t() override {
-      [av_capture release];
-    }
-
-    capture_e capture(const push_captured_image_cb_t &push_captured_image_cb, const pull_free_image_cb_t &pull_free_image_cb, bool *cursor) override {
-      // AVFoundation delivers frames on its own output queue while the polling loop below runs on
-      // the capture thread. Both paths touch the image pool owned by video::captureThread(), so
-      // every callback goes through the guard to keep that pool single threaded. The guard is
-      // owned by an object retained by the capture block, so a late frame cannot call into the
-      // capture thread's callbacks after this function returns.
-      auto guard = [[SunshineCaptureCallbackGuard alloc] initWithPushCallback:push_captured_image_cb pullCallback:pull_free_image_cb];
-      auto guard_release = util::fail_guard([&guard]() {
-        [guard detach];
-        [guard release];
-      });
-
-      auto signal = [av_capture capture:^(CMSampleBufferRef sampleBuffer) {
-        std::shared_ptr<img_t> img_out;
-        if (![guard pullImage:&img_out]) {
-          return false;
-        }
-        if (!process_frame(sampleBuffer, img_out.get())) {
-          return true;  // skip this frame but continue capturing
-        }
-        if (![guard pushImage:&img_out captured:YES]) {
-          return false;
-        }
-        return true;
-      }];
-
-      if (!signal) {
-        BOOST_LOG(error) << "AVFoundation capture failed to start"sv;
-        return capture_e::error;
-      }
-
-      bool was_locked = platf::is_screen_locked();
-
-      while (dispatch_semaphore_wait(signal, dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC)) != 0) {
-        std::shared_ptr<img_t> probe_img;
-        if (![guard pullImage:&probe_img]) {
-          dispatch_semaphore_signal(signal);
-          return capture_e::ok;
-        }
-
-        bool currently_locked = platf::is_screen_locked();
-        if (currently_locked != was_locked) {
-          BOOST_LOG(info) << "Screen lock state changed (locked="sv << currently_locked
-                          << "), reinitializing capture to switch display..."sv;
-          dispatch_semaphore_signal(signal);
-          return capture_e::reinit;
-        }
-      }
-
-      std::shared_ptr<img_t> probe_img;
-      if (![guard pullImage:&probe_img]) {
-        return capture_e::ok;
-      }
-
-      BOOST_LOG(warning) << "AVCapture stream stopped unexpectedly while session is active; requesting reinitialization..."sv;
-      platf::wake_display();
-      return capture_e::reinit;
-    }
-
-    std::shared_ptr<img_t> alloc_img() override {
-      return std::make_shared<av_img_t>();
-    }
-
-    std::unique_ptr<avcodec_encode_device_t> make_avcodec_encode_device(pix_fmt_e pix_fmt) override {
-      if (pix_fmt == pix_fmt_e::yuv420p) {
-        av_capture.pixelFormat = kCVPixelFormatType_32BGRA;
-        return std::make_unique<avcodec_encode_device_t>();
-      }
-      BOOST_LOG(error) << "Unsupported Pixel Format."sv;
-      return nullptr;
-    }
-
-    std::unique_ptr<vt_encode_device_t> make_vt_encode_device(pix_fmt_e pix_fmt) override {
-      if (is_supported_vt_pix_fmt(pix_fmt)) {
-        auto device = std::make_unique<vt_encode_device_t>();
-        device->init(static_cast<void *>(av_capture), pix_fmt, setResolution, setPixelFormat);
-        return device;
-      }
-      BOOST_LOG(error) << "Unsupported VideoToolbox Pixel Format."sv;
-      return nullptr;
-    }
-
-    int dummy_img(img_t *img) override {
-      if (!platf::is_screen_capture_allowed()) {
-        return 1;
-      }
-
-      // Create a synthetic dummy frame to avoid starting a capture session.
-      // Starting and stopping AVFoundation capture for dummy_img can cause
-      // timeouts on virtual displays and interfere with the main capture.
-      int w = av_capture.frameWidth;
-      int h = av_capture.frameHeight;
-
-      CVPixelBufferRef pixelBuffer = NULL;
-      NSDictionary *attrs = @{
-        (NSString *)kCVPixelBufferIOSurfacePropertiesKey: @{},
-      };
-      OSType pixelFormat = av_capture.pixelFormat ? av_capture.pixelFormat : kCVPixelFormatType_32BGRA;
-      CVReturn status = CVPixelBufferCreate(
-        kCFAllocatorDefault, w, h,
-        pixelFormat,
-        (__bridge CFDictionaryRef)attrs,
-        &pixelBuffer);
-
-      if (status != kCVReturnSuccess || !pixelBuffer) {
-        BOOST_LOG(error) << "AVFoundation dummy_img: failed to create pixel buffer"sv;
-        return 1;
-      }
-
-      CVPixelBufferLockBaseAddress(pixelBuffer, 0);
-      if (CVPixelBufferIsPlanar(pixelBuffer)) {
-        fill_planar_black(pixelBuffer, pixelFormat);
-      } else {
-        fill_bgra_opaque_black(CVPixelBufferGetBaseAddress(pixelBuffer), CVPixelBufferGetBytesPerRow(pixelBuffer), w, h);
-      }
-      CVPixelBufferUnlockBaseAddress(pixelBuffer, 0);
-
-      auto av_img = (av_img_t *)img;
-      CMVideoFormatDescriptionRef formatDesc = NULL;
-      CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixelBuffer, &formatDesc);
-
-      CMSampleTimingInfo timing = {kCMTimeInvalid, kCMTimeInvalid, kCMTimeInvalid};
-      CMSampleBufferRef sampleBuffer = NULL;
-      CMSampleBufferCreateForImageBuffer(kCFAllocatorDefault, pixelBuffer, YES, NULL, NULL, formatDesc, &timing, &sampleBuffer);
-
-      if (formatDesc) CFRelease(formatDesc);
-
-      if (sampleBuffer) {
-        auto new_sample = std::make_shared<av_sample_buf_t>(sampleBuffer);
-        auto new_pixel = std::make_shared<av_pixel_buf_t>(new_sample->buf);
-        av_img->sample_buffer = new_sample;
-        av_img->pixel_buffer = new_pixel;
-        img->data = requires_cpu_copy(new_pixel->buf) ? new_pixel->data() : nullptr;
-        CFRelease(sampleBuffer);
-      }
-
-      // Read the geometry before dropping our reference to the pixel buffer
-      fill_img_geometry(img, pixelBuffer);
-
-      CVPixelBufferRelease(pixelBuffer);
-      return 0;
-    }
-
-    /**
-     * @brief Update the AVFoundation capture resolution.
-     *
-     * Called by vt_encode_device_t on the encoder thread, so the backend stores the value under its
-     * own lock.
-     */
-    static void setResolution(void *display, int width, int height) {
-      [static_cast<AVVideo *>(display) setFrameWidth:width frameHeight:height];
-    }
-
-    /**
-     * @brief Update the AVFoundation capture pixel format.
-     *
-     * Called by vt_encode_device_t on the encoder thread.
-     */
-    static void setPixelFormat(void *display, OSType pixelFormat) {
-      static_cast<AVVideo *>(display).pixelFormat = pixelFormat;
-    }
-  };
-
-  // ── ScreenCaptureKit capture backend (macOS 12.3+) ──────────────────
+  // ── ScreenCaptureKit capture backend (macOS 14+) ────────────────────
 
   /**
    * @brief Look up how much EDR headroom the screen being captured can reach.
@@ -477,7 +303,6 @@ namespace platf {
 
     ~sc_display_t() override {
       [sc_capture stopCapture];
-      [sc_capture release];
     }
 
     capture_e capture(const push_captured_image_cb_t &push_captured_image_cb, const pull_free_image_cb_t &pull_free_image_cb, bool *cursor) override {
@@ -489,9 +314,8 @@ namespace platf {
       // threaded. The guard is owned by an object retained by the capture block, so a frame that
       // arrives after this function returns cannot call into destroyed callbacks.
       auto guard = [[SunshineCaptureCallbackGuard alloc] initWithPushCallback:push_captured_image_cb pullCallback:pull_free_image_cb];
-      auto guard_release = util::fail_guard([&guard]() {
+      auto guard_detach = util::fail_guard([guard]() {
         [guard detach];
-        [guard release];
       });
 
       struct sck_perf_stats_t {
@@ -664,7 +488,7 @@ namespace platf {
     std::unique_ptr<vt_encode_device_t> make_vt_encode_device(pix_fmt_e pix_fmt) override {
       if (is_supported_vt_pix_fmt(pix_fmt)) {
         auto device = std::make_unique<vt_encode_device_t>();
-        device->init(static_cast<void *>(sc_capture), pix_fmt, setResolution, setPixelFormat);
+        device->init((__bridge void *) sc_capture, pix_fmt, setResolution, setPixelFormat);
         return device;
       }
       BOOST_LOG(error) << "Unsupported VideoToolbox Pixel Format."sv;
@@ -684,7 +508,7 @@ namespace platf {
 
       CVPixelBufferRef pixelBuffer = NULL;
       NSDictionary *attrs = @{
-        (NSString *)kCVPixelBufferIOSurfacePropertiesKey: @{},
+        (__bridge NSString *) kCVPixelBufferIOSurfacePropertiesKey: @{},
       };
       OSType pixelFormat = sc_capture.pixelFormat ? sc_capture.pixelFormat : kCVPixelFormatType_32BGRA;
       CVReturn status = CVPixelBufferCreate(
@@ -741,7 +565,7 @@ namespace platf {
      * own lock.
      */
     static void setResolution(void *display, int width, int height) {
-      [static_cast<SCCapture *>(display) setFrameWidth:width frameHeight:height];
+      [(__bridge SCCapture *) display setFrameWidth:width frameHeight:height];
     }
 
     /**
@@ -750,7 +574,7 @@ namespace platf {
      * Called by vt_encode_device_t on the encoder thread.
      */
     static void setPixelFormat(void *display, OSType pixelFormat) {
-      static_cast<SCCapture *>(display).pixelFormat = pixelFormat;
+      ((__bridge SCCapture *) display).pixelFormat = pixelFormat;
     }
   };
 
@@ -776,8 +600,8 @@ namespace platf {
       // Default to main display
       selected_display_id = CGMainDisplayID();
 
-      // Print all displays available with it's name and id
-      auto display_array = [AVVideo displayNames];
+      // Print all displays available with its name and id
+      auto display_array = [SCCapture displayNames];
       BOOST_LOG(info) << "Detecting displays"sv;
       for (NSDictionary *item in display_array) {
         NSNumber *display_id = item[@"id"];
@@ -790,105 +614,64 @@ namespace platf {
     }
     BOOST_LOG(info) << "Configuring selected display ("sv << selected_display_id << ") to stream"sv;
 
-    // ScreenCaptureKit capture backend — handles virtual display reconnection
-    // reliably. AVFoundation's AVCaptureScreenInput stops delivering frames
-    // when a virtual display is destroyed and recreated between sessions.
-    if (@available(macOS 12.3, *)) {
-      if ([SCCapture isAvailable]) {
-        auto disp = std::make_shared<sc_display_t>();
-        disp->display_id = selected_display_id;
-        disp->sc_capture = [[SCCapture alloc] initWithDisplay:selected_display_id frameRate:config.framerate captureAudio:NO];
-
-        if (!disp->sc_capture) {
-          BOOST_LOG(error) << "SCCapture setup failed, trying AVFoundation..."sv;
-        } else {
-          // macOS never switches a display into HDR mode, so the dynamic range has to be requested
-          // from ScreenCaptureKit for every stream. The screen's capability and the machine's are
-          // settled here, once, because the capture cannot change underneath a running encoder and
-          // `is_hdr()` is what the encoder's colorspace decision reads.
-          const auto requested_range = macos_hdr::dynamic_range_from_view(config::video.vt.capture_dynamic_range_macos);
-          disp->maximum_potential_edr = display_potential_edr(selected_display_id);
-          const bool platform_supports_hdr = platf::macos_platform_supports_hdr_capture();
-          disp->hdr_capture = macos_hdr::hdr_capture_enabled(macos_hdr::hdr_capture_request_t {
-            .range = requested_range,
-            .maximum_potential_edr = disp->maximum_potential_edr,
-            .platform_supports_hdr = platform_supports_hdr,
-            .session_requests_10bit = config.dynamicRange > 0,
-          });
-
-          if (disp->hdr_capture) {
-            // Raw SCCaptureDynamicRange values: 1 is the picture tuned to the host panel, 2 is the
-            // canonical Rec.2100 one a remote client wants. The color space is not optional next to
-            // the dynamic range, see sc_capture.h.
-            disp->sc_capture.captureDynamicRange = macos_hdr::sck_dynamic_range_value(requested_range);
-            const bool is_hlg = (config.dynamicRange == 2);
-            disp->sc_capture.hdrColorSpaceName = is_hlg ?
-                                                   (NSString *) kCGColorSpaceITUR_2100_HLG :
-                                                   (NSString *) kCGColorSpaceITUR_2100_PQ;
-
-            BOOST_LOG(info) << "Capturing "sv << macos_hdr::to_string(requested_range)
-                            << (is_hlg ? " HLG"sv : " PQ"sv) << " HDR from display "sv << selected_display_id
-                            << ", screen headroom "sv << disp->maximum_potential_edr << "x"sv;
-          } else if (requested_range != macos_hdr::capture_dynamic_range_e::sdr && config.dynamicRange > 0) {
-            BOOST_LOG(warning) << "capture_dynamic_range_macos = "sv << macos_hdr::to_string(requested_range) << " but capturing SDR: screen headroom "sv << disp->maximum_potential_edr << "x, this machine can capture HDR: "sv << (platform_supports_hdr ? "yes"sv : "no"sv) << ", the client negotiated 10 bit: "sv << (config.dynamicRange > 0 ? "yes"sv : "no"sv);
-          }
-
-          // SCStreamConfiguration width/height are the stream target. The
-          // display may be a larger Retina backing framebuffer; ScreenCaptureKit
-          // performs this conversion in its GPU-backed capture path.
-          [disp->sc_capture setFrameWidth:config.width frameHeight:config.height];
-          if (hwdevice_type == platf::mem_type_e::videotoolbox) {
-            const auto initial_cs = video::colorspace_from_client_config(config, disp->is_hdr());
-            disp->sc_capture.pixelFormat = cv_pixel_format_for_stream(
-              config.chromaSamplingType == 1,
-              initial_cs.bit_depth == 10,
-              initial_cs.full_range
-            );
-            if (!disp->hdr_capture) {
-              const auto cm = macos_colorimetry::from_colorspace(initial_cs.colorspace);
-              disp->sc_capture.sdrColorMatrix = (NSString *) cm.sck_sdr_color_matrix;
-              disp->sc_capture.sdrColorSpaceName =
-                video::colorspace_is_hdr(initial_cs) ? nil : (NSString *) cm.sck_color_space_name;
-            }
-          }
-          disp->width = config.width;
-          disp->height = config.height;
-          disp->env_width = disp->width;
-          disp->env_height = disp->height;
-          disp->offset_x = 0;
-          disp->offset_y = 0;
-          disp->env_logical_width = 0;
-          disp->env_logical_height = 0;
-          if (auto mode = CGDisplayCopyDisplayMode(selected_display_id)) {
-            disp->logical_width = (int)CGDisplayModeGetWidth(mode);
-            disp->logical_height = (int)CGDisplayModeGetHeight(mode);
-            CFRelease(mode);
-          }
-          BOOST_LOG(info) << "ScreenCaptureKit target resolution: " << config.width << "x" << config.height
-                          << "; display source pixel resolution: " << disp->sc_capture.sourceWidth << "x" << disp->sc_capture.sourceHeight;
-          return disp;
-        }
-      }
-    }
-
-    // Fallback: AVFoundation capture backend
-    auto disp = std::make_shared<av_display_t>();
+    // ScreenCaptureKit capture backend (macOS 14+ native capture path).
+    auto disp = std::make_shared<sc_display_t>();
     disp->display_id = selected_display_id;
-    disp->av_capture = [[AVVideo alloc] initWithDisplay:selected_display_id frameRate:config.framerate];
+    disp->sc_capture = [[SCCapture alloc] initWithDisplay:selected_display_id frameRate:config.framerate captureAudio:NO];
 
-    if (!disp->av_capture) {
-      BOOST_LOG(error) << "Video setup failed."sv;
+    if (!disp->sc_capture) {
+      BOOST_LOG(error) << "SCCapture setup failed for display "sv << selected_display_id;
       return nullptr;
     }
 
-    [disp->av_capture setFrameWidth:config.width frameHeight:config.height];
+    // macOS never switches a display into HDR mode, so the dynamic range has to be requested
+    // from ScreenCaptureKit for every stream. The screen's capability and the machine's are
+    // settled here, once, because the capture cannot change underneath a running encoder and
+    // `is_hdr()` is what the encoder's colorspace decision reads.
+    const auto requested_range = macos_hdr::dynamic_range_from_view(config::video.vt.capture_dynamic_range_macos);
+    disp->maximum_potential_edr = display_potential_edr(selected_display_id);
+    const bool platform_supports_hdr = platf::macos_platform_supports_hdr_capture();
+    disp->hdr_capture = macos_hdr::hdr_capture_enabled(macos_hdr::hdr_capture_request_t {
+      .range = requested_range,
+      .maximum_potential_edr = disp->maximum_potential_edr,
+      .platform_supports_hdr = platform_supports_hdr,
+      .session_requests_10bit = config.dynamicRange > 0,
+    });
+
+    if (disp->hdr_capture) {
+      // Raw SCCaptureDynamicRange values: 1 is the picture tuned to the host panel, 2 is the
+      // canonical Rec.2100 one a remote client wants. The color space is not optional next to
+      // the dynamic range, see sc_capture.h.
+      disp->sc_capture.captureDynamicRange = macos_hdr::sck_dynamic_range_value(requested_range);
+      const bool is_hlg = (config.dynamicRange == 2);
+      disp->sc_capture.hdrColorSpaceName = is_hlg ?
+                                             (__bridge NSString *) kCGColorSpaceITUR_2100_HLG :
+                                             (__bridge NSString *) kCGColorSpaceITUR_2100_PQ;
+
+      BOOST_LOG(info) << "Capturing "sv << macos_hdr::to_string(requested_range)
+                      << (is_hlg ? " HLG"sv : " PQ"sv) << " HDR from display "sv << selected_display_id
+                      << ", screen headroom "sv << disp->maximum_potential_edr << "x"sv;
+    } else if (requested_range != macos_hdr::capture_dynamic_range_e::sdr && config.dynamicRange > 0) {
+      BOOST_LOG(warning) << "capture_dynamic_range_macos = "sv << macos_hdr::to_string(requested_range) << " but capturing SDR: screen headroom "sv << disp->maximum_potential_edr << "x, this machine can capture HDR: "sv << (platform_supports_hdr ? "yes"sv : "no"sv) << ", the client negotiated 10 bit: "sv << (config.dynamicRange > 0 ? "yes"sv : "no"sv);
+    }
+
+    // SCStreamConfiguration width/height are the stream target. The
+    // display may be a larger Retina backing framebuffer; ScreenCaptureKit
+    // performs this conversion in its GPU-backed capture path.
+    [disp->sc_capture setFrameWidth:config.width frameHeight:config.height];
     if (hwdevice_type == platf::mem_type_e::videotoolbox) {
       const auto initial_cs = video::colorspace_from_client_config(config, disp->is_hdr());
-      disp->av_capture.pixelFormat = cv_pixel_format_for_stream(
+      disp->sc_capture.pixelFormat = cv_pixel_format_for_stream(
         config.chromaSamplingType == 1,
         initial_cs.bit_depth == 10,
         initial_cs.full_range
       );
+      if (!disp->hdr_capture) {
+        const auto cm = macos_colorimetry::from_colorspace(initial_cs.colorspace);
+        disp->sc_capture.sdrColorMatrix = (__bridge NSString *) cm.sck_sdr_color_matrix;
+        disp->sc_capture.sdrColorSpaceName =
+          video::colorspace_is_hdr(initial_cs) ? nil : (__bridge NSString *) cm.sck_color_space_name;
+      }
     }
     disp->width = config.width;
     disp->height = config.height;
@@ -903,15 +686,15 @@ namespace platf {
       disp->logical_height = (int)CGDisplayModeGetHeight(mode);
       CFRelease(mode);
     }
-    BOOST_LOG(info) << "AVFoundation capture target resolution: " << config.width << "x" << config.height;
-
+    BOOST_LOG(info) << "ScreenCaptureKit target resolution: " << config.width << "x" << config.height
+                    << "; display source pixel resolution: " << disp->sc_capture.sourceWidth << "x" << disp->sc_capture.sourceHeight;
     return disp;
   }
 
   std::vector<std::string> display_names(mem_type_e hwdevice_type) {
     __block std::vector<std::string> display_names;
 
-    auto display_array = [AVVideo displayNames];
+    auto display_array = [SCCapture displayNames];
 
     display_names.reserve([display_array count]);
     [display_array enumerateObjectsUsingBlock:^(NSDictionary *_Nonnull obj, NSUInteger idx, BOOL *_Nonnull stop) {
