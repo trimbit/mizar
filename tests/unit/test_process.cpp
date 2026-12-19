@@ -14,6 +14,22 @@
 
 namespace fs = std::filesystem;
 
+TEST(ProcessCatalog, RefreshPreservesRunningDesktop) {
+  proc::proc_t manager;
+  proc::app_catalog_t catalog;
+  proc::ctx_t desktop {};
+  desktop.id = "42";
+  catalog.apps.push_back(desktop);
+  manager.replace_catalog(std::move(catalog));
+  // An empty command is a desktop session. No child process is launched.
+  ASSERT_EQ(manager.execute(42, std::make_shared<rtsp_stream::launch_session_t>()), 0);
+  manager.replace_catalog({});
+  EXPECT_TRUE(manager.get_apps().empty());
+  EXPECT_EQ(manager.running(), 42);
+  manager.terminate();
+  EXPECT_EQ(manager.running(), 0);
+}
+
 class ProcessPNGTest: public ::testing::Test {
 protected:
   void SetUp() override {

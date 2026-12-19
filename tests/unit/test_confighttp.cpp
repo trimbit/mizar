@@ -642,6 +642,33 @@ TEST_F(ConfigHttpTest, FileTransferHttpUploadOffsetValidationDownloadAndConfigIn
   }
 }
 
+TEST_F(ConfigHttpTest, ExplicitEmptyUploadDirectoryResetsWhileOmissionPreserves) {
+  const auto original = config::sunshine.config_file;
+  const auto dir = config::stream.web_file_transfer_dir;
+  const auto bitrate = config::host_max_bitrate_kbps();
+  auto restore = util::fail_guard([&] {
+    config::sunshine.config_file = original;
+    config::stream.web_file_transfer_dir = dir;
+    config::set_host_max_bitrate_kbps(bitrate);
+  });
+  const auto file = test_dir / "upload-dir.conf";
+  config::sunshine.config_file = file.string();
+  auto headers = authenticated_json_headers();
+  headers.emplace("Origin", std::format("https://localhost:{}", port));
+  const auto save = [&](const std::string &json) {
+    return client->request("POST", "/api/config", json, headers)->status_code;
+  };
+  ASSERT_EQ(save(R"({"web_file_transfer_dir":"~/custom-uploads"})"), "200 OK");
+  ASSERT_FALSE(config::stream.web_file_transfer_dir.empty());
+  const auto custom = config::stream.web_file_transfer_dir;
+  ASSERT_EQ(save("{}"), "200 OK");
+  EXPECT_EQ(config::stream.web_file_transfer_dir, custom);
+  ASSERT_EQ(save(R"({"web_file_transfer_dir":""})"), "200 OK");
+  EXPECT_TRUE(config::stream.web_file_transfer_dir.empty());
+  std::ifstream saved(file);
+  EXPECT_EQ(saved.peek(), std::ifstream::traits_type::eof());
+}
+
 TEST_F(ConfigHttpTest, FailedConfigCommitLeavesLiveSettingsUnchanged) {
   const auto original = config::sunshine.config_file;
   const auto bitrate = config::host_max_bitrate_kbps();
