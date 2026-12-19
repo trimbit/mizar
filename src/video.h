@@ -248,8 +248,6 @@ namespace video {
     DEFAULT = 0,  ///< Default flags
     PARALLEL_ENCODING = 1 << 1,  ///< Capture and encoding can run concurrently on separate threads
     H264_ONLY = 1 << 2,  ///< When HEVC is too heavy
-    RELAXED_COMPLIANCE = 1 << 6,  ///< Use FF_COMPLIANCE_UNOFFICIAL compliance mode
-    NO_RC_BUF_LIMIT = 1 << 7,  ///< Don't set rc_buffer_size
     REF_FRAMES_INVALIDATION = 1 << 8,  ///< Support reference frames invalidation
     ALWAYS_REPROBE = 1 << 9,  ///< This is an encoder of last resort and we want to aggressively probe for a better one
     YUV444_SUPPORT = 1 << 10,  ///< Encoder may support 4:4:4 chroma sampling depending on hardware
