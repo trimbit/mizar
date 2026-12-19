@@ -18,7 +18,7 @@ import {
   waitForIceGathering,
 } from '../../src_assets/common/assets/web/play/webrtc_session.js';
 import { StreamInputHandler } from '../../src_assets/common/assets/web/play/input_handler.js';
-import { WebGlVideoRenderer } from '../../src_assets/common/assets/web/play/webgl_renderer.js';
+import { WebGlVideoRenderer, shouldBypassWebGlForVideoProfile } from '../../src_assets/common/assets/web/play/webgl_renderer.js';
 
 test('resolveStatsPollingIntervalMs adapts between 1Hz active and 5s idle', () => {
   assert.equal(resolveStatsPollingIntervalMs({ uiVisible: true, abrActive: false, jitterMode: 'ultra' }), 1000);
@@ -424,6 +424,62 @@ test('WebRtcStreamSession.ensureVideoPlayback falls back to muted play on autopl
   assert.equal(playAttempts, 2);
   assert.equal(videoEl.muted, true);
   assert.equal(mutedCallbackCount, 1);
+});
+
+test('WebRtcStreamSession.ensureVideoPlayback does not mute audio on AbortError or non-autoplay errors', async () => {
+  for (const errName of ['AbortError', 'NotSupportedError', '']) {
+    let mutedCallbackCount = 0;
+    let playAttempts = 0;
+    const session = new WebRtcStreamSession({
+      onAutoplayMuted: () => {
+        mutedCallbackCount += 1;
+      },
+    });
+    const videoEl = {
+      srcObject: { id: 'stream-abort' },
+      muted: false,
+      play() {
+        playAttempts += 1;
+        const err = new Error(`Simulated ${errName || 'unknown'} error`);
+        err.name = errName;
+        return Promise.reject(err);
+      },
+    };
+    session.videoEl = videoEl;
+    const ok = await session.ensureVideoPlayback();
+    assert.equal(ok, false);
+    assert.equal(playAttempts, 1, `should not retry muted play on ${errName || 'empty error name'}`);
+    assert.equal(videoEl.muted, false, `must keep audio unmuted on ${errName || 'empty error name'}`);
+    assert.equal(mutedCallbackCount, 0);
+  }
+});
+
+test('shouldBypassWebGlForVideoProfile bypasses 8-bit WebGL2 for 10-bit, HDR, and BT.2020 profiles', () => {
+  assert.equal(shouldBypassWebGlForVideoProfile(null), false);
+  assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 8, colorSpace: 'bt709', hdrMode: 'sdr' }), false);
+  assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 8, colorSpace: 'p3', hdrMode: 'sdr' }), false);
+  assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 10, colorSpace: 'bt709', hdrMode: 'sdr' }), true);
+  assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 8, colorSpace: 'bt2020', hdrMode: 'sdr' }), true);
+  assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 8, colorSpace: 'bt709', hdrMode: 'pq' }), true);
+  assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 10, colorSpace: 'bt2020', hdrMode: 'hlg' }), true);
+});
+
+test('PlayApp.vue Phase 0 guards: no showGlobalToast crash, unmount timer cleanup, 10-bit WebGL bypass, ephemeral autoplay mute', () => {
+  const playAppSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayApp.vue'), 'utf8');
+  assert.equal(playAppSrc.includes('showGlobalToast'), false, 'PlayApp must not call undefined showGlobalToast');
+  assert.equal(
+    playAppSrc.includes('if (webglRenderer && result.negotiated?.colorSpace)'),
+    false,
+    'Dead webglRenderer.setColorSpace branch before renderer instantiation must be removed'
+  );
+  assert.ok(playAppSrc.includes('shouldBypassWebGlForVideoProfile'), 'PlayApp must gate WebGL2 via shouldBypassWebGlForVideoProfile');
+  assert.ok(playAppSrc.includes('v-if="shouldUseWebGlCanvas"'), 'PlayApp canvas must unmount when WebGL2 is bypassed for 10-bit/HDR');
+  assert.match(playAppSrc, /onAutoplayMuted:\s*\(\)\s*=>\s*\{[\s\S]*?autoplayMuted\.value\s*=\s*true;/);
+  assert.doesNotMatch(playAppSrc, /onAutoplayMuted:\s*\(\)\s*=>\s*\{[^}]*form\.muteAudio\s*=\s*true/);
+  assert.match(
+    playAppSrc,
+    /onBeforeUnmount\(\(\)\s*=>\s*\{[\s\S]*?clearDisplayRefreshTimers\(\);[\s\S]*?clearTouchRipples\(\);[\s\S]*?clearFileOfferDownloadTimers\(\);/
+  );
 });
 
 test('waitForIceGathering settles early on usable candidates without waiting full timeout', async () => {

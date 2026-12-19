@@ -111,6 +111,24 @@ function compileShader(gl, type, source) {
   return shader;
 }
 
+/**
+ * Returns true when the negotiated video profile requires native <video> presentation
+ * because WebGL2's 8-bit RGBA/UNSIGNED_BYTE SDR pipeline would truncate 10-bit depth,
+ * BT.2020 gamut, or HDR (PQ/HLG) transfer curves.
+ */
+export function shouldBypassWebGlForVideoProfile(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  const bitDepth = Number(profile.bitDepth);
+  const colorSpace = typeof profile.colorSpace === 'string' ? profile.colorSpace.toLowerCase() : '';
+  const hdrMode = typeof profile.hdrMode === 'string' ? profile.hdrMode.toLowerCase() : '';
+  return (
+    (hdrMode !== '' && hdrMode !== 'sdr') ||
+    bitDepth >= 10 ||
+    colorSpace === 'bt2020' ||
+    colorSpace === 'rec2020'
+  );
+}
+
 export class WebGlVideoRenderer {
   constructor({ videoEl, canvasEl, sharpness = 0.35, fitMode = 'contain', colorSpace = 'bt709', onFallback }) {
     this.videoEl = videoEl;

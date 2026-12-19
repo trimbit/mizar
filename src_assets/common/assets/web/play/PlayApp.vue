@@ -80,7 +80,7 @@
           disableremoteplayback
         ></video>
         <canvas
-          v-if="form.rendererMode === 'webgl'"
+          v-if="shouldUseWebGlCanvas"
           ref="canvasRef"
           class="play-canvas"
         ></canvas>
@@ -414,7 +414,7 @@ import {
 } from './webrtc_session.js';
 import { ReconnectController } from './reconnect_controller.js';
 import { StreamInputHandler } from './input_handler.js';
-import { WebGlVideoRenderer } from './webgl_renderer.js';
+import { WebGlVideoRenderer, shouldBypassWebGlForVideoProfile } from './webgl_renderer.js';
 
 const isCoarsePointer = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 const isSafariBrowser =
@@ -538,18 +538,29 @@ function resetHudPosition() {
 
 const touchRipples = ref([]);
 let nextTouchRippleId = 1;
+const touchRippleTimers = new Set();
+
+function clearTouchRipples() {
+  for (const timer of touchRippleTimers) {
+    clearTimeout(timer);
+  }
+  touchRippleTimers.clear();
+  touchRipples.value = [];
+}
 
 function pushTouchRipple(fb) {
-  if (!fb || !Number.isFinite(fb.x) || !Number.isFinite(fb.y)) return;
+  if (!fb || !Number.isFinite(fb.x) || !Number.isFinite(fb.y) || isUnmounted) return;
   const id = nextTouchRippleId++;
   const kind = fb.kind === 'longpress' ? 'longpress' : 'down';
   touchRipples.value.push({ id, x: fb.x, y: fb.y, kind });
   if (touchRipples.value.length > 6) {
     touchRipples.value.shift();
   }
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    touchRippleTimers.delete(timer);
     touchRipples.value = touchRipples.value.filter((r) => r.id !== id);
   }, kind === 'longpress' ? 520 : 340);
+  touchRippleTimers.add(timer);
 }
 
 const hudToast = ref('');
@@ -606,8 +617,12 @@ let displayRefreshSeq = 0;
 const stickyMods = reactive({ cmd: false, ctrl: false, alt: false, shift: false });
 const isFullscreen = ref(false);
 const isPointerLocked = ref(false);
+const autoplayMuted = ref(false);
 const webglActive = ref(false);
 const negotiated = ref(null);
+const shouldUseWebGlCanvas = computed(
+  () => form.rendererMode === 'webgl' && !shouldBypassWebGlForVideoProfile(negotiated.value)
+);
 
 const windowSize = reactive({
   width: typeof window !== 'undefined' ? window.innerWidth : 1920,
@@ -1170,6 +1185,14 @@ const clipboardFileOffer = ref(null);
 const clipboardFileOfferCountdown = ref(10);
 const clipboardFileOffersMuted = ref(false);
 let clipboardFileOfferTimer = null;
+const fileOfferDownloadTimers = new Set();
+
+function clearFileOfferDownloadTimers() {
+  for (const timer of fileOfferDownloadTimers) {
+    clearTimeout(timer);
+  }
+  fileOfferDownloadTimers.clear();
+}
 
 function dismissClipboardFileOffer() {
   if (clipboardFileOfferTimer) {
@@ -1210,6 +1233,7 @@ function downloadClipboardFileOffer() {
   showHudToast(t('play.cb_file_offer_downloading', { count: files.length }));
   files.forEach((file, idx) => {
     const trigger = () => {
+      if (isUnmounted) return;
       const a = document.createElement('a');
       a.href = buildClipboardFileDownloadUrl(offer.id, file.index, offer.legacy);
       a.download = file.name || `file-${file.index}`;
@@ -1222,7 +1246,11 @@ function downloadClipboardFileOffer() {
     if (idx === 0) {
       trigger();
     } else {
-      setTimeout(trigger, idx * 180);
+      const timer = setTimeout(() => {
+        fileOfferDownloadTimers.delete(timer);
+        trigger();
+      }, idx * 180);
+      fileOfferDownloadTimers.add(timer);
     }
   });
 }
@@ -1357,7 +1385,7 @@ function onWindowFocus() {
   isWindowFocused.value = true;
   clipboardController.onFocusSync();
   if (isStreaming.value && form.muteOnFocusLoss) {
-    applyAudioMute(form.muteAudio);
+    applyAudioMute(form.muteAudio || autoplayMuted.value);
   }
   if (isStreaming.value && form.keepAwake && !wakeLockSentinel) {
     acquireWakeLock();
@@ -1418,6 +1446,7 @@ async function startStream(opts = {}) {
   }
   connecting.value = true;
   connectionState.value = 'connecting';
+  autoplayMuted.value = false;
 
   syncWindowMetrics();
   const resolvedDim = resolveDimensions();
@@ -1613,7 +1642,8 @@ async function startStream(opts = {}) {
       }
     },
     onAutoplayMuted: () => {
-      form.muteAudio = true;
+      if (session !== newSession) return;
+      autoplayMuted.value = true;
       showHudToast('Muted for autoplay — tap volume to unmute');
     },
     onWarning: (msg) => {
@@ -1671,9 +1701,6 @@ async function startStream(opts = {}) {
       return { ok: false, error: 'Session cancelled' };
     }
     negotiated.value = result.negotiated;
-    if (webglRenderer && result.negotiated?.colorSpace) {
-      webglRenderer.setColorSpace(result.negotiated.colorSpace);
-    }
     const reqMissing = [];
     if (form.chromaSubsampling === '444' && result.negotiated?.chromaSubsampling !== '444') {
       reqMissing.push('4:4:4');
@@ -1730,7 +1757,7 @@ async function startStream(opts = {}) {
     if (isUnmounted || session !== newSession || !isStreaming.value) {
       return { ok: false, error: 'Session cancelled' };
     }
-    startRendererIfNeeded();
+    startRendererIfNeeded({ notifyBypass: true });
 
     inputHandler = new StreamInputHandler({
       targetEl: stageRef.value,
@@ -1797,9 +1824,18 @@ function stopRenderer() {
   webglActive.value = false;
 }
 
-function startRendererIfNeeded() {
+function startRendererIfNeeded({ notifyBypass = false } = {}) {
   stopRenderer();
-  if (form.rendererMode !== 'webgl' || !videoRef.value || !canvasRef.value) {
+  if (form.rendererMode !== 'webgl' || !videoRef.value) {
+    return;
+  }
+  if (shouldBypassWebGlForVideoProfile(negotiated.value)) {
+    if (notifyBypass) {
+      showHudToast('Native <video> active for 10-bit/HDR/BT.2020');
+    }
+    return;
+  }
+  if (!canvasRef.value) {
     return;
   }
   const renderer = new WebGlVideoRenderer({
@@ -1835,6 +1871,11 @@ function toggleRenderer() {
   form.rendererMode = form.rendererMode === 'webgl' ? 'native' : 'webgl';
   if (form.rendererMode === 'webgl') {
     nextTick(() => {
+      if (shouldBypassWebGlForVideoProfile(negotiated.value)) {
+        stopRenderer();
+        showHudToast('Native <video> required for 10-bit/HDR/BT.2020');
+        return;
+      }
       startRendererIfNeeded();
       showHudToast(webglActive.value ? 'Renderer: WebGL2 Crisp' : 'WebGL2 unavailable');
     });
@@ -1845,6 +1886,14 @@ function toggleRenderer() {
 }
 
 function toggleAudioMute() {
+  if (autoplayMuted.value && !form.muteAudio) {
+    autoplayMuted.value = false;
+    applyAudioMute(false);
+    session?.ensureVideoPlayback();
+    showHudToast('Audio Unmuted');
+    return;
+  }
+  autoplayMuted.value = false;
   form.muteAudio = !form.muteAudio;
   applyAudioMute(form.muteAudio);
   showHudToast(form.muteAudio ? 'Audio Muted' : 'Audio Unmuted');
@@ -1853,9 +1902,11 @@ function toggleAudioMute() {
 function onVolumeChange() {
   if (videoRef.value) {
     videoRef.value.volume = Math.max(0, Math.min(1, Number(form.volume) / 100));
-    if (form.volume > 0 && form.muteAudio) {
+    if (form.volume > 0 && (form.muteAudio || autoplayMuted.value)) {
+      autoplayMuted.value = false;
       form.muteAudio = false;
       applyAudioMute(false);
+      session?.ensureVideoPlayback();
     }
   }
 }
@@ -2580,6 +2631,11 @@ async function cleanupLocalSession({ beacon = false, notifyServer = true, keepSt
   scaleUpdateTimer = null;
   scaleUpdating.value = false;
   clearDisplayRefreshTimers();
+  clearTouchRipples();
+  clearFileOfferDownloadTimers();
+  clearTimeout(abrPulseTimer);
+  abrPulseTimer = null;
+  abrPulse.value = false;
   displaysRefreshing.value = false;
   activeDisplayIndex.value = -1;
   clipboardController.resetSessionState();
@@ -2643,6 +2699,7 @@ async function cleanupLocalSession({ beacon = false, notifyServer = true, keepSt
   hasActiveMic.value = false;
   micMuted.value = false;
   isPointerLocked.value = false;
+  autoplayMuted.value = false;
   multiSessionResizeLocked.value = false;
   manualResizePending = false;
   negotiated.value = null;
@@ -2669,7 +2726,7 @@ async function disconnectAllSessions() {
     }
     await disconnectAllHostSessions();
     await loadConfig();
-    showGlobalToast(t('play.disconnect_all_done'));
+    showHudToast(t('play.disconnect_all_done'));
   } catch (err) {
     errorMsg.value = err?.message || t('play.disconnect_all_failed');
   } finally {
@@ -2905,6 +2962,9 @@ onBeforeUnmount(() => {
   reconnectController.destroy();
   clipboardController.destroy();
   dismissClipboardFileOffer();
+  clearDisplayRefreshTimers();
+  clearTouchRipples();
+  clearFileOfferDownloadTimers();
   clearTimeout(toastTimer);
   clearTimeout(resizeTimer);
   clearTimeout(orientationTimer);
