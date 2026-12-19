@@ -9,8 +9,12 @@
 #endif
 
 // standard includes
+#include <mutex>
 #include <optional>
 #include <unordered_map>
+#ifndef _WIN32
+  #include <sys/types.h>
+#endif
 
 // lib includes
 #include <boost/process/v1.hpp>
@@ -71,7 +75,11 @@ namespace proc {
 
   class proc_t {
   public:
-    KITTY_DEFAULT_CONSTR_MOVE_THROW(proc_t)
+    proc_t();
+    proc_t(const proc_t &) = delete;
+    proc_t &operator=(const proc_t &) = delete;
+    proc_t(proc_t &&other);
+    proc_t &operator=(proc_t &&other);
 
     proc_t(
       boost::process::v1::environment &&env,
@@ -79,7 +87,9 @@ namespace proc {
     ):
         _app_id(0),
         _env(std::move(env)),
-        _apps(std::move(apps)) {
+        _apps(std::move(apps)),
+        _app_prep_it(_app.prep_cmds.begin()),
+        _app_prep_begin(_app.prep_cmds.begin()) {
     }
 
     int execute(int app_id, std::shared_ptr<rtsp_stream::launch_session_t> launch_session);
@@ -98,6 +108,14 @@ namespace proc {
     void terminate();
 
   private:
+    struct stop_notification_t {
+      bool notify {false};
+      std::string app_name;
+    };
+
+    stop_notification_t terminate_locked();
+    void reap_tracked_children_locked();
+
     int _app_id;
 
     boost::process::v1::environment _env;
@@ -114,6 +132,10 @@ namespace proc {
     file_t _pipe;
     std::vector<cmd_t>::const_iterator _app_prep_it;
     std::vector<cmd_t>::const_iterator _app_prep_begin;
+#ifndef _WIN32
+    std::vector<pid_t> _detached_pids;
+#endif
+    mutable std::mutex _mutex;
   };
 
   /**

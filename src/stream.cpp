@@ -5,6 +5,7 @@
 
 // standard includes
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <format>
 #include <fstream>
@@ -13,6 +14,7 @@
 #include <queue>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 // lib includes
 #include <boost/endian/arithmetic.hpp>
@@ -534,12 +536,94 @@ namespace stream {
     safe::mail_raw_t::event_t<bool> shutdown_event;
     safe::signal_t controlEnd;
 
+    std::atomic<std::uint32_t> broadcast_in_flight {0};
     std::atomic<session::state_e> state;
   };
 
   namespace {
     std::mutex g_active_sessions_mutex;
     std::vector<session_t *> g_active_sessions;
+
+    std::mutex g_channel_sessions_mutex;
+    std::condition_variable g_channel_sessions_cv;
+    std::unordered_set<session_t *> g_channel_sessions;
+
+    std::mutex g_streaming_lifecycle_mutex;
+    std::condition_variable g_streaming_lifecycle_cv;
+
+    class channel_session_lease_t {
+    public:
+      explicit channel_session_lease_t(session_t *session = nullptr) noexcept:
+          _session(session) {
+      }
+
+      channel_session_lease_t(const channel_session_lease_t &) = delete;
+      channel_session_lease_t &operator=(const channel_session_lease_t &) = delete;
+
+      channel_session_lease_t(channel_session_lease_t &&other) noexcept:
+          _session(std::exchange(other._session, nullptr)) {
+      }
+
+      channel_session_lease_t &operator=(channel_session_lease_t &&other) noexcept {
+        if (this != &other) {
+          release();
+          _session = std::exchange(other._session, nullptr);
+        }
+        return *this;
+      }
+
+      ~channel_session_lease_t() {
+        release();
+      }
+
+      explicit operator bool() const noexcept {
+        return _session != nullptr;
+      }
+
+      session_t *get() const noexcept {
+        return _session;
+      }
+
+    private:
+      void release() noexcept {
+        if (!_session) {
+          return;
+        }
+        auto *session = std::exchange(_session, nullptr);
+        if (session->broadcast_in_flight.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+          std::lock_guard lg {g_channel_sessions_mutex};
+          g_channel_sessions_cv.notify_all();
+        }
+      }
+
+      session_t *_session;
+    };
+
+    channel_session_lease_t acquire_channel_session(void *channel_data) {
+      auto *candidate = static_cast<session_t *>(channel_data);
+      if (!candidate) {
+        return {};
+      }
+      std::lock_guard lg {g_channel_sessions_mutex};
+      if (!g_channel_sessions.contains(candidate)) {
+        return {};
+      }
+      candidate->broadcast_in_flight.fetch_add(1, std::memory_order_acq_rel);
+      return channel_session_lease_t {candidate};
+    }
+
+    void register_channel_session(session_t &session) {
+      std::lock_guard lg {g_channel_sessions_mutex};
+      g_channel_sessions.insert(&session);
+    }
+
+    void unregister_and_drain_channel_session(session_t &session) {
+      std::unique_lock lk {g_channel_sessions_mutex};
+      g_channel_sessions.erase(&session);
+      g_channel_sessions_cv.wait(lk, [&session]() {
+        return session.broadcast_in_flight.load(std::memory_order_acquire) == 0;
+      });
+    }
 
     std::int64_t steady_now_ms() {
       return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -2452,7 +2536,6 @@ namespace stream {
       if (broadcast_shutdown_event->peek() ||
           !ctx.mic_socket_enabled.load() ||
           !ctx.mic_sock.is_open() ||
-          !mic_device_initialized ||
           ctx.mic_session_count.load(std::memory_order_acquire) == 0) {
         return false;
       }
@@ -2482,15 +2565,13 @@ namespace stream {
         BOOST_LOG(debug) << "Microphone receive stopped: "sv << ec.message();
         if (!broadcast_shutdown_event->peek() &&
             ctx.mic_socket_enabled.load() &&
-            ctx.mic_session_count.load(std::memory_order_acquire) != 0 &&
-            mic_device_initialized) {
+            ctx.mic_session_count.load(std::memory_order_acquire) != 0) {
           if (schedule_receive()) {
             schedule_mix();
           } else {
             if (!broadcast_shutdown_event->peek() &&
                 ctx.mic_socket_enabled.load() &&
-                ctx.mic_session_count.load(std::memory_order_acquire) != 0 &&
-                mic_device_initialized) {
+                ctx.mic_session_count.load(std::memory_order_acquire) != 0) {
               retry_with_reopened_mic_socket();
             } else {
               reset_mic_io_cycle = true;
@@ -2958,7 +3039,11 @@ namespace stream {
 
       frame_network_latency_logger.first_point_now();
 
-      auto session = (session_t *) packet->channel_data;
+      auto session_lease = acquire_channel_session(packet->channel_data);
+      if (!session_lease) {
+        continue;
+      }
+      auto *session = session_lease.get();
       auto lowseq = session->video.lowseq;
       auto current_frame_index = video::get_network_frame_index(
         packet->supports_ref_frames_invalidation,
@@ -2974,9 +3059,9 @@ namespace stream {
       // must avoid matching replacements against the frame header or any other non-video
       // part of the payload.
       if (packet->is_idr() && packet->replacements) {
-        for (auto &replacement : *packet->replacements) {
-          auto frame_old = replacement.old;
-          auto frame_new = replacement._new;
+        for (const auto &replacement : *packet->replacements) {
+          const std::string_view frame_old = replacement.old;
+          const std::string_view frame_new = replacement._new;
 
           payload_with_replacements = replace(payload, frame_old, frame_new);
           payload = {(char *) payload_with_replacements.data(), payload_with_replacements.size()};
@@ -3381,7 +3466,11 @@ namespace stream {
       }
 
       TUPLE_2D_REF(channel_data, packet_data, *packet);
-      auto session = (session_t *) channel_data;
+      auto session_lease = acquire_channel_session(channel_data);
+      if (!session_lease) {
+        continue;
+      }
+      auto *session = session_lease.get();
 
       if (session->webrtc) {
         session->webrtc->send_audio(
@@ -3748,6 +3837,9 @@ namespace stream {
       if (session.audioThread.joinable()) {
         session.audioThread.join();
       }
+      // Ensure broadcast threads are no longer referencing &session for queued packets
+      // before control/input teardown or session destruction.
+      unregister_and_drain_channel_session(session);
       const bool was_registered = session.control_registered;
       session.control_registered = false;
       if (was_registered) {
@@ -3766,23 +3858,41 @@ namespace stream {
                          << (was_mic_registered ? " released"sv : " was already absent"sv);
       }
 
-      // If this is the last session, invoke the platform callbacks
-      if (was_registered && --running_sessions == 0) {
-        bool revert_display_config {config::video.dd.config_revert_on_disconnect};
-        if (proc::proc.running()) {
+      // If this is the last session, invoke the platform callbacks under the lifecycle lock
+      // before decrementing running_sessions to 0 so new session startup cannot interleave.
+      if (was_registered) {
+        bool is_last_session = false;
+        bool show_tray_pausing = false;
+        std::string last_app_name;
+        {
+          std::lock_guard lifecycle_lg {g_streaming_lifecycle_mutex};
+          if (running_sessions.load(std::memory_order_acquire) == 1) {
+            is_last_session = true;
+            bool revert_display_config {config::video.dd.config_revert_on_disconnect};
+            if (proc::proc.running()) {
+              show_tray_pausing = true;
+              last_app_name = proc::proc.get_last_run_app_name();
+            } else {
+              // We have no app running and also no clients anymore.
+              revert_display_config = true;
+            }
+
+            if (revert_display_config) {
+              display_device::revert_configuration();
+            }
+
+            platf::streaming_will_stop();
+          }
+          running_sessions.fetch_sub(1, std::memory_order_acq_rel);
+        }
+        if (is_last_session) {
+          g_streaming_lifecycle_cv.notify_all();
+        }
+        if (show_tray_pausing) {
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
-          system_tray::update_tray_pausing(proc::proc.get_last_run_app_name());
+          system_tray::update_tray_pausing(last_app_name);
 #endif
-        } else {
-          // We have no app running and also no clients anymore.
-          revert_display_config = true;
         }
-
-        if (revert_display_config) {
-          display_device::revert_configuration();
-        }
-
-        platf::streaming_will_stop();
       }
 
       BOOST_LOG(debug) << "Session ended"sv;
@@ -3840,6 +3950,7 @@ namespace stream {
       session.audio.peer.port(0);
 
       session.state.store(state_e::STARTING, std::memory_order_relaxed);
+      register_channel_session(session);
       session.audioThread = std::thread {audioThread, &session};
       session.videoThread = std::thread {videoThread, &session};
 
@@ -3860,9 +3971,17 @@ namespace stream {
         g_active_sessions.push_back(&session);
       }
 
-      // If this is the first session, invoke the platform callbacks
-      if (++running_sessions == 1) {
-        platf::streaming_will_start();
+      // If this is the first session, invoke the platform callbacks under the lifecycle lock
+      // so teardown of a previous session cannot race with startup.
+      bool invoke_streaming_start = false;
+      {
+        std::lock_guard lifecycle_lg {g_streaming_lifecycle_mutex};
+        invoke_streaming_start = (running_sessions.fetch_add(1, std::memory_order_acq_rel) == 0);
+        if (invoke_streaming_start) {
+          platf::streaming_will_start();
+        }
+      }
+      if (invoke_streaming_start) {
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
         system_tray::update_tray_playing(proc::proc.get_last_run_app_name());
 #endif
@@ -4380,6 +4499,20 @@ namespace stream {
       result.status_code = 400;
       result.status_message = "Missing launch session";
       return result;
+    }
+
+    const auto wait_now = std::chrono::steady_clock::now();
+    prune_expired_rtsp_launches_locked(wait_now);
+    if (total_active_session_count() == 0 &&
+        g_pending_host_tokens.empty() &&
+        g_pending_rtsp_launches.empty()) {
+      // Wait for any asynchronously reaped previous session to finish reverting display
+      // and calling streaming_will_stop() before configuring the display for a new session.
+      std::unique_lock lifecycle_lk {g_streaming_lifecycle_mutex};
+      g_streaming_lifecycle_cv.wait_for(lifecycle_lk, 5s, []() {
+        return session::running_sessions.load(std::memory_order_acquire) == 0 ||
+               total_active_session_count() > 0;
+      });
     }
 
     const auto now = std::chrono::steady_clock::now();

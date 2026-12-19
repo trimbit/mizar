@@ -9,9 +9,11 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <mutex>
+#include <new>
 #include <vector>
 
 // local includes
@@ -26,7 +28,7 @@ namespace safe {
     template<class... Args>
     void raise(Args &&...args) {
       std::lock_guard lg {_lock};
-      if (!_continue) {
+      if (!_continue.load(std::memory_order_acquire)) {
         return;
       }
 
@@ -43,14 +45,14 @@ namespace safe {
     status_t pop() {
       std::unique_lock ul {_lock};
 
-      if (!_continue) {
+      if (!_continue.load(std::memory_order_acquire)) {
         return util::false_v<status_t>;
       }
 
       while (!_status) {
         _cv.wait(ul);
 
-        if (!_continue) {
+        if (!_continue.load(std::memory_order_acquire)) {
           return util::false_v<status_t>;
         }
       }
@@ -65,12 +67,12 @@ namespace safe {
     status_t pop(std::chrono::duration<Rep, Period> delay) {
       std::unique_lock ul {_lock};
 
-      if (!_continue) {
+      if (!_continue.load(std::memory_order_acquire)) {
         return util::false_v<status_t>;
       }
 
       while (!_status) {
-        if (!_continue || _cv.wait_for(ul, delay) == std::cv_status::timeout) {
+        if (!_continue.load(std::memory_order_acquire) || _cv.wait_for(ul, delay) == std::cv_status::timeout) {
           return util::false_v<status_t>;
         }
       }
@@ -84,14 +86,14 @@ namespace safe {
     status_t view() {
       std::unique_lock ul {_lock};
 
-      if (!_continue) {
+      if (!_continue.load(std::memory_order_acquire)) {
         return util::false_v<status_t>;
       }
 
       while (!_status) {
         _cv.wait(ul);
 
-        if (!_continue) {
+        if (!_continue.load(std::memory_order_acquire)) {
           return util::false_v<status_t>;
         }
       }
@@ -104,12 +106,12 @@ namespace safe {
     status_t view(std::chrono::duration<Rep, Period> delay) {
       std::unique_lock ul {_lock};
 
-      if (!_continue) {
+      if (!_continue.load(std::memory_order_acquire)) {
         return util::false_v<status_t>;
       }
 
       while (!_status) {
-        if (!_continue || _cv.wait_for(ul, delay) == std::cv_status::timeout) {
+        if (!_continue.load(std::memory_order_acquire) || _cv.wait_for(ul, delay) == std::cv_status::timeout) {
           return util::false_v<status_t>;
         }
       }
@@ -117,14 +119,15 @@ namespace safe {
       return _status;
     }
 
-    bool peek() {
-      return _continue && (bool) _status;
+    bool peek() const {
+      std::lock_guard lg {_lock};
+      return _continue.load(std::memory_order_acquire) && (bool) _status;
     }
 
     void stop() {
       std::lock_guard lg {_lock};
 
-      _continue = false;
+      _continue.store(false, std::memory_order_release);
 
       _cv.notify_all();
     }
@@ -132,21 +135,21 @@ namespace safe {
     void reset() {
       std::lock_guard lg {_lock};
 
-      _continue = true;
+      _continue.store(true, std::memory_order_release);
 
       _status = util::false_v<status_t>;
     }
 
     [[nodiscard]] bool running() const {
-      return _continue;
+      return _continue.load(std::memory_order_acquire);
     }
 
   private:
-    bool _continue {true};
+    std::atomic<bool> _continue {true};
     status_t _status {util::false_v<status_t>};
 
     std::condition_variable _cv;
-    std::mutex _lock;
+    mutable std::mutex _lock;
   };
 
   template<class T>
@@ -273,7 +276,7 @@ namespace safe {
     bool raise(Args &&...args) {
       std::lock_guard ul {_lock};
 
-      if (!_continue) {
+      if (!_continue.load(std::memory_order_acquire)) {
         return false;
       }
 
@@ -285,7 +288,7 @@ namespace safe {
             return false;
           case overflow_policy_e::drop_one_oldest:
             if (!_queue.empty()) {
-              _queue.erase(std::begin(_queue));
+              _queue.pop_front();
             }
             _overflow_count.fetch_add(1, std::memory_order_relaxed);
             break;
@@ -302,26 +305,27 @@ namespace safe {
       return true;
     }
 
-    bool peek() {
-      return _continue && !_queue.empty();
+    bool peek() const {
+      std::lock_guard lg {_lock};
+      return _continue.load(std::memory_order_acquire) && !_queue.empty();
     }
 
     template<class Rep, class Period>
     status_t pop(std::chrono::duration<Rep, Period> delay) {
       std::unique_lock ul {_lock};
 
-      if (!_continue) {
+      if (!_continue.load(std::memory_order_acquire)) {
         return util::false_v<status_t>;
       }
 
       while (_queue.empty()) {
-        if (!_continue || _cv.wait_for(ul, delay) == std::cv_status::timeout) {
+        if (!_continue.load(std::memory_order_acquire) || _cv.wait_for(ul, delay) == std::cv_status::timeout) {
           return util::false_v<status_t>;
         }
       }
 
       auto val = std::move(_queue.front());
-      _queue.erase(std::begin(_queue));
+      _queue.pop_front();
 
       return val;
     }
@@ -329,38 +333,38 @@ namespace safe {
     status_t pop() {
       std::unique_lock ul {_lock};
 
-      if (!_continue) {
+      if (!_continue.load(std::memory_order_acquire)) {
         return util::false_v<status_t>;
       }
 
       while (_queue.empty()) {
         _cv.wait(ul);
 
-        if (!_continue) {
+        if (!_continue.load(std::memory_order_acquire)) {
           return util::false_v<status_t>;
         }
       }
 
       auto val = std::move(_queue.front());
-      _queue.erase(std::begin(_queue));
+      _queue.pop_front();
 
       return val;
     }
 
-    std::vector<T> &unsafe() {
+    std::deque<T> &unsafe() {
       return _queue;
     }
 
     void stop() {
       std::lock_guard lg {_lock};
 
-      _continue = false;
+      _continue.store(false, std::memory_order_release);
 
       _cv.notify_all();
     }
 
     [[nodiscard]] bool running() const {
-      return _continue;
+      return _continue.load(std::memory_order_acquire);
     }
 
     /**
@@ -377,13 +381,13 @@ namespace safe {
     }
 
   private:
-    bool _continue {true};
+    std::atomic<bool> _continue {true};
     std::uint32_t _max_elements;
 
-    std::mutex _lock;
+    mutable std::mutex _lock;
     std::condition_variable _cv;
 
-    std::vector<T> _queue;
+    std::deque<T> _queue;
     overflow_policy_e _overflow_policy;
     std::atomic<std::uint64_t> _overflow_count {0};  ///< Items discarded at capacity, readable without the queue lock.
   };
@@ -423,13 +427,17 @@ namespace safe {
       }
 
       ptr_t &operator=(const ptr_t &ptr) noexcept {
-        if (!ptr.owner) {
+        if (this == &ptr) {
+          return *this;
+        }
+        if (owner) {
           release();
-
+        }
+        if (!ptr.owner) {
           return *this;
         }
 
-        return *this = std::move(*ptr.owner->ref());
+        return *this = ptr.owner->ref();
       }
 
       ptr_t &operator=(ptr_t &&ptr) noexcept {
@@ -453,6 +461,9 @@ namespace safe {
       }
 
       void release() {
+        if (!owner) {
+          return;
+        }
         std::lock_guard lg {owner->_lock};
 
         if (!--owner->_count) {
@@ -464,11 +475,11 @@ namespace safe {
       }
 
       element_type *get() const {
-        return reinterpret_cast<element_type *>(owner->_object_buf.data());
+        return std::launder(reinterpret_cast<element_type *>(owner->_object_buf.data()));
       }
 
       element_type *operator->() {
-        return reinterpret_cast<element_type *>(owner->_object_buf.data());
+        return std::launder(reinterpret_cast<element_type *>(owner->_object_buf.data()));
       }
     };
 
@@ -512,7 +523,7 @@ namespace safe {
     construct_f _construct;
     destruct_f _destruct;
 
-    std::array<std::uint8_t, sizeof(element_type)> _object_buf;
+    alignas(element_type) std::array<std::uint8_t, sizeof(element_type)> _object_buf;
 
     std::uint32_t _count {0};
     std::mutex _lock;
@@ -568,7 +579,12 @@ namespace safe {
 
       auto it = id_to_post.find(id);
       if (it != std::end(id_to_post)) {
-        return lock<event_t<T>>(it->second);
+        if (auto existing = lock<event_t<T>>(it->second)) {
+          return existing;
+        }
+        auto post = std::make_shared<typename event_t<T>::element_type>(shared_from_this());
+        it->second = post;
+        return post;
       }
 
       auto post = std::make_shared<typename event_t<T>::element_type>(shared_from_this());
@@ -583,7 +599,12 @@ namespace safe {
 
       auto it = id_to_post.find(id);
       if (it != std::end(id_to_post)) {
-        return lock<queue_t<T>>(it->second);
+        if (auto existing = lock<queue_t<T>>(it->second)) {
+          return existing;
+        }
+        auto post = std::make_shared<typename queue_t<T>::element_type>(shared_from_this(), 32);
+        it->second = post;
+        return post;
       }
 
       auto post = std::make_shared<typename queue_t<T>::element_type>(shared_from_this(), 32);
@@ -595,13 +616,11 @@ namespace safe {
     void cleanup() {
       std::lock_guard lg {mutex};
 
-      for (auto it = std::begin(id_to_post); it != std::end(id_to_post); ++it) {
-        auto &weak = it->second;
-
-        if (weak.expired()) {
-          id_to_post.erase(it);
-
-          return;
+      for (auto it = std::begin(id_to_post); it != std::end(id_to_post);) {
+        if (it->second.expired()) {
+          it = id_to_post.erase(it);
+        } else {
+          ++it;
         }
       }
     }

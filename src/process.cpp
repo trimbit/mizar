@@ -5,10 +5,16 @@
 #define BOOST_BIND_GLOBAL_PLACEHOLDERS
 
 // standard includes
+#include <algorithm>
+#include <cerrno>
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+#ifndef _WIN32
+  #include <sys/wait.h>
+#endif
 
 // lib includes
 #include <boost/algorithm/string.hpp>
@@ -135,183 +141,293 @@ namespace proc {
     return cmd_path.parent_path();
   }
 
+  namespace {
+    void run_stop_notification(bool notify, const std::string &app_name) {
+      if (!notify) {
+        return;
+      }
+#if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
+      system_tray::update_tray_stopped(app_name);
+#else
+      (void) app_name;
+#endif
+      display_device::revert_configuration();
+    }
+  }  // namespace
+
+  proc_t::proc_t():
+      _app_id(0),
+      _app_prep_it(_app.prep_cmds.begin()),
+      _app_prep_begin(_app.prep_cmds.begin()) {
+  }
+
+  proc_t::proc_t(proc_t &&other) {
+    std::lock_guard lg {other._mutex};
+    const auto prep_offset = std::distance(other._app_prep_begin, other._app_prep_it);
+    _app_id = std::exchange(other._app_id, 0);
+    _env = std::move(other._env);
+    _apps = std::move(other._apps);
+    _app = std::move(other._app);
+    _app_launch_time = other._app_launch_time;
+    placebo = std::exchange(other.placebo, false);
+    _process = std::move(other._process);
+    _process_group = std::move(other._process_group);
+    _pipe = std::move(other._pipe);
+#ifndef _WIN32
+    _detached_pids = std::move(other._detached_pids);
+#endif
+    _app_prep_begin = _app.prep_cmds.begin();
+    _app_prep_it = _app_prep_begin + std::clamp<std::ptrdiff_t>(prep_offset, 0, static_cast<std::ptrdiff_t>(_app.prep_cmds.size()));
+    other._app_prep_begin = other._app.prep_cmds.begin();
+    other._app_prep_it = other._app_prep_begin;
+  }
+
+  proc_t &proc_t::operator=(proc_t &&other) {
+    if (this == &other) {
+      return *this;
+    }
+    std::scoped_lock lg {_mutex, other._mutex};
+    const auto prep_offset = std::distance(other._app_prep_begin, other._app_prep_it);
+    _app_id = std::exchange(other._app_id, 0);
+    _env = std::move(other._env);
+    _apps = std::move(other._apps);
+    _app = std::move(other._app);
+    _app_launch_time = other._app_launch_time;
+    placebo = std::exchange(other.placebo, false);
+    _process = std::move(other._process);
+    _process_group = std::move(other._process_group);
+    _pipe = std::move(other._pipe);
+#ifndef _WIN32
+    _detached_pids = std::move(other._detached_pids);
+#endif
+    _app_prep_begin = _app.prep_cmds.begin();
+    _app_prep_it = _app_prep_begin + std::clamp<std::ptrdiff_t>(prep_offset, 0, static_cast<std::ptrdiff_t>(_app.prep_cmds.size()));
+    other._app_prep_begin = other._app.prep_cmds.begin();
+    other._app_prep_it = other._app_prep_begin;
+    return *this;
+  }
+
+  void proc_t::reap_tracked_children_locked() {
+#ifndef _WIN32
+    for (auto it = _detached_pids.begin(); it != _detached_pids.end();) {
+      const pid_t pid = *it;
+      if (pid <= 0) {
+        it = _detached_pids.erase(it);
+        continue;
+      }
+      int status = 0;
+      const pid_t res = waitpid(pid, &status, WNOHANG);
+      if (res == pid || (res < 0 && errno == ECHILD)) {
+        it = _detached_pids.erase(it);
+      } else {
+        ++it;
+      }
+    }
+#endif
+  }
+
   int proc_t::execute(int app_id, std::shared_ptr<rtsp_stream::launch_session_t> launch_session) {
     // Ensure starting from a clean slate
     terminate();
 
-    auto iter = std::find_if(_apps.begin(), _apps.end(), [&app_id](const auto app) {
-      return app.id == std::to_string(app_id);
-    });
+    stop_notification_t failure_stop;
+    int result = 0;
+    {
+      std::lock_guard lg {_mutex};
 
-    if (iter == _apps.end()) {
-      BOOST_LOG(error) << "Couldn't find app with ID ["sv << app_id << ']';
-      return 404;
-    }
-
-    _app_id = app_id;
-    _app = *iter;
-    _app_prep_begin = std::begin(_app.prep_cmds);
-    _app_prep_it = _app_prep_begin;
-
-    // Add Stream-specific environment variables
-    _env["SUNSHINE_APP_ID"] = std::to_string(_app_id);
-    _env["SUNSHINE_APP_NAME"] = _app.name;
-    _env["SUNSHINE_CLIENT_WIDTH"] = std::to_string(launch_session->width);
-    _env["SUNSHINE_CLIENT_HEIGHT"] = std::to_string(launch_session->height);
-    _env["SUNSHINE_CLIENT_FPS"] = std::to_string(launch_session->fps);
-    _env["SUNSHINE_CLIENT_HDR"] = launch_session->enable_hdr ? "true" : "false";
-    _env["SUNSHINE_CLIENT_GCMAP"] = std::to_string(launch_session->gcmap);
-    _env["SUNSHINE_CLIENT_HOST_AUDIO"] = launch_session->host_audio ? "true" : "false";
-    _env["SUNSHINE_CLIENT_ENABLE_SOPS"] = launch_session->enable_sops ? "true" : "false";
-    _env["SUNSHINE_CLIENT_ENABLE_MIC"] = launch_session->enable_mic ? "true" : "false";
-    int channelCount = launch_session->surround_info & 65535;
-    switch (channelCount) {
-      case 2:
-        _env["SUNSHINE_CLIENT_AUDIO_CONFIGURATION"] = "2.0";
-        break;
-      case 6:
-        _env["SUNSHINE_CLIENT_AUDIO_CONFIGURATION"] = "5.1";
-        break;
-      case 8:
-        _env["SUNSHINE_CLIENT_AUDIO_CONFIGURATION"] = "7.1";
-        break;
-    }
-    _env["SUNSHINE_CLIENT_AUDIO_SURROUND_PARAMS"] = launch_session->surround_params;
-
-    if (!_app.output.empty() && _app.output != "null"sv) {
-#ifdef _WIN32
-      // fopen() interprets the filename as an ANSI string on Windows, so we must convert it
-      // to UTF-16 and use the wchar_t variants for proper Unicode log file path support.
-      auto woutput = utf_utils::from_utf8(_app.output);
-
-      // Use _SH_DENYNO to allow us to open this log file again for writing even if it is
-      // still open from a previous execution. This is required to handle the case of a
-      // detached process executing again while the previous process is still running.
-      _pipe.reset(_wfsopen(woutput.c_str(), L"a", _SH_DENYNO));
-#else
-      _pipe.reset(fopen(_app.output.c_str(), "a"));
-#endif
-    }
-
-    std::error_code ec;
-    // Executed when returning from function
-    auto fg = util::fail_guard([&]() {
-      terminate();
-    });
-
-    for (; _app_prep_it != std::end(_app.prep_cmds); ++_app_prep_it) {
-      auto &cmd = *_app_prep_it;
-
-      // Skip empty commands
-      if (cmd.do_cmd.empty()) {
-        continue;
+      // In case another thread started an app between terminate() and locking _mutex.
+      if (_app_id > 0 || placebo || _process.valid() || _process_group.valid()) {
+        (void) terminate_locked();
       }
 
-      boost::filesystem::path working_dir = _app.working_dir.empty() ?
-                                              find_working_directory(cmd.do_cmd, _env) :
-                                              boost::filesystem::path(_app.working_dir);
-      BOOST_LOG(info) << "Executing Do Cmd: ["sv << cmd.do_cmd << ']';
-      auto child = platf::run_command(cmd.elevated, true, cmd.do_cmd, working_dir, _env, _pipe.get(), ec, nullptr);
+      auto iter = std::find_if(_apps.begin(), _apps.end(), [&app_id](const auto &app) {
+        return app.id == std::to_string(app_id);
+      });
 
-      if (ec) {
-        BOOST_LOG(error) << "Couldn't run ["sv << cmd.do_cmd << "]: System: "sv << ec.message();
-        // We don't want any prep commands failing launch of the desktop.
-        // This is to prevent the issue where users reboot their PC and need to log in with Sunshine.
-        // permission_denied is typically returned when the user impersonation fails, which can happen when user is not signed in yet.
-        if (!(_app.cmd.empty() && ec == std::errc::permission_denied)) {
-          return -1;
+      if (iter == _apps.end()) {
+        BOOST_LOG(error) << "Couldn't find app with ID ["sv << app_id << ']';
+        return 404;
+      }
+
+      _app_id = app_id;
+      _app = *iter;
+      _app_prep_begin = std::begin(_app.prep_cmds);
+      _app_prep_it = _app_prep_begin;
+
+      // Add Stream-specific environment variables
+      _env["SUNSHINE_APP_ID"] = std::to_string(_app_id);
+      _env["SUNSHINE_APP_NAME"] = _app.name;
+      _env["SUNSHINE_CLIENT_WIDTH"] = std::to_string(launch_session->width);
+      _env["SUNSHINE_CLIENT_HEIGHT"] = std::to_string(launch_session->height);
+      _env["SUNSHINE_CLIENT_FPS"] = std::to_string(launch_session->fps);
+      _env["SUNSHINE_CLIENT_HDR"] = launch_session->enable_hdr ? "true" : "false";
+      _env["SUNSHINE_CLIENT_GCMAP"] = std::to_string(launch_session->gcmap);
+      _env["SUNSHINE_CLIENT_HOST_AUDIO"] = launch_session->host_audio ? "true" : "false";
+      _env["SUNSHINE_CLIENT_ENABLE_SOPS"] = launch_session->enable_sops ? "true" : "false";
+      _env["SUNSHINE_CLIENT_ENABLE_MIC"] = launch_session->enable_mic ? "true" : "false";
+      int channelCount = launch_session->surround_info & 65535;
+      switch (channelCount) {
+        case 2:
+          _env["SUNSHINE_CLIENT_AUDIO_CONFIGURATION"] = "2.0";
+          break;
+        case 6:
+          _env["SUNSHINE_CLIENT_AUDIO_CONFIGURATION"] = "5.1";
+          break;
+        case 8:
+          _env["SUNSHINE_CLIENT_AUDIO_CONFIGURATION"] = "7.1";
+          break;
+      }
+      _env["SUNSHINE_CLIENT_AUDIO_SURROUND_PARAMS"] = launch_session->surround_params;
+
+      if (!_app.output.empty() && _app.output != "null"sv) {
+#ifdef _WIN32
+        // fopen() interprets the filename as an ANSI string on Windows, so we must convert it
+        // to UTF-16 and use the wchar_t variants for proper Unicode log file path support.
+        auto woutput = utf_utils::from_utf8(_app.output);
+
+        // Use _SH_DENYNO to allow us to open this log file again for writing even if it is
+        // still open from a previous execution. This is required to handle the case of a
+        // detached process executing again while the previous process is still running.
+        _pipe.reset(_wfsopen(woutput.c_str(), L"a", _SH_DENYNO));
+#else
+        _pipe.reset(fopen(_app.output.c_str(), "a"));
+#endif
+      }
+
+      std::error_code ec;
+      // Executed when returning from locked scope on failure
+      auto fg = util::fail_guard([&]() {
+        failure_stop = terminate_locked();
+      });
+
+      for (; _app_prep_it != std::end(_app.prep_cmds); ++_app_prep_it) {
+        auto &cmd = *_app_prep_it;
+
+        // Skip empty commands
+        if (cmd.do_cmd.empty()) {
+          continue;
+        }
+
+        boost::filesystem::path working_dir = _app.working_dir.empty() ?
+                                                find_working_directory(cmd.do_cmd, _env) :
+                                                boost::filesystem::path(_app.working_dir);
+        BOOST_LOG(info) << "Executing Do Cmd: ["sv << cmd.do_cmd << ']';
+        auto child = platf::run_command(cmd.elevated, true, cmd.do_cmd, working_dir, _env, _pipe.get(), ec, nullptr);
+
+        if (ec) {
+          BOOST_LOG(error) << "Couldn't run ["sv << cmd.do_cmd << "]: System: "sv << ec.message();
+          // We don't want any prep commands failing launch of the desktop.
+          // This is to prevent the issue where users reboot their PC and need to log in with Sunshine.
+          // permission_denied is typically returned when the user impersonation fails, which can happen when user is not signed in yet.
+          if (!(_app.cmd.empty() && ec == std::errc::permission_denied)) {
+            result = -1;
+            break;
+          }
+        }
+
+        child.wait(ec);
+        if (ec) {
+          BOOST_LOG(error) << '[' << cmd.do_cmd << "] wait failed with error code ["sv << ec << ']';
+          result = -1;
+          break;
+        }
+        auto ret = child.exit_code();
+        if (ret != 0) {
+          BOOST_LOG(error) << '[' << cmd.do_cmd << "] exited with code ["sv << ret << ']';
+          result = -1;
+          break;
         }
       }
 
-      child.wait(ec);
-      if (ec) {
-        BOOST_LOG(error) << '[' << cmd.do_cmd << "] wait failed with error code ["sv << ec << ']';
-        return -1;
+      if (result == 0) {
+        for (auto &cmd : _app.detached) {
+          boost::filesystem::path working_dir = _app.working_dir.empty() ?
+                                                  find_working_directory(cmd, _env) :
+                                                  boost::filesystem::path(_app.working_dir);
+          BOOST_LOG(info) << "Spawning ["sv << cmd << "] in ["sv << working_dir << ']';
+          auto child = platf::run_command(_app.elevated, true, cmd, working_dir, _env, _pipe.get(), ec, nullptr);
+          if (ec) {
+            BOOST_LOG(warning) << "Couldn't spawn ["sv << cmd << "]: System: "sv << ec.message();
+          } else {
+#ifndef _WIN32
+            const auto pid = static_cast<pid_t>(child.id());
+            if (pid > 0) {
+              _detached_pids.push_back(pid);
+            }
+#endif
+            child.detach();
+          }
+        }
+
+        if (_app.cmd.empty()) {
+          BOOST_LOG(info) << "Executing [Desktop]"sv;
+          placebo = true;
+        } else {
+          boost::filesystem::path working_dir = _app.working_dir.empty() ?
+                                                  find_working_directory(_app.cmd, _env) :
+                                                  boost::filesystem::path(_app.working_dir);
+          BOOST_LOG(info) << "Executing: ["sv << _app.cmd << "] in ["sv << working_dir << ']';
+          _process = platf::run_command(_app.elevated, true, _app.cmd, working_dir, _env, _pipe.get(), ec, &_process_group);
+          if (ec) {
+            BOOST_LOG(warning) << "Couldn't run ["sv << _app.cmd << "]: System: "sv << ec.message();
+            result = -1;
+          }
+        }
       }
-      auto ret = child.exit_code();
-      if (ret != 0) {
-        BOOST_LOG(error) << '[' << cmd.do_cmd << "] exited with code ["sv << ret << ']';
-        return -1;
+
+      if (result == 0) {
+        _app_launch_time = std::chrono::steady_clock::now();
+        fg.disable();
       }
     }
 
-    for (auto &cmd : _app.detached) {
-      boost::filesystem::path working_dir = _app.working_dir.empty() ?
-                                              find_working_directory(cmd, _env) :
-                                              boost::filesystem::path(_app.working_dir);
-      BOOST_LOG(info) << "Spawning ["sv << cmd << "] in ["sv << working_dir << ']';
-      auto child = platf::run_command(_app.elevated, true, cmd, working_dir, _env, _pipe.get(), ec, nullptr);
-      if (ec) {
-        BOOST_LOG(warning) << "Couldn't spawn ["sv << cmd << "]: System: "sv << ec.message();
-      } else {
-        child.detach();
-      }
-    }
-
-    if (_app.cmd.empty()) {
-      BOOST_LOG(info) << "Executing [Desktop]"sv;
-      placebo = true;
-    } else {
-      boost::filesystem::path working_dir = _app.working_dir.empty() ?
-                                              find_working_directory(_app.cmd, _env) :
-                                              boost::filesystem::path(_app.working_dir);
-      BOOST_LOG(info) << "Executing: ["sv << _app.cmd << "] in ["sv << working_dir << ']';
-      _process = platf::run_command(_app.elevated, true, _app.cmd, working_dir, _env, _pipe.get(), ec, &_process_group);
-      if (ec) {
-        BOOST_LOG(warning) << "Couldn't run ["sv << _app.cmd << "]: System: "sv << ec.message();
-        return -1;
-      }
-    }
-
-    _app_launch_time = std::chrono::steady_clock::now();
-
-    fg.disable();
-
-    return 0;
+    run_stop_notification(failure_stop.notify, failure_stop.app_name);
+    return result;
   }
 
   int proc_t::running() {
-#ifndef _WIN32
-    // On POSIX OSes, we must periodically wait for our children to avoid
-    // them becoming zombies. This must be synchronized carefully with
-    // calls to bp::wait() and platf::process_group_running() which both
-    // invoke waitpid() under the hood.
-    auto reaper = util::fail_guard([]() {
-      while (waitpid(-1, nullptr, WNOHANG) > 0);
-    });
-#endif
+    stop_notification_t stop_info;
+    int running_app_id = 0;
+    {
+      std::lock_guard lg {_mutex};
+      // Only reap child PIDs tracked by proc_t so we do not steal exit statuses
+      // from unrelated child processes spawned elsewhere in the server.
+      auto reaper = util::fail_guard([this]() {
+        reap_tracked_children_locked();
+      });
 
-    if (placebo) {
-      return _app_id;
-    } else if (_app.wait_all && _process_group && platf::process_group_running((std::uintptr_t) _process_group.native_handle())) {
-      // The app is still running if any process in the group is still running
-      return _app_id;
-    } else if (_process.running()) {
-      // The app is still running only if the initial process launched is still running
-      return _app_id;
-    } else if (_app.auto_detach && _process.native_exit_code() == 0 &&
-               std::chrono::steady_clock::now() - _app_launch_time < 5s) {
-      BOOST_LOG(info) << "App exited gracefully within 5 seconds of launch. Treating the app as a detached command."sv;
-      BOOST_LOG(info) << "Adjust this behavior in the Applications tab or apps.json if this is not what you want."sv;
-      placebo = true;
-      return _app_id;
+      if (placebo) {
+        running_app_id = _app_id;
+      } else if (_app.wait_all && _process_group && platf::process_group_running((std::uintptr_t) _process_group.native_handle())) {
+        // The app is still running if any process in the group is still running
+        running_app_id = _app_id;
+      } else if (_process.running()) {
+        // The app is still running only if the initial process launched is still running
+        running_app_id = _app_id;
+      } else if (_app.auto_detach && _process.native_exit_code() == 0 &&
+                 std::chrono::steady_clock::now() - _app_launch_time < 5s) {
+        BOOST_LOG(info) << "App exited gracefully within 5 seconds of launch. Treating the app as a detached command."sv;
+        BOOST_LOG(info) << "Adjust this behavior in the Applications tab or apps.json if this is not what you want."sv;
+        placebo = true;
+        running_app_id = _app_id;
+      } else if (_process) {
+        // Perform cleanup actions now if needed
+        BOOST_LOG(info) << "App exited with code ["sv << _process.native_exit_code() << ']';
+        stop_info = terminate_locked();
+      }
     }
 
-    // Perform cleanup actions now if needed
-    if (_process) {
-      BOOST_LOG(info) << "App exited with code ["sv << _process.native_exit_code() << ']';
-      terminate();
-    }
-
-    return 0;
+    run_stop_notification(stop_info.notify, stop_info.app_name);
+    return running_app_id;
   }
 
-  void proc_t::terminate() {
+  proc_t::stop_notification_t proc_t::terminate_locked() {
     std::error_code ec;
     placebo = false;
     terminate_process_group(_process, _process_group, _app.exit_timeout);
     _process = boost::process::v1::child();
     _process_group = boost::process::v1::group();
+    reap_tracked_children_locked();
 
     for (; _app_prep_it != _app_prep_begin; --_app_prep_it) {
       auto &cmd = *(_app_prep_it - 1);
@@ -341,18 +457,25 @@ namespace proc {
     _pipe.reset();
 
     bool has_run = _app_id > 0;
-
+    stop_notification_t stop_info;
     // Only show the Stopped notification if we actually have an app to stop
     // Since terminate() is always run when a new app has started
-    if (proc::proc.get_last_run_app_name().length() > 0 && has_run) {
-#if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
-      system_tray::update_tray_stopped(proc::proc.get_last_run_app_name());
-#endif
-
-      display_device::revert_configuration();
+    if (!_app.name.empty() && has_run) {
+      stop_info.notify = true;
+      stop_info.app_name = _app.name;
     }
 
     _app_id = -1;
+    return stop_info;
+  }
+
+  void proc_t::terminate() {
+    stop_notification_t stop_info;
+    {
+      std::lock_guard lg {_mutex};
+      stop_info = terminate_locked();
+    }
+    run_stop_notification(stop_info.notify, stop_info.app_name);
   }
 
   const std::vector<ctx_t> &proc_t::get_apps() const {
@@ -368,15 +491,22 @@ namespace proc {
   // Returns default image if image configuration is not set.
   // Returns http content-type header compatible image type.
   std::string proc_t::get_app_image(int app_id) {
-    auto iter = std::find_if(_apps.begin(), _apps.end(), [&app_id](const auto app) {
-      return app.id == std::to_string(app_id);
-    });
-    auto app_image_path = iter == _apps.end() ? std::string() : iter->image_path;
+    std::string app_image_path;
+    {
+      std::lock_guard lg {_mutex};
+      auto iter = std::find_if(_apps.begin(), _apps.end(), [&app_id](const auto &app) {
+        return app.id == std::to_string(app_id);
+      });
+      if (iter != _apps.end()) {
+        app_image_path = iter->image_path;
+      }
+    }
 
     return validate_app_image_path(app_image_path);
   }
 
   std::string proc_t::get_last_run_app_name() {
+    std::lock_guard lg {_mutex};
     return _app.name;
   }
 

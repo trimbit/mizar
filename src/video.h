@@ -8,7 +8,9 @@
 #include <atomic>
 #include <chrono>
 #include <deque>
+#include <memory>
 #include <optional>
+#include <string>
 
 // local includes
 #include "input.h"
@@ -452,18 +454,18 @@ namespace video {
     virtual size_t data_size() = 0;
 
     struct replace_t {
-      std::string_view old;
-      std::string_view _new;
+      std::string old;
+      std::string _new;
 
       KITTY_DEFAULT_CONSTR_MOVE(replace_t)
 
-      replace_t(std::string_view old, std::string_view _new) noexcept:
-          old {std::move(old)},
-          _new {std::move(_new)} {
+      replace_t(std::string_view old, std::string_view _new):
+          old {old},
+          _new {_new} {
       }
     };
 
-    std::vector<replace_t> *replacements = nullptr;
+    std::shared_ptr<const std::vector<replace_t>> replacements;
     void *channel_data = nullptr;
     bool after_ref_frame_invalidation = false;
     bool supports_ref_frames_invalidation = false;

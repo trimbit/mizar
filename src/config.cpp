@@ -874,8 +874,8 @@ namespace config {
   }
 
   bool to_bool(std::string &boolean) {
-    std::for_each(std::begin(boolean), std::end(boolean), [](char ch) {
-      return (char) std::tolower(ch);
+    std::for_each(std::begin(boolean), std::end(boolean), [](char &ch) {
+      ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     });
 
     return boolean == "true"sv ||
@@ -895,6 +895,17 @@ namespace config {
     }
 
     input = to_bool(tmp);
+  }
+
+  void bool_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, std::optional<int> &input) {
+    std::string tmp;
+    string_f(vars, name, tmp);
+
+    if (tmp.empty()) {
+      return;
+    }
+
+    input = to_bool(tmp) ? 1 : 0;
   }
 
   void double_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, double &input) {
@@ -1311,10 +1322,22 @@ namespace config {
     return true;
   }
 
+  namespace {
+    bool is_sensitive_config_key(std::string_view key) {
+      std::string lower;
+      lower.reserve(key.size());
+      for (char ch : key) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+      }
+      return lower.find("password") != std::string::npos ||
+             lower.find("secret") != std::string::npos ||
+             lower.find("token") != std::string::npos;
+    }
+  }  // namespace
+
   void apply_config(std::unordered_map<std::string, std::string> &&vars) {
     for (auto &[name, val] : vars) {
-      BOOST_LOG(info) << "config: '"sv << name << "' = "sv << val;
-      modified_config_settings[name] = val;
+      modified_config_settings[name] = is_sensitive_config_key(name) ? "<redacted>"s : val;
     }
 
     int_f(vars, "qp", video.qp);
@@ -1382,13 +1405,19 @@ namespace config {
       video.amd.amd_usage_av1 = amd::usage_from_view<amd::usage_av1_e>(usage, video.amd.amd_usage_av1);
     }
 
-    bool_f(vars, "amd_preanalysis", (bool &) video.amd.amd_preanalysis);
-    bool_f(vars, "amd_vbaq", (bool &) video.amd.amd_vbaq);
-    bool_f(vars, "amd_enforce_hrd", (bool &) video.amd.amd_enforce_hrd);
+    bool_f(vars, "amd_preanalysis", video.amd.amd_preanalysis);
+    bool_f(vars, "amd_vbaq", video.amd.amd_vbaq);
+    bool_f(vars, "amd_enforce_hrd", video.amd.amd_enforce_hrd);
 
     int_f(vars, "vt_coder", video.vt.vt_coder, vt::coder_from_view);
-    int_f(vars, "vt_software", video.vt.vt_allow_sw, vt::allow_software_from_view);
-    int_f(vars, "vt_software", video.vt.vt_require_sw, vt::force_software_from_view);
+    {
+      std::string vt_software;
+      string_f(vars, "vt_software", vt_software);
+      if (!vt_software.empty()) {
+        video.vt.vt_allow_sw = vt::allow_software_from_view(vt_software);
+        video.vt.vt_require_sw = vt::force_software_from_view(vt_software);
+      }
+    }
     int_f(vars, "vt_realtime", video.vt.vt_realtime, vt::rt_from_view);
 
     // The macOS capture switch selects how ScreenCaptureKit and virtual displays handle HDR.

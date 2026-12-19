@@ -372,8 +372,8 @@ namespace rtsp_stream {
         socket->read();
       });
 
-      auto begin = std::max(socket->begin - 4, socket->begin);
-      auto buf_size = bytes + (begin - socket->begin);
+      auto begin = std::max(socket->begin - 4, socket->msg_buf.data());
+      auto buf_size = bytes + static_cast<std::size_t>(socket->begin - begin);
       auto end = begin + buf_size;
 
       constexpr auto needle = "\r\n\r\n"sv;
@@ -821,6 +821,7 @@ namespace rtsp_stream {
 
   void terminate_sessions() {
     server.clear(true);
+    server.wait_for_reaper_idle();
   }
 
 #ifdef SUNSHINE_TESTS
@@ -1063,7 +1064,12 @@ namespace rtsp_stream {
     seqn.content = const_cast<char *>(seqn_str.c_str());
 
     std::string_view target {req->message.request.target};
-    auto begin = std::find(std::begin(target), std::end(target), '=') + 1;
+    auto eq = std::find(std::begin(target), std::end(target), '=');
+    if (eq == std::end(target)) {
+      cmd_not_found(sock, session, std::move(req));
+      return;
+    }
+    auto begin = eq + 1;
     auto end = std::find(begin, std::end(target), '/');
     std::string_view type {begin, (size_t) std::distance(begin, end)};
 
@@ -1148,22 +1154,31 @@ namespace rtsp_stream {
           begin = pos;
         }
       }
+      if (begin != std::end(payload)) {
+        lines.emplace_back(begin, std::end(payload) - begin);
+      }
     }
 
     std::string_view client;
     std::unordered_map<std::string_view, std::string_view> args;
 
     for (auto line : lines) {
+      if (line.size() < 2) {
+        continue;
+      }
       auto type = line.substr(0, 2);
       if (type == "s="sv) {
         client = line.substr(2);
       } else if (type == "a=") {
         auto pos = line.find(':');
+        if (pos == std::string_view::npos || pos < 2) {
+          continue;
+        }
 
         auto name = line.substr(2, pos - 2);
         auto val = line.substr(pos + 1);
 
-        if (val[val.size() - 1] == ' ') {
+        if (!val.empty() && val.back() == ' ') {
           val = val.substr(0, val.size() - 1);
         }
         args.emplace(name, val);

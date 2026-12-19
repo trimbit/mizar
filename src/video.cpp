@@ -692,7 +692,7 @@ namespace video {
     avcodec_ctx_t avcodec_ctx;
     std::unique_ptr<platf::avcodec_encode_device_t> device;
 
-    std::vector<packet_raw_t::replace_t> replacements;
+    std::shared_ptr<const std::vector<packet_raw_t::replace_t>> replacements;
 
     cbs::nal_t sps;
     cbs::nal_t vps;
@@ -1858,6 +1858,7 @@ namespace video {
       }
 
       if (session.inject) {
+        auto new_replacements = std::make_shared<std::vector<packet_raw_t::replace_t>>();
         if (session.inject == 1) {
           auto h264 = cbs::make_sps_h264(ctx.get(), av_packet);
 
@@ -1868,7 +1869,7 @@ namespace video {
           sps = std::move(hevc.sps);
           vps = std::move(hevc.vps);
 
-          session.replacements.emplace_back(
+          new_replacements->emplace_back(
             std::string_view((char *) std::begin(vps.old), vps.old.size()),
             std::string_view((char *) std::begin(vps._new), vps._new.size())
           );
@@ -1876,10 +1877,11 @@ namespace video {
 
         session.inject = 0;
 
-        session.replacements.emplace_back(
+        new_replacements->emplace_back(
           std::string_view((char *) std::begin(sps.old), sps.old.size()),
           std::string_view((char *) std::begin(sps._new), sps._new.size())
         );
+        session.replacements = std::move(new_replacements);
       }
 
       if (av_packet) {
@@ -1903,7 +1905,7 @@ namespace video {
         );
       }
 
-      packet->replacements = &session.replacements;
+      packet->replacements = session.replacements;
       packet->channel_data = channel_data;
       packets->raise(std::move(packet));
     }

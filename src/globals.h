@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <atomic>
 #include <mutex>
 
 // local includes
@@ -22,9 +23,45 @@
 extern thread_pool_util::ThreadPool task_pool;
 
 /**
+ * @brief Atomic boolean flag with implicit bool conversion, assignment, and JSON ADL support.
+ */
+struct atomic_bool_t {
+  std::atomic<bool> value;
+
+  constexpr atomic_bool_t(bool initial = false) noexcept:
+      value(initial) {}
+
+  operator bool() const noexcept {
+    return value.load(std::memory_order_acquire);
+  }
+
+  bool operator=(bool desired) noexcept {
+    value.store(desired, std::memory_order_release);
+    return desired;
+  }
+
+  bool operator!() const noexcept {
+    return !value.load(std::memory_order_acquire);
+  }
+
+  bool load(std::memory_order order = std::memory_order_acquire) const noexcept {
+    return value.load(order);
+  }
+
+  void store(bool desired, std::memory_order order = std::memory_order_release) noexcept {
+    value.store(desired, order);
+  }
+
+  template<class Json>
+  friend void to_json(Json &j, const atomic_bool_t &flag) {
+    j = flag.load();
+  }
+};
+
+/**
  * @brief A boolean flag to indicate whether the cursor should be displayed.
  */
-extern bool display_cursor;
+extern atomic_bool_t display_cursor;
 
 /**
  * @brief Mutex serializing cross-thread updates to `display_cursor`.

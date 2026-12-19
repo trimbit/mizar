@@ -3,10 +3,13 @@
  * @brief Definitions for the main entry point for Sunshine.
  */
 // standard includes
+#include <atomic>
 #include <codecvt>
 #include <csignal>
 #include <fstream>
 #include <iostream>
+#include <mutex>
+#include <vector>
 
 #ifndef _WIN32
 #include <fcntl.h>
@@ -40,14 +43,36 @@ extern "C" {
 using namespace std::literals;
 
 std::map<int, std::function<void()>> signal_handlers;
+std::atomic<bool> signal_shutdown_requested {false};
 
 void on_signal_forwarder(int sig) {
   signal_handlers.at(sig)();
 }
 
 #ifdef __APPLE__
+std::mutex signal_sources_mutex;
+std::vector<dispatch_source_t> signal_sources;
+
 void on_signal_dispatch(void *ctx) {
   on_signal_forwarder(static_cast<int>(reinterpret_cast<intptr_t>(ctx)));
+}
+
+void cancel_signal_sources() {
+  std::vector<dispatch_source_t> sources;
+  {
+    std::lock_guard lg {signal_sources_mutex};
+    sources.swap(signal_sources);
+  }
+  for (auto src : sources) {
+    dispatch_source_cancel(src);
+    dispatch_release(src);
+  }
+}
+#else
+void cancel_signal_sources() {
+  for (const auto &[sig, _] : signal_handlers) {
+    std::signal(sig, SIG_DFL);
+  }
 }
 #endif
 
@@ -59,7 +84,6 @@ void on_signal(int sig, FN &&fn) {
   // On macOS, GCD signal sources (kqueue EVFILT_SIGNAL) deliver SIGINT/SIGTERM reliably
   // on a regular worker thread regardless of thread signal masks, and avoid unsafe
   // Boost.Log / mutex / AppKit calls inside a raw POSIX signal handler.
-  static std::vector<dispatch_source_t> signal_sources;
   std::signal(sig, SIG_IGN);
   dispatch_source_t src = dispatch_source_create(
     DISPATCH_SOURCE_TYPE_SIGNAL,
@@ -71,6 +95,7 @@ void on_signal(int sig, FN &&fn) {
     dispatch_set_context(src, reinterpret_cast<void *>(static_cast<intptr_t>(sig)));
     dispatch_source_set_event_handler_f(src, on_signal_dispatch);
     dispatch_resume(src);
+    std::lock_guard lg {signal_sources_mutex};
     signal_sources.push_back(src);
   }
 #else
@@ -173,8 +198,6 @@ void mainThreadLoop(const std::shared_ptr<safe::event_t<bool>> &shutdown_event, 
 
 int main(int argc, char *argv[]) {
   lifetime::argv = argv;
-
-  task_pool_util::TaskPool::task_id_t force_shutdown = nullptr;
 
 #ifdef _WIN32
   // Avoid searching the PATH in case a user has configured their system insecurely
@@ -366,38 +389,36 @@ int main(int argc, char *argv[]) {
 
   // Create signal handler after logging has been initialized
   auto shutdown_event = mail::man->event<bool>(mail::shutdown);
-  on_signal(SIGINT, [&force_shutdown, &display_device_deinit_guard, shutdown_event]() {
-    BOOST_LOG(info) << "Interrupt handler called"sv;
+  auto request_shutdown = [shutdown_event](const char *label) {
+    if (signal_shutdown_requested.exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+
+    BOOST_LOG(info) << label << " handler called"sv;
 
     auto task = []() {
       BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
       logging::log_flush();
       lifetime::debug_trap();
     };
-    force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
+    task_pool.pushDelayed(task, 10s);
 
-    // Break out of the main loop
+    // Break out of the main loop so main() unwinds guards (including display_device_deinit_guard)
+    // on the main thread without concurrent mutation from a signal dispatch thread.
     shutdown_event->raise(true);
     system_tray::end_tray();
+  };
 
-    display_device_deinit_guard = nullptr;
+  on_signal(SIGINT, [request_shutdown]() {
+    request_shutdown("Interrupt");
   });
 
-  on_signal(SIGTERM, [&force_shutdown, &display_device_deinit_guard, shutdown_event]() {
-    BOOST_LOG(info) << "Terminate handler called"sv;
+  on_signal(SIGTERM, [request_shutdown]() {
+    request_shutdown("Terminate");
+  });
 
-    auto task = []() {
-      BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
-      logging::log_flush();
-      lifetime::debug_trap();
-    };
-    force_shutdown = task_pool.pushDelayed(task, 10s).task_id;
-
-    // Break out of the main loop
-    shutdown_event->raise(true);
-    system_tray::end_tray();
-
-    display_device_deinit_guard = nullptr;
+  auto signal_sources_guard = util::fail_guard([]() {
+    cancel_signal_sources();
   });
 
 #ifdef _WIN32
@@ -500,6 +521,8 @@ int main(int argc, char *argv[]) {
   httpThread.join();
   configThread.join();
   rtspThread.join();
+
+  cancel_signal_sources();
 
   task_pool.stop();
   task_pool.join();
