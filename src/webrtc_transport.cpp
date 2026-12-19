@@ -167,6 +167,11 @@ namespace webrtc {
         video_rtp_config_ = std::move(built.config);
         packetizer_ = std::move(built.packetizer);
         if (video_rtp_config_) {
+          // Keep min playout delay at 0ms while using a 100ms ceiling (10 * 10ms) instead of
+          // max=0: stamping max=0 overrides client RTCRtpReceiver.jitterBufferTarget and forces
+          // WebKit/iOS Safari (~5-7ms GPUProcess decode) to drop late frames on 0%-loss LAN.
+          video_rtp_config_->playoutDelayMin = 0;
+          video_rtp_config_->playoutDelayMax = 10;
           video_rtp_clock_.set_start_timestamp(video_rtp_config_->startTimestamp);
         }
       }
@@ -3500,6 +3505,7 @@ namespace webrtc {
                     << " range="sv << (req.full_range ? "full"sv : "limited"sv)
                     << " abr="sv << (req.enable_abr ? "on"sv : "off"sv)
                     << " rtx="sv << (rtx_negotiated ? "on"sv : "off"sv)
+                    << " pd_ext="sv << static_cast<int>(video_info.playout_delay_ext_id)
                     << " ice="sv << rtc_cfg.iceServers.size()
                     << (effective_force_relay ? "(relay)"sv : ""sv)
                     << " mic="sv << (enable_mic_track ? "on"sv : "off"sv);
