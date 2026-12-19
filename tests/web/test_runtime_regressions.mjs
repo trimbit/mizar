@@ -810,8 +810,16 @@ test('Custom buttons editor and streaming stage block accidental browser page zo
     'PlayApp must block ctrl+wheel trackpad pinch zoom during streaming'
   );
   assert.ok(
-    playAppSrc.includes("tokens.push('maximum-scale=1.0', 'user-scalable=no')"),
+    playAppSrc.includes("viewportMeta.setAttribute('content', buildStreamingViewportContent(") &&
+      playAppSrc.includes("viewportMeta.setAttribute('content', defaultViewportContent)"),
     'PlayApp must lock viewport meta while streaming and restore on disconnect'
+  );
+  const playHtmlSrc = fs.readFileSync(path.join(PLAY_DIR, '..', 'play.html'), 'utf8');
+  assert.ok(
+    playHtmlSrc.includes('viewport-fit=cover') &&
+      playHtmlSrc.includes('black-translucent') &&
+      playHtmlSrc.includes('replace(/<meta\\s+name="viewport"'),
+    'play.html must strip duplicate header viewport meta and enforce viewport-fit=cover + black-translucent'
   );
 });
 
@@ -1938,4 +1946,56 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   assert.match(playAppSrc, /portraitSplit:\s*isPortraitSplitViewport\.value/);
   assert.match(playAppSrc, /measurePortraitSplitTopInset\(/);
   assert.match(playAppSrc, /maybeResizeForCurrentWindow\(/);
+});
+
+test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual key labels by host platform', () => {
+  const hudBarSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayHudBar.vue'), 'utf8');
+  const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
+  const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
+  const overlaySrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsOverlay.vue'), 'utf8');
+  const paletteSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsPaletteDrawer.vue'), 'utf8');
+  const inspectorSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsInspector.vue'), 'utf8');
+  const playAppSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayApp.vue'), 'utf8');
+
+  // 1. Base HUD wrapper/stage/pill rules enforce horizontal scroll containment even above 768px (phone/tablet landscape)
+  const beforeMedia768 = hudBarSrc.split('@media (max-width: 768px)')[0];
+  assert.match(
+    beforeMedia768,
+    /\.play-hud-wrapper\s*\{[\s\S]*?width:\s*max-content;[\s\S]*?max-width:\s*calc\(100vw\s*-\s*16px/,
+    'base .play-hud-wrapper must use width: max-content + viewport max-width clamp'
+  );
+  assert.match(
+    beforeMedia768,
+    /\.play-hud-stage\s*\{[\s\S]*?max-width:\s*100%;[\s\S]*?min-width:\s*0;/,
+    'base .play-hud-stage must clamp to 100% width with min-width: 0'
+  );
+  assert.match(
+    beforeMedia768,
+    /\.play-hud-pill\s*\{[\s\S]*?overflow-x:\s*auto;[\s\S]*?overflow-y:\s*hidden;[\s\S]*?max-width:\s*100%;[\s\S]*?min-width:\s*0;/,
+    'base .play-hud-pill must enable overflow-x: auto outside @media (max-width: 768px) so landscape buttons never spill outside the pill'
+  );
+  assert.match(
+    beforeMedia768,
+    /\.play-hud-pill\.play-hud-pill-scrollable\s*\{\s*touch-action:\s*pan-x;/,
+    'overflowing HUD pill must switch touch-action to pan-x for landscape swipe scrolling'
+  );
+  assert.ok(beforeMedia768.includes('.play-hud-pill-fade-left'), 'scroll edge fade must apply outside @media (max-width: 768px)');
+  assert.ok(hudBarSrc.includes('ResizeObserver'), 'PlayHudBar should observe pill resize to keep scroll fade & scrollable state synced');
+
+  // 2. Host-platform gating for vkeys bar, toggle icons, profile pickers, palette, and inspector
+  assert.ok(hudBarSrc.includes("isMacHost ? '⌘' : 'Win'"));
+  assert.ok(hudBarSrc.includes('<template v-if="isMacHost">') && hudBarSrc.includes('>Ctrl</button>') && hudBarSrc.includes('>Win</button>'));
+  assert.ok(hudBarSrc.includes('visibleCustomProfiles'));
+  assert.ok(customizerSrc.includes("isMacHost ? '⌘' : 'Win'"));
+  assert.ok(drawerSrc.includes("isMacHost ? 'Ctrl ⇄ Cmd' : 'Ctrl ⇄ Win'"));
+  assert.ok(drawerSrc.includes("isMacHost ? '⌘' : 'Win'"));
+  assert.ok(drawerSrc.includes('visibleCustomProfiles'));
+  assert.ok(overlaySrc.includes(':profiles="visibleProfiles"'));
+  assert.ok(overlaySrc.includes(':host-platform="hostPlatform"'));
+  assert.ok(paletteSrc.includes('getWidgetPaletteGroupsForPlatform(props.hostPlatform)'));
+  assert.ok(inspectorSrc.includes('getModifierOptionsForPlatform(props.hostPlatform)'));
+  assert.ok(inspectorSrc.includes('getKeyGroupsForPlatform(props.hostPlatform)'));
+  assert.ok(inspectorSrc.includes('getSymbolQuickPicksForPlatform(props.hostPlatform)'));
+  assert.ok(playAppSrc.includes(':is-mac-host="isMacHost"'));
+  assert.ok(playAppSrc.includes('isBuiltinProfileMismatchedForHost('));
 });
