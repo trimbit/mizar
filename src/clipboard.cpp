@@ -3,6 +3,7 @@
  * @brief Foundation Sunshine compatible clipboard protocol primitives.
  */
 #include "clipboard.h"
+#include "logging.h"
 
 #include <algorithm>
 #include <charconv>
@@ -365,7 +366,7 @@ namespace clipboard {
     std::lock_guard lock(impl_->mutex);
     if (impl_->outbox.size() >= kMaxOutboxMessages) {
       impl_->outbox.pop_front();
-      BOOST_LOG(debug) << "Clipboard outbox full ("sv << kMaxOutboxMessages << "); dropped oldest message"sv;
+      BOOST_LOG(debug) << "Clipboard outbox full (" << kMaxOutboxMessages << "); dropped oldest message";
     }
     impl_->outbox.push_back({target, std::move(bytes)});
   }

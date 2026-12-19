@@ -80,8 +80,7 @@ list(REMOVE_ITEM SUNSHINE_SOURCES ${CMAKE_SOURCE_DIR}/src/main.cpp)
 
 if(APPLE)
     set_source_files_properties(
-            "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display.m"
-            "${CMAKE_SOURCE_DIR}/src/platform/macos/clipboard.mm"
+            ${MACOS_OBJC_SOURCES}
             PROPERTIES COMPILE_FLAGS "-fobjc-arc")
 endif()
 
