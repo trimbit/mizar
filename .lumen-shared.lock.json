@@ -14,14 +14,14 @@
       "mode": "exact",
       "mac_path": "src/web_files/web_files.h",
       "win_path": "src/web_files/web_files.h",
-      "sha256": "62d91b519d036415630062e4797db80833d45b6f9d7322a27114b3644064babd"
+      "sha256": "262095179818e4c1542bd9f0737d778945f543a4a38bc254eeed5cc4f181eeaa"
     },
     {
       "group": "cpp",
       "mode": "exact",
       "mac_path": "src/web_files/web_files.cpp",
       "win_path": "src/web_files/web_files.cpp",
-      "sha256": "bcdc7e85afd496c18efb50597d6a37c6c39e807f98c302657b11402fd257cd11"
+      "sha256": "b1c3d64abe1197e48c0b87a603b87f3970f9ce2d23b717a52f599bb18ce17900"
     },
     {
       "group": "cpp",
@@ -68,44 +68,44 @@
     {
       "group": "web_play",
       "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/CustomButtonsEditor.vue",
+      "win_path": "src_assets/common/play/src/CustomButtonsEditor.vue",
+      "sha256": "269fccae22e5883415e78df8b84b4a4d68eb2242e61eb80c73c114fbcd03ceb6"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsInspector.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsInspector.vue",
-      "sha256": "f3cd3b77f7a8d5a831473f8949afff1279a04cd6940e0eebe4e7cecf62ce5d1d"
+      "sha256": "cce1de9234851bb4ab6b72c3228e6c40985dc9bb809ab1709e9c4de5ce87b157"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsOverlay.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsOverlay.vue",
-      "sha256": "0accdd0ef31786a7fec2515fd7d4c17afddcdd8fdfab82557a12907685194f31"
+      "sha256": "2453882f7c859f8a2627a17fc4aa2f4974f336cdc69e5fc3a55043d019453b6e"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsPaletteDrawer.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsPaletteDrawer.vue",
-      "sha256": "6a089afe91aaa270a6577fd041f03a4185df8b4ed9a220277c1db47ef94fb470"
+      "sha256": "f9f57bf5da6e19d7d570f0cb712d64e72c4859b010973736a9b21489b6ec1e5a"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsProfilePanel.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsProfilePanel.vue",
-      "sha256": "ad537d0c2c2ffebceff894ffc02f034b6447fe1c21d124a5be85e88e9b5b6d7f"
-    },
-    {
-      "group": "web_play",
-      "mode": "exact",
-      "mac_path": "src_assets/common/assets/web/play/CustomButtonsToolbar.vue",
-      "win_path": "src_assets/common/play/src/CustomButtonsToolbar.vue",
-      "sha256": "227c8ea156b1e64e99ccc8fe56d4258ee2ecf34885278c4cabc452444fcad86f"
+      "sha256": "3d9dbf7b298ee43776968f5d431f03fee39ab51d0e9f45a59a65131ca102de83"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsTransferModal.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsTransferModal.vue",
-      "sha256": "00906f95a1a281fd0d59393a4b9e61b0c7f46ecb5193a348ac3e8948fcead06c"
+      "sha256": "2c070532da3fd56691bef65e5d3f7127eb1beffe70b70a341e14575d1d485d0c"
     },
     {
       "group": "web_play",
@@ -119,7 +119,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/HudCustomizerBody.vue",
       "win_path": "src_assets/common/play/src/HudCustomizerBody.vue",
-      "sha256": "2dc39c1acc6d3772ba60eb5aa45d7d1315b3ffe1e087aadbb7bbaf33f68c0923"
+      "sha256": "02c60a34287f96a79def9e34f9013eff06d6a68735cacbab891d076dd544cef0"
     },
     {
       "group": "web_play",
@@ -133,35 +133,63 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayApp.vue",
       "win_path": "src_assets/common/play/src/PlayApp.vue",
-      "sha256": "eeeb5a60cb08e0cf9e3c70883e79e8189fdcb229055caa085f877dba2e5bd424"
+      "sha256": "b15a6245c4603e4021ead283bf144f034985f43bdb9215490362b063d8122441"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/PlayBitrateControl.vue",
+      "win_path": "src_assets/common/play/src/PlayBitrateControl.vue",
+      "sha256": "a7ed16c62c1992c25395ceddcb6e5f4373c88cdc253813199348eb89c3f416a5"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayConnectForm.vue",
       "win_path": "src_assets/common/play/src/PlayConnectForm.vue",
-      "sha256": "46b139552a9abb566082a63c64476f55d88558285d430a5304c52e92d336738f"
+      "sha256": "9969434b1d754973873f885e67379124bdf1682f170b7d1ecfc46efea1b894bd"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayDrawer.vue",
       "win_path": "src_assets/common/play/src/PlayDrawer.vue",
-      "sha256": "79d08cf7ce2c37921fa7dc59c99141a30146e3ba0843383cf2c0c4961c04ca29"
+      "sha256": "86c054a6c31bf7ee6844615c42342d4fc1ba16546062767fb22dede87c87ba87"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayHudBar.vue",
       "win_path": "src_assets/common/play/src/PlayHudBar.vue",
-      "sha256": "14c3d0c4bc960898902aa8723c77d0c1088e9c5e324c549b1d50323a1dbf7a44"
+      "sha256": "74cf13c0d88ffd91dd4b886393d96e701f38e17933337a5480d79e47653b3895"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/PlayHudPopovers.vue",
+      "win_path": "src_assets/common/play/src/PlayHudPopovers.vue",
+      "sha256": "8307910a110aecbcba3aa6a034f6a06a2993f46903c3f0cac89e72b81dc66bab"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/PlayPerfOverlay.vue",
+      "win_path": "src_assets/common/play/src/PlayPerfOverlay.vue",
+      "sha256": "eaf884d5e3238f138fd04e7ebd7b399a8a56b8c6b5db326c1771b75815aee6fe"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayQuickSettingsDrawer.vue",
       "win_path": "src_assets/common/play/src/PlayQuickSettingsDrawer.vue",
-      "sha256": "91c3de26544c707418c50f9126f05270483ecc91e8b9905902e666ac7f99e302"
+      "sha256": "a958437dab27a8253158798f101d40f557ea1ead71355b3ae35489f8f8d83adb"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/PlayResolutionPicker.vue",
+      "win_path": "src_assets/common/play/src/PlayResolutionPicker.vue",
+      "sha256": "70481fdcfdbc6c1e8ad219e4787ca1c0dbf334b44d0db4c2dcaca0db3cf58e9a"
     },
     {
       "group": "web_play",
@@ -169,6 +197,13 @@
       "mac_path": "src_assets/common/assets/web/play/PlayStatusOverlays.vue",
       "win_path": "src_assets/common/play/src/PlayStatusOverlays.vue",
       "sha256": "d0bb27ce31d896b8285e3c4129d9ff896e92d7c000a9ca5f02ba296e49bdef34"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/PlayTouchModePicker.vue",
+      "win_path": "src_assets/common/play/src/PlayTouchModePicker.vue",
+      "sha256": "da1382dde842698140355dd2cc44aabf6fea0bef365f54cc73ee395d068c365d"
     },
     {
       "group": "web_play",
@@ -182,14 +217,14 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/custom_buttons.js",
       "win_path": "src_assets/common/play/src/custom_buttons.js",
-      "sha256": "10beb8830953570723d133b0a8db2798fcfe641946e48dfb939b4fe598d41d7e"
+      "sha256": "cb7be17cd4b532fd38a553554422a8a85a4d85f6de5ebce32b8fb278bac003f2"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/custom_buttons_layout.js",
       "win_path": "src_assets/common/play/src/custom_buttons_layout.js",
-      "sha256": "63f8d226150fa1773685308c81fa2e5434bb6bd3db8a664db08645a5feafee8d"
+      "sha256": "a08b5658d5d320a95366a44ff8ab269d9137f1e8d860c5452cd11155ac0b0369"
     },
     {
       "group": "web_play",
@@ -203,7 +238,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/custom_buttons_ui.css",
       "win_path": "src_assets/common/play/src/custom_buttons_ui.css",
-      "sha256": "069f4b2abad3eed99a58f813995edec1075907f021e694f4fb7968812d0f239d"
+      "sha256": "c753299e569d355ce3e428f86994db4197145a0f7f32d187f1eb2cf298ef40b2"
     },
     {
       "group": "web_play",
@@ -217,14 +252,14 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/hud_config.js",
       "win_path": "src_assets/common/play/src/hud_config.js",
-      "sha256": "f4e840b8fb9412bad565d66c465b4cf472f367cac341748cbf7aa00df048b96d"
+      "sha256": "a79be2e3f1bcd5188888e31addd8625538f92adefb1e63d8b7e55aea655a4d3d"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/input_handler.js",
       "win_path": "src_assets/common/play/src/input_handler.js",
-      "sha256": "c6ebf11a84d1aa0618baa1803d00a448fc6a4717c1e6be04543ca8e566d0a91d"
+      "sha256": "b51d80e72cb93f1c5f017feb6b36dd5709c8b0b41118ea2407e459b53eecdc59"
     },
     {
       "group": "web_play",
@@ -238,7 +273,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/play_clipboard.js",
       "win_path": "src_assets/common/play/src/play_clipboard.js",
-      "sha256": "8026f2da6903e6adfb715c26ecadfd3f051597070c7cfe537501ba244b732cab"
+      "sha256": "9b259ad037a6bcffe7fc88466719eff516ba51913bf94b428c793afc5a348b0e"
     },
     {
       "group": "web_play",
@@ -252,21 +287,49 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/play_settings.js",
       "win_path": "src_assets/common/play/src/play_settings.js",
-      "sha256": "25c5f4a4eef1e65efbd30ef05db90d16822c11d66a04a02841ae01a6af8de8fa"
+      "sha256": "0b33c8db812d2cd2be8fd6c8655d117960c3918cf15a86de747e3b890e4af4fa"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/play_ui.css",
       "win_path": "src_assets/common/play/src/play_ui.css",
-      "sha256": "31783cef4464beae48d6c536ff49cdb35acdcc57b8e5d748bb723de1f111eec6"
+      "sha256": "a5c0a24d8f1481e9b17ef22c83499d12d4271dad2c38b7e1a212cde5122ba48f"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/reconnect_controller.js",
       "win_path": "src_assets/common/play/src/reconnect_controller.js",
-      "sha256": "3d39825c0ddfd5ea7b7e760a9a64daf8c3431f313277db273d7646619a386a7e"
+      "sha256": "5724011d0c31f0aa31545b1984b546d482f367db222612e88ca714a93fe7a295"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/use_escape_stack.js",
+      "win_path": "src_assets/common/play/src/use_escape_stack.js",
+      "sha256": "c6d46c82cf3a705a7bd455a522ddce51562532e537ca7cad21d17629951f379c"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/use_host_displays.js",
+      "win_path": "src_assets/common/play/src/use_host_displays.js",
+      "sha256": "75d88f6518a6bb2a2e15349cdbea5c282e14f3bf8d973f20e3976ed3dc802e2e"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/use_stage_viewport.js",
+      "win_path": "src_assets/common/play/src/use_stage_viewport.js",
+      "sha256": "e2e2361f85717c1dff6e7fa540e808649b65e3bf61ef2088a1d58715a59fbf03"
+    },
+    {
+      "group": "web_play",
+      "mode": "exact",
+      "mac_path": "src_assets/common/assets/web/play/use_stream_session.js",
+      "win_path": "src_assets/common/play/src/use_stream_session.js",
+      "sha256": "2281bc15d189d791769eb2b836267808164dad2184c1b167a24e7279c871f190"
     },
     {
       "group": "web_play",
@@ -280,7 +343,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/webrtc_session.js",
       "win_path": "src_assets/common/play/src/webrtc_session.js",
-      "sha256": "e9f54421cf01b1a897dcc180a06a2e74c830059f4abdfa6a93e5903884913278"
+      "sha256": "8c43e00249530b9e4016c807ac962ee4551249d1d49cf153b781767f85da6a06"
     },
     {
       "group": "web_tests",
@@ -315,8 +378,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_custom_buttons_layout.mjs",
       "win_path": "tests/web/test_custom_buttons_layout.mjs",
-      "mac_sha256": "bdf9491c998064161b855b6d498ca6a2a80e85a700d427bb8677fdaaaba5a4be",
-      "win_sha256": "109cd3c1c0895c9c9ca6646124fa2f03ff73f75f91c83822de9fd5df0b4b97a4",
+      "mac_sha256": "56ae293fae21c396923337ea0d1b288be983f76d80b679a6693254596bce59ea",
+      "win_sha256": "48886c1eea077f91592842a7b6c1b26e99eefb44631713637040ef72d2da6b52",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -357,8 +420,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_hud_config.mjs",
       "win_path": "tests/web/test_hud_config.mjs",
-      "mac_sha256": "8e42a0e14d1fcd2911e2685ed2580de468e399dc8a3693b7f903f9908dad34e5",
-      "win_sha256": "db5a737b5fe319ea3b3e5a550faa6e14fa2db2cfc6af86c61e83ab04eb886974",
+      "mac_sha256": "da42b99db617f867970138294b7195492e4460b926b7ab1d58898d0f38aa7471",
+      "win_sha256": "b60f49ed7918d6da381ae4d24790c940e0091f9146351cd5fb165fb2df1d3e20",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -385,8 +448,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_play_clipboard.mjs",
       "win_path": "tests/web/test_play_clipboard.mjs",
-      "mac_sha256": "3fde0ba986ce2e644de3a2522eb56f5726ecc9f6de2bfb7cc0ed751d6eb43479",
-      "win_sha256": "c5012339603ecc6cf52aa1785b0700b5c49b28f8045b5a3bfa78ee4d15e38d6f",
+      "mac_sha256": "92823395598c32906a6a4a7ccc9045bae528b69720db8d5e1551dc4020e28e82",
+      "win_sha256": "676bc1b194b86b32b9c4f000656b4a5f13352429031cc190a1ce4374ba2c6ad8",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -399,8 +462,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_play_settings.mjs",
       "win_path": "tests/web/test_play_settings.mjs",
-      "mac_sha256": "b68921085a26aaff36ee56b1076509c905b74e588b4b4a806dd151d9eec63f1d",
-      "win_sha256": "dd577174e3d70ceb73ff7cfcee8e4ead3a02b514811fbd336605d0cd1b37f6c1",
+      "mac_sha256": "a8280c634a457f332d20d0f2cb587f6260cd0492170c041567f1e86a5313e3b9",
+      "win_sha256": "64e89a17e42a04c4afe68429b6d02cf57ded8f00de7c824463a57dc2306b91a5",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -413,8 +476,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_reconnect_controller.mjs",
       "win_path": "tests/web/test_reconnect_controller.mjs",
-      "mac_sha256": "f5381c4b7d77ec264dcb793dbc46387c1bd094b07f46bca815458e3dbb0c39a8",
-      "win_sha256": "fd73b4945792501e95324185a20b3ac656405ed476b89476699af9357e3a26a4",
+      "mac_sha256": "d3d1e72343f788ac50e21a0ec46d1fb83c793eaa351448f9f6d8ddff5a36d2da",
+      "win_sha256": "e96795a390942a1b52e28c4921a492f6ce31b53927fc338e3224e8559c8eefec",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -427,8 +490,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_runtime_regressions.mjs",
       "win_path": "tests/web/test_runtime_regressions.mjs",
-      "mac_sha256": "55c2993b8bf0d8e6ca14d772018e679fbf900a50aa042fc88986289eea496269",
-      "win_sha256": "908d40f2123d8f160cbf2200a15d7534a2bf8c1f6b4a7babcb3b7ac02bd0e1f0",
+      "mac_sha256": "6f325bd0d9e85b98902ca5ef45f74eea8a3b1b243542dcf061f6d3f091e16d61",
+      "win_sha256": "3fb8a8cf9e641470dc5f2f741640320b16053f85ef5910d824d711d6a27fa296",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
