@@ -819,8 +819,11 @@ export function snapHudPositionToNearestEdge({
 
 // Older clients stored a list position. Hosts that supply IDs can now reorder apps freely.
 export function selectedAppId(apps, selection) {
-  const app = apps.find((a) => a.id === selection) ?? apps.find((a) => a.index === selection) ?? apps[0];
-  return app?.id ?? app?.index ?? selection;
+  const app = apps.find((a) => a.id === selection) ?? apps.find((a) => a.index === selection);
+  if (app) return app.id ?? app.index;
+  // A deleted ID must not silently launch another application. Index-only hosts
+  // have no stable identity to restore, so keep their original default selection.
+  return apps[0]?.id == null ? apps[0]?.index ?? selection : selection;
 }
 
 /**

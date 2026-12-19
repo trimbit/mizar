@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { effectScope, ref } from 'vue';
+import { createDefaultPlayForm } from '../../src_assets/common/assets/web/play/play_settings.js';
 import { createStreamState, useStreamSession } from '../../src_assets/common/assets/web/play/use_stream_session.js';
 import { fileURLToPath } from 'node:url';
 import {
@@ -420,15 +421,11 @@ test('shouldBypassWebGlForVideoProfile bypasses 8-bit WebGL2 for 10-bit, HDR, an
   assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 10, colorSpace: 'bt2020', hdrMode: 'hlg' }), true);
 });
 
-test('disconnect cancels TURN refresh and ignores late callbacks from the old session', async (t) => {
+function createTestStream(t, { hasTurnRelay = false } = {}) {
   const scope = effectScope();
   const state = createStreamState();
   const noop = () => {};
-  let signal;
-  t.mock.method(globalThis, 'fetch', async (_url, init) => {
-    signal = init.signal;
-    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
-  });
+  const form = { ...createDefaultPlayForm(), backgroundFpsMode: 'hidden', enableAbr: false };
   const previousDocument = globalThis.document;
   globalThis.document = { hasFocus: () => true };
   t.after(() => {
@@ -437,18 +434,32 @@ test('disconnect cancels TURN refresh and ignores late callbacks from the old se
     else globalThis.document = previousDocument;
   });
   const stream = scope.run(() => useStreamSession({
-    streamState: state, form: {}, serverConfig: { hasTurnRelay: true, capabilities: {} },
+    streamState: state, form, serverConfig: { hasTurnRelay, capabilities: {} },
+    showHudToast: noop, closeActiveDrawer: noop, clampHudPosition: noop,
+    stageRef: ref(null), hudState: ref('expanded'),
     isUnmounted: () => false, isStatsUiVisible: ref(false), videoRef: ref(null),
     errorMsg: ref(''), warningMsg: ref(''), activeDrawer: ref(null), customOverlayRef: ref(null),
     customButtonsEditing: ref(false), hudKeysOpen: ref(false), hudEdgeHidden: ref(false),
     viewportCtx: {
       effectiveVideoFitMode: ref('contain'), windowResolution: ref({ width: 1280, height: 720 }),
+      viewport: {}, keyboardLiftY: ref(0), syncBaselineViewportHeight: noop,
       syncWindowMetrics: noop, resetViewportState: noop,
     },
-    displaysCtx: { resetDisplayState: noop }, clipboardController: { resetSessionState: noop },
+    displaysCtx: { resetDisplayState: noop, refreshHostDisplays: noop }, clipboardController: { resetSessionState: noop },
     clearFileOfferDownloadTimers: noop, resetClipboardFileOffersMuted: noop,
     dismissClipboardFileOffer: noop, resetStickyMods: noop, loadConfig: noop,
   }));
+  t.after(() => stream.disposeSession());
+  return { stream, state, form };
+}
+
+test('disconnect cancels TURN refresh and ignores late callbacks from the old session', async (t) => {
+  const { stream, state } = createTestStream(t, { hasTurnRelay: true });
+  let signal;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    signal = init.signal;
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  });
   const pending = stream.startStream();
   const old = stream.getSession();
   assert.equal(state.phase.value, 'starting');
@@ -458,7 +469,40 @@ test('disconnect cancels TURN refresh and ignores late callbacks from the old se
   old.callbacks.onStreamReady();
   assert.equal(state.phase.value, 'idle');
   assert.equal(stream.getSession(), null);
-  stream.disposeSession();
+});
+
+test('stream readiness and background FPS follow host events, including a rejected cap', async (t) => {
+  const { stream, state, form } = createTestStream(t);
+  t.mock.method(WebRtcStreamSession.prototype, 'connect', async () => ({ negotiated: { fps: 60 } }));
+  t.mock.method(StreamInputHandler.prototype, 'attach', () => {});
+  t.mock.method(StreamInputHandler.prototype, 'detach', () => {});
+  const connected = await stream.startStream();
+  assert.equal(connected.ok, true, connected.error);
+  const session = stream.getSession();
+  session.callbacks.onStateChange('connected');
+  assert.equal(state.phase.value, 'waiting');
+
+  const sent = [];
+  session.sendControlJson = (msg) => { sent.push(msg); return true; };
+  document.visibilityState = 'hidden';
+  session.callbacks.onChannelReady('control');
+  const caps = () => sent.filter((message) => message.type === 'set_fps_cap').map((msg) => msg.fps);
+  assert.deepEqual(caps(), [10]);
+  session._handleControlMessage('{"type":"fps_cap","fps":10,"ok":false}');
+  session.callbacks.onStreamReady();
+  assert.equal(state.phase.value, 'streaming');
+  assert.deepEqual(caps(), [10, 10]);
+  session._handleControlMessage('{"type":"fps_cap","fps":10,"ok":true}');
+  document.visibilityState = 'visible';
+  stream.onVisibilityChange();
+  assert.deepEqual(caps(), [10, 10, 0]);
+
+  stream.toggleLiveAbr(true);
+  assert.ok(!form.enableAbr);
+  session._handleControlMessage('{"type":"abr","enabled":true}');
+  assert.equal(form.enableAbr, true);
+  await stream.disconnectStream();
+  assert.equal(state.phase.value, 'idle');
 });
 
 test('waitForIceGathering settles early on usable candidates without waiting full timeout', async () => {

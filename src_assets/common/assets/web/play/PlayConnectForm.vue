@@ -369,7 +369,6 @@
               <PlayBitrateControl
                 variant="form"
                 input-id="play-bitrate"
-                :show-presets="false"
                 :disabled="connecting"
                 v-model="form.bitrateMbps"
               />

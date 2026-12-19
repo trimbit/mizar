@@ -1,7 +1,6 @@
 import { ref } from 'vue';
 
 export const THEME_STORAGE_KEY = 'theme';
-export const THEME_OPTIONS = Object.freeze(['auto', 'light', 'dark']);
 
 const LEGACY_DARK_THEMES = new Set(['dark', 'ember', 'midnight', 'moonlight', 'nord', 'slate']);
 
@@ -26,10 +25,6 @@ function readStoredTheme() {
 }
 
 export const currentTheme = ref(readStoredTheme());
-
-export function getPreferredTheme() {
-  return currentTheme.value;
-}
 
 export function applyTheme(theme = currentTheme.value) {
   const normalized = normalizeTheme(theme);
@@ -66,5 +61,3 @@ export function initTheme() {
     });
   }
 }
-
-export const loadAutoTheme = initTheme;

@@ -489,6 +489,7 @@ export function useStreamSession({
       onBitrateChanged: guard((msg) => {
         if (msg?.bitrateKbps > 0) {
           liveBitrateMbps.value = Math.max(1, Math.round(msg.bitrateKbps / 1000));
+          if (msg.ok && !msg.reason) showHudToast(`Bitrate: ${liveBitrateMbps.value} Mbps`);
           if (msg.reason) {
             abrPulse.value = true;
             clearTimeout(abrPulseTimer);
@@ -501,11 +502,15 @@ export function useStreamSession({
       onAbrChanged: guard((msg) => {
         if (typeof msg?.enabled === 'boolean') {
           form.enableAbr = msg.enabled;
+          showHudToast(`ABR: ${msg.enabled ? 'ON' : 'OFF'}`);
         }
       }),
       onAdaptiveResolutionChanged: guard((msg) => {
         if (typeof msg?.enabled === 'boolean') {
-          form.enableAdaptiveResolution = msg.enabled;
+          if (form.enableAdaptiveResolution !== msg.enabled) {
+            form.enableAdaptiveResolution = msg.enabled;
+            showHudToast(`${t('play.adaptive_resolution_chip')}: ${msg.enabled ? 'ON' : 'OFF'}`);
+          }
         }
         if (typeof msg?.scaled === 'boolean') {
           const wasScaled = adaptiveResState.scaled;
@@ -726,17 +731,8 @@ export function useStreamSession({
     } catch (err) {
       const msg = err?.message || 'Failed to establish WebRTC session';
       if (isCurrent()) {
-        if (isReconnect) {
-          await cleanupLocalSession({
-            beacon: false,
-            notifyServer: true,
-            keepStage: true,
-            showDisconnectOverlay: true,
-          });
-        } else {
-          errorMsg.value = msg;
-          await cleanupLocalSession({ notifyServer: true });
-        }
+        if (!isReconnect) errorMsg.value = msg;
+        await cleanupLocalSession({ keepStage: isReconnect });
       }
       return { ok: false, error: msg };
     }
@@ -939,25 +935,19 @@ export function useStreamSession({
     const candidate =
       typeof nextMbps === 'number' && Number.isFinite(nextMbps) ? nextMbps : Number(liveBitrateMbps.value);
     const mbps = Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(candidate || 20)));
-    liveBitrateMbps.value = mbps;
-    form.bitrateMbps = mbps;
     if (activeSession.value?.setBitrate(mbps * 1000)) {
-      showHudToast(`Bitrate: ${mbps} Mbps`);
+      form.bitrateMbps = mbps;
+    } else {
+      liveBitrateMbps.value = form.bitrateMbps;
     }
   }
 
   function toggleLiveAbr(enabled) {
-    form.enableAbr = Boolean(enabled);
-    if (activeSession.value?.setAbr(form.enableAbr)) {
-      showHudToast(`ABR: ${form.enableAbr ? 'ON' : 'OFF'}`);
-    }
+    activeSession.value?.setAbr(enabled);
   }
 
   function toggleLiveAdaptiveResolution(enabled) {
-    form.enableAdaptiveResolution = Boolean(enabled);
-    if (activeSession.value?.setAdaptiveResolution(form.enableAdaptiveResolution)) {
-      showHudToast(`${t('play.adaptive_resolution_chip')}: ${form.enableAdaptiveResolution ? 'ON' : 'OFF'}`);
-    }
+    activeSession.value?.setAdaptiveResolution(enabled);
   }
 
   function fitWindowNow() {

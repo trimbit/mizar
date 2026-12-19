@@ -218,6 +218,7 @@ test('application preferences survive reordering and still accept legacy indexes
   assert.equal(selectedAppId(apps, 1), 87);
   const reordered = [{ id: 87, index: 0 }, { id: 91, index: 1 }];
   assert.equal(selectedAppId(reordered, 87), 87);
+  assert.equal(selectedAppId(reordered, 99), 99);
   assert.equal(selectedAppId([{ index: 4 }], 4), 4);
 });
 
