@@ -25,6 +25,17 @@ export const PANEL_BLUR_ENABLED_DEFAULT = 16;
 
 export const HUD_AUTO_HIDE_OPTIONS = [0, 5, 10, 15];
 
+export const HUD_PERF_MODE_OPTIONS = [
+  { id: 'compact', i18nKey: 'play.perf_mode_compact' },
+  { id: 'graph', i18nKey: 'play.perf_mode_graph' },
+  { id: 'detail', i18nKey: 'play.perf_mode_detail' },
+];
+
+export const HUD_PERF_CORNER_OPTIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+
+const VALID_PERF_MODES = new Set(HUD_PERF_MODE_OPTIONS.map((opt) => opt.id));
+const VALID_PERF_CORNERS = new Set(HUD_PERF_CORNER_OPTIONS);
+
 export const HUD_EDGE_MODE_OPTIONS = [
   { id: 'off', i18nKey: 'play.off' },
   { id: 'icon', i18nKey: 'play.hud_edge_mode_icon' },
@@ -262,6 +273,9 @@ export function createDefaultHudConfig({ isTouch = false } = {}) {
     showStatusDot: true,
     showBitrateTarget: !isTouch,
     autoHideSec: 0,
+    lockPosition: false,
+    perfOverlayMode: 'graph',
+    perfOverlayCorner: 'top-left',
     edgeMode: 'icon',
     edgeDockIcon: true,
     edgeAutoHide: false,
@@ -456,6 +470,15 @@ export function normalizeHudConfig(raw, { isTouch = false } = {}) {
       typeof raw.autoHideSec === 'number' && HUD_AUTO_HIDE_OPTIONS.includes(raw.autoHideSec)
         ? raw.autoHideSec
         : defaults.autoHideSec,
+    lockPosition: typeof raw.lockPosition === 'boolean' ? raw.lockPosition : defaults.lockPosition,
+    perfOverlayMode:
+      typeof raw.perfOverlayMode === 'string' && VALID_PERF_MODES.has(raw.perfOverlayMode)
+        ? raw.perfOverlayMode
+        : defaults.perfOverlayMode,
+    perfOverlayCorner:
+      typeof raw.perfOverlayCorner === 'string' && VALID_PERF_CORNERS.has(raw.perfOverlayCorner)
+        ? raw.perfOverlayCorner
+        : defaults.perfOverlayCorner,
     edgeMode,
     edgeDockIcon: edgeMode === 'icon',
     edgeAutoHide: edgeMode === 'autohide',
@@ -532,6 +555,9 @@ export function applyHudPreset(target, presetId, { includeTheme = false } = {}) 
   target.showBitrateTarget = next.showBitrateTarget;
   if (includeTheme) {
     target.autoHideSec = next.autoHideSec;
+    target.lockPosition = next.lockPosition;
+    target.perfOverlayMode = next.perfOverlayMode;
+    target.perfOverlayCorner = next.perfOverlayCorner;
     setHudEdgeMode(target, next.edgeMode);
     setHudPanelBlur(target, next.panelBlur);
     target.panelOpacity = next.panelOpacity;

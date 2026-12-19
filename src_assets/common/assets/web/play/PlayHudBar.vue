@@ -101,10 +101,12 @@
       <span
         v-if="hudConfig.showGrip"
         class="play-hud-grip"
-        :title="$t('play.drag_hud_hint')"
-        @dblclick.stop="emit('reset-hud-position')"
+        :class="{ 'play-hud-grip-locked': hudConfig.lockPosition }"
+        :title="hudConfig.lockPosition ? $t('play.hud_lock_position') : $t('play.drag_hud_hint')"
+        @dblclick.stop="!hudConfig.lockPosition && emit('reset-hud-position')"
       >
-        <GripVertical :size="13" />
+        <Lock v-if="hudConfig.lockPosition" :size="11" />
+        <GripVertical v-else :size="13" />
       </span>
       <span v-if="hudConfig.showStatusDot" class="play-status-dot" :class="connectionDotClass"></span>
 
@@ -139,6 +141,17 @@
         :title="$t('play.reset_zoom')"
       >
         {{ viewportScale.toFixed(1) }}×↺
+      </button>
+      <button
+        v-if="hudConfig.visibleButtons.customButtons"
+        type="button"
+        class="play-hud-btn"
+        :class="{ active: customButtonsEnabled && customButtonsState?.drawerOpen }"
+        @click="onCompactCustomButtonsClick($event.currentTarget)"
+        :title="$t('play.custom_side_toggle_hint')"
+      >
+        <PanelRight v-if="customButtonsEnabled" :size="14" />
+        <LayoutGrid v-else :size="14" />
       </button>
       <button
         v-if="hudConfig.visibleButtons.softKeyboard"
@@ -195,10 +208,12 @@
       <span
         v-if="hudConfig.showGrip"
         class="play-hud-grip"
-        :title="$t('play.drag_hud_hint')"
-        @dblclick.stop="emit('reset-hud-position')"
+        :class="{ 'play-hud-grip-locked': hudConfig.lockPosition }"
+        :title="hudConfig.lockPosition ? $t('play.hud_lock_position') : $t('play.drag_hud_hint')"
+        @dblclick.stop="!hudConfig.lockPosition && emit('reset-hud-position')"
       >
-        <GripVertical :size="13" />
+        <Lock v-if="hudConfig.lockPosition" :size="11" />
+        <GripVertical v-else :size="13" />
       </span>
       <span v-if="hudConfig.showStatusDot" class="play-status-dot" :class="connectionDotClass" :title="connectionState"></span>
 
@@ -585,6 +600,8 @@
   <!-- Detailed Moonlight-style Performance Overlay (Ctrl+Alt+Shift+S) -->
   <PlayPerfOverlay
     :show="showPerfOverlay"
+    :mode="hudConfig.perfOverlayMode"
+    :corner="hudConfig.perfOverlayCorner"
     :codec-badge-label="codecBadgeLabel"
     :negotiated="negotiated"
     :stats="stats"
@@ -592,6 +609,8 @@
     :webgl-active="webglActive"
     :live-bitrate-mbps="liveBitrateMbps"
     :enable-abr="Boolean(form.enableAbr)"
+    @update:mode="(m) => (hudConfig.perfOverlayMode = m)"
+    @update:corner="(c) => (hudConfig.perfOverlayCorner = c)"
   />
 </template>
 
@@ -611,12 +630,14 @@ import {
   Hand,
   Keyboard,
   LayoutGrid,
+  Lock,
   Maximize2,
   Minimize2,
   Monitor,
   MonitorPlay,
   Mouse,
   MousePointer2,
+  PanelRight,
   Pencil,
   PhoneOff,
   RefreshCw,
@@ -1207,6 +1228,23 @@ function onEnterCustomButtonsEdit() {
   emit('toggle-custom-buttons-edit');
 }
 
+function onCompactCustomButtonsClick(anchorEl) {
+  wakeHudActivity();
+  if (!props.customButtonsEnabled) {
+    emit('toggle-custom-buttons');
+    return;
+  }
+  const st = props.customButtonsState;
+  const activeProf = st?.profiles?.find((p) => p.id === st.activeProfileId) || st?.profiles?.[0];
+  const hasDrawerButtons = Array.isArray(activeProf?.buttons) && activeProf.buttons.some((b) => b.placement === 'drawer');
+  if (st && hasDrawerButtons) {
+    st.collapsed = false;
+    st.drawerOpen = !st.drawerOpen;
+    return;
+  }
+  togglePopover('customButtons', anchorEl);
+}
+
 function startBtnLongPress(e, popoverKind, anchorEl) {
   cancelBtnLongPress();
   btnLongPressTriggered = null;
@@ -1532,6 +1570,7 @@ function onHudPointerDown(e, isIconMode) {
 
 function onHudWindowPointerMove(e) {
   if (!hudDragSession || hudDragSession.pointerId !== e.pointerId) return;
+  if (props.hudConfig?.lockPosition) return;
   const dx = e.clientX - hudDragSession.startX;
   const dy = e.clientY - hudDragSession.startY;
   if (!hudDragSession.moved) {

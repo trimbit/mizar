@@ -148,6 +148,35 @@
           </div>
         </div>
         <div v-if="customButtonsState" class="play-pop-sub">
+          <div class="play-pop-chips">
+            <button
+              v-if="customButtonsEnabled"
+              type="button"
+              class="play-ui-chip play-ui-chip-compact"
+              :class="{ active: customButtonsState.drawerOpen }"
+              @click="toggleSideDrawer"
+            >
+              <PanelRight :size="12" />
+              <span>{{ customButtonsState.drawerOpen ? $t('play.custom_side_fold_short') : $t('play.custom_side_unfold_short') }}</span>
+            </button>
+            <button
+              type="button"
+              class="play-ui-chip play-ui-chip-compact"
+              @click="flipSideEdge"
+            >
+              {{ customButtonsState.sideDockEdge === 'left' ? $t('play.custom_side_left') : $t('play.custom_side_right') }}
+            </button>
+            <button
+              type="button"
+              class="play-ui-chip play-ui-chip-compact"
+              :class="{ active: customButtonsState.drawerAutoCollapse }"
+              @click="customButtonsState.drawerAutoCollapse = !customButtonsState.drawerAutoCollapse"
+            >
+              {{ $t('play.custom_drawer_auto_short') }}
+            </button>
+          </div>
+        </div>
+        <div v-if="customButtonsState" class="play-pop-sub">
           <div class="play-pop-head">
             <span class="play-pop-subtitle">{{ $t('play.custom_global_opacity') }}</span>
             <span class="play-pop-val">{{ Math.round((customButtonsState.globalOpacity ?? 0.85) * 100) }}%</span>
@@ -216,6 +245,7 @@ import {
   Mic,
   MicOff,
   Monitor,
+  PanelRight,
   Pencil,
   RefreshCw,
   Volume2,
@@ -274,6 +304,17 @@ function onVolumeInput(e) {
     props.form.volume = val;
     emit('volume-change');
   }
+}
+
+function toggleSideDrawer() {
+  if (!props.customButtonsState) return;
+  props.customButtonsState.collapsed = false;
+  props.customButtonsState.drawerOpen = !props.customButtonsState.drawerOpen;
+}
+
+function flipSideEdge() {
+  if (!props.customButtonsState) return;
+  props.customButtonsState.sideDockEdge = props.customButtonsState.sideDockEdge === 'left' ? 'right' : 'left';
 }
 
 function getEl() {

@@ -138,6 +138,33 @@
         </button>
       </div>
     </div>
+
+    <div class="hc-row mt-2">
+      <span>{{ $t('play.perf_overlay_mode') }}</span>
+      <div class="hc-mini-group">
+        <button
+          v-for="pm in HUD_PERF_MODE_OPTIONS"
+          :key="pm.id"
+          type="button"
+          class="hc-mini-chip"
+          :class="{ active: (config.perfOverlayMode || 'graph') === pm.id }"
+          @click="config.perfOverlayMode = pm.id"
+        >
+          {{ $t(pm.i18nKey) }}
+        </button>
+      </div>
+    </div>
+
+    <div class="hc-chips mt-2">
+      <button
+        type="button"
+        class="hc-chip"
+        :class="{ active: Boolean(config.lockPosition) }"
+        @click="config.lockPosition = !config.lockPosition"
+      >
+        {{ $t('play.hud_lock_position') }}
+      </button>
+    </div>
   </div>
 
   <!-- Appearance: Theme, Panel Glass, Size & Opacity -->
@@ -464,6 +491,7 @@ import {
   HUD_OPACITY_MAX,
   HUD_OPACITY_MIN,
   HUD_OPACITY_STEP,
+  HUD_PERF_MODE_OPTIONS,
   HUD_PRESETS,
   HUD_SCALE_MAX,
   HUD_SCALE_MIN,
