@@ -2005,7 +2005,7 @@ export class WebRtcStreamSession {
       uiVisible: this.statsUiVisible,
       abrActive: this.statsAbrActive,
       jitterMode: this.jitterMode,
-      jitterElevated: this._isUltraJitterElevated(),
+      jitterElevated: this._isJitterElevated(),
     });
     this.statsTimer = setInterval(() => {
       this._pollStats();

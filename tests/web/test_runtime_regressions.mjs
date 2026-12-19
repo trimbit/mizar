@@ -998,6 +998,9 @@ test('WebRtcStreamSession syncs runtime jitterMode and avoids idle telemetry int
   assert.equal(session.jitterMode, 'balanced');
   assert.equal(session.statsIntervalMs, 5000);
   assert.deepEqual(jitterWrites, [20]);
+  session._startStatsLoop();
+  assert.equal(session.statsIntervalMs, 5000);
+  session._stopStatsLoop();
 
   // Switching back to ultra via setStatsPollingMode applies 0ms target and returns to 5s idle polling.
   session.setStatsPollingMode({ uiVisible: false, abrActive: false, jitterMode: 'ultra' });
