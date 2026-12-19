@@ -20,6 +20,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef __APPLE__
+  #include <mach/mach_time.h>
+#endif
+
 // lib includes
 #include <boost/asio/ip/address.hpp>
 #include <nlohmann/json.hpp>
@@ -52,6 +56,27 @@ extern "C" void juice_set_dscp_tagging_enabled(int enabled);
 
 namespace webrtc {
   namespace {
+#ifdef __APPLE__
+    std::uint64_t pacer_ns_to_mach_ticks(std::int64_t ns) noexcept {
+      if (ns <= 0) {
+        return 0;
+      }
+      static const mach_timebase_info_data_t tb = []() {
+        mach_timebase_info_data_t info {};
+        mach_timebase_info(&info);
+        if (info.numer == 0) {
+          info.numer = 1;
+          info.denom = 1;
+        }
+        return info;
+      }();
+      return static_cast<std::uint64_t>(
+        (static_cast<unsigned __int128>(ns) * static_cast<unsigned __int128>(tb.denom)) /
+        static_cast<unsigned __int128>(tb.numer)
+      );
+    }
+#endif
+
     std::atomic<std::uint32_t> g_next_launch_session_id {0x80000001u};
 
     std::string format_cursor_hash_hex(std::uint64_t value) {
@@ -1796,13 +1821,49 @@ namespace webrtc {
         // the entire generation until the instant a retransmit is submitted.
         // Wake immediately when a newer frame is queued and preemption is allowed.
         auto wait_for_wire = [this, &wire_next_send](bool allow_preempt) {
-          if (wire_next_send > std::chrono::steady_clock::now() + kWebRtcPacerMinSleepDuration) {
+          const auto now = std::chrono::steady_clock::now();
+          if (wire_next_send <= now + kWebRtcPacerMinSleepDuration) {
+            return pacer_running_.load(std::memory_order_acquire);
+          }
+#ifdef __APPLE__
+          // macOS pthread_cond_timedwait coalesces sub-millisecond waits by +1.2..2.5ms,
+          // which turns a 3-chunk 2ms pacer spread into a 7-9ms stall at 120Hz. Use the CV
+          // for the coarse prefix, then finish the <=2.2ms tail with mach_wait_until() slices
+          // so pacing stays accurate to ~30us while remaining responsive to preemption/stop.
+          constexpr auto kCoarseMargin = std::chrono::microseconds(2200);
+          constexpr auto kPreemptSlice = std::chrono::microseconds(350);
+          if (wire_next_send - now > kCoarseMargin) {
+            std::unique_lock lock {pacer_mutex_};
+            pacer_cv_.wait_until(lock, wire_next_send - kCoarseMargin, [this, allow_preempt]() {
+              return !pacer_running_.load(std::memory_order_acquire) ||
+                     (allow_preempt && !pacer_queue_.empty());
+            });
+          }
+          while (pacer_running_.load(std::memory_order_acquire)) {
+            if (allow_preempt && pacer_queued_frames_.load(std::memory_order_acquire) > 0) {
+              break;
+            }
+            const auto rem = wire_next_send - std::chrono::steady_clock::now();
+            if (rem <= std::chrono::microseconds(50)) {
+              break;
+            }
+            const auto slice = allow_preempt ?
+                                 std::min(rem, std::chrono::steady_clock::duration(kPreemptSlice)) :
+                                 std::min(rem, std::chrono::steady_clock::duration(std::chrono::milliseconds(3)));
+            const auto slice_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(slice).count();
+            if (slice_ns > 0) {
+              mach_wait_until(mach_absolute_time() + pacer_ns_to_mach_ticks(slice_ns));
+            }
+          }
+#else
+          {
             std::unique_lock lock {pacer_mutex_};
             pacer_cv_.wait_until(lock, wire_next_send, [this, allow_preempt]() {
               return !pacer_running_.load(std::memory_order_acquire) ||
                      (allow_preempt && !pacer_queue_.empty());
             });
           }
+#endif
           return pacer_running_.load(std::memory_order_acquire);
         };
 

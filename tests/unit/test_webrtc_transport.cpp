@@ -1071,6 +1071,22 @@ TEST(WebRtcTransportTest, FrameAwarePacerScalesProportionallyAcrossWanAndHighBit
   EXPECT_TRUE(fps240.paced);
   EXPECT_EQ(fps240.rate_bps, 500'000'000ULL);
   EXPECT_LE(fps240.target_spread, 2084us);
+
+  // Clean 120Hz 40M LAN scroll frame (129 KB) stays unpaced (threshold anchored at 60fps -> ~166 KB),
+  // avoiding unnecessary chunk sleeps inside an 8.33ms frame budget, while 240 KB spikes still pace cleanly.
+  const auto lan120_scroll = webrtc::plan_webrtc_frame_pacing(
+    107, 129 * 1024, 40000, 120, false, webrtc::kWebRtcPacerUnpacedThresholdBytes,
+    std::chrono::duration_cast<std::chrono::microseconds>(webrtc::kWebRtcPacerMaxFrameSpread), true
+  );
+  EXPECT_FALSE(lan120_scroll.paced);
+  EXPECT_EQ(lan120_scroll.chunk_packets, 107u);
+
+  const auto lan120_spike = webrtc::plan_webrtc_frame_pacing(
+    200, 240 * 1024, 40000, 120, false, webrtc::kWebRtcPacerUnpacedThresholdBytes,
+    std::chrono::duration_cast<std::chrono::microseconds>(webrtc::kWebRtcPacerMaxFrameSpread), true
+  );
+  EXPECT_TRUE(lan120_spike.paced);
+  EXPECT_LE(lan120_spike.target_spread, 4167us);
 }
 
 TEST(WebRtcTransportTest, WireCeilingWinsWhenFrameCannotFitInMaxSpread) {

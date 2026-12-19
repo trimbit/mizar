@@ -73,9 +73,16 @@ namespace webrtc {
       loss_free_path ? kWebRtcPacerCleanPathMaxUnpacedBytes : kWebRtcPacerLossyPathMaxUnpacedBytes,
       unpaced_threshold_bytes
     );
+    // On clean zero-loss paths at >60fps (e.g. 120Hz/144Hz), anchor the unpaced threshold to
+    // at most 60fps so doubling refresh rate does not halve the unpaced frame allowance and
+    // needlessly chop normal 100-160 KB LAN scroll frames into paced chunks.
+    const long double unpaced_ref_bytes = (loss_free_path && target_fps > 60) ?
+                                            (static_cast<long double>(target_bps) *
+                                             static_cast<long double>(streaming::video_frame_interval(60.0).count()) / 8.0e9L) :
+                                            avg_frame_bytes;
     const long double unpaced_mult = loss_free_path ? 2.0L : 1.25L;
     const auto scaled_unpaced = static_cast<std::size_t>(std::clamp(
-      avg_frame_bytes * unpaced_mult + 0.5L,
+      unpaced_ref_bytes * unpaced_mult + 0.5L,
       static_cast<long double>(unpaced_threshold_bytes),
       static_cast<long double>(unpaced_upper)
     ));
