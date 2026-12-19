@@ -21,15 +21,9 @@
 #include "crypto.h"
 #include "logging.h"
 
-#ifdef _WIN32
-  #include <windows.h>
-
-  #include "platform/windows/misc.h"
-#else
-  #include <fcntl.h>
-  #include <sys/stat.h>
-  #include <unistd.h>
-#endif
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 using namespace std::literals;
 namespace fs = std::filesystem;
@@ -121,66 +115,22 @@ namespace clipboard_file_offer {
     }
 
     std::int64_t unix_mtime(const fs::path &p) {
-#ifdef _WIN32
-      std::error_code ec;
-      const auto t = fs::last_write_time(p, ec);
-      if (ec) {
-        return 0;
-      }
-      const auto sys = std::chrono::clock_cast<std::chrono::system_clock>(t);
-      return std::chrono::duration_cast<std::chrono::seconds>(sys.time_since_epoch()).count();
-#else
       struct stat st {};
       if (::lstat(p.c_str(), &st) != 0) {
         return 0;
       }
-  #ifdef __APPLE__
       return static_cast<std::int64_t>(st.st_mtimespec.tv_sec);
-  #else
-      return static_cast<std::int64_t>(st.st_mtim.tv_sec);
-  #endif
-#endif
     }
 
     bool is_link_like(const fs::path &path) {
       std::error_code ec;
-      if (fs::is_symlink(fs::symlink_status(path, ec))) {
-        return true;
-      }
-#ifdef _WIN32
-      WIN32_FIND_DATAW data {};
-      HANDLE find = FindFirstFileW(path.c_str(), &data);
-      if (find == INVALID_HANDLE_VALUE) {
-        return false;
-      }
-      FindClose(find);
-      if (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
-        return data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT || data.dwReserved0 == IO_REPARSE_TAG_SYMLINK;
-      }
-#endif
-      return false;
+      return fs::is_symlink(fs::symlink_status(path, ec));
     }
 
     template<class F>
     bool as_user(F &&body) {
-#ifdef _WIN32
-      if (!platf::is_running_as_system()) {
-        body();
-        return true;
-      }
-      HANDLE token = platf::retrieve_interactive_users_token(false);
-      if (token == nullptr) {
-        return false;
-      }
-      const auto ec = platf::impersonate_current_user(token, [&]() {
-        body();
-      });
-      CloseHandle(token);
-      return !ec;
-#else
       body();
       return true;
-#endif
     }
 
     struct listing_t {
@@ -192,31 +142,6 @@ namespace clipboard_file_offer {
       std::string cause;
     };
 
-#ifdef _WIN32
-    std::int64_t filetime_to_unix_ns(const FILETIME &ft) {
-      const auto ticks = (static_cast<std::int64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-      return (ticks - 116444736000000000LL) * 100;
-    }
-
-    bool identity_of(HANDLE h, identity_t &out) {
-      BY_HANDLE_FILE_INFORMATION info {};
-      if (!GetFileInformationByHandle(h, &info) || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        return false;
-      }
-      out.volume = info.dwVolumeSerialNumber;
-      out.file_lo = (static_cast<std::uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
-      out.file_hi = 0;
-      out.size = (static_cast<std::uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
-      out.mtime_ns = filetime_to_unix_ns(info.ftLastWriteTime);
-      FILE_ID_INFO id {};
-      if (GetFileInformationByHandleEx(h, FileIdInfo, &id, sizeof(id))) {
-        out.volume = id.VolumeSerialNumber;
-        std::memcpy(&out.file_lo, id.FileId.Identifier, 8);
-        std::memcpy(&out.file_hi, id.FileId.Identifier + 8, 8);
-      }
-      return true;
-    }
-#else
     bool identity_of(int fd, identity_t &out) {
       struct stat st {};
       if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
@@ -226,22 +151,12 @@ namespace clipboard_file_offer {
       out.file_lo = static_cast<std::uint64_t>(st.st_ino);
       out.file_hi = 0;
       out.size = static_cast<std::uint64_t>(st.st_size);
-  #ifdef __APPLE__
       const auto &mt = st.st_mtimespec;
-  #else
-      const auto &mt = st.st_mtim;
-  #endif
       out.mtime_ns = static_cast<std::int64_t>(mt.tv_sec) * 1000000000LL + mt.tv_nsec;
       return true;
     }
-#endif
 
     bool missing(const std::error_code &ec) {
-#ifdef _WIN32
-      if (ec.category() == std::system_category() && (ec.value() == ERROR_FILE_NOT_FOUND || ec.value() == ERROR_PATH_NOT_FOUND)) {
-        return true;
-      }
-#endif
       return ec == std::errc::no_such_file_or_directory;
     }
 
@@ -256,25 +171,6 @@ namespace clipboard_file_offer {
         }
         return open_file_t {};
       };
-#ifdef _WIN32
-      HANDLE h = CreateFileW(
-        source.c_str(),
-        GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr,
-        OPEN_EXISTING,
-        FILE_FLAG_SEQUENTIAL_SCAN,
-        nullptr
-      );
-      if (h == INVALID_HANDLE_VALUE) {
-        return fail(std::error_code(static_cast<int>(GetLastError()), std::system_category()));
-      }
-      open_file_t file(h, 0);
-      if (!identity_of(h, identity)) {
-        return fail(std::make_error_code(std::errc::not_supported));
-      }
-      return open_file_t(file.release(), identity.size);
-#else
       const int fd = ::open(source.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
       if (fd < 0) {
         return fail(std::error_code(errno, std::generic_category()));
@@ -288,7 +184,6 @@ namespace clipboard_file_offer {
         ::fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
       }
       return open_file_t(file.release(), identity.size);
-#endif
     }
 
     bool add_entry(listing_t &out, std::string rel, const fs::path &source, bool dir) {
@@ -531,32 +426,6 @@ namespace clipboard_file_offer {
   }
 
   std::optional<fs::path> input_path(std::string_view raw) {
-#ifdef _WIN32
-    const auto separator = [](char c) {
-      return c == '\\' || c == '/';
-    };
-    if (raw.size() > 2 && separator(raw[0]) && separator(raw[1])) {
-      std::string text(raw);
-      std::replace(text.begin(), text.end(), '/', '\\');
-      while (text.size() > 2 && text.back() == '\\') {
-        text.pop_back();
-      }
-      std::size_t parts = 0;
-      for (std::size_t at = 2; at <= text.size();) {
-        const auto end = std::min(text.find('\\', at), text.size());
-        const auto part = std::string_view(text).substr(at, end - at);
-        if (part.empty() || part == "." || part == "..") {
-          return std::nullopt;
-        }
-        ++parts;
-        at = end + 1;
-      }
-      if (parts < 2) {
-        return std::nullopt;
-      }
-      return from_utf8(text);
-    }
-#endif
     if (raw.empty() || !valid_utf8(raw)) {
       return std::nullopt;
     }
@@ -688,45 +557,23 @@ namespace clipboard_file_offer {
   }
 
   bool open_file_t::valid() const {
-#ifdef _WIN32
-    return native_ != nullptr && native_ != INVALID_HANDLE_VALUE;
-#else
     return native_ >= 0;
-#endif
   }
 
   std::ptrdiff_t open_file_t::read_at(std::uint64_t offset, char *buffer, std::size_t length) const {
     if (!valid() || !buffer || length == 0) {
       return 0;
     }
-#ifdef _WIN32
-    LARGE_INTEGER li {};
-    li.QuadPart = static_cast<LONGLONG>(offset);
-    if (!SetFilePointerEx(native_, li, nullptr, FILE_BEGIN)) {
-      return -1;
-    }
-    DWORD read_bytes = 0;
-    const DWORD to_read = static_cast<DWORD>(std::min<std::size_t>(length, std::numeric_limits<DWORD>::max()));
-    if (!ReadFile(native_, buffer, to_read, &read_bytes, nullptr)) {
-      return -1;
-    }
-    return static_cast<std::ptrdiff_t>(read_bytes);
-#else
     ssize_t n = -1;
     do {
       n = ::pread(native_, buffer, length, static_cast<off_t>(offset));
     } while (n < 0 && errno == EINTR);
     return static_cast<std::ptrdiff_t>(n);
-#endif
   }
 
   open_file_t::native_t open_file_t::release() {
     auto native = native_;
-#ifdef _WIN32
-    native_ = nullptr;
-#else
     native_ = -1;
-#endif
     return native;
   }
 
@@ -734,13 +581,8 @@ namespace clipboard_file_offer {
     if (!valid()) {
       return;
     }
-#ifdef _WIN32
-    CloseHandle(native_);
-    native_ = nullptr;
-#else
     ::close(native_);
     native_ = -1;
-#endif
   }
 
   open_result_t open_entry(std::string_view id, std::string_view index_text) {

@@ -81,6 +81,28 @@ TEST_F(ConfigRuntimeTest, ParsesDscpTaggingOption) {
 }
 
 /**
+ * @brief Verify legacy non-macOS config keys are silently ignored while active options still apply.
+ */
+TEST_F(ConfigRuntimeTest, SilentlyIgnoresLegacyNonMacOsConfigKeys) {
+  config::video.qp = 28;
+  config::apply_config(config::parse_config(
+    "nvenc_preset = 3\n"
+    "nvenc_twopass = full_res\n"
+    "qsv_preset = fast\n"
+    "amd_quality = speed\n"
+    "amd_preanalysis = enabled\n"
+    "vaapi_strict_rc_buffer = enabled\n"
+    "adapter_name = GPU0\n"
+    "capture = dda\n"
+    "dd_configuration_option = ensure_active\n"
+    "install_steam_audio_drivers = disabled\n"
+    "ds4_back_as_touchpad_click = disabled\n"
+    "qp = 22\n"
+  ));
+  EXPECT_EQ(config::video.qp, 22);
+}
+
+/**
  * @brief Verify resolution-cap parsing rejects malformed values without changing the configured dimensions.
  */
 TEST_F(ConfigRuntimeTest, ParsesMaxStreamResolutionAndRejectsMalformedValues) {

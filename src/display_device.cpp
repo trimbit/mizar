@@ -16,9 +16,7 @@
 #include "platform/common.h"
 #include "platform/macos/hdr_capture.h"
 #include "platform/macos/virtual_display_geometry.h"
-#ifdef __APPLE__
-  #include "platform/macos/virtual_display.h"
-#endif
+#include "platform/macos/virtual_display.h"
 #include "rtsp.h"
 
 namespace display_device {
@@ -35,9 +33,7 @@ namespace display_device {
       ~deinit_t() override {
         std::lock_guard lock {dd_mutex};
         try {
-#ifdef __APPLE__
           platf::virtual_display_destroy();
-#endif
         } catch (const std::exception &err) {
           BOOST_LOG(fatal) << err.what();
         }
@@ -61,10 +57,9 @@ namespace display_device {
   }
 
   void create_virtual_display(
-    [[maybe_unused]] const config::video_t &video_config,
-    [[maybe_unused]] const rtsp_stream::launch_session_t &session
+    const config::video_t &video_config,
+    const rtsp_stream::launch_session_t &session
   ) {
-#ifdef __APPLE__
     // Clean up any warm virtual display when the user disabled virtual_display in config.
     if (video_config.virtual_display != "enabled") {
       if (platf::virtual_display_get_id() != 0) {
@@ -146,7 +141,6 @@ namespace display_device {
         BOOST_LOG(warning) << "Failed to create virtual display, falling back to existing display";
       }
     }
-#endif
   }
 
   bool resize_virtual_display(
@@ -157,7 +151,6 @@ namespace display_device {
     double requested_scale,
     bool enable_hdr
   ) {
-#ifdef __APPLE__
     if (video_config.virtual_display != "enabled" || width <= 0 || height <= 0 || fps <= 0) {
       return false;
     }
@@ -207,15 +200,6 @@ namespace display_device {
       }
     }
     return true;
-#else
-    (void) video_config;
-    (void) width;
-    (void) height;
-    (void) fps;
-    (void) requested_scale;
-    (void) enable_hdr;
-    return false;
-#endif
   }
 
   bool reset_persistence() {

@@ -145,23 +145,6 @@ namespace video {
     init_buffer_function_t init_avcodec_hardware_input_buffer;
   };
 
-  struct encoder_platform_formats_nvenc: encoder_platform_formats_t {
-    encoder_platform_formats_nvenc(
-      const platf::mem_type_e &dev_type,
-      const platf::pix_fmt_e &pix_fmt_8bit,
-      const platf::pix_fmt_e &pix_fmt_10bit,
-      const platf::pix_fmt_e &pix_fmt_yuv444_8bit,
-      const platf::pix_fmt_e &pix_fmt_yuv444_10bit
-    ) {
-      encoder_platform_formats_t::dev_type = dev_type;
-      encoder_platform_formats_t::pix_fmt_8bit = pix_fmt_8bit;
-      encoder_platform_formats_t::pix_fmt_10bit = pix_fmt_10bit;
-      encoder_platform_formats_t::pix_fmt_yuv444_8bit = pix_fmt_yuv444_8bit;
-      encoder_platform_formats_t::pix_fmt_yuv444_10bit = pix_fmt_yuv444_10bit;
-    }
-  };
-
-#ifdef __APPLE__
   struct encoder_platform_formats_vt: encoder_platform_formats_t {
     encoder_platform_formats_vt(
       const platf::mem_type_e &dev_type,
@@ -177,7 +160,6 @@ namespace video {
       encoder_platform_formats_t::pix_fmt_yuv444_10bit = pix_fmt_yuv444_10bit;
     }
   };
-#endif
 
   struct encoder_t {
     std::string_view name;
@@ -423,24 +405,7 @@ namespace video {
 
   // encoders
   extern encoder_t software;
-
-#if !defined(__APPLE__)
-  extern encoder_t nvenc;  // available for windows and linux
-#endif
-
-#ifdef _WIN32
-  extern encoder_t amdvce;
-  extern encoder_t quicksync;
-  extern encoder_t mediafoundation;
-#endif
-
-#if defined(__linux__) || defined(linux) || defined(__linux) || defined(__FreeBSD__)
-  extern encoder_t vaapi;
-#endif
-
-#ifdef __APPLE__
   extern encoder_t videotoolbox;
-#endif
 
   struct packet_raw_t {
     virtual ~packet_raw_t() = default;
