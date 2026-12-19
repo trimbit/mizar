@@ -814,13 +814,25 @@ test('Custom buttons editor and streaming stage block accidental browser page zo
       playAppSrc.includes("viewportMeta.setAttribute('content', defaultViewportContent)"),
     'PlayApp must lock viewport meta while streaming and restore on disconnect'
   );
-  const playHtmlSrc = fs.readFileSync(path.join(PLAY_DIR, '..', 'play.html'), 'utf8');
-  assert.ok(
-    playHtmlSrc.includes('viewport-fit=cover') &&
-      playHtmlSrc.includes('black-translucent') &&
-      playHtmlSrc.includes('replace(/<meta\\s+name="viewport"'),
-    'play.html must strip duplicate header viewport meta and enforce viewport-fit=cover + black-translucent'
-  );
+  const macPlayHtmlPath = path.join(PLAY_DIR, '..', 'play.html');
+  const winIndexHtmlPath = path.join(PLAY_DIR, '..', 'index.html');
+  if (fs.existsSync(macPlayHtmlPath)) {
+    const playHtmlSrc = fs.readFileSync(macPlayHtmlPath, 'utf8');
+    assert.ok(
+      playHtmlSrc.includes('viewport-fit=cover') &&
+        playHtmlSrc.includes('black-translucent') &&
+        playHtmlSrc.includes('replace(/<meta\\s+name="viewport"'),
+      'play.html must strip duplicate header viewport meta and enforce viewport-fit=cover + black-translucent'
+    );
+  } else {
+    const indexHtmlSrc = fs.readFileSync(winIndexHtmlPath, 'utf8');
+    const viewportTags = indexHtmlSrc.match(/<meta\s+name="viewport"/gi) || [];
+    assert.equal(viewportTags.length, 1, 'Windows index.html must contain exactly one viewport meta tag');
+    assert.ok(
+      indexHtmlSrc.includes('viewport-fit=cover') && indexHtmlSrc.includes('black-translucent'),
+      'Windows index.html must enforce viewport-fit=cover + black-translucent'
+    );
+  }
 });
 
 test('Switcher micro-bar forces visible cursor across non-button gaps and isolates mousemove/wheel', () => {
@@ -1981,6 +1993,16 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   );
   assert.ok(beforeMedia768.includes('.play-hud-pill-fade-left'), 'scroll edge fade must apply outside @media (max-width: 768px)');
   assert.ok(hudBarSrc.includes('ResizeObserver'), 'PlayHudBar should observe pill resize to keep scroll fade & scrollable state synced');
+  assert.match(
+    beforeMedia768,
+    /\.play-hud-btn\s*\{[\s\S]*?margin:\s*0;[\s\S]*?padding:\s*0;/,
+    '.play-hud-btn must explicitly zero margin/padding so HUD renders identically without Bootstrap Reboot'
+  );
+  const playUiCssSrc = fs.readFileSync(path.join(PLAY_DIR, 'play_ui.css'), 'utf8');
+  assert.ok(
+    playUiCssSrc.includes(':where(.play-hud-wrapper, .play-shell-drawer, .cb-layer, .cb-modal)'),
+    'play_ui.css must define self-contained control baseline independent of host shell CSS'
+  );
 
   // 2. Host-platform gating for vkeys bar, toggle icons, profile pickers, palette, and inspector
   assert.ok(hudBarSrc.includes("isMacHost ? '⌘' : 'Win'"));

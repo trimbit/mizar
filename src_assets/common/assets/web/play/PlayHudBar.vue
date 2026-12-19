@@ -2325,6 +2325,8 @@ watch(
   justify-content: center;
   width: calc(36px * var(--hud-scale, 1));
   height: calc(36px * var(--hud-scale, 1));
+  margin: 0;
+  padding: 0;
   padding: 0;
   border-radius: var(--play-radius-pill);
   border: 1px solid var(--play-border-strong);
@@ -2638,6 +2640,8 @@ watch(
   justify-content: center;
   width: calc(28px * var(--hud-scale, 1));
   height: calc(28px * var(--hud-scale, 1));
+  margin: 0;
+  padding: 0;
   border-radius: 999px;
   border: none;
   background: rgba(255, 255, 255, 0.08);
@@ -2704,6 +2708,7 @@ watch(
   align-items: center;
   justify-content: center;
   height: 100%;
+  margin: 0;
   border: none;
   background: transparent;
   color: #f8fafc;
