@@ -31,10 +31,7 @@ export const HUD_PERF_MODE_OPTIONS = [
   { id: 'detail', i18nKey: 'play.perf_mode_detail' },
 ];
 
-export const HUD_PERF_CORNER_OPTIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
-
 const VALID_PERF_MODES = new Set(HUD_PERF_MODE_OPTIONS.map((opt) => opt.id));
-const VALID_PERF_CORNERS = new Set(HUD_PERF_CORNER_OPTIONS);
 
 export const HUD_EDGE_MODE_OPTIONS = [
   { id: 'off', i18nKey: 'play.off' },
@@ -275,7 +272,6 @@ export function createDefaultHudConfig({ isTouch = false } = {}) {
     autoHideSec: 0,
     lockPosition: false,
     perfOverlayMode: 'graph',
-    perfOverlayCorner: 'top-left',
     edgeMode: 'icon',
     edgeDockIcon: true,
     edgeAutoHide: false,
@@ -475,10 +471,6 @@ export function normalizeHudConfig(raw, { isTouch = false } = {}) {
       typeof raw.perfOverlayMode === 'string' && VALID_PERF_MODES.has(raw.perfOverlayMode)
         ? raw.perfOverlayMode
         : defaults.perfOverlayMode,
-    perfOverlayCorner:
-      typeof raw.perfOverlayCorner === 'string' && VALID_PERF_CORNERS.has(raw.perfOverlayCorner)
-        ? raw.perfOverlayCorner
-        : defaults.perfOverlayCorner,
     edgeMode,
     edgeDockIcon: edgeMode === 'icon',
     edgeAutoHide: edgeMode === 'autohide',
@@ -557,7 +549,6 @@ export function applyHudPreset(target, presetId, { includeTheme = false } = {}) 
     target.autoHideSec = next.autoHideSec;
     target.lockPosition = next.lockPosition;
     target.perfOverlayMode = next.perfOverlayMode;
-    target.perfOverlayCorner = next.perfOverlayCorner;
     setHudEdgeMode(target, next.edgeMode);
     setHudPanelBlur(target, next.panelBlur);
     target.panelOpacity = next.panelOpacity;

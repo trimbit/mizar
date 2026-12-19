@@ -146,7 +146,7 @@
         v-if="hudConfig.visibleButtons.customButtons"
         type="button"
         class="play-hud-btn"
-        :class="{ active: customButtonsEnabled && customButtonsState?.drawerOpen }"
+        :class="{ active: customButtonsEnabled && hasAnyOpenCustomDock }"
         @click="onCompactCustomButtonsClick($event.currentTarget)"
         :title="$t('play.custom_side_toggle_hint')"
       >
@@ -597,11 +597,10 @@
     </div>
   </div>
 
-  <!-- Detailed Moonlight-style Performance Overlay (Ctrl+Alt+Shift+S) -->
+  <!-- Objective Draggable Performance Overlay (Ctrl+Alt+Shift+S) -->
   <PlayPerfOverlay
     :show="showPerfOverlay"
     :mode="hudConfig.perfOverlayMode"
-    :corner="hudConfig.perfOverlayCorner"
     :codec-badge-label="codecBadgeLabel"
     :negotiated="negotiated"
     :stats="stats"
@@ -610,7 +609,6 @@
     :live-bitrate-mbps="liveBitrateMbps"
     :enable-abr="Boolean(form.enableAbr)"
     @update:mode="(m) => (hudConfig.perfOverlayMode = m)"
-    @update:corner="(c) => (hudConfig.perfOverlayCorner = c)"
   />
 </template>
 
@@ -1228,6 +1226,12 @@ function onEnterCustomButtonsEdit() {
   emit('toggle-custom-buttons-edit');
 }
 
+const hasAnyOpenCustomDock = computed(() => {
+  const st = props.customButtonsState;
+  const prof = st?.profiles?.find((p) => p.id === st.activeProfileId) || st?.profiles?.[0];
+  return Array.isArray(prof?.docks) && prof.docks.some((d) => Boolean(d._open));
+});
+
 function onCompactCustomButtonsClick(anchorEl) {
   wakeHudActivity();
   if (!props.customButtonsEnabled) {
@@ -1236,10 +1240,10 @@ function onCompactCustomButtonsClick(anchorEl) {
   }
   const st = props.customButtonsState;
   const activeProf = st?.profiles?.find((p) => p.id === st.activeProfileId) || st?.profiles?.[0];
-  const hasDrawerButtons = Array.isArray(activeProf?.buttons) && activeProf.buttons.some((b) => b.placement === 'drawer');
-  if (st && hasDrawerButtons) {
+  const docks = Array.isArray(activeProf?.docks) ? activeProf.docks : [];
+  if (st && docks.length === 1) {
     st.collapsed = false;
-    st.drawerOpen = !st.drawerOpen;
+    docks[0]._open = !docks[0]._open;
     return;
   }
   togglePopover('customButtons', anchorEl);

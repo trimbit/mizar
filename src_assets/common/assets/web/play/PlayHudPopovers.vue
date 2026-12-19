@@ -147,39 +147,26 @@
             </button>
           </div>
         </div>
-        <div v-if="customButtonsState" class="play-pop-sub">
+        <div v-if="customButtonsEnabled && activeProfileDocks.length > 0" class="play-pop-sub">
+          <div class="play-pop-subtitle mb-1">{{ $t('play.custom_docks_title') }}</div>
           <div class="play-pop-chips">
             <button
-              v-if="customButtonsEnabled"
+              v-for="dock in activeProfileDocks"
+              :key="dock.id"
               type="button"
               class="play-ui-chip play-ui-chip-compact"
-              :class="{ active: customButtonsState.drawerOpen }"
-              @click="toggleSideDrawer"
+              :class="{ active: Boolean(dock._open) }"
+              @click="toggleDock(dock)"
             >
               <PanelRight :size="12" />
-              <span>{{ customButtonsState.drawerOpen ? $t('play.custom_side_fold_short') : $t('play.custom_side_unfold_short') }}</span>
-            </button>
-            <button
-              type="button"
-              class="play-ui-chip play-ui-chip-compact"
-              @click="flipSideEdge"
-            >
-              {{ customButtonsState.sideDockEdge === 'left' ? $t('play.custom_side_left') : $t('play.custom_side_right') }}
-            </button>
-            <button
-              type="button"
-              class="play-ui-chip play-ui-chip-compact"
-              :class="{ active: customButtonsState.drawerAutoCollapse }"
-              @click="customButtonsState.drawerAutoCollapse = !customButtonsState.drawerAutoCollapse"
-            >
-              {{ $t('play.custom_drawer_auto_short') }}
+              <span>{{ dock.label || $t('play.custom_drawer_preview') }}</span>
             </button>
           </div>
         </div>
         <div v-if="customButtonsState" class="play-pop-sub">
           <div class="play-pop-head">
             <span class="play-pop-subtitle">{{ $t('play.custom_global_opacity') }}</span>
-            <span class="play-pop-val">{{ Math.round((customButtonsState.globalOpacity ?? 0.85) * 100) }}%</span>
+            <span class="play-pop-val">{{ Math.round((customButtonsState.globalOpacity ?? 0.88) * 100) }}%</span>
           </div>
           <input
             type="range"
@@ -239,7 +226,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import {
   Activity,
   Mic,
@@ -306,15 +293,17 @@ function onVolumeInput(e) {
   }
 }
 
-function toggleSideDrawer() {
-  if (!props.customButtonsState) return;
-  props.customButtonsState.collapsed = false;
-  props.customButtonsState.drawerOpen = !props.customButtonsState.drawerOpen;
-}
+const activeProfileDocks = computed(() => {
+  const st = props.customButtonsState;
+  if (!st || !Array.isArray(st.profiles)) return [];
+  const prof = st.profiles.find((p) => p.id === st.activeProfileId) || st.profiles[0];
+  return Array.isArray(prof?.docks) ? prof.docks : [];
+});
 
-function flipSideEdge() {
-  if (!props.customButtonsState) return;
-  props.customButtonsState.sideDockEdge = props.customButtonsState.sideDockEdge === 'left' ? 'right' : 'left';
+function toggleDock(dock) {
+  if (!props.customButtonsState || !dock) return;
+  props.customButtonsState.collapsed = false;
+  dock._open = !dock._open;
 }
 
 function getEl() {

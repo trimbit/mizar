@@ -1,16 +1,20 @@
 <template>
-  <!-- Performance Overlay 2.0: Compact / Live Sparkline Graph / Detailed Diagnostics (Ctrl+Alt+Shift+S) -->
+  <!-- Objective, Directly Draggable Performance Telemetry Overlay (Ctrl+Alt+Shift+S) -->
   <div
     v-if="show"
+    ref="overlayRef"
     data-play-ui-surface="perf-overlay"
     class="play-perf-overlay"
-    :class="[`play-perf-mode-${effectiveMode}`, `play-perf-corner-${effectiveCorner}`]"
-    @pointerdown.stop
+    :class="[`play-perf-mode-${effectiveMode}`, { 'play-perf-dragging': dragging }]"
+    :style="overlayStyle"
+    @pointerdown.stop="onDragPointerDown"
+    @pointermove.stop="onDragPointerMove"
+    @pointerup.stop="onDragPointerUp"
+    @pointercancel.stop="onDragPointerUp"
     @click.stop
   >
     <!-- Header Bar -->
     <div class="play-perf-head">
-      <span class="play-perf-health-dot" :class="`is-${health.level}`" :title="health.hint"></span>
       <strong class="play-perf-codec">{{ codecBadgeLabel || (negotiated?.codec || '').toUpperCase() || 'STREAM' }}</strong>
       <span v-if="effectiveMode === 'compact'" class="play-perf-inline-metrics">
         <span>{{ Math.round(stats.fps || 0) }} fps</span>
@@ -22,30 +26,21 @@
       <span v-else class="play-perf-res">
         {{ stats.videoWidth || negotiated?.width }}×{{ stats.videoHeight || negotiated?.height }}
       </span>
-      <span v-if="health.hint && effectiveMode !== 'compact'" class="play-perf-badge" :class="`is-${health.level}`">
-        {{ health.hint }}
-      </span>
-      <div class="play-perf-actions">
+      <div class="play-perf-mode-tabs" @pointerdown.stop>
         <button
+          v-for="m in MODE_ITEMS"
+          :key="m.id"
           type="button"
-          class="play-perf-icon-btn"
-          :title="$t('play.perf_cycle_mode')"
-          @click.stop="cycleMode"
+          class="play-perf-tab"
+          :class="{ active: effectiveMode === m.id }"
+          @click.stop="emit('update:mode', m.id)"
         >
-          {{ modeShortLabel }}
-        </button>
-        <button
-          type="button"
-          class="play-perf-icon-btn"
-          :title="$t('play.perf_cycle_corner')"
-          @click.stop="cycleCorner"
-        >
-          ⊹
+          {{ $t(m.i18nKey) }}
         </button>
       </div>
     </div>
 
-    <!-- Mode 2 & 3: Live SVG Sparklines -->
+    <!-- Objective Live SVG Sparklines -->
     <div v-if="effectiveMode !== 'compact'" class="play-perf-sparks">
       <div class="play-perf-spark-item">
         <div class="play-perf-spark-meta">
@@ -78,19 +73,19 @@
       </div>
     </div>
 
-    <!-- Summary Row for Graph Mode -->
+    <!-- Objective Numeric Row (Graph Mode) -->
     <div v-if="effectiveMode === 'graph'" class="play-perf-summary">
       <span>{{ (stats.bitrateMbps || 0).toFixed(1) }}/{{ liveBitrateMbps }} Mbps{{ enableAbr ? ' ABR' : '' }}</span>
       <span>JB {{ (stats.jitterBufferMs || 0).toFixed(1) }}ms</span>
       <span>Loss {{ (stats.lossPct || 0).toFixed(1) }}%</span>
     </div>
 
-    <!-- Detailed Diagnostics for Detail Mode -->
+    <!-- Full Objective Counters (Detail Mode) -->
     <div v-if="effectiveMode === 'detail'" class="play-perf-details">
       <div>Render: {{ stats.renderWidth }}×{{ stats.renderHeight }} ({{ windowSize.dpr }}× DPR, {{ webglActive ? 'WebGL2' : 'Native' }})</div>
       <div>Bitrate: {{ (stats.bitrateMbps || 0).toFixed(1) }} / {{ liveBitrateMbps }} Mbps {{ enableAbr ? '(ABR)' : '' }}</div>
-      <div>Latency: RTT {{ (stats.rttMs || 0).toFixed(1) }} ms | Dec {{ (stats.decodeMs || 0).toFixed(1) }} ms | JB {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</div>
-      <div>Health: Loss {{ (stats.lossPct || 0).toFixed(1) }}% | Drop {{ stats.framesDropped }} | NACK {{ stats.nackCount }} | PLI {{ stats.pliCount }} | Frz {{ stats.freezeCount }}</div>
+      <div>Timing: RTT {{ (stats.rttMs || 0).toFixed(1) }} ms | Dec {{ (stats.decodeMs || 0).toFixed(1) }} ms | JB {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</div>
+      <div>Packets: Loss {{ (stats.lossPct || 0).toFixed(1) }}% | Drop {{ stats.framesDropped }} | NACK {{ stats.nackCount }} | PLI {{ stats.pliCount }} | Frz {{ stats.freezeCount }}</div>
       <div v-if="stats.iceRoute">
         Route: {{ stats.iceRoute.toUpperCase() }} ({{ stats.localCandidateType || '?' }} ↔ {{ stats.remoteCandidateType || '?' }}<span v-if="stats.iceProtocol">, {{ stats.iceProtocol }}</span>)
       </div>
@@ -99,17 +94,20 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
-import { useI18n } from 'vue-i18n';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 const MAX_SAMPLES = 36;
-const MODES = ['compact', 'graph', 'detail'];
-const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+const PERF_POS_STORAGE_KEY = 'lumen.play.perfPos.v1';
+const MODE_ITEMS = [
+  { id: 'compact', i18nKey: 'play.perf_mode_compact' },
+  { id: 'graph', i18nKey: 'play.perf_mode_graph' },
+  { id: 'detail', i18nKey: 'play.perf_mode_detail' },
+];
+const VALID_MODES = new Set(MODE_ITEMS.map((m) => m.id));
 
 const props = defineProps({
   show: { type: Boolean, default: false },
   mode: { type: String, default: 'graph' },
-  corner: { type: String, default: 'top-left' },
   codecBadgeLabel: { type: String, default: '' },
   negotiated: { type: Object, default: null },
   stats: { type: Object, required: true },
@@ -119,21 +117,103 @@ const props = defineProps({
   enableAbr: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['update:mode', 'update:corner']);
-const { t } = useI18n();
+const emit = defineEmits(['update:mode']);
+
+const overlayRef = ref(null);
+const dragging = ref(false);
+const pos = reactive({ custom: false, x: 12, y: 56 });
+let dragState = null;
 
 const fpsHistory = ref([]);
 const rttHistory = ref([]);
 const decHistory = ref([]);
 
-const effectiveMode = computed(() => (MODES.includes(props.mode) ? props.mode : 'graph'));
-const effectiveCorner = computed(() => (CORNERS.includes(props.corner) ? props.corner : 'top-left'));
+const effectiveMode = computed(() => (VALID_MODES.has(props.mode) ? props.mode : 'graph'));
 
-const modeShortLabel = computed(() => {
-  if (effectiveMode.value === 'compact') return '1';
-  if (effectiveMode.value === 'graph') return '2';
-  return '3';
+const overlayStyle = computed(() => {
+  if (!pos.custom) return {};
+  return {
+    left: `${pos.x}px`,
+    top: `${pos.y}px`,
+    right: 'auto',
+    bottom: 'auto',
+  };
 });
+
+function loadSavedPos() {
+  try {
+    const raw = localStorage.getItem(PERF_POS_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+      pos.custom = true;
+      pos.x = Math.round(parsed.x);
+      pos.y = Math.round(parsed.y);
+      clampPosToViewport();
+    }
+  } catch (_) {}
+}
+
+function savePos() {
+  if (!pos.custom) return;
+  try {
+    localStorage.setItem(PERF_POS_STORAGE_KEY, JSON.stringify({ x: pos.x, y: pos.y }));
+  } catch (_) {}
+}
+
+function clampPosToViewport() {
+  if (!pos.custom || typeof window === 'undefined') return;
+  const rect = overlayRef.value?.getBoundingClientRect();
+  const w = rect?.width || 300;
+  const h = rect?.height || 100;
+  const maxX = Math.max(8, window.innerWidth - w - 8);
+  const maxY = Math.max(8, window.innerHeight - h - 8);
+  pos.x = Math.round(Math.min(maxX, Math.max(8, pos.x)));
+  pos.y = Math.round(Math.min(maxY, Math.max(8, pos.y)));
+}
+
+function onDragPointerDown(e) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.target instanceof Element && e.target.closest('button')) return;
+  const el = overlayRef.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  try {
+    el.setPointerCapture?.(e.pointerId);
+  } catch (_) {}
+  dragState = {
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    origX: rect.left,
+    origY: rect.top,
+    width: rect.width,
+    height: rect.height,
+    moved: false,
+  };
+}
+
+function onDragPointerMove(e) {
+  if (!dragState || dragState.pointerId !== e.pointerId) return;
+  const dx = e.clientX - dragState.startX;
+  const dy = e.clientY - dragState.startY;
+  if (!dragState.moved && Math.hypot(dx, dy) < 4) return;
+  dragState.moved = true;
+  dragging.value = true;
+  pos.custom = true;
+  const maxX = Math.max(8, window.innerWidth - dragState.width - 8);
+  const maxY = Math.max(8, window.innerHeight - dragState.height - 8);
+  pos.x = Math.round(Math.min(maxX, Math.max(8, dragState.origX + dx)));
+  pos.y = Math.round(Math.min(maxY, Math.max(8, dragState.origY + dy)));
+}
+
+function onDragPointerUp(e) {
+  if (!dragState || dragState.pointerId !== e.pointerId) return;
+  const moved = dragState.moved;
+  dragState = null;
+  dragging.value = false;
+  if (moved) savePos();
+}
 
 function pushSample(arrRef, value) {
   const num = Number(value);
@@ -161,9 +241,24 @@ watch(
       fpsHistory.value = [];
       rttHistory.value = [];
       decHistory.value = [];
+    } else if (pos.custom) {
+      clampPosToViewport();
     }
   }
 );
+
+onMounted(() => {
+  loadSavedPos();
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', clampPosToViewport);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', clampPosToViewport);
+  }
+});
 
 function buildPolyline(samples, { minFloor = 0, maxFloor = 10 } = {}) {
   if (!samples || samples.length === 0) return '0,20 96,20';
@@ -188,47 +283,22 @@ function buildPolyline(samples, { minFloor = 0, maxFloor = 10 } = {}) {
 const fpsPoints = computed(() => buildPolyline(fpsHistory.value, { minFloor: 0, maxFloor: 60 }));
 const rttPoints = computed(() => buildPolyline(rttHistory.value, { minFloor: 0, maxFloor: 30 }));
 const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, maxFloor: 16 }));
-
-const health = computed(() => {
-  const loss = Number(props.stats?.lossPct) || 0;
-  const rtt = Number(props.stats?.rttMs) || 0;
-  const dec = Number(props.stats?.decodeMs) || 0;
-  if (loss >= 2 || rtt >= 80) {
-    return { level: 'poor', hint: loss >= 2 ? t('play.perf_hint_loss') : t('play.perf_hint_net') };
-  }
-  if (dec >= 16) {
-    return { level: 'warn', hint: t('play.perf_hint_decode') };
-  }
-  if (loss >= 0.5 || rtt >= 40) {
-    return { level: 'warn', hint: t('play.perf_hint_jitter') };
-  }
-  return { level: 'good', hint: '' };
-});
-
-function cycleMode() {
-  const next = MODES[(MODES.indexOf(effectiveMode.value) + 1) % MODES.length];
-  emit('update:mode', next);
-}
-
-function cycleCorner() {
-  const next = CORNERS[(CORNERS.indexOf(effectiveCorner.value) + 1) % CORNERS.length];
-  emit('update:corner', next);
-}
 </script>
 
 <style scoped>
 .play-perf-overlay {
   position: fixed;
+  top: max(56px, calc(env(safe-area-inset-top) + 48px));
+  left: max(12px, env(safe-area-inset-left));
   z-index: var(--play-z-perf);
   pointer-events: auto;
-  contain: layout style;
+  touch-action: none;
+  contain: layout style paint;
   padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--play-surface-bar);
-  backdrop-filter: var(--play-blur-bar);
-  -webkit-backdrop-filter: var(--play-blur-bar);
-  border: 1px solid var(--play-border-strong);
-  box-shadow: var(--play-shadow-bar);
+  border-radius: 10px;
+  background: rgba(14, 17, 23, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
   color: var(--play-text-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
@@ -236,26 +306,12 @@ function cycleCorner() {
   font-variant-numeric: tabular-nums;
   user-select: none;
   -webkit-user-select: none;
+  cursor: grab;
 }
 
-.play-perf-corner-top-left {
-  top: max(56px, calc(env(safe-area-inset-top) + 48px));
-  left: max(12px, env(safe-area-inset-left));
-}
-
-.play-perf-corner-top-right {
-  top: max(56px, calc(env(safe-area-inset-top) + 48px));
-  right: max(12px, env(safe-area-inset-right));
-}
-
-.play-perf-corner-bottom-left {
-  bottom: max(14px, calc(env(safe-area-inset-bottom) + 10px));
-  left: max(12px, env(safe-area-inset-left));
-}
-
-.play-perf-corner-bottom-right {
-  bottom: max(14px, calc(env(safe-area-inset-bottom) + 10px));
-  right: max(12px, env(safe-area-inset-right));
+.play-perf-dragging {
+  cursor: grabbing;
+  border-color: var(--play-accent-border);
 }
 
 .play-perf-mode-compact {
@@ -277,28 +333,6 @@ function cycleCorner() {
   gap: 6px;
 }
 
-.play-perf-health-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.play-perf-health-dot.is-good {
-  background: #22c55e;
-  box-shadow: 0 0 6px rgba(34, 197, 94, 0.7);
-}
-
-.play-perf-health-dot.is-warn {
-  background: #f59e0b;
-  box-shadow: 0 0 6px rgba(245, 158, 11, 0.7);
-}
-
-.play-perf-health-dot.is-poor {
-  background: #ef4444;
-  box-shadow: 0 0 6px rgba(239, 68, 68, 0.75);
-}
-
 .play-perf-codec {
   color: var(--play-text);
   font-size: 11px;
@@ -314,51 +348,35 @@ function cycleCorner() {
   white-space: nowrap;
 }
 
-.play-perf-badge {
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-family: inherit;
-  white-space: nowrap;
-}
-
-.play-perf-badge.is-warn {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fbbf24;
-}
-
-.play-perf-badge.is-poor {
-  background: rgba(239, 68, 68, 0.2);
-  color: #fca5a5;
-}
-
-.play-perf-actions {
+.play-perf-mode-tabs {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
 }
 
-.play-perf-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 4px;
-  border-radius: 6px;
-  border: 1px solid var(--play-border);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--play-text-secondary);
+.play-perf-tab {
+  padding: 1px 6px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--play-text-muted);
+  font-family: inherit;
   font-size: 10px;
-  font-weight: 700;
   cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.play-perf-icon-btn:hover {
+.play-perf-tab:hover {
+  color: var(--play-text);
+}
+
+.play-perf-tab.active {
   background: rgba(255, 255, 255, 0.14);
   color: var(--play-text);
+  font-weight: 600;
 }
 
 .play-perf-sparks {
@@ -373,7 +391,7 @@ function cycleCorner() {
   flex-direction: column;
   gap: 3px;
   padding: 5px 6px;
-  border-radius: 8px;
+  border-radius: 7px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -403,7 +421,7 @@ function cycleCorner() {
 
 .play-perf-line {
   fill: none;
-  stroke-width: 1.6;
+  stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -427,7 +445,7 @@ function cycleCorner() {
   gap: 8px;
   margin-top: 6px;
   padding-top: 5px;
-  border-top: 1px solid var(--play-border-subtle);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 10.5px;
   color: var(--play-text-secondary);
 }
@@ -435,7 +453,7 @@ function cycleCorner() {
 .play-perf-details {
   margin-top: 7px;
   padding-top: 6px;
-  border-top: 1px solid var(--play-border-subtle);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   gap: 2px;
