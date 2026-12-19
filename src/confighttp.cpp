@@ -1240,11 +1240,12 @@ namespace confighttp {
       apps_json.push_back(std::move(app_obj));
     }
 
+    const auto codec_caps = webrtc::probe_host_codec_capabilities();
     nlohmann::json codecs = nlohmann::json::array();
-    if (video::active_hevc_mode != 1) {
+    if (codec_caps.hevc_enabled) {
       codecs.push_back("hevc");
     }
-    if (video::active_av1_mode >= 2) {
+    if (codec_caps.av1_enabled) {
       codecs.push_back("av1");
     }
     codecs.push_back("h264");
@@ -1339,22 +1340,21 @@ namespace confighttp {
       {"disconnectAll", true},
       {"displayP3", true},
       {"tenBit", {
-                   {"h264", video::last_encoder_probe_supported_dynamic_range_for_codec[0]},
-                   {"hevc", video::last_encoder_probe_supported_dynamic_range_for_codec[1]},
-                   {"av1", video::last_encoder_probe_supported_dynamic_range_for_codec[2]},
+                   {"h264", codec_caps.h264.supports_10bit},
+                   {"hevc", codec_caps.hevc.supports_10bit},
+                   {"av1", codec_caps.av1.supports_10bit},
                  }},
       {"yuv444", {
-                   {"h264", video::last_encoder_probe_supported_yuv444_for_codec[0]},
-                   {"hevc", video::last_encoder_probe_supported_yuv444_for_codec[1]},
-                   {"av1", video::last_encoder_probe_supported_yuv444_for_codec[2]},
+                   {"h264", codec_caps.h264.supports_yuv444},
+                   {"hevc", codec_caps.hevc.supports_yuv444},
+                   {"av1", codec_caps.av1.supports_yuv444},
                  }},
       {"tenBitYuv444", {
-                         {"h264", video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[0]},
-                         {"hevc", video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[1]},
-                         {"av1", video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[2]},
+                         {"h264", codec_caps.h264.supports_10bit_yuv444},
+                         {"hevc", codec_caps.hevc.supports_10bit_yuv444},
+                         {"av1", codec_caps.av1.supports_10bit_yuv444},
                        }},
-      {"hdr", video::last_encoder_probe_supported_dynamic_range_for_codec[1] ||
-                video::last_encoder_probe_supported_dynamic_range_for_codec[2]},
+      {"hdr", codec_caps.hevc.supports_10bit || codec_caps.av1.supports_10bit},
     };
 
     nlohmann::json out {
@@ -1447,6 +1447,7 @@ namespace confighttp {
     try {
       offer_req.sdp = body.value("sdp", std::string {});
       offer_req.type = body.value("type", std::string("offer"));
+      offer_req.client_id = webrtc::json_string_or(body, "clientId", {});
       offer_req.width = body.value("width", 1920);
       offer_req.height = body.value("height", 1080);
       offer_req.fps = body.value("fps", 60);

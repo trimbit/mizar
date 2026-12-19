@@ -475,7 +475,7 @@ namespace webrtc {
     return 2;  // Unspecified profile-id defaults to Main in RFC 7798
   }
 
-  std::string select_hevc_answer_fmtp(int width, int height, int fps, [[maybe_unused]] std::string_view offer_fmtp, int profile_id) {
+  std::string select_hevc_answer_fmtp(int width, int height, int fps, std::string_view offer_fmtp, int profile_id) {
     const auto w = static_cast<std::uint64_t>(std::max(width, 1));
     const auto h = static_cast<std::uint64_t>(std::max(height, 1));
     const auto f = static_cast<std::uint64_t>(std::max(fps, 1));
@@ -500,8 +500,40 @@ namespace webrtc {
       level = 156;  // Level 5.2 (e.g. 4K120 / 1440p240)
     }
 
+    int tier_flag = 0;
+    std::string tx_mode = "SRST";
+    if (!offer_fmtp.empty()) {
+      std::size_t pos = 0;
+      while (pos < offer_fmtp.size()) {
+        const std::size_t semi = offer_fmtp.find(';', pos);
+        const std::size_t end = (semi == std::string_view::npos) ? offer_fmtp.size() : semi;
+        const std::string_view token = trim_ascii(offer_fmtp.substr(pos, end - pos));
+        const std::size_t eq = token.find('=');
+        if (eq != std::string_view::npos) {
+          const std::string_view key = trim_ascii(token.substr(0, eq));
+          const std::string_view val = trim_ascii(token.substr(eq + 1));
+          if (iequals_ascii(key, "tier-flag"sv)) {
+            int parsed_tier = 0;
+            if (parse_nonneg_int(val, parsed_tier) && (parsed_tier == 0 || parsed_tier == 1)) {
+              tier_flag = parsed_tier;
+            }
+          } else if (iequals_ascii(key, "tx-mode"sv)) {
+            if (iequals_ascii(val, "MRST"sv)) {
+              tx_mode = "MRST";
+            } else if (iequals_ascii(val, "SRST"sv)) {
+              tx_mode = "SRST";
+            }
+          }
+        }
+        pos = (semi == std::string_view::npos) ? offer_fmtp.size() : (semi + 1);
+      }
+    }
+
     const int resolved_profile = (profile_id == 2 || profile_id == 4) ? profile_id : 1;
-    return "level-id=" + std::to_string(level) + ";profile-id=" + std::to_string(resolved_profile) + ";tier-flag=0;tx-mode=SRST";
+    return "level-id=" + std::to_string(level) +
+           ";profile-id=" + std::to_string(resolved_profile) +
+           ";tier-flag=" + std::to_string(tier_flag) +
+           ";tx-mode=" + tx_mode;
   }
 
   std::string normalize_jitter_mode(std::string_view mode) {

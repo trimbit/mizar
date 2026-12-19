@@ -27,6 +27,7 @@ namespace webrtc {
   struct offer_request_t {
     std::string sdp;
     std::string type = "offer";
+    std::string client_id;
     int width = 1920;
     int height = 1080;
     int fps = 60;
@@ -85,6 +86,23 @@ namespace webrtc {
     std::string type = "answer";
     negotiated_params_t negotiated;
   };
+
+  /**
+   * @brief Unified host video codec and color-profile capabilities honoring both encoder probe results
+   *        and configured `video::active_hevc_mode` / `video::active_av1_mode`.
+   */
+  struct host_codec_capabilities_t {
+    bool hevc_enabled = false;
+    bool av1_enabled = false;
+    host_video_capabilities_t h264 {};
+    host_video_capabilities_t hevc {};
+    host_video_capabilities_t av1 {};
+  };
+
+  /**
+   * @brief Resolve effective host video codec capabilities (single source of truth for /api/webrtc/config and offer negotiation).
+   */
+  [[nodiscard]] host_codec_capabilities_t probe_host_codec_capabilities() noexcept;
 
   /**
    * @brief Resolve configured ICE servers from runtime config using fresh ephemeral TURN credentials when configured.
