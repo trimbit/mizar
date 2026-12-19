@@ -810,6 +810,11 @@ TEST(HdrDynamicMetadata, DynamicHdrSessionGeneratesInlinePerFramePayloads) {
   cfg.dv_config.mastering_min_nits_x10000 = 1;
   ASSERT_TRUE(session.configure(cfg));
 
+  // Before any valid analysis (cold analyzer), invalid stats produce an empty payload without disabling the session.
+  const auto empty_cold = session.generate({});
+  EXPECT_TRUE(empty_cold.empty());
+  EXPECT_TRUE(session.enabled());
+
   const auto s1 = make_sample_stats(100.0f, 1000.0f, 1);
   const auto s2 = make_sample_stats(110.0f, 1020.0f, 2);
   const auto p1 = session.generate(s1);  // First frame -> scene_refresh = 1
@@ -824,9 +829,11 @@ TEST(HdrDynamicMetadata, DynamicHdrSessionGeneratesInlinePerFramePayloads) {
   EXPECT_EQ(parse_dv_rpu_nal(nal1).scene_refresh_flag, 1u);
   EXPECT_EQ(parse_dv_rpu_nal(nal2).scene_refresh_flag, 0u);
 
-  // Invalid / cold-analyzer stats produce an empty payload without disabling the session.
-  const auto empty_cold = session.generate({});
-  EXPECT_TRUE(empty_cold.empty());
+  // After warm-up, invalid stats reuse the last valid DV metadata with scene_refresh = 0.
+  const auto p_reuse = session.generate({});
+  ASSERT_FALSE(p_reuse.empty());
+  std::vector<std::uint8_t> nal_reuse(p_reuse.data(), p_reuse.data() + p_reuse.size);
+  EXPECT_EQ(parse_dv_rpu_nal(nal_reuse).scene_refresh_flag, 0u);
   EXPECT_TRUE(session.enabled());
 
   // HDR10+ session generates an Annex-B prefix SEI payload directly.
