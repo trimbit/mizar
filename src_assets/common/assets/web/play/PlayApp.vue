@@ -764,6 +764,7 @@ async function loadConfig() {
     serverConfig.micEnabled = serverConfig.capabilities.mic;
     serverConfig.clipboardEnabled = serverConfig.capabilities.clipboard;
     serverConfig.clipboardBlobSupported = Boolean(cfg?.capabilities?.clipboardBlob);
+    serverConfig.clipboardAck = Boolean(cfg?.capabilities?.clipboardAck);
     serverConfig.defaultPacketsize = Number(cfg.defaultPacketsize) || 1200;
     serverConfig.iceServers = Array.isArray(cfg.iceServers) ? cfg.iceServers : [];
     serverConfig.hasTurnRelay = Boolean(cfg.hasTurnRelay);

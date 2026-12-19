@@ -335,7 +335,9 @@ TEST(ClipboardBridge, RoutesInboundAndDrainsOutbound) {
   clipboard::session_id_t inbound_sid = 0;
   clipboard::payload_t inbound_payload;
   clipboard::session_id_t stopped_sid = 0;
-  bridge.set_inbound_sink([&](clipboard::session_id_t sid, clipboard::payload_t bytes) {
+  clipboard::bridge_t::completion_t applied;
+  bridge.set_inbound_sink([&](clipboard::session_id_t sid, clipboard::payload_t bytes, auto complete) {
+    applied = std::move(complete);
     inbound_sid = sid;
     inbound_payload = std::move(bytes);
   });
@@ -343,7 +345,12 @@ TEST(ClipboardBridge, RoutesInboundAndDrainsOutbound) {
     stopped_sid = sid;
   });
 
-  bridge.on_inbound(7, {1, 2, 3});
+  bool acknowledged = false;
+  bridge.on_inbound(7, {1, 2, 3}, [&](bool ok) { acknowledged = ok; });
+  EXPECT_FALSE(acknowledged);
+  ASSERT_TRUE(applied);
+  applied(true);
+  EXPECT_TRUE(acknowledged);
   EXPECT_EQ(inbound_sid, 7U);
   EXPECT_EQ(inbound_payload, (clipboard::payload_t {1, 2, 3}));
 

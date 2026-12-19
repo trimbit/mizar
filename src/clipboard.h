@@ -113,12 +113,13 @@ namespace clipboard {
 
   class bridge_t {
   public:
-    using inbound_sink_t = std::function<void(session_id_t, payload_t)>;
+    using completion_t = std::function<void(bool)>;
+    using inbound_sink_t = std::function<void(session_id_t, payload_t, completion_t)>;
     using session_stop_sink_t = std::function<void(session_id_t)>;
 
     static bridge_t &instance();
 
-    void on_inbound(session_id_t sid, payload_t bytes);
+    void on_inbound(session_id_t sid, payload_t bytes, completion_t complete = {});
     void set_inbound_sink(inbound_sink_t sink);
     void set_session_stop_sink(session_stop_sink_t sink);
     void enqueue_outbound(session_id_t target, payload_t bytes);

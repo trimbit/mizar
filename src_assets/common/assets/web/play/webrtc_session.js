@@ -461,6 +461,9 @@ export class WebRtcStreamSession {
     this.sessionId = null;
     this.negotiated = null;
     this.clipboardBlobSupported = false;
+    this.clipboardAck = false;
+    this._clipboardSequence = 0;
+    this._clipboardPending = new Map();
     this.statsTimer = null;
     this.statsInFlight = false;
     this.statsIntervalMs = STATS_INTERVAL_ACTIVE_MS;
@@ -586,6 +589,7 @@ export class WebRtcStreamSession {
     this.closed = false;
     this._fatalReported = false;
     this.clipboardBlobSupported = Boolean(options?.clipboardBlob);
+    this.clipboardAck = Boolean(options.clipboardAck);
     this.videoEl = videoEl;
     this.remoteAudioTrack = null;
     this.audioMuted = Boolean(options?.muteAudio);
@@ -874,7 +878,9 @@ export class WebRtcStreamSession {
     }
     if (!msg || typeof msg.type !== 'string') return;
 
-    if (msg.type === 'clipboard_text' && typeof msg.text === 'string') {
+    if (msg.type === 'clipboard_ack') {
+      this._clipboardPending.get(msg.requestId)?.(msg.ok === true);
+    } else if (msg.type === 'clipboard_text' && typeof msg.text === 'string') {
       this.callbacks.onClipboardText?.(msg.text, Number(msg.token) || 0);
     } else if (msg.type === 'clipboard_png' && typeof msg.base64 === 'string') {
       this.callbacks.onClipboardPng?.(msg.base64, Number(msg.token) || 0);
@@ -1167,18 +1173,33 @@ export class WebRtcStreamSession {
     return { id, size };
   }
 
+  _sendClipboard(message) {
+    if (!this.clipboardAck) return this.sendControlJson(message);
+    const requestId = ++this._clipboardSequence;
+    return new Promise((resolve) => {
+      const finish = (ok) => {
+        clearTimeout(timer);
+        this._clipboardPending.delete(requestId);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), 5000);
+      this._clipboardPending.set(requestId, finish);
+      if (!this.sendControlJson({ ...message, requestId })) finish(false);
+    });
+  }
+
   sendClipboardText(text) {
     if (typeof text !== 'string') return false;
     const byteLen = utf8ByteLength(text);
     if (byteLen <= CLIPBOARD_INLINE_THRESHOLD_BYTES || !this.clipboardBlobSupported) {
-      return this.sendControlJson({ type: 'clipboard_text', text });
+      return this._sendClipboard({ type: 'clipboard_text', text });
     }
     if (byteLen > CLIPBOARD_MAX_BLOB_BYTES) return false;
     const body = utf8Encoder ? utf8Encoder.encode(text) : text;
     return this._uploadClipboardBlob(body, 'text/plain;charset=utf-8')
       .then(({ id, size }) => {
         if (this.closed) return false;
-        return this.sendControlJson({
+        return this._sendClipboard({
           type: 'clipboard_ref',
           id,
           mime: 'text/plain;charset=utf-8',
@@ -1199,7 +1220,7 @@ export class WebRtcStreamSession {
       return this._uploadClipboardBlob(blob, 'image/png')
         .then(({ id, size }) => {
           if (this.closed) return false;
-          return this.sendControlJson({
+          return this._sendClipboard({
             type: 'clipboard_ref',
             id,
             mime: 'image/png',
@@ -1218,7 +1239,7 @@ export class WebRtcStreamSession {
         const s = String(reader.result || '');
         const idx = s.indexOf(',');
         const base64 = idx >= 0 ? s.slice(idx + 1) : s;
-        resolve(base64 ? this.sendControlJson({ type: 'clipboard_png', base64 }) : false);
+        resolve(base64 ? this._sendClipboard({ type: 'clipboard_png', base64 }) : false);
       };
       reader.onerror = () => resolve(false);
       reader.readAsDataURL(blob);
@@ -1229,7 +1250,7 @@ export class WebRtcStreamSession {
     if (typeof base64 !== 'string' || base64.length === 0) return false;
     const approxBytes = Math.floor((base64.length * 3) / 4);
     if (approxBytes <= CLIPBOARD_INLINE_THRESHOLD_BYTES || !this.clipboardBlobSupported) {
-      return this.sendControlJson({ type: 'clipboard_png', base64 });
+      return this._sendClipboard({ type: 'clipboard_png', base64 });
     }
     if (approxBytes > CLIPBOARD_MAX_BLOB_BYTES || typeof atob !== 'function') return false;
     try {
@@ -1241,7 +1262,7 @@ export class WebRtcStreamSession {
       return this._uploadClipboardBlob(bytes, 'image/png')
         .then(({ id, size }) => {
           if (this.closed) return false;
-          return this.sendControlJson({
+          return this._sendClipboard({
             type: 'clipboard_ref',
             id,
             mime: 'image/png',
@@ -1624,6 +1645,7 @@ export class WebRtcStreamSession {
 
   async disconnect({ beacon = false, notifyServer = true } = {}) {
     this.closed = true;
+    for (const finish of this._clipboardPending.values()) finish(false);
     this._cancelFirstFrame?.();
     this._cancelFirstFrame = null;
     this._firstFrameReady = false;

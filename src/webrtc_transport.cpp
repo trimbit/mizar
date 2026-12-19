@@ -1116,6 +1116,50 @@ namespace webrtc {
         input::passthrough(inp, std::move(bytes));
       }
 
+      clipboard::payload_t clipboard_frame(const nlohmann::json &msg, const std::string &type) {
+        if (type == "clipboard_ref") {
+          const auto id = json_string_or(msg, "id");
+          const auto mime = json_string_or(msg, "mime");
+          const auto size = msg.value("size", std::uint64_t {0});
+          if (id.empty() || id.size() > 128 || !clipboard::valid_mime(mime) || !size || size > clipboard::max_blob_bytes) {
+            return {};
+          }
+          const auto ref = nlohmann::json {{"id", id}, {"mime", mime}, {"size", size}}.dump();
+          return clipboard::encode_frame(clipboard::kind_e::ref, msg.value("token", 0u), {ref.begin(), ref.end()});
+        }
+
+        clipboard::item_t item;
+        if (type == "clipboard_text") {
+          const auto text = json_string_or(msg, "text");
+          if (text.size() > clipboard::max_blob_bytes) return {};
+          item.text.emplace(text.begin(), text.end());
+        } else {
+          const auto b64 = json_string_or(msg, "base64");
+          constexpr std::size_t kMaxBase64Bytes = ((clipboard::max_blob_bytes + 2) / 3) * 4 + 64;
+          if (b64.empty() || b64.size() > kMaxBase64Bytes) return {};
+          item.png = base64_decode(b64);
+          if (!item.png || item.png->empty() || item.png->size() > clipboard::max_blob_bytes) return {};
+        }
+        auto frames = clipboard::encode_item_frames(std::move(item), 0);
+        return frames.empty() ? clipboard::payload_t {} : std::move(frames.front());
+      }
+
+      void handle_clipboard(const nlohmann::json &msg, const std::string &type) {
+        const int request_id = json_int_or(msg, "requestId", 0);
+        auto complete = [weak = weak_from_this(), request_id](bool ok) {
+          if (request_id == 0) return;
+          if (auto self = weak.lock()) {
+            self->send_control_json({{"type", "clipboard_ack"}, {"requestId", request_id}, {"ok", ok}});
+          }
+        };
+        if (!cfg_.enable_clipboard || !config::input.clipboard_sync || !clipboard::available()) {
+          return complete(false);
+        }
+        auto frame = clipboard_frame(msg, type);
+        if (frame.empty()) return complete(false);
+        clipboard::bridge_t::instance().on_inbound(cfg_.launch_session_id, std::move(frame), std::move(complete));
+      }
+
       void handle_control_json(const rtc::string &text) {
         if (closed_.load(std::memory_order_acquire) || text.empty()) {
           return;
@@ -1465,69 +1509,8 @@ namespace webrtc {
                 );
               }
             }
-          } else if (type == "clipboard_text") {
-            if (!cfg_.enable_clipboard || !config::input.clipboard_sync || !clipboard::available()) {
-              return;
-            }
-            const auto content = json_string_or(msg, "text");
-            if (content.size() > clipboard::max_blob_bytes) {
-              return;
-            }
-            clipboard::item_t item;
-            item.text = clipboard::payload_t(content.begin(), content.end());
-            const auto frames = clipboard::encode_item_frames(std::move(item), 0);
-            for (auto &frame : frames) {
-              clipboard::bridge_t::instance().on_inbound(cfg_.launch_session_id, std::move(frame));
-            }
-          } else if (type == "clipboard_png") {
-            if (!cfg_.enable_clipboard || !config::input.clipboard_sync || !clipboard::available()) {
-              return;
-            }
-            const auto b64 = json_string_or(msg, "base64");
-            constexpr std::size_t kMaxBase64Bytes = ((clipboard::max_blob_bytes + 2) / 3) * 4 + 64;
-            if (b64.empty() || b64.size() > kMaxBase64Bytes) {
-              return;
-            }
-            auto decoded = base64_decode(b64);
-            if (!decoded || decoded->empty() || decoded->size() > clipboard::max_blob_bytes) {
-              return;
-            }
-            clipboard::item_t item;
-            item.png = std::move(*decoded);
-            const auto frames = clipboard::encode_item_frames(std::move(item), 0);
-            for (auto &frame : frames) {
-              clipboard::bridge_t::instance().on_inbound(cfg_.launch_session_id, std::move(frame));
-            }
-          } else if (type == "clipboard_ref") {
-            if (!cfg_.enable_clipboard || !config::input.clipboard_sync || !clipboard::available()) {
-              return;
-            }
-            const auto id = json_string_or(msg, "id");
-            const auto mime = json_string_or(msg, "mime");
-            const auto size = msg.contains("size") && msg["size"].is_number_unsigned() ?
-                                msg["size"].get<std::uint64_t>() :
-                                std::uint64_t {0};
-            const auto token = msg.contains("token") && msg["token"].is_number_unsigned() ?
-                                 static_cast<std::uint32_t>(msg["token"].get<std::uint64_t>()) :
-                                 std::uint32_t {0};
-            if (id.empty() || id.size() > 128 || !clipboard::valid_mime(mime) ||
-                size == 0 || size > clipboard::max_blob_bytes) {
-              return;
-            }
-            nlohmann::json ref {
-              {"id", id},
-              {"mime", mime},
-              {"size", size},
-            };
-            const auto ref_str = ref.dump();
-            auto frame = clipboard::encode_frame(
-              clipboard::kind_e::ref,
-              token,
-              clipboard::payload_t(ref_str.begin(), ref_str.end())
-            );
-            if (!frame.empty()) {
-              clipboard::bridge_t::instance().on_inbound(cfg_.launch_session_id, std::move(frame));
-            }
+          } else if (type == "clipboard_text" || type == "clipboard_png" || type == "clipboard_ref") {
+            handle_clipboard(msg, type);
           }
         } catch (const std::exception &e) {
           BOOST_LOG(debug) << "WebRTC ["sv << cfg_.session_id << "]: control JSON error: "sv << e.what();

@@ -133,7 +133,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayApp.vue",
       "win_path": "src_assets/common/play/src/PlayApp.vue",
-      "sha256": "4f290446f8a12e6475dd3fc58cb765c3d55107f1a77c72556d766c50c703e2d9"
+      "sha256": "037daf584b76714d0d93d556cdbed0fc84e93d1d8cd0a45d39e1ad393943b91e"
     },
     {
       "group": "web_play",
@@ -273,7 +273,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/play_clipboard.js",
       "win_path": "src_assets/common/play/src/play_clipboard.js",
-      "sha256": "9b259ad037a6bcffe7fc88466719eff516ba51913bf94b428c793afc5a348b0e"
+      "sha256": "db70451cb6aa32c1ee9c7e7ecc2a33bbcdce279421e913db81f37d64e630d45c"
     },
     {
       "group": "web_play",
@@ -329,7 +329,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/use_stream_session.js",
       "win_path": "src_assets/common/play/src/use_stream_session.js",
-      "sha256": "2281bc15d189d791769eb2b836267808164dad2184c1b167a24e7279c871f190"
+      "sha256": "610ab05491a835e90de66f9623d9a432c55709e5118f5cd287e2948748376ec7"
     },
     {
       "group": "web_play",
@@ -343,7 +343,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/webrtc_session.js",
       "win_path": "src_assets/common/play/src/webrtc_session.js",
-      "sha256": "8c43e00249530b9e4016c807ac962ee4551249d1d49cf153b781767f85da6a06"
+      "sha256": "cfc15cb8c2331703b69ef72bce779ee5866f3816a60a8324199d0fd26119f5f9"
     },
     {
       "group": "web_tests",
@@ -448,8 +448,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_play_clipboard.mjs",
       "win_path": "tests/web/test_play_clipboard.mjs",
-      "mac_sha256": "92823395598c32906a6a4a7ccc9045bae528b69720db8d5e1551dc4020e28e82",
-      "win_sha256": "676bc1b194b86b32b9c4f000656b4a5f13352429031cc190a1ce4374ba2c6ad8",
+      "mac_sha256": "cdf99bc5ca5b84c1f6308be9e857fca5c4679c9a6e08619b445bf13be9b151ee",
+      "win_sha256": "6eb1287c55c74d84168b1194ed7184726bc565b04a3c94bca1610c2a88f03519",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",

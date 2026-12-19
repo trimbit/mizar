@@ -1419,6 +1419,7 @@ namespace confighttp {
       {"mic", mic_enabled},
       {"clipboard", clipboard_enabled},
       {"clipboardBlob", clipboard_enabled},
+      {"clipboardAck", clipboard_enabled},
       {"clipboardFiles", clipboard_enabled},
       {"fileTransfer", true},
       {"disconnectAll", true},

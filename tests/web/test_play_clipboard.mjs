@@ -456,3 +456,43 @@ test('PlayClipboardController suppresses PNG echo consistently across inline bas
     else globalThis.ClipboardItem = prevClipboardItem;
   }
 });
+
+test('host pasteboard acknowledgement controls paste, retries and disconnect', async () => {
+  const session = new WebRtcStreamSession();
+  session.clipboardAck = true;
+  const messages = [];
+  const notices = [];
+  session.sendControlJson = (message) => { messages.push(message); return true; };
+  let pastes = 0;
+  const ctrl = new PlayClipboardController({
+    isStreaming: () => true,
+    isEnabled: () => true,
+    getSession: () => session,
+    getInputHandler: () => ({ releaseKeyboardInputs() {}, sendKeyCombo() { pastes++; } }),
+    navigatorObj: { clipboard: { readText: async () => 'same text' } },
+    onToast: (message) => notices.push(message),
+  });
+  const paste = () => ctrl.syncAndTriggerRemotePaste({ kind: 'text', text: 'same text' }, {}, ctrl.pasteToken);
+  const acknowledge = (ok) => session._handleControlMessage(JSON.stringify({
+    type: 'clipboard_ack', requestId: messages.at(-1).requestId, ok,
+  }));
+
+  const failed = paste();
+  acknowledge(false);
+  await failed;
+  assert.equal(pastes, 0);
+  const retry = paste();
+  assert.equal(messages.length, 2);
+  assert.equal(pastes, 0);
+  acknowledge(true);
+  await retry;
+  await paste();
+  assert.equal(pastes, 2);
+  assert.equal(messages.length, 2);
+
+  const pending = session.sendClipboardText('pending');
+  await session.disconnect({ notifyServer: false });
+  assert.equal(await pending, false);
+  assert.equal(session._clipboardPending.size, 0);
+  assert.deepEqual(notices, ['Clipboard sync failed']);
+});

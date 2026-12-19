@@ -635,6 +635,7 @@ export function useStreamSession({
         hasTurnRelay: activeHasTurn,
       });
       connectOptions.clipboardBlob = serverConfig.clipboardBlobSupported;
+      connectOptions.clipboardAck = serverConfig.clipboardAck;
       liveBitrateMbps.value = bitrateMbps;
       const result = await newSession.connect(connectOptions, videoRef.value);
 

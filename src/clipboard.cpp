@@ -337,14 +337,16 @@ namespace clipboard {
   bridge_t::~bridge_t() = default;
 
   void
-    bridge_t::on_inbound(session_id_t sid, payload_t bytes) {
+    bridge_t::on_inbound(session_id_t sid, payload_t bytes, completion_t complete) {
     inbound_sink_t sink;
     {
       std::lock_guard lock(impl_->mutex);
       sink = impl_->inbound_sink;
     }
     if (sink) {
-      sink(sid, std::move(bytes));
+      sink(sid, std::move(bytes), std::move(complete));
+    } else if (complete) {
+      complete(false);
     }
   }
 

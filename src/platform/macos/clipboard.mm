@@ -35,6 +35,7 @@ namespace clipboard {
     struct inbound_t {
       session_id_t sid;
       payload_t bytes;
+      bridge_t::completion_t complete;
     };
 
     struct stager_job_t {
@@ -318,25 +319,19 @@ namespace clipboard {
       }
     }
 
-    void apply_resolved(session_id_t sid, kind_e kind, std::uint32_t token, payload_t bytes) {
-      if (kind != kind_e::text && kind != kind_e::png) {
-        return;
-      }
+    bool apply_resolved(session_id_t sid, kind_e kind, std::uint32_t token, payload_t bytes) {
+      if (kind != kind_e::text && kind != kind_e::png) return false;
       if (token == 0) {
-        if (kind == kind_e::text) {
-          write_pasteboard(&bytes, nullptr);
-        } else {
-          write_pasteboard(nullptr, &bytes);
-        }
-        return;
+        return kind == kind_e::text ? write_pasteboard(&bytes, nullptr) : write_pasteboard(nullptr, &bytes);
       }
 
       auto result = compounds.add(sid, token, kind, std::move(bytes));
       if (!result.accepted) {
         BOOST_LOG(warning) << "Clipboard compound item rejected for session "sv << sid;
       } else if (result.complete) {
-        write_pasteboard(&*result.item.text, &*result.item.png);
+        return write_pasteboard(&*result.item.text, &*result.item.png);
       }
+      return false;
     }
 
     void stager_main() {
@@ -405,35 +400,34 @@ namespace clipboard {
       state.stager_wake.notify_one();
     }
 
-    void apply_inbound(const inbound_t &inbound) {
+    bool apply_inbound(const inbound_t &inbound) {
       std::string_view raw(reinterpret_cast<const char *>(inbound.bytes.data()), inbound.bytes.size());
       auto frame = decode_frame(raw);
       if (!frame) {
         BOOST_LOG(warning) << "Discarding malformed clipboard frame"sv;
-        return;
+        return false;
       }
       if (frame->kind == kind_e::file_offer) {
         enqueue_inbound_file_offer(inbound.sid, frame->payload);
-        return;
+        return false;
       }
       if (frame->kind == kind_e::file_pull) {
-        return;
+        return false;
       }
       if (frame->kind != kind_e::ref) {
-        apply_resolved(inbound.sid, frame->kind, frame->token, std::move(frame->payload));
-        return;
+        return apply_resolved(inbound.sid, frame->kind, frame->token, std::move(frame->payload));
       }
 
       auto resolved = resolve_ref_frame(frame->payload);
       if (!resolved) {
         BOOST_LOG(warning) << "Discarding unresolved clipboard reference"sv;
-        return;
+        return false;
       }
       if (resolved->kind == kind_e::file_offer) {
         enqueue_inbound_file_offer(inbound.sid, resolved->bytes);
-        return;
+        return false;
       }
-      apply_resolved(inbound.sid, resolved->kind, frame->token, std::move(resolved->bytes));
+      return apply_resolved(inbound.sid, resolved->kind, frame->token, std::move(resolved->bytes));
     }
 
     void worker_main() {
@@ -465,7 +459,8 @@ namespace clipboard {
             publish_local_change();
           }
           for (const auto &message : inbound) {
-            apply_inbound(message);
+            const bool applied = apply_inbound(message);
+            if (message.complete) message.complete(applied);
           }
           for (const auto &paths : staged_files) {
             write_file_urls_to_pasteboard(paths);
@@ -493,13 +488,13 @@ namespace clipboard {
     }
     state.running = true;
     state.ready.store(true, std::memory_order_release);
-    bridge_t::instance().set_inbound_sink([](session_id_t sid, payload_t bytes) {
+    bridge_t::instance().set_inbound_sink([](session_id_t sid, payload_t bytes, bridge_t::completion_t complete) {
       {
         std::lock_guard lock(state.mutex);
         if (!state.running) {
           return;
         }
-        state.inbound.push_back({sid, std::move(bytes)});
+        state.inbound.push_back({sid, std::move(bytes), std::move(complete)});
       }
       state.wake.notify_one();
     });
