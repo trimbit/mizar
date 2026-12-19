@@ -108,7 +108,7 @@
       </container-encoders>
     </div>
 
-    <!-- Save and Apply buttons -->
+    <div v-if="saveError" class="alert alert-danger my-4" role="alert">{{ saveError }}</div>
     <div class="alert alert-success my-4" v-if="saved && !restarted">
       <b>{{ $t('_common.success') }}</b> {{ $t('config.apply_note') }}
     </div>
@@ -181,6 +181,7 @@
     data() {
       return {
         platform: "",
+        saveError: "",
         saved: false,
         restarted: false,
         config: null,
@@ -394,47 +395,31 @@
       forceUpdate() {
         this.$forceUpdate()
       },
-      serialize() {
-        return JSON.parse(JSON.stringify(this.config));
-      },
-      save() {
-        this.saved = false;
-        this.restarted = false;
-
-        // create a temp copy of this.config to use for the post request
-        let config = this.serialize();
-
-        // delete default values from this.config
-        this.tabs.forEach(tab => {
-          Object.keys(tab.options).forEach(optionKey => {
-            let delete_value = false
-
-            // todo: add proper type checking
-            if (JSON.stringify(config[optionKey]) === JSON.stringify(tab.options[optionKey])) {
-              delete_value = true
+      async save() {
+        this.saved = this.restarted = false;
+        this.saveError = "";
+        const config = { ...this.config };
+        for (const { options } of this.tabs) {
+          for (const [key, value] of Object.entries(options)) {
+            // Omission preserves the current upload directory. An empty value resets it.
+            if (key !== "web_file_transfer_dir" && JSON.stringify(config[key]) === JSON.stringify(value)) {
+              delete config[key];
             }
-
-            if (delete_value) {
-              delete config[optionKey]
-            }
+          }
+        }
+        try {
+          const response = await fetch("./api/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(config),
           });
-        });
-
-        return fetch("./api/config", {
-          method: "POST",
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(config),
-        }).then((r) => {
-          if (r.status === 200) {
-            this.saved = true
-            return this.saved
-          }
-          else {
-            return false
-          }
-        });
+          const result = await response.json();
+          if (!response.ok || !result.status) throw new Error(result.error || response.statusText);
+          this.saved = true;
+        } catch (error) {
+          this.saveError = error.message;
+        }
+        return this.saved;
       },
       apply() {
         this.saved = this.restarted = false;

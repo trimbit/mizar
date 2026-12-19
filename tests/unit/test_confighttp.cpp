@@ -623,6 +623,25 @@ TEST_F(ConfigHttpTest, FileTransferHttpUploadOffsetValidationDownloadAndConfigIn
   }
 }
 
+TEST_F(ConfigHttpTest, FailedConfigCommitLeavesLiveSettingsUnchanged) {
+  const auto original = config::sunshine.config_file;
+  const auto bitrate = config::host_max_bitrate_kbps();
+  const auto dir = config::stream.web_file_transfer_dir;
+  auto restore = util::fail_guard([&] {
+    config::sunshine.config_file = original;
+    config::set_host_max_bitrate_kbps(bitrate);
+    config::stream.web_file_transfer_dir = dir;
+  });
+  // Renaming a regular file over an existing directory must fail.
+  config::sunshine.config_file = test_dir.string();
+  auto headers = authenticated_json_headers();
+  headers.emplace("Origin", std::format("https://localhost:{}", port));
+  const auto response = client->request("POST", "/api/config", R"({"max_bitrate":12345,"web_file_transfer_dir":"~/test-uploads"})", headers);
+  EXPECT_EQ(response->status_code, "500 Internal Server Error");
+  EXPECT_EQ(config::host_max_bitrate_kbps(), bitrate);
+  EXPECT_EQ(config::stream.web_file_transfer_dir, dir);
+}
+
 TEST_F(ConfigHttpTest, SaveConfigHotUpdatesMaxBitrateForTrimmedOverflowAndFloatValues) {
   using nlohmann::json;
   const std::string saved_config_file = config::sunshine.config_file;

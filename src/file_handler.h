@@ -51,4 +51,7 @@ namespace file_handler {
    * @examples_end
    */
   int write_file(const char *path, const std::string_view &contents);
+
+  // Replace a complete file in one rename. Throws on any write or commit failure.
+  void write_file_atomic(const std::string &path, std::string_view contents);
 }  // namespace file_handler

@@ -130,7 +130,7 @@ Runtime files are stored in `~/.config/sunshine/` (`sunshine.conf`, `apps.json`,
 | `max_bitrate` | `0` *(unlimited)* | `80000` | Host bitrate cap in kbps |
 | `upnp` | `disabled` | `disabled` | Automatic UPnP port forwarding (disabled by default) |
 | `capture_dynamic_range_macos` | `auto` | `auto` | `auto` \| `sdr` \| `hdr_local` \| `hdr_canonical` ([HDR Guide](docs/macos-hdr.md)) |
-| `web_file_transfer_dir` | `~/Downloads/Lumen` | `~/Downloads/Lumen` | Default sandbox root for `/play` file transfer |
+| `web_file_transfer_dir` | `~/Downloads/Lumen` | `~/Downloads/Lumen` | Default upload directory inside the file transfer sandbox. Clear this field to restore the built-in directory. |
 | `web_files_allow_home` | `disabled` | `disabled` | Set to `enabled` to allow browsing `$HOME` (with sensitive path blacklist) |
 | `auto_bitrate` / `auto_fec` | `disabled` | `disabled` | Host-side ABR / auto FEC for standard Moonlight clients |
 | `minimum_fps_target` | `0` | `0` | `0` enables staged idle ramp-down (`5 → 0.25 FPS`) |

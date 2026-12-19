@@ -4,12 +4,15 @@
  */
 
 // standard includes
+#include <cstdio>
 #include <filesystem>
+#include <unistd.h>
 #include <fstream>
 
 // local includes
 #include "file_handler.h"
 #include "logging.h"
+#include "utility.h"
 
 namespace file_handler {
   std::string get_parent_directory(const std::string &path) {
@@ -50,7 +53,28 @@ namespace file_handler {
     }
 
     out << contents;
+    out.close();
+    return out ? 0 : -1;
+  }
 
-    return 0;
+  void write_file_atomic(const std::string &path, std::string_view contents) {
+    std::string temp = path + ".XXXXXX";
+    const int fd = ::mkstemp(temp.data());
+    if (fd < 0) {
+      throw std::system_error(errno, std::generic_category(), "Create temporary file");
+    }
+    auto cleanup = util::fail_guard([&] { ::unlink(temp.c_str()); });
+    auto *out = ::fdopen(fd, "wb");
+    if (!out) {
+      const auto error = errno;
+      ::close(fd);
+      throw std::system_error(error, std::generic_category(), "Open temporary file");
+    }
+    const auto written = std::fwrite(contents.data(), 1, contents.size(), out);
+    if (std::fclose(out) != 0 || written != contents.size()) {
+      throw std::system_error(errno, std::generic_category(), "Write temporary file");
+    }
+    std::filesystem::rename(temp, path);
+    cleanup.disable();
   }
 }  // namespace file_handler

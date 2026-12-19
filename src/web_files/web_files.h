@@ -155,6 +155,10 @@ namespace web_files {
     api_result_t
     set_default_dir(std::string_view raw_dir);
 
+    // Resolve and validate a destination without changing the active upload directory.
+    api_result_t
+    prepare_default_dir(std::string_view raw_dir) const;
+
     /**
      * @brief Seed initial configured default directory from loaded config without mutating disk until needed.
      */

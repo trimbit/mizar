@@ -1253,47 +1253,25 @@ namespace web_files {
 
   api_result_t
   transfer_service_t::set_default_dir(std::string_view raw_dir) {
+    auto result = prepare_default_dir(raw_dir);
+    if (result.http_status == 200) {
+      restore_configured_default_dir(result.body.at("configValue").get_ref<const std::string &>());
+    }
+    return result;
+  }
+
+  api_result_t
+  transfer_service_t::prepare_default_dir(std::string_view raw_dir) const {
     if (has_control_chars(raw_dir) || raw_dir.find('#') != std::string_view::npos) {
       return make_error(400, "Invalid path");
     }
-    const std::string trimmed = trim_ascii(raw_dir);
-    if (trimmed.empty()) {
-      const auto builtin = resolve_or_create_dir("");
-      if (!builtin.ok) {
-        return make_error(builtin.http_status, builtin.error);
-      }
-      {
-        std::lock_guard<std::mutex> lock(config_mutex_);
-        custom_default_dir_.clear();
-      }
-      return api_result_t {
-        200,
-        nlohmann::json {
-          { "status", true },
-          { "defaultUploadDir", utf8_from_path(builtin.full_path) },
-          { "defaultUploadRelPath", generic_utf8_from_path(builtin.rel_path) },
-          { "configValue", "" },
-          { "isCustomDefaultDir", false },
-        },
-      };
-    }
-
-    const auto resolved = resolve_or_create_dir(trimmed);
+    const auto resolved = resolve_or_create_dir(trim_ascii(raw_dir));
     if (!resolved.ok) {
       return make_error(resolved.http_status, resolved.error);
     }
-
-    const std::string rel_str = generic_utf8_from_path(resolved.rel_path);
-    bool is_builtin = false;
-    std::string config_val;
-    {
-      std::lock_guard<std::mutex> lock(config_mutex_);
-      is_builtin = (rel_str == default_subdir_);
-      config_val = is_builtin ?
-                     std::string {} :
-                     (rel_str.empty() ? std::string("~") : ("~/" + rel_str));
-      custom_default_dir_ = config_val;
-    }
+    const auto rel_str = generic_utf8_from_path(resolved.rel_path);
+    const bool is_builtin = rel_str == snapshot_root_config().default_subdir;
+    const std::string config_val = is_builtin ? "" : (rel_str.empty() ? "~" : "~/" + rel_str);
 
     return api_result_t {
       200,

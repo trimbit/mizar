@@ -2776,23 +2776,6 @@ namespace confighttp {
       return has_control_chars(value) || value.find('#') != std::string_view::npos;
     }
 
-    void write_config_file_atomic(const std::string &path, const std::string &contents) {
-      const fs::path target(path);
-      const fs::path temp = fs::path(path + ".tmp");
-      if (file_handler::write_file(temp.string().c_str(), contents) == 0) {
-#ifndef _WIN32
-        (void) ::chmod(temp.c_str(), S_IRUSR | S_IWUSR);
-#endif
-        std::error_code ec;
-        fs::rename(temp, target, ec);
-        if (!ec) {
-          return;
-        }
-        fs::remove(temp, ec);
-      }
-      file_handler::write_file(path.c_str(), contents);
-    }
-
     void write_config_vars_atomic(const std::string &path, const std::unordered_map<std::string, std::string> &vars) {
       std::stringstream config_stream;
       for (const auto &[k, v] : vars) {
@@ -2801,7 +2784,7 @@ namespace confighttp {
         }
         config_stream << k << " = " << v << std::endl;
       }
-      write_config_file_atomic(path, config_stream.str());
+      file_handler::write_file_atomic(path, config_stream.str());
     }
   }  // namespace
 
@@ -2925,6 +2908,18 @@ namespace confighttp {
         requested_ft_dir = input_tree["web_file_transfer_dir"].get<std::string>();
       }
 
+      int next_max_bitrate = 0;
+      if (auto it = input_tree.find("max_bitrate"); it != input_tree.end() && !it->is_null()) {
+        if (it->is_string()) {
+          next_max_bitrate = config::parse_max_bitrate(it->get_ref<const std::string &>());
+        } else if (it->is_number()) {
+          const double kbps = it->get<double>();
+          if (kbps > 0 && std::trunc(kbps) == kbps) {
+            next_max_bitrate = static_cast<int>(std::min<double>(kbps, std::numeric_limits<int>::max()));
+          }
+        }
+        *it = next_max_bitrate;
+      }
       bool bitrate_cap_changed = false;
       {
         std::lock_guard<std::mutex> lock(config_file_mutex);
@@ -2933,15 +2928,13 @@ namespace confighttp {
         std::string effective_ft_dir = config::stream.web_file_transfer_dir;
         if (has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir) {
           auto &wf_svc = web_files_service();
-          const std::string prev_default_dir = wf_svc.configured_default_dir();
-          const auto ft_res = wf_svc.set_default_dir(requested_ft_dir);
+          const auto ft_res = wf_svc.prepare_default_dir(requested_ft_dir);
           if (ft_res.http_status != 200) {
             bad_request(response, request, ft_res.body.value("error", "Invalid web_file_transfer_dir"));
             return;
           }
           effective_ft_dir = ft_res.body.value("configValue", std::string {});
           if (has_config_value_injection(effective_ft_dir)) {
-            wf_svc.restore_configured_default_dir(prev_default_dir);
             bad_request(response, request, "Invalid characters in web_file_transfer_dir");
             return;
           }
@@ -2983,48 +2976,10 @@ namespace confighttp {
           config_stream << "web_file_transfer_dir = " << effective_ft_dir << std::endl;
         }
 
-        write_config_file_atomic(config::sunshine.config_file, config_stream.str());
-        config::stream.web_file_transfer_dir = effective_ft_dir;
-
-        int next_max_bitrate = 0;
-        if (const auto it = input_tree.find("max_bitrate"); it != input_tree.end() && !it->is_null()) {
-          constexpr auto kMaxInt = std::numeric_limits<int>::max();
-          if (it->is_number_unsigned()) {
-            const auto v = it->get<std::uint64_t>();
-            if (v > 0) {
-              next_max_bitrate = static_cast<int>(std::min<std::uint64_t>(v, static_cast<std::uint64_t>(kMaxInt)));
-            }
-          } else if (it->is_number_integer()) {
-            const auto v = it->get<std::int64_t>();
-            if (v > 0) {
-              next_max_bitrate = static_cast<int>(std::min<std::int64_t>(v, kMaxInt));
-            }
-          } else if (it->is_number_float()) {
-            const double d = it->get<double>();
-            if (std::isfinite(d) && d > 0.0 && std::trunc(d) == d) {
-              next_max_bitrate = (d >= static_cast<double>(kMaxInt)) ? kMaxInt : static_cast<int>(d);
-            }
-          } else if (it->is_string()) {
-            std::string_view sv = it->get_ref<const std::string &>();
-            while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front()))) {
-              sv.remove_prefix(1);
-            }
-            while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back()))) {
-              sv.remove_suffix(1);
-            }
-            if (!sv.empty() && sv.front() == '+') {
-              sv.remove_prefix(1);
-            }
-            if (!sv.empty()) {
-              std::int64_t parsed = 0;
-              const auto [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), parsed);
-              if (ec == std::errc {} && end == sv.data() + sv.size() && parsed > 0) {
-                next_max_bitrate = static_cast<int>(std::min<std::int64_t>(parsed, kMaxInt));
-              } else if (ec == std::errc::result_out_of_range && end == sv.data() + sv.size() && sv.front() != '-') {
-                next_max_bitrate = kMaxInt;
-              }
-            }
-          }
+        file_handler::write_file_atomic(config::sunshine.config_file, config_stream.str());
+        if (has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir) {
+          web_files_service().restore_configured_default_dir(effective_ft_dir);
+          config::stream.web_file_transfer_dir = effective_ft_dir;
         }
         if (next_max_bitrate != config::host_max_bitrate_kbps()) {
           BOOST_LOG(info) << "Host bitrate ceiling updated: "sv << config::host_max_bitrate_kbps()
@@ -3040,6 +2995,9 @@ namespace confighttp {
 
       output_tree["status"] = true;
       send_response(response, output_tree);
+    } catch (const std::system_error &e) {
+      BOOST_LOG(error) << "Saving configuration failed: "sv << e.what();
+      response->write(SimpleWeb::StatusCode::server_error_internal_server_error, R"({"error":"Failed to write configuration"})", make_json_security_headers());
     } catch (std::exception &e) {
       BOOST_LOG(warning) << "SaveConfig: "sv << e.what();
       bad_request(response, request, e.what());
@@ -3498,16 +3456,13 @@ namespace confighttp {
 
       std::lock_guard<std::mutex> lock(config_file_mutex);
       auto &svc = web_files_service();
-      const std::string prev_default_dir = svc.configured_default_dir();
-      const auto res = svc.set_default_dir(requested_dir);
+      const auto res = svc.prepare_default_dir(requested_dir);
       if (res.http_status == 200) {
         const std::string config_val = res.body.value("configValue", std::string {});
         if (has_config_value_injection(config_val)) {
-          svc.restore_configured_default_dir(prev_default_dir);
           bad_request(response, request, "Invalid characters in resolved directory path");
           return;
         }
-        config::stream.web_file_transfer_dir = config_val;
 
         auto vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
         if (config_val.empty()) {
@@ -3516,8 +3471,13 @@ namespace confighttp {
           vars["web_file_transfer_dir"] = config_val;
         }
         write_config_vars_atomic(config::sunshine.config_file, vars);
+        svc.restore_configured_default_dir(config_val);
+        config::stream.web_file_transfer_dir = config_val;
       }
       send_file_transfer_result(response, res);
+    } catch (const std::system_error &e) {
+      BOOST_LOG(error) << "Saving configuration failed: "sv << e.what();
+      response->write(SimpleWeb::StatusCode::server_error_internal_server_error, R"({"error":"Failed to write configuration"})", make_json_security_headers());
     } catch (const std::exception &e) {
       bad_request(response, request, e.what());
     }

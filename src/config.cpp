@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cctype>
 #include <charconv>
+#include <limits>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -871,6 +872,24 @@ namespace config {
     return opts;
   }
 
+  int parse_max_bitrate(std::string_view value) {
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
+    if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
+      value = value.substr(1, value.size() - 2);
+    }
+    if (value.starts_with('+')) value.remove_prefix(1);
+    const bool hex = value.starts_with("0x");
+    if (hex) value.remove_prefix(2);
+    if (value.empty() || value.front() == '-') return 0;
+
+    int kbps = 0;
+    const auto end = value.data() + value.size();
+    const auto [ptr, ec] = std::from_chars(value.data(), end, kbps, hex ? 16 : 10);
+    if (ptr != end) return 0;
+    return ec == std::errc::result_out_of_range ? std::numeric_limits<int>::max() : kbps;
+  }
+
   int host_max_bitrate_kbps() {
     return std::max(0, std::atomic_ref<int>(video.max_bitrate).load(std::memory_order_relaxed));
   }
@@ -1051,7 +1070,7 @@ namespace config {
                     << ", per-client overrides: " << virtual_display_scale_override_count();
     bool_f(vars, "show_cursor", video.show_cursor);
 
-    int_f(vars, "max_bitrate", video.max_bitrate);
+    int_f(vars, "max_bitrate", video.max_bitrate, parse_max_bitrate);
     double_between_f(vars, "minimum_fps_target", video.minimum_fps_target, {0.0, 1000.0});
     int_between_f(vars, "video_pacing_threshold", video.video_pacing_threshold, {0, 16 * 1024 * 1024});
 
