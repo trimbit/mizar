@@ -114,8 +114,95 @@
       </div>
     </div>
 
-    <!-- Manager Footer -->
-    <div class="cb-pm-footer">
+    <!-- Side Drawer & Idle Dim Settings -->
+    <div class="cb-pm-dock-card">
+      <div class="cb-pm-dock-title">{{ $t('play.custom_side_dock_settings') }}</div>
+
+      <div class="cb-pm-dock-row">
+        <span class="cb-pm-dock-label">{{ $t('play.custom_side_edge') }}</span>
+        <div class="cb-seg">
+          <button
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: sideDockEdge === 'left' }"
+            @click="emit('update-dock-settings', { sideDockEdge: 'left' })"
+          >
+            {{ $t('play.custom_side_left') }}
+          </button>
+          <button
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: sideDockEdge !== 'left' }"
+            @click="emit('update-dock-settings', { sideDockEdge: 'right' })"
+          >
+            {{ $t('play.custom_side_right') }}
+          </button>
+        </div>
+      </div>
+
+      <div class="cb-pm-dock-row">
+        <span class="cb-pm-dock-label">{{ $t('play.custom_drawer_mode') }}</span>
+        <div class="cb-seg">
+          <button
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: drawerMode !== 'canvas' }"
+            @click="emit('update-dock-settings', { drawerMode: 'tray' })"
+          >
+            {{ $t('play.custom_drawer_mode_tray') }}
+          </button>
+          <button
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: drawerMode === 'canvas' }"
+            @click="emit('update-dock-settings', { drawerMode: 'canvas' })"
+          >
+            {{ $t('play.custom_drawer_mode_canvas') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="drawerMode !== 'canvas'" class="cb-pm-dock-row">
+        <span class="cb-pm-dock-label">{{ $t('play.custom_drawer_columns') }}</span>
+        <div class="cb-seg">
+          <button
+            v-for="cols in [1, 2, 3]"
+            :key="cols"
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: drawerColumns === cols }"
+            @click="emit('update-dock-settings', { drawerColumns: cols })"
+          >
+            {{ cols }}
+          </button>
+        </div>
+      </div>
+
+      <div class="cb-pm-dock-row">
+        <span class="cb-pm-dock-label">{{ $t('play.custom_idle_dim') }}</span>
+        <div class="cb-seg">
+          <button
+            v-for="sec in [0, 5, 10, 15]"
+            :key="sec"
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: idleDimSeconds === sec }"
+            @click="emit('update-dock-settings', { idleDimSeconds: sec })"
+          >
+            {{ sec === 0 ? $t('play.off') : `${sec}s` }}
+          </button>
+        </div>
+      </div>
+
+      <label class="cb-pm-toggle">
+        <input
+          type="checkbox"
+          :checked="drawerAutoCollapse"
+          @change="emit('update-dock-settings', { drawerAutoCollapse: $event.target.checked })"
+        />
+        <span>{{ $t('play.custom_drawer_auto_collapse') }}</span>
+      </label>
+
       <label class="cb-pm-toggle">
         <input
           type="checkbox"
@@ -124,6 +211,10 @@
         />
         <span>{{ $t('play.custom_show_fab') }}</span>
       </label>
+    </div>
+
+    <!-- Manager Footer -->
+    <div class="cb-pm-footer">
       <div class="cb-pm-footer-btns">
         <button type="button" class="cb-tbtn" @click="emit('open-import')">
           <Upload :size="12" />
@@ -160,6 +251,11 @@ defineProps({
   profiles: { type: Array, required: true },
   activeProfileId: { type: String, default: '' },
   showFloatingBall: { type: Boolean, default: true },
+  sideDockEdge: { type: String, default: 'right' },
+  drawerMode: { type: String, default: 'tray' },
+  drawerAutoCollapse: { type: Boolean, default: true },
+  drawerColumns: { type: Number, default: 2 },
+  idleDimSeconds: { type: Number, default: 5 },
 });
 
 const emit = defineEmits([
@@ -171,6 +267,7 @@ const emit = defineEmits([
   'export-profile',
   'delete-profile',
   'toggle-show-floating-ball',
+  'update-dock-settings',
   'open-import',
   'open-export-all',
   'reset-presets',
@@ -335,6 +432,36 @@ function onDeleteProfile(profileId) {
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
+}
+
+.cb-pm-dock-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.cb-pm-dock-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(226, 232, 240, 0.9);
+  letter-spacing: 0.02em;
+}
+
+.cb-pm-dock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cb-pm-dock-label {
+  font-size: 11px;
+  color: rgba(148, 163, 184, 0.95);
+  white-space: nowrap;
 }
 
 .cb-pm-footer {

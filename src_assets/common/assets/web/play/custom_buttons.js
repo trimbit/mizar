@@ -12,12 +12,21 @@ import { MODIFIER, MOUSE_BUTTON } from './moonlight_input.js';
 import { BUTTON_SIZE_BOUNDS } from './custom_buttons_layout.js';
 
 export const CUSTOM_BUTTONS_STORAGE_KEY = 'lumen.play.customButtons.v1';
-export const BUILTIN_PRESETS_VERSION = 6;
+export const BUILTIN_PRESETS_VERSION = 7;
 export const MAX_IMPORT_JSON_BYTES = 512 * 1024;
 export const MAX_PROFILES_COUNT = 30;
 export const MAX_BUTTONS_PER_PROFILE = 80;
 export const PROFILE_DEVICE_OPTIONS = Object.freeze(['desktop', 'mobile']);
 export const ORIENTATION_OPTIONS = Object.freeze(['portrait', 'landscape']);
+export const PLACEMENT_OPTIONS = Object.freeze(['pinned', 'drawer']);
+export const SIDE_DOCK_EDGE_OPTIONS = Object.freeze(['left', 'right']);
+export const DRAWER_MODE_OPTIONS = Object.freeze(['tray', 'canvas']);
+export const IDLE_DIM_OPTIONS = Object.freeze([0, 5, 10, 15]);
+export const DRAWER_COLUMNS_MIN = 1;
+export const DRAWER_COLUMNS_MAX = 3;
+export const IDLE_DIM_OPACITY_MIN = 0.15;
+export const IDLE_DIM_OPACITY_MAX = 0.85;
+export const IDLE_DIM_OPACITY_DEFAULT = 0.38;
 
 const LEGACY_BUILTIN_BUTTON_IDS = Object.freeze({
   'macos-office': [
@@ -71,6 +80,7 @@ export const CLIENT_ACTION_OPTIONS = Object.freeze([
   { value: 'fullscreen', labelKey: 'play.custom_act_fullscreen', defaultLabel: '⛶' },
   { value: 'quick_settings', labelKey: 'play.custom_act_settings', defaultLabel: '⚙' },
   { value: 'pointer_lock', labelKey: 'play.custom_act_pointer_lock', defaultLabel: '◎' },
+  { value: 'toggle_drawer', labelKey: 'play.custom_act_toggle_drawer', defaultLabel: '◨' },
   { value: 'collapse_buttons', labelKey: 'play.custom_act_collapse', defaultLabel: '◧' },
 ]);
 
@@ -694,6 +704,7 @@ export function sanitizeButton(raw = {}) {
         : Math.round(clamp(src.opacity, 0.2, 1.0, 0.85) * 100) / 100,
     fontSize: Math.round(clamp(src.fontSize, 10, 22, 13)),
     locked: Boolean(src.locked),
+    placement: PLACEMENT_OPTIONS.includes(src.placement) ? src.placement : 'pinned',
   };
   if (layouts) {
     sanitized.layouts = layouts;
@@ -714,8 +725,47 @@ const BUILTIN_PROFILE_PLATFORM_MAP = Object.freeze({
   'mobile-windows-terminal': 'windows',
 });
 
+export const BUILTIN_DRAWER_BUTTON_IDS = Object.freeze(
+  new Set([
+    // desktop-shortcuts (keep ⌘Tab, ⌘␣, ⌃↑ pinned)
+    'ds-sp-l', 'ds-sp-r', 'ds-close', 'ds-quit', 'ds-shot',
+    // desktop-minimal (keep ⌘Tab, ⌘␣, 📋 pinned)
+    'dm-mc', 'dm-close',
+    // mobile-onehand (keep Esc, ⌨, R, ↵ pinned)
+    'm1-cmd', 'm1-touch', 'm1-lmb', 'm1-bs',
+    // mobile-office (keep Esc, ⌘Tab, ⌨, R pinned)
+    'mo-cmd', 'mo-ctrl', 'mo-opt', 'mo-shift', 'mo-tab', 'mo-spot',
+    'mo-copy', 'mo-paste', 'mo-undo', 'mo-lmb', 'mo-bs', 'mo-ret',
+    // mobile-terminal (keep Esc, Tab, ⌃C, ⌨ pinned)
+    'mt-up', 'mt-left', 'mt-down', 'mt-right', 'mt-scrup', 'mt-scrdn',
+    'mt-save', 'mt-find', 'mt-bs', 'mt-ret',
+    // desktop-windows-shortcuts (keep AltTab, Win+D, Win+E pinned)
+    'win-tab', 'win-v', 'win-close', 'win-taskmgr', 'win-altf4',
+    // desktop-windows-minimal (keep AltTab, Win+D, 📋 pinned)
+    'dwm-e', 'dwm-close',
+    // mobile-windows-onehand (keep Esc, ⌨, R, ↵ pinned)
+    'mwin1-ctrl', 'mwin1-touch', 'mwin1-lmb', 'mwin1-bs',
+    // mobile-windows-office (keep Esc, AltTab, ⌨, R pinned)
+    'mwin-win', 'mwin-ctrl', 'mwin-alt', 'mwin-shift', 'mwin-tab', 'mwin-d',
+    'mwin-copy', 'mwin-paste', 'mwin-undo', 'mwin-lmb', 'mwin-bs', 'mwin-ret',
+    // mobile-windows-terminal (keep Esc, Tab, Ctrl+C, ⌨ pinned)
+    'mwint-up', 'mwint-left', 'mwint-down', 'mwint-right', 'mwint-scrup', 'mwint-scrdn',
+    'mwint-save', 'mwint-find', 'mwint-bs', 'mwint-ret',
+  ])
+);
+
+function applyDefaultBuiltinPlacements(profiles) {
+  return profiles.map((p) => ({
+    ...p,
+    buttons: p.buttons.map((b) => ({
+      ...b,
+      placement: BUILTIN_DRAWER_BUTTON_IDS.has(b.id) ? 'drawer' : 'pinned',
+    })),
+  }));
+}
+
 export function createBuiltinProfiles() {
-  return [
+  return applyDefaultBuiltinPlacements([
     {
       id: 'desktop-shortcuts',
       name: '桌面 · 防拦截快捷键',
@@ -1446,7 +1496,7 @@ export function createBuiltinProfiles() {
         },
       ].map(sanitizeButton),
     },
-  ];
+  ]);
 }
 
 export function isMacHostPlatform(hostPlatform = '') {
@@ -1535,6 +1585,14 @@ export function createDefaultCustomButtonsState({ isTouch = false, hostPlatform 
     builtinPresetsVersion: BUILTIN_PRESETS_VERSION,
     enabled: false,
     collapsed: false,
+    drawerOpen: false,
+    drawerMode: 'tray',
+    drawerAutoCollapse: true,
+    drawerColumns: 2,
+    sideDockEdge: 'right',
+    sideDockY: 50,
+    idleDimSeconds: 5,
+    idleDimOpacity: IDLE_DIM_OPACITY_DEFAULT,
     showFloatingBall: true,
     fabPos: { xPct: 95, yPct: 32 },
     fabPosByOrientation: {
@@ -1696,6 +1754,22 @@ export function loadCustomButtonsState({ isTouch = false, hostPlatform = '' } = 
           return changed ? { ...p, buttons: nextButtons } : p;
         });
       }
+      if (storedPresetVer < 7) {
+        // v6 -> v7 upgrade: partition built-in profiles into everyday pinned buttons + side-drawer buttons
+        // while preserving any user-customized layout geometry, labels, or custom profiles.
+        profiles = profiles.map((p) => {
+          if (!p.builtin || !Array.isArray(p.buttons)) return p;
+          let changed = false;
+          const nextButtons = p.buttons.map((b) => {
+            if (BUILTIN_DRAWER_BUTTON_IDS.has(b.id) && b.placement !== 'drawer') {
+              changed = true;
+              return { ...b, placement: 'drawer' };
+            }
+            return b;
+          });
+          return changed ? { ...p, buttons: nextButtons } : p;
+        });
+      }
     }
 
     const activeProfile = profiles.find((p) => p.id === activeProfileId);
@@ -1716,11 +1790,36 @@ export function loadCustomButtonsState({ isTouch = false, hostPlatform = '' } = 
       isPlainObject(parsed.fabPos) ? fabPos : fallback.fabPosByOrientation.portrait
     );
 
+    const sideDockEdge = SIDE_DOCK_EDGE_OPTIONS.includes(parsed.sideDockEdge)
+      ? parsed.sideDockEdge
+      : 'right';
+    const sideDockY = Math.round(clamp(parsed.sideDockY, 14, 86, 50) * 2) / 2;
+    const drawerMode = DRAWER_MODE_OPTIONS.includes(parsed.drawerMode)
+      ? parsed.drawerMode
+      : 'tray';
+    const drawerColumns = Math.round(
+      clamp(parsed.drawerColumns, DRAWER_COLUMNS_MIN, DRAWER_COLUMNS_MAX, 2)
+    );
+    const rawIdleDim = Number(parsed.idleDimSeconds);
+    const idleDimSeconds = IDLE_DIM_OPTIONS.includes(rawIdleDim) ? rawIdleDim : 5;
+    const idleDimOpacity =
+      Math.round(
+        clamp(parsed.idleDimOpacity, IDLE_DIM_OPACITY_MIN, IDLE_DIM_OPACITY_MAX, IDLE_DIM_OPACITY_DEFAULT) * 100
+      ) / 100;
+
     return {
       version: 1,
       builtinPresetsVersion: BUILTIN_PRESETS_VERSION,
       enabled: Boolean(parsed.enabled),
       collapsed: Boolean(parsed.collapsed),
+      drawerOpen: false,
+      drawerMode,
+      drawerAutoCollapse: parsed.drawerAutoCollapse !== false,
+      drawerColumns,
+      sideDockEdge,
+      sideDockY,
+      idleDimSeconds,
+      idleDimOpacity,
       showFloatingBall: parsed.showFloatingBall !== false,
       fabPos,
       fabPosByOrientation,
@@ -1748,6 +1847,7 @@ export function saveCustomButtonsState(state) {
       fabPos,
       isPlainObject(src.fabPosByOrientation?.portrait) ? src.fabPosByOrientation.portrait : null
     );
+    const rawIdleDim = Number(src.idleDimSeconds);
     const payload = {
       version: 1,
       builtinPresetsVersion:
@@ -1756,6 +1856,18 @@ export function saveCustomButtonsState(state) {
           : BUILTIN_PRESETS_VERSION,
       enabled: Boolean(src.enabled),
       collapsed: Boolean(src.collapsed),
+      drawerMode: DRAWER_MODE_OPTIONS.includes(src.drawerMode) ? src.drawerMode : 'tray',
+      drawerAutoCollapse: src.drawerAutoCollapse !== false,
+      drawerColumns: Math.round(
+        clamp(src.drawerColumns, DRAWER_COLUMNS_MIN, DRAWER_COLUMNS_MAX, 2)
+      ),
+      sideDockEdge: SIDE_DOCK_EDGE_OPTIONS.includes(src.sideDockEdge) ? src.sideDockEdge : 'right',
+      sideDockY: Math.round(clamp(src.sideDockY, 14, 86, 50) * 2) / 2,
+      idleDimSeconds: IDLE_DIM_OPTIONS.includes(rawIdleDim) ? rawIdleDim : 5,
+      idleDimOpacity:
+        Math.round(
+          clamp(src.idleDimOpacity, IDLE_DIM_OPACITY_MIN, IDLE_DIM_OPACITY_MAX, IDLE_DIM_OPACITY_DEFAULT) * 100
+        ) / 100,
       showFloatingBall: src.showFloatingBall !== false,
       fabPos,
       fabPosByOrientation,

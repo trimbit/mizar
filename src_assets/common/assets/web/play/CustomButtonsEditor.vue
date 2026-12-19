@@ -177,6 +177,17 @@
         <button
           type="button"
           class="cb-tbtn"
+          :class="{ active: singleSelectedButton.placement === 'drawer' }"
+          @click="emit('toggle-selected-placement')"
+          :title="singleSelectedButton.placement === 'drawer' ? $t('play.custom_move_to_pinned') : $t('play.custom_move_to_drawer')"
+        >
+          <PanelRight v-if="singleSelectedButton.placement === 'drawer'" :size="12" />
+          <Pin v-else :size="12" />
+          <span>{{ singleSelectedButton.placement === 'drawer' ? $t('play.custom_placement_drawer') : $t('play.custom_placement_pinned') }}</span>
+        </button>
+        <button
+          type="button"
+          class="cb-tbtn"
           :class="{ active: singleSelectedButton.locked }"
           @click="emit('toggle-selected-lock')"
           :title="singleSelectedButton.locked ? $t('play.custom_unlock_btn') : $t('play.custom_lock_btn')"
@@ -232,6 +243,12 @@
           <Maximize2 :size="12" />
         </button>
         <span class="cb-bar-sep"></span>
+        <button type="button" class="cb-tbtn" @click="emit('set-batch-placement', 'pinned')" :title="$t('play.custom_move_to_pinned')">
+          <Pin :size="12" />
+        </button>
+        <button type="button" class="cb-tbtn" @click="emit('set-batch-placement', 'drawer')" :title="$t('play.custom_move_to_drawer')">
+          <PanelRight :size="12" />
+        </button>
         <button type="button" class="cb-tbtn" @click="emit('set-batch-lock', true)" :title="$t('play.custom_lock_btn')">
           <Lock :size="12" />
         </button>
@@ -368,6 +385,11 @@
         :profiles="profiles"
         :active-profile-id="state.activeProfileId"
         :show-floating-ball="state.showFloatingBall"
+        :side-dock-edge="state.sideDockEdge"
+        :drawer-mode="state.drawerMode"
+        :drawer-auto-collapse="state.drawerAutoCollapse"
+        :drawer-columns="state.drawerColumns"
+        :idle-dim-seconds="state.idleDimSeconds"
         @select-profile="emit('select-profile', $event)"
         @create-blank-profile="emit('create-blank-profile', $event)"
         @save-current-as-profile="emit('save-current-as-profile', $event)"
@@ -376,6 +398,7 @@
         @export-profile="(id) => emit('open-transfer', 'export', id)"
         @delete-profile="emit('delete-profile', $event)"
         @toggle-show-floating-ball="emit('toggle-show-floating-ball', $event)"
+        @update-dock-settings="emit('update-dock-settings', $event)"
         @open-import="emit('open-transfer', 'import')"
         @open-export-all="emit('open-transfer', 'export', '__all__')"
         @reset-presets="emit('reset-presets')"
@@ -418,6 +441,8 @@ import {
   Lock,
   Maximize2,
   Monitor,
+  PanelRight,
+  Pin,
   Plus,
   Redo2,
   SlidersHorizontal,
@@ -481,6 +506,8 @@ const emit = defineEmits([
   'finish-editing',
   'cycle-trigger-mode',
   'toggle-selected-lock',
+  'toggle-selected-placement',
+  'set-batch-placement',
   'duplicate-selected',
   'delete-selected',
   'align-selected',
@@ -502,6 +529,7 @@ const emit = defineEmits([
   'duplicate-profile',
   'delete-profile',
   'toggle-show-floating-ball',
+  'update-dock-settings',
   'reset-presets',
   'toast',
 ]);

@@ -968,3 +968,49 @@ export function adjustTemplateForPlatform(tpl, hostPlatform = '') {
   }
   return tpl;
 }
+
+export const SIDE_DOCK_Y_BOUNDS = Object.freeze({ min: 14, max: 86 });
+
+export function clampSideDockY(yPct, fallback = 50) {
+  const num = Number(yPct);
+  const base = Number.isFinite(num) ? num : fallback;
+  const clamped = clampNumber(base, SIDE_DOCK_Y_BOUNDS.min, SIDE_DOCK_Y_BOUNDS.max);
+  return Math.round(clamped * 2) / 2;
+}
+
+export function computeDraggedSideDock({
+  origY = 50,
+  origEdge = 'right',
+  dyPx = 0,
+  clientX = null,
+  viewportW = 1280,
+  viewportH = 720,
+} = {}) {
+  const vh = Math.max(1, Number(viewportH) || 1);
+  const vw = Math.max(1, Number(viewportW) || 1);
+  const yPct = clampSideDockY(Number(origY) + (Number(dyPx) / vh) * 100);
+  let edge = origEdge === 'left' ? 'left' : 'right';
+  if (typeof clientX === 'number' && Number.isFinite(clientX)) {
+    if (edge === 'right' && clientX < vw * 0.35) {
+      edge = 'left';
+    } else if (edge === 'left' && clientX > vw * 0.65) {
+      edge = 'right';
+    }
+  }
+  return { edge, yPct };
+}
+
+export function partitionProfileButtons(buttons = []) {
+  const pinned = [];
+  const drawer = [];
+  if (!Array.isArray(buttons)) return { pinned, drawer };
+  for (const btn of buttons) {
+    if (!btn || typeof btn !== 'object') continue;
+    if (btn.placement === 'drawer') {
+      drawer.push(btn);
+    } else {
+      pinned.push(btn);
+    }
+  }
+  return { pinned, drawer };
+}

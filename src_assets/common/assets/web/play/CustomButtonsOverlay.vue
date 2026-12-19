@@ -3,6 +3,8 @@
     v-if="visible || Boolean(activeSwitcher)"
     ref="rootRef"
     class="cb-layer"
+    :class="{ 'cb-layer-idle-dim': isIdleDimmed && !editing && !state.drawerOpen }"
+    :style="layerCssVars"
     @mousedown="onLayerMouseDown"
     @contextmenu.prevent
   >
@@ -26,10 +28,10 @@
         :style="{ top: `${guideY}%` }"
       ></div>
 
-      <!-- Custom On-Screen Buttons (hidden in runtime mode when collapsed) -->
+      <!-- Custom On-Screen Canvas Buttons (Pinned everyday buttons, plus canvas-mode drawer buttons when open) -->
       <template v-if="editing || !state.collapsed">
         <button
-          v-for="btn in activeButtons"
+          v-for="btn in canvasButtons"
           :key="btn.id"
           type="button"
           class="cb-btn"
@@ -44,6 +46,7 @@
               'cb-btn-editing': editing,
               'cb-btn-selected': editing && selectedIds.has(btn.id),
               'cb-btn-locked': btn.locked,
+              'cb-btn-drawer-tagged': editing && btn.placement === 'drawer',
               'cb-btn-dragging': (editing && dragState?.activeIds?.has(btn.id)) || (!editing && runtimeDraggingIds.has(btn.id)),
               'cb-btn-right-holding': rightHoldingBtnId === btn.id,
             },
@@ -51,6 +54,7 @@
           :style="buttonStyle(btn)"
           @contextmenu.prevent.stop
           @mousemove.stop
+          @pointerenter="wakeFromIdleDim"
           @pointerdown.stop="onButtonPointerDown(btn, $event)"
           @pointermove.stop="onButtonPointerMove(btn, $event)"
           @pointerup.stop="onButtonPointerUp(btn, $event)"
@@ -71,7 +75,14 @@
             }"
           ></span>
 
-          <!-- Edit mode badges: fixed vs free-move -->
+          <!-- Edit mode badges: drawer / fixed vs free-move -->
+          <span
+            v-if="editing && btn.placement === 'drawer'"
+            class="cb-badge-drawer"
+            :title="$t('play.custom_placement_drawer')"
+          >
+            <PanelRight :size="9" />
+          </span>
           <span v-if="editing && btn.locked" class="cb-badge-lock" :title="$t('play.custom_locked')">
             <Lock :size="9" />
           </span>
@@ -92,23 +103,143 @@
         </button>
       </template>
 
-      <!-- Draggable Floating Collapse/Edit Ball (Runtime Mode) -->
+      <!-- Side Collapsible Drawer Tray (unfolds secondary buttons neatly on left/right edge) -->
+      <transition :name="sideDockEdge === 'left' ? 'cb-tray-left' : 'cb-tray-right'">
+        <div
+          v-if="showSideDrawerTray"
+          data-play-ui-surface="custom-buttons-drawer"
+          class="cb-side-drawer"
+          :class="[
+            `cb-side-drawer-${sideDockEdge}`,
+            { 'cb-side-drawer-editing': editing },
+          ]"
+          :style="sideDrawerStyle"
+          @mousemove.stop
+          @pointerdown.stop="wakeFromIdleDim"
+          @pointerenter="wakeFromIdleDim"
+          @click.stop
+          @contextmenu.prevent.stop
+        >
+          <div class="cb-side-drawer-head">
+            <span class="cb-side-drawer-title">
+              <Layers :size="12" />
+              <span>{{ editing ? $t('play.custom_drawer_preview') : (activeProfile?.name || $t('play.custom_buttons')) }}</span>
+              <span class="cb-side-drawer-badge">{{ drawerButtons.length }}</span>
+            </span>
+            <div class="cb-side-drawer-actions">
+              <button
+                v-if="!editing"
+                type="button"
+                class="cb-sd-icon-btn"
+                :class="{ active: !state.drawerAutoCollapse }"
+                :title="state.drawerAutoCollapse ? $t('play.custom_drawer_pin_hint') : $t('play.custom_drawer_unpin_hint')"
+                @click.stop="toggleDrawerAutoCollapse"
+              >
+                <Pin v-if="!state.drawerAutoCollapse" :size="12" />
+                <PinOff v-else :size="12" />
+              </button>
+              <button
+                type="button"
+                class="cb-sd-icon-btn"
+                :title="$t('play.custom_side_flip_edge')"
+                @click.stop="flipSideDockEdge"
+              >
+                <ArrowLeftRight :size="12" />
+              </button>
+              <button
+                v-if="!editing"
+                type="button"
+                class="cb-sd-icon-btn"
+                :title="$t('play.custom_buttons_edit')"
+                @click.stop="emit('update:editing', true)"
+              >
+                <Pencil :size="12" />
+              </button>
+              <button
+                v-if="!editing"
+                type="button"
+                class="cb-sd-icon-btn"
+                :title="$t('play.close')"
+                @click.stop="state.drawerOpen = false"
+              >
+                <X :size="12" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            class="cb-side-drawer-grid play-ui-scroll"
+            :style="{ '--cb-drawer-cols': effectiveDrawerCols }"
+          >
+            <button
+              v-for="btn in drawerButtons"
+              :key="btn.id"
+              type="button"
+              class="cb-tray-btn"
+              :class="[
+                `cb-shape-${btn.shape}`,
+                `cb-tone-${btn.tone}`,
+                {
+                  'cb-btn-pressed': !editing && pressedIds.has(btn.id),
+                  'cb-btn-toggled': !editing && isButtonActiveVisual(btn),
+                  'cb-btn-autotap': !editing && autoTapTimers.has(btn.id),
+                  'cb-btn-editing': editing,
+                  'cb-btn-selected': editing && selectedIds.has(btn.id),
+                  'cb-btn-right-holding': rightHoldingBtnId === btn.id,
+                },
+              ]"
+              :style="trayButtonStyle(btn)"
+              @contextmenu.prevent.stop
+              @mousemove.stop
+              @pointerdown.stop="onTrayButtonPointerDown(btn, $event)"
+              @pointermove.stop="onTrayButtonPointerMove(btn, $event)"
+              @pointerup.stop="onTrayButtonPointerUp(btn, $event)"
+              @pointercancel.stop="onTrayButtonPointerUp(btn, $event)"
+              @lostpointercapture="onTrayButtonLostCapture(btn, $event)"
+              @click.stop="onTrayButtonClick(btn)"
+              @dblclick.stop="onButtonDblClick(btn)"
+            >
+              <span class="cb-btn-label">{{ btn.label }}</span>
+              <span
+                v-if="!editing && (btn.trigger === 'toggle' || btn.trigger === 'autotap' || btn.trigger === 'switcher')"
+                class="cb-dot-toggle"
+                :class="{
+                  active: toggledIds.has(btn.id) || autoTapTimers.has(btn.id) || activeSwitcher?.id === btn.id,
+                  autotap: btn.trigger === 'autotap',
+                }"
+              ></span>
+            </button>
+          </div>
+        </div>
+      </transition>
+
+      <!-- Side Edge Fold Handle (replaces intrusive floating ball; dockable on left/right edge & draggable vertically) -->
       <button
-        v-if="!editing && (state.showFloatingBall || state.collapsed)"
+        v-if="!editing && showSideHandle"
         type="button"
         data-play-ui-surface="custom-buttons-fab"
-        class="cb-fab"
-        :class="{ 'cb-fab-collapsed': state.collapsed }"
-        :style="fabStyle"
-        :title="$t('play.custom_fab_hint')"
-        @pointerdown.prevent.stop="onFabPointerDown($event)"
-        @pointermove.stop="onFabPointerMove($event)"
-        @pointerup.prevent.stop="onFabPointerUp($event)"
-        @pointercancel.prevent.stop="onFabPointerCancel($event)"
+        class="cb-side-handle"
+        :class="[
+          `cb-side-handle-${sideDockEdge}`,
+          {
+            'cb-side-handle-open': !state.collapsed && state.drawerOpen && drawerButtons.length > 0,
+            'cb-side-handle-collapsed': state.collapsed,
+          },
+        ]"
+        :style="sideHandleStyle"
+        :title="sideHandleTooltip"
+        @pointerenter="wakeFromIdleDim"
+        @pointerdown.prevent.stop="onSideHandlePointerDown($event)"
+        @pointermove.stop="onSideHandlePointerMove($event)"
+        @pointerup.prevent.stop="onSideHandlePointerUp($event)"
+        @pointercancel.prevent.stop="onSideHandlePointerCancel($event)"
       >
-        <Layers v-if="state.collapsed" :size="14" />
-        <EyeOff v-else :size="13" />
-        <span v-if="state.collapsed" class="cb-fab-count">{{ activeButtons.length }}</span>
+        <ChevronRight
+          v-if="(sideDockEdge === 'right' && !state.collapsed && state.drawerOpen && drawerButtons.length > 0) || (sideDockEdge === 'left' && (state.collapsed || !state.drawerOpen || drawerButtons.length === 0))"
+          :size="14"
+        />
+        <ChevronLeft v-else :size="14" />
+        <span v-if="sideHandleCount > 0" class="cb-side-handle-count">{{ sideHandleCount }}</span>
       </button>
 
       <!-- Lazy-Loaded Editor Shell (mounted ONLY in edit mode) -->
@@ -155,6 +286,8 @@
         @finish-editing="finishEditing"
         @cycle-trigger-mode="cycleTriggerMode"
         @toggle-selected-lock="toggleSelectedLock"
+        @toggle-selected-placement="toggleSelectedPlacement"
+        @set-batch-placement="setBatchPlacement"
         @duplicate-selected="duplicateSelectedButtons"
         @delete-selected="deleteSelectedButtons"
         @align-selected="alignSelected"
@@ -176,6 +309,7 @@
         @duplicate-profile="duplicateProfileById"
         @delete-profile="deleteProfileById"
         @toggle-show-floating-ball="toggleShowFloatingBall"
+        @update-dock-settings="updateDockSettings"
         @reset-presets="resetPresets"
         @toast="(msg) => emit('toast', msg)"
       />
@@ -248,7 +382,20 @@
 <script setup>
 import { computed, defineAsyncComponent, onBeforeUnmount, reactive, ref, toRaw, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Check, ChevronLeft, ChevronRight, EyeOff, Layers, Lock, Move, X } from 'lucide-vue-next';
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Lock,
+  Move,
+  PanelRight,
+  Pencil,
+  Pin,
+  PinOff,
+  X,
+} from 'lucide-vue-next';
 import './custom_buttons_ui.css';
 import {
   BUILTIN_PRESETS_VERSION,
@@ -265,17 +412,16 @@ import {
 import {
   adjustTemplateForPlatform,
   applyDragDeltaToPositions,
-  applyFabPositionForOrientation,
   applyOrientationLayoutToButton,
   autoArrangeButtonsForOrientation,
+  clampSideDockY,
   computeAlignedPositions,
   computeButtonAnchor as computeButtonAnchorGeometry,
   computeButtonStyle,
   computeDistributedPositions,
   computeDraggedButtonPosition,
-  computeDraggedFabPosition,
+  computeDraggedSideDock,
   computeDuplicateOffsetPosition,
-  computeFabStyle,
   computeMatchedSizes,
   computeNewButtonPlacement,
   computeNudgedPositions,
@@ -286,8 +432,8 @@ import {
   getNextTriggerMode,
   getOppositeOrientation,
   getViewportOrientation,
+  partitionProfileButtons,
   resolveButtonGeometryForOrientation,
-  resolveFabPositionForOrientation,
   resolveNonOverlappingLayout,
 } from './custom_buttons_layout.js';
 import { createCustomButtonsRuntime } from './custom_buttons_runtime.js';
@@ -408,9 +554,12 @@ let suppressClickTimer = null;
 const dragState = ref(null);
 let resizeState = null;
 
-// Floating ball drag / long-press state
-let fabDrag = null;
-let fabLongPressTimer = null;
+// Side fold handle drag / long-press & idle-dim state
+let sideHandleDrag = null;
+let sideHandleLongPressTimer = null;
+let drawerAutoCollapseTimer = null;
+let idleDimTimer = null;
+const isIdleDimmed = ref(false);
 
 const visibleProfiles = computed(() =>
   getVisibleProfilesForPlatform(props.state?.profiles || [], props.hostPlatform)
@@ -425,6 +574,163 @@ const activeProfile = computed(() => {
 });
 
 const activeButtons = computed(() => activeProfile.value?.buttons || []);
+
+const buttonPartitions = computed(() => partitionProfileButtons(activeButtons.value));
+const pinnedButtons = computed(() => buttonPartitions.value.pinned);
+const drawerButtons = computed(() => buttonPartitions.value.drawer);
+
+const sideDockEdge = computed(() => (props.state?.sideDockEdge === 'left' ? 'left' : 'right'));
+const sideDockY = computed(() => clampSideDockY(props.state?.sideDockY, 50));
+const effectiveDrawerMode = computed(() => (props.state?.drawerMode === 'canvas' ? 'canvas' : 'tray'));
+const effectiveDrawerCols = computed(() => {
+  const cols = Number(props.state?.drawerColumns);
+  const clamped = Number.isFinite(cols) ? Math.min(3, Math.max(1, Math.round(cols))) : 2;
+  const count = drawerButtons.value.length;
+  return count > 0 ? Math.min(clamped, count) : clamped;
+});
+
+const canvasButtons = computed(() => {
+  if (props.editing) {
+    return effectiveDrawerMode.value === 'canvas' ? activeButtons.value : pinnedButtons.value;
+  }
+  if (props.state.collapsed) return [];
+  if (effectiveDrawerMode.value === 'canvas' && props.state.drawerOpen) {
+    return activeButtons.value;
+  }
+  return pinnedButtons.value;
+});
+
+const showSideDrawerTray = computed(() => {
+  if (effectiveDrawerMode.value !== 'tray' || drawerButtons.value.length === 0) return false;
+  if (props.editing) return true;
+  return !props.state.collapsed && Boolean(props.state.drawerOpen);
+});
+
+const showSideHandle = computed(() => {
+  if (props.state.collapsed) return true;
+  if (drawerButtons.value.length > 0) return true;
+  return props.state.showFloatingBall !== false;
+});
+
+const sideHandleCount = computed(() => {
+  if (props.state.collapsed) return activeButtons.value.length;
+  return drawerButtons.value.length;
+});
+
+const sideHandleTooltip = computed(() => {
+  if (props.state.collapsed) return t('play.custom_side_restore_hint');
+  if (drawerButtons.value.length > 0) {
+    return props.state.drawerOpen ? t('play.custom_side_fold_hint') : t('play.custom_side_unfold_hint');
+  }
+  return t('play.custom_fab_hint');
+});
+
+const sideHandleStyle = computed(() => ({
+  top: `${sideDockY.value}%`,
+}));
+
+const sideDrawerStyle = computed(() => ({
+  top: `${Math.min(78, Math.max(22, sideDockY.value))}%`,
+}));
+
+const layerCssVars = computed(() => ({
+  '--cb-idle-dim-opacity': String(
+    Math.min(0.85, Math.max(0.15, Number(props.state?.idleDimOpacity) || 0.38))
+  ),
+}));
+
+function clearIdleDimTimer() {
+  if (idleDimTimer) {
+    clearTimeout(idleDimTimer);
+    idleDimTimer = null;
+  }
+}
+
+function scheduleIdleDim() {
+  clearIdleDimTimer();
+  const secs = Number(props.state?.idleDimSeconds) || 0;
+  if (
+    secs <= 0 ||
+    props.editing ||
+    !props.visible ||
+    props.state.drawerOpen ||
+    props.state.collapsed ||
+    toggledIds.size > 0 ||
+    autoTapTimers.size > 0 ||
+    Boolean(activeSwitcher.value)
+  ) {
+    isIdleDimmed.value = false;
+    return;
+  }
+  idleDimTimer = setTimeout(() => {
+    idleDimTimer = null;
+    if (
+      !props.editing &&
+      !props.state.drawerOpen &&
+      !props.state.collapsed &&
+      toggledIds.size === 0 &&
+      autoTapTimers.size === 0 &&
+      !activeSwitcher.value
+    ) {
+      isIdleDimmed.value = true;
+    }
+  }, secs * 1000);
+}
+
+function wakeFromIdleDim() {
+  isIdleDimmed.value = false;
+  scheduleIdleDim();
+}
+
+function clearDrawerAutoCollapseTimer() {
+  if (drawerAutoCollapseTimer) {
+    clearTimeout(drawerAutoCollapseTimer);
+    drawerAutoCollapseTimer = null;
+  }
+}
+
+function shouldAutoCollapseAfterTrigger(btn) {
+  if (!btn || props.editing || !props.state.drawerAutoCollapse) return false;
+  if (btn.type === 'action') {
+    return btn.action !== 'toggle_drawer';
+  }
+  if (btn.type === 'text') return true;
+  return btn.trigger === 'tap';
+}
+
+function scheduleDrawerAutoCollapse(btn) {
+  if (!shouldAutoCollapseAfterTrigger(btn)) return;
+  clearDrawerAutoCollapseTimer();
+  drawerAutoCollapseTimer = setTimeout(() => {
+    drawerAutoCollapseTimer = null;
+    if (!props.editing && props.state.drawerOpen && props.state.drawerAutoCollapse) {
+      props.state.drawerOpen = false;
+    }
+  }, 95);
+}
+
+function trayButtonStyle(btn) {
+  const opacity = btn.opacity ?? props.state.globalOpacity;
+  const style = {
+    opacity: String(opacity),
+    fontSize: `${btn.fontSize || 13}px`,
+    borderWidth: `${btn.borderWidth ?? 1}px`,
+  };
+  if (btn.borderRadius !== null && btn.borderRadius !== undefined) {
+    style.borderRadius = `${btn.borderRadius}px`;
+  }
+  return style;
+}
+
+function toggleDrawerAutoCollapse() {
+  props.state.drawerAutoCollapse = !props.state.drawerAutoCollapse;
+  wakeFromIdleDim();
+}
+
+function flipSideDockEdge() {
+  props.state.sideDockEdge = sideDockEdge.value === 'left' ? 'right' : 'left';
+  wakeFromIdleDim();
+}
 
 const resolvedLayoutList = computed(() =>
   resolveNonOverlappingLayout(activeButtons.value, {
@@ -458,11 +764,6 @@ const singleSelectedGeometry = computed(() =>
 
 const allButtonsLocked = computed(() => {
   return activeButtons.value.length > 0 && activeButtons.value.every((b) => b.locked);
-});
-
-const fabStyle = computed(() => {
-  const pos = resolveFabPositionForOrientation(props.state, activeOrientation.value);
-  return computeFabStyle(pos);
 });
 
 function deepClonePlain(val) {
@@ -862,6 +1163,7 @@ function releaseAllVirtualInputs() {
 /* ---------- Button Pointer & Drag Handlers ---------- */
 
 function onButtonPointerDown(btn, e) {
+  wakeFromIdleDim();
   if (e.button === 2) {
     e.preventDefault();
     clearRightHold();
@@ -1136,9 +1438,16 @@ function onButtonClick(btn) {
     suppressClickBtnId = null;
     return;
   }
+  wakeFromIdleDim();
   vibrateTap();
   if (btn.action === 'collapse_buttons') {
     props.state.collapsed = !props.state.collapsed;
+    if (props.state.collapsed) props.state.drawerOpen = false;
+    return;
+  }
+  if (btn.action === 'toggle_drawer') {
+    props.state.collapsed = false;
+    props.state.drawerOpen = !props.state.drawerOpen;
     return;
   }
   if (btn.action === 'soft_keyboard') {
@@ -1146,6 +1455,106 @@ function onButtonClick(btn) {
     return;
   }
   emit('client-action', { action: btn.action });
+}
+
+/* ---------- Side Drawer Tray Button Handlers ---------- */
+
+function onTrayButtonPointerDown(btn, e) {
+  wakeFromIdleDim();
+  if (e.button === 2) {
+    e.preventDefault();
+    clearRightHold();
+    rightHoldingBtnId.value = btn.id;
+    try {
+      e.currentTarget?.setPointerCapture?.(e.pointerId);
+    } catch (_) {}
+    rightHoldState = {
+      btn,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      timer: setTimeout(() => {
+        const current = rightHoldState;
+        clearRightHold();
+        if (current) openButtonEditorDirectly(current.btn);
+      }, RIGHT_HOLD_EDIT_MS),
+    };
+    return;
+  }
+
+  if (props.editing) {
+    e.preventDefault();
+    openedViaQuickRightHold.value = false;
+    const addMode = multiSelectMode.value || e.shiftKey;
+    if (addMode) {
+      if (selectedIds.has(btn.id)) selectedIds.delete(btn.id);
+      else selectedIds.add(btn.id);
+      if (selectedIds.size !== 1) clearInspectorSession();
+    } else {
+      selectedIds.clear();
+      selectedIds.add(btn.id);
+    }
+    return;
+  }
+
+  if (btn.type === 'action') {
+    pressedIds.add(btn.id);
+    return;
+  }
+
+  e.preventDefault();
+  try {
+    e.currentTarget?.setPointerCapture?.(e.pointerId);
+  } catch (_) {}
+  pressedIds.add(btn.id);
+  runtimeDispatcher.triggerButtonDown(btn, e.pointerId);
+}
+
+function onTrayButtonPointerMove(btn, e) {
+  if (rightHoldState && rightHoldState.pointerId === e.pointerId) {
+    if (Math.hypot(e.clientX - rightHoldState.startX, e.clientY - rightHoldState.startY) >= 10) {
+      clearRightHold();
+    }
+  }
+}
+
+function onTrayButtonPointerUp(btn, e) {
+  if (rightHoldState && rightHoldState.pointerId === e.pointerId) {
+    clearRightHold();
+    e.preventDefault();
+    return;
+  }
+  if (e.button === 2) {
+    e.preventDefault();
+    return;
+  }
+  if (props.editing) return;
+  pressedIds.delete(btn.id);
+  if (btn.type !== 'action') {
+    e.preventDefault();
+    runtimeDispatcher.triggerButtonUp(e.pointerId);
+    if (e.type !== 'pointercancel') {
+      scheduleDrawerAutoCollapse(btn);
+    }
+  }
+}
+
+function onTrayButtonLostCapture(btn, e) {
+  if (rightHoldState && rightHoldState.pointerId === e.pointerId) {
+    clearRightHold();
+    return;
+  }
+  if (props.editing) return;
+  pressedIds.delete(btn.id);
+  if (btn.type !== 'action') {
+    runtimeDispatcher.triggerButtonUp(e.pointerId);
+  }
+}
+
+function onTrayButtonClick(btn) {
+  if (props.editing || btn.type !== 'action') return;
+  onButtonClick(btn);
+  scheduleDrawerAutoCollapse(btn);
 }
 
 function onButtonDblClick(btn) {
@@ -1163,75 +1572,83 @@ function onBackdropPointerDown() {
   clearSelection();
 }
 
-/* ---------- Floating Ball Interactions ---------- */
+/* ---------- Side Fold Handle Interactions ---------- */
 
-function clearFabLongPress() {
-  if (fabLongPressTimer) {
-    clearTimeout(fabLongPressTimer);
-    fabLongPressTimer = null;
+function clearSideHandleLongPress() {
+  if (sideHandleLongPressTimer) {
+    clearTimeout(sideHandleLongPressTimer);
+    sideHandleLongPressTimer = null;
   }
 }
 
-function onFabPointerDown(e) {
+function onSideHandlePointerDown(e) {
+  wakeFromIdleDim();
   try {
     e.currentTarget?.setPointerCapture?.(e.pointerId);
   } catch (_) {}
-  const pos = resolveFabPositionForOrientation(props.state, activeOrientation.value);
-  fabDrag = {
+  sideHandleDrag = {
     pointerId: e.pointerId,
     startX: e.clientX,
     startY: e.clientY,
-    origX: pos.xPct,
-    origY: pos.yPct,
+    origY: sideDockY.value,
+    origEdge: sideDockEdge.value,
     moved: false,
     longPressed: false,
   };
-  clearFabLongPress();
-  fabLongPressTimer = setTimeout(() => {
-    fabLongPressTimer = null;
-    if (fabDrag && !fabDrag.moved) {
-      fabDrag.longPressed = true;
+  clearSideHandleLongPress();
+  sideHandleLongPressTimer = setTimeout(() => {
+    sideHandleLongPressTimer = null;
+    if (sideHandleDrag && !sideHandleDrag.moved) {
+      sideHandleDrag.longPressed = true;
       vibrateTap();
       emit('update:editing', true);
     }
   }, 480);
 }
 
-function onFabPointerMove(e) {
-  if (!fabDrag || fabDrag.pointerId !== e.pointerId) return;
-  const dx = e.clientX - fabDrag.startX;
-  const dy = e.clientY - fabDrag.startY;
-  if (!fabDrag.moved && Math.hypot(dx, dy) >= 6) {
-    fabDrag.moved = true;
-    clearFabLongPress();
+function onSideHandlePointerMove(e) {
+  if (!sideHandleDrag || sideHandleDrag.pointerId !== e.pointerId) return;
+  const dx = e.clientX - sideHandleDrag.startX;
+  const dy = e.clientY - sideHandleDrag.startY;
+  if (!sideHandleDrag.moved && Math.hypot(dx, dy) >= 6) {
+    sideHandleDrag.moved = true;
+    clearSideHandleLongPress();
   }
-  if (!fabDrag.moved) return;
-  const next = computeDraggedFabPosition(
-    fabDrag.origX,
-    fabDrag.origY,
-    dx,
-    dy,
-    effectiveViewport.value.width,
-    effectiveViewport.value.height
-  );
-  applyFabPositionForOrientation(props.state, activeOrientation.value, next);
+  if (!sideHandleDrag.moved) return;
+  const next = computeDraggedSideDock({
+    origY: sideHandleDrag.origY,
+    origEdge: sideHandleDrag.origEdge,
+    dyPx: dy,
+    clientX: e.clientX,
+    viewportW: effectiveViewport.value.width,
+    viewportH: effectiveViewport.value.height,
+  });
+  props.state.sideDockEdge = next.edge;
+  props.state.sideDockY = next.yPct;
 }
 
-function onFabPointerUp(e) {
-  if (!fabDrag || fabDrag.pointerId !== e.pointerId) return;
-  clearFabLongPress();
-  const wasTap = !fabDrag.moved && !fabDrag.longPressed;
-  fabDrag = null;
+function onSideHandlePointerUp(e) {
+  if (!sideHandleDrag || sideHandleDrag.pointerId !== e.pointerId) return;
+  clearSideHandleLongPress();
+  const wasTap = !sideHandleDrag.moved && !sideHandleDrag.longPressed;
+  sideHandleDrag = null;
   if (wasTap) {
     vibrateTap();
-    props.state.collapsed = !props.state.collapsed;
+    if (props.state.collapsed) {
+      props.state.collapsed = false;
+    } else if (drawerButtons.value.length > 0) {
+      props.state.drawerOpen = !props.state.drawerOpen;
+    } else {
+      props.state.collapsed = !props.state.collapsed;
+    }
   }
+  wakeFromIdleDim();
 }
 
-function onFabPointerCancel(e) {
-  if (fabDrag && fabDrag.pointerId === e.pointerId) {
-    clearFabLongPress();
-    fabDrag = null;
+function onSideHandlePointerCancel(e) {
+  if (sideHandleDrag && sideHandleDrag.pointerId === e.pointerId) {
+    clearSideHandleLongPress();
+    sideHandleDrag = null;
   }
 }
 
@@ -1436,6 +1853,44 @@ function toggleSelectedLock() {
   if (!singleSelectedButton.value) return;
   pushProfileUndoSnapshot();
   singleSelectedButton.value.locked = !singleSelectedButton.value.locked;
+}
+
+function toggleSelectedPlacement() {
+  if (!singleSelectedButton.value) return;
+  pushProfileUndoSnapshot();
+  singleSelectedButton.value.placement =
+    singleSelectedButton.value.placement === 'drawer' ? 'pinned' : 'drawer';
+}
+
+function setBatchPlacement(placement) {
+  if (selectedIds.size === 0) return;
+  const next = placement === 'drawer' ? 'drawer' : 'pinned';
+  pushProfileUndoSnapshot();
+  for (const b of activeButtons.value) {
+    if (selectedIds.has(b.id)) b.placement = next;
+  }
+}
+
+function updateDockSettings(patch) {
+  if (!patch || typeof patch !== 'object') return;
+  if ('sideDockEdge' in patch) {
+    props.state.sideDockEdge = patch.sideDockEdge === 'left' ? 'left' : 'right';
+  }
+  if ('drawerMode' in patch) {
+    props.state.drawerMode = patch.drawerMode === 'canvas' ? 'canvas' : 'tray';
+  }
+  if ('drawerAutoCollapse' in patch) {
+    props.state.drawerAutoCollapse = Boolean(patch.drawerAutoCollapse);
+  }
+  if ('drawerColumns' in patch) {
+    const c = Number(patch.drawerColumns);
+    if (Number.isFinite(c)) props.state.drawerColumns = Math.min(3, Math.max(1, Math.round(c)));
+  }
+  if ('idleDimSeconds' in patch) {
+    const s = Number(patch.idleDimSeconds);
+    if ([0, 5, 10, 15].includes(s)) props.state.idleDimSeconds = s;
+  }
+  wakeFromIdleDim();
 }
 
 function setBatchLock(locked) {
@@ -1781,8 +2236,19 @@ function onWindowPointerMove(e) {
 }
 
 function onWindowPointerDownCapture(e) {
-  if (props.editing || !activeSwitcher.value) return;
   const target = e.target;
+  if (
+    !props.editing &&
+    props.state.drawerOpen &&
+    props.state.drawerAutoCollapse &&
+    !(
+      target instanceof Element &&
+      target.closest('[data-play-ui-surface="custom-buttons-drawer"], [data-play-ui-surface="custom-buttons-fab"]')
+    )
+  ) {
+    props.state.drawerOpen = false;
+  }
+  if (props.editing || !activeSwitcher.value) return;
   if (
     target instanceof Element &&
     (switcherBarRef.value?.contains(target) || target.closest('[data-play-ui-surface], .cb-btn'))
@@ -1922,8 +2388,34 @@ watch(
   { immediate: true }
 );
 
+watch(
+  [
+    () => props.visible,
+    () => props.editing,
+    () => props.state.drawerOpen,
+    () => props.state.collapsed,
+    () => props.state.idleDimSeconds,
+    () => toggledIds.size,
+    () => autoTapTimers.size,
+    activeSwitcher,
+  ],
+  () => {
+    scheduleIdleDim();
+  },
+  { immediate: true }
+);
+
+useEscapeKey(
+  () => !props.editing && props.visible && Boolean(props.state.drawerOpen),
+  () => {
+    props.state.drawerOpen = false;
+  }
+);
+
 onBeforeUnmount(() => {
-  clearFabLongPress();
+  clearSideHandleLongPress();
+  clearDrawerAutoCollapseTimer();
+  clearIdleDimTimer();
   clearRightHold();
   clearSwitcherAutoCommit();
   clearTimeout(suppressClickTimer);
@@ -2178,48 +2670,266 @@ defineExpose({
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
-/* Draggable Floating Collapse/Edit Ball */
-.cb-fab {
+/* Idle auto-dim reduces screen distraction when buttons are untouched */
+.cb-layer-idle-dim .cb-btn:not(:hover):not(:active):not(.cb-btn-pressed):not(.cb-btn-toggled),
+.cb-layer-idle-dim .cb-side-handle:not(:hover):not(:active) {
+  opacity: var(--cb-idle-dim-opacity, 0.38) !important;
+  transition: opacity 420ms ease, background-color 150ms ease, border-color 140ms ease;
+}
+
+.cb-badge-drawer {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid var(--play-accent-border);
+  color: var(--play-accent-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.cb-btn-drawer-tagged {
+  border-style: dashed !important;
+}
+
+/* Side Edge Collapsible Fold Handle */
+.cb-side-handle {
   position: fixed;
-  transform: translate(-50%, -50%);
+  transform: translateY(-50%);
   pointer-events: auto;
   touch-action: none;
   z-index: var(--play-z-fab);
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  min-width: 30px;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: var(--play-radius-pill);
+  gap: 3px;
+  width: 24px;
+  min-height: 54px;
+  padding: 7px 2px;
   border: 1px solid var(--play-border-strong);
   background: var(--play-surface-bar);
   color: var(--play-text);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   backdrop-filter: var(--play-blur-bar);
   -webkit-backdrop-filter: var(--play-blur-bar);
   box-shadow: var(--play-shadow-bar);
-  opacity: 0.68;
-  cursor: grab;
-  transition: opacity 150ms ease, background-color 150ms ease, border-color 140ms ease;
+  opacity: 0.78;
+  cursor: pointer;
+  transition: opacity 180ms ease, background-color 150ms ease, border-color 140ms ease, width 140ms ease;
 }
 
-.cb-fab:hover,
-.cb-fab:active {
-  opacity: 0.98;
+.cb-side-handle-right {
+  right: max(0px, env(safe-area-inset-right));
+  border-right: none;
+  border-radius: 12px 0 0 12px;
 }
 
-.cb-fab-collapsed {
+.cb-side-handle-left {
+  left: max(0px, env(safe-area-inset-left));
+  border-left: none;
+  border-radius: 0 12px 12px 0;
+}
+
+.cb-side-handle:hover,
+.cb-side-handle:active {
+  opacity: 1;
+  width: 28px;
+}
+
+.cb-side-handle-open,
+.cb-side-handle-collapsed {
   background: var(--play-accent-bg);
   border-color: var(--play-accent-border);
   color: var(--play-accent-fg);
-  opacity: 0.86;
+  opacity: 0.92;
 }
 
-.cb-fab-count {
+.cb-side-handle-count {
   font-variant-numeric: tabular-nums;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+/* Side Collapsible Button Drawer Tray */
+.cb-side-drawer {
+  position: fixed;
+  transform: translateY(-50%);
+  pointer-events: auto;
+  touch-action: manipulation;
+  z-index: calc(var(--play-z-fab) + 1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: max-content;
+  min-width: 146px;
+  max-width: min(300px, calc(100vw - 44px));
+  max-height: min(68vh, calc(100dvh - 120px));
+  padding: 9px;
+  border-radius: 14px;
+  border: 1px solid var(--play-border-strong);
+  background: var(--play-surface-panel);
+  backdrop-filter: var(--play-blur-panel);
+  -webkit-backdrop-filter: var(--play-blur-panel);
+  box-shadow: var(--play-shadow-panel);
+  color: var(--play-text);
+}
+
+.cb-side-drawer-right {
+  right: calc(max(0px, env(safe-area-inset-right)) + 30px);
+}
+
+.cb-side-drawer-left {
+  left: calc(max(0px, env(safe-area-inset-left)) + 30px);
+}
+
+.cb-side-drawer-editing {
+  border-style: dashed;
+  border-color: var(--play-accent-border);
+}
+
+.cb-side-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--play-border);
+}
+
+.cb-side-drawer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--play-text-secondary);
+}
+
+.cb-side-drawer-title > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 112px;
+}
+
+.cb-side-drawer-badge {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--play-text);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-side-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.cb-sd-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--play-text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.cb-sd-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--play-text);
+}
+
+.cb-sd-icon-btn.active {
+  background: var(--play-accent-bg);
+  border-color: var(--play-accent-border);
+  color: var(--play-accent-fg);
+}
+
+.cb-side-drawer-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cb-drawer-cols, 2), minmax(58px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  padding: 1px;
+}
+
+.cb-tray-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  min-height: 38px;
+  padding: 5px 9px;
+  border-style: solid;
+  border-width: 1px;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(18, 22, 32, 0.82);
+  color: #f8fafc;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  cursor: pointer;
+  transition: transform 80ms ease, background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.cb-tray-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.cb-tray-btn.cb-btn-pressed,
+.cb-tray-btn:active {
+  transform: scale(0.95);
+  border-color: var(--play-accent-border);
+}
+
+.cb-tray-btn.cb-btn-toggled {
+  background: var(--play-accent-bg);
+  border-color: var(--play-accent-border);
+  color: var(--play-accent-fg);
+}
+
+.cb-tray-btn.cb-btn-selected {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.cb-tray-right-enter-active,
+.cb-tray-right-leave-active,
+.cb-tray-left-enter-active,
+.cb-tray-left-leave-active {
+  transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cb-tray-right-enter-from,
+.cb-tray-right-leave-to {
+  opacity: 0;
+  transform: translate(18px, -50%) scale(0.96);
+}
+
+.cb-tray-left-enter-from,
+.cb-tray-left-leave-to {
+  opacity: 0;
+  transform: translate(-18px, -50%) scale(0.96);
 }
 
 /* Active Hold-Modifier Switcher Micro-Bar (Alt+Tab / ⌘Tab) */
@@ -2317,11 +3027,23 @@ defineExpose({
     bottom: -10px;
   }
 
-  .cb-fab {
-    min-width: 36px;
-    height: 36px;
-    padding: 0 10px;
-    font-size: 12px;
+  .cb-side-handle {
+    width: 28px;
+    min-height: 62px;
+    font-size: 11px;
+  }
+
+  .cb-side-drawer-right {
+    right: calc(max(0px, env(safe-area-inset-right)) + 34px);
+  }
+
+  .cb-side-drawer-left {
+    left: calc(max(0px, env(safe-area-inset-left)) + 34px);
+  }
+
+  .cb-tray-btn {
+    min-height: 44px;
+    padding: 6px 11px;
   }
 
   .cb-sw-btn {

@@ -449,8 +449,32 @@
         </div>
       </template>
 
-      <!-- TAB 3: LAYOUT (Free Move / Fixed Lock / Precision Nudge / Layer Order) -->
+      <!-- TAB 3: LAYOUT (Placement / Free Move / Fixed Lock / Precision Nudge / Layer Order) -->
       <template v-else>
+        <div class="cb-ins-row">
+          <span class="cb-ins-label">{{ $t('play.custom_placement_label') }}</span>
+          <div class="cb-seg">
+            <button
+              type="button"
+              class="cb-seg-btn"
+              :class="{ active: button.placement !== 'drawer' }"
+              @click="setButtonPlacement(button, 'pinned')"
+            >
+              <Pin :size="11" />
+              <span>{{ $t('play.custom_placement_pinned') }}</span>
+            </button>
+            <button
+              type="button"
+              class="cb-seg-btn"
+              :class="{ active: button.placement === 'drawer' }"
+              @click="setButtonPlacement(button, 'drawer')"
+            >
+              <PanelRight :size="11" />
+              <span>{{ $t('play.custom_placement_drawer') }}</span>
+            </button>
+          </div>
+        </div>
+
         <div class="cb-ins-row">
           <span class="cb-ins-label">{{ $t('play.custom_position_mode') }}</span>
           <div class="cb-seg">
@@ -574,6 +598,8 @@ import {
   Copy,
   Lock,
   Move,
+  PanelRight,
+  Pin,
   Redo2,
   RotateCcw,
   Trash2,
@@ -860,6 +886,13 @@ function setButtonLocked(btn, locked) {
   if (Boolean(btn.locked) === Boolean(locked)) return;
   emit('push-undo');
   btn.locked = Boolean(locked);
+}
+
+function setButtonPlacement(btn, placement) {
+  const next = placement === 'drawer' ? 'drawer' : 'pinned';
+  if ((btn.placement || 'pinned') === next) return;
+  emit('push-undo');
+  btn.placement = next;
 }
 
 function quickPlace(btn, where) {
