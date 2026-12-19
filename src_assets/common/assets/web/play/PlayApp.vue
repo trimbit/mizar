@@ -364,7 +364,6 @@ import {
   STICKY_MOD_VKS,
   applyScenePresetToForm,
   createDefaultPlayForm,
-  createInitialStats,
   createScenePresetFromForm,
   deleteCustomScenePreset,
   exportFullPlayBackup,
@@ -380,7 +379,7 @@ import {
 } from './play_settings.js';
 import { useHostDisplays } from './use_host_displays.js';
 import { useStageViewport } from './use_stage_viewport.js';
-import { useStreamSession } from './use_stream_session.js';
+import { createStreamState, useStreamSession } from './use_stream_session.js';
 import {
   buildClipboardFileDownloadUrl,
   fetchWebRtcConfig,
@@ -429,12 +428,8 @@ const hudToast = ref('');
 let toastTimer = null;
 let isUnmounted = false;
 
-// Shared reactive session primitives bridging stage viewport & stream session composables
-const isStreaming = ref(false);
-const connectionLost = ref(false);
-const multiSessionResizeLocked = ref(false);
-const negotiated = ref(null);
-const stats = reactive(createInitialStats());
+const streamState = createStreamState();
+const { isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats } = streamState;
 
 const hudState = ref('expanded');
 const hudEdgeHidden = ref(false);
@@ -712,11 +707,16 @@ function handleShortcut(action, payload = null) {
   }
 }
 
+let configRequest;
 async function loadConfig() {
+  configRequest?.abort();
+  configRequest = new AbortController();
+  const { signal } = configRequest;
   loadingConfig.value = true;
   errorMsg.value = '';
   try {
-    const cfg = await fetchWebRtcConfig();
+    const cfg = await fetchWebRtcConfig(signal);
+    if (signal.aborted) return;
     serverConfig.hostName = typeof cfg.hostName === 'string' ? cfg.hostName.trim() : '';
     serverConfig.platform = typeof cfg.platform === 'string' ? cfg.platform.trim().toLowerCase() : '';
     serverConfig.capabilities = normalizeServerCapabilities(cfg);
@@ -770,9 +770,9 @@ async function loadConfig() {
     serverConfig.hasTurnRelay = Boolean(cfg.hasTurnRelay);
 
   } catch (err) {
-    errorMsg.value = err?.message || 'Failed to load WebRTC configuration';
+    if (!signal.aborted) errorMsg.value = err?.message || 'Failed to load WebRTC configuration';
   } finally {
-    loadingConfig.value = false;
+    if (!signal.aborted) loadingConfig.value = false;
   }
 }
 
@@ -811,11 +811,7 @@ streamCtx = useStreamSession({
   resetStickyMods,
   handleShortcut,
   isUnmounted: () => isUnmounted,
-  isStreaming,
-  connectionLost,
-  multiSessionResizeLocked,
-  negotiated,
-  stats,
+  streamState,
 });
 
 const {
@@ -1276,6 +1272,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   isUnmounted = true;
+  configRequest?.abort();
   mountListenersAbort?.abort();
   mountListenersAbort = null;
   clipboardController.destroy();

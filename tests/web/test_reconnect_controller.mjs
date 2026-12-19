@@ -97,6 +97,29 @@ test('ReconnectController retries with backoff and resets on onConnected', async
   assert.equal(clock.pendingCount(), 0);
 });
 
+test('a transport failure during negotiation wins over a late successful offer', async () => {
+  const clock = createFakeClock();
+  let calls = 0;
+  const ctrl = new ReconnectController({
+    ...clock,
+    backoffMs: [100, 200],
+    shouldReconnect: () => true,
+    doReconnect: async () => {
+      if (++calls === 1) ctrl.onConnectionLost('ICE failed');
+      return { ok: true };
+    },
+  });
+  ctrl.triggerManualReconnect();
+  await clock.advance(0);
+  assert.equal(ctrl.getSnapshot().lastError, 'ICE failed');
+  assert.equal(ctrl.getSnapshot().status, 'scheduled');
+  await clock.advance(200);
+  assert.equal(calls, 2);
+  ctrl.onConnected();
+  assert.equal(ctrl.getSnapshot().attempt, 0);
+  ctrl.destroy();
+});
+
 test('ReconnectController respects maxAttempts even when offer succeeds before ICE fails', async () => {
   const clock = createFakeClock();
   let calls = 0;

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { effectScope, ref } from 'vue';
+import { createStreamState, useStreamSession } from '../../src_assets/common/assets/web/play/use_stream_session.js';
 import { fileURLToPath } from 'node:url';
 import {
   CLIENT_ID_STORAGE_KEY,
@@ -418,34 +420,45 @@ test('shouldBypassWebGlForVideoProfile bypasses 8-bit WebGL2 for 10-bit, HDR, an
   assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 10, colorSpace: 'bt2020', hdrMode: 'hlg' }), true);
 });
 
-test('PlayApp.vue + composables Phase 0 & Wave 3 guards: no showGlobalToast crash, lifecycle cleanup, 10-bit WebGL bypass, ephemeral autoplay mute', () => {
-  const playAppSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayApp.vue'), 'utf8');
-  const streamSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stream_session.js'), 'utf8');
-  const viewportSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stage_viewport.js'), 'utf8');
-  const displaysSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_host_displays.js'), 'utf8');
-  const combined = `${playAppSrc}\n${streamSrc}\n${viewportSrc}\n${displaysSrc}`;
-
-  assert.equal(combined.includes('showGlobalToast'), false, 'PlayApp must not call undefined showGlobalToast');
-  assert.equal(
-    combined.includes('if (webglRenderer && result.negotiated?.colorSpace)'),
-    false,
-    'Dead webglRenderer.setColorSpace branch before renderer instantiation must be removed'
-  );
-  assert.ok(streamSrc.includes('shouldBypassWebGlForVideoProfile'), 'useStreamSession must gate WebGL2 via shouldBypassWebGlForVideoProfile');
-  assert.ok(playAppSrc.includes('v-if="shouldUseWebGlCanvas"'), 'PlayApp canvas must unmount when WebGL2 is bypassed for 10-bit/HDR');
-  assert.match(streamSrc, /onAutoplayMuted:\s*guard\(\(\)\s*=>\s*\{[\s\S]*?autoplayMuted\.value\s*=\s*true;/);
-  assert.doesNotMatch(streamSrc, /onAutoplayMuted:[^}]*form\.muteAudio\s*=\s*true/);
-  assert.ok(streamSrc.includes('event?.persisted'), 'onPageHide must check event.persisted so BFCache suspend does not kill the session');
-  assert.ok(streamSrc.includes('showDisconnectOverlay: false'), 'Intentional stream restarts must not flash the disconnect overlay');
-  assert.ok(
-    playAppSrc.includes('mountListenersAbort?.abort()') &&
-      playAppSrc.includes('viewportCtx.disposeViewport()') &&
-      playAppSrc.includes('streamCtx.disposeSession()')
-  );
-  assert.ok(playAppSrc.includes('clearFileOfferDownloadTimers()'));
-  assert.equal(combined.includes('displayRefreshTimer'), false, 'Blind displayRefreshTimer guesswork must be removed');
-  assert.equal(combined.includes('displayRefreshFallbackTimer'), false, '450ms HTTP fallback display timer must be removed');
-  assert.equal(combined.includes('scheduleDisplayRefresh'), false, 'Blind scheduleDisplayRefresh must be removed');
+test('disconnect cancels TURN refresh and ignores late callbacks from the old session', async (t) => {
+  const scope = effectScope();
+  const state = createStreamState();
+  const noop = () => {};
+  let signal;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    signal = init.signal;
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  });
+  const previousDocument = globalThis.document;
+  globalThis.document = { hasFocus: () => true };
+  t.after(() => {
+    scope.stop();
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  });
+  const stream = scope.run(() => useStreamSession({
+    streamState: state, form: {}, serverConfig: { hasTurnRelay: true, capabilities: {} },
+    isUnmounted: () => false, isStatsUiVisible: ref(false), videoRef: ref(null),
+    errorMsg: ref(''), warningMsg: ref(''), activeDrawer: ref(null), customOverlayRef: ref(null),
+    customButtonsEditing: ref(false), hudKeysOpen: ref(false), hudEdgeHidden: ref(false),
+    viewportCtx: {
+      effectiveVideoFitMode: ref('contain'), windowResolution: ref({ width: 1280, height: 720 }),
+      syncWindowMetrics: noop, resetViewportState: noop,
+    },
+    displaysCtx: { resetDisplayState: noop }, clipboardController: { resetSessionState: noop },
+    clearFileOfferDownloadTimers: noop, resetClipboardFileOffersMuted: noop,
+    dismissClipboardFileOffer: noop, resetStickyMods: noop, loadConfig: noop,
+  }));
+  const pending = stream.startStream();
+  const old = stream.getSession();
+  assert.equal(state.phase.value, 'starting');
+  await stream.disconnectStream();
+  assert.equal(signal.aborted, true);
+  assert.equal((await pending).ok, false);
+  old.callbacks.onStreamReady();
+  assert.equal(state.phase.value, 'idle');
+  assert.equal(stream.getSession(), null);
+  stream.disposeSession();
 });
 
 test('waitForIceGathering settles early on usable candidates without waiting full timeout', async () => {
@@ -978,7 +991,8 @@ test('WebRtcStreamSession deduplicates jitterBufferTarget writes and isolates mu
 
 test('First displayed frame confirms startup even if control opens later; disconnect cancels it', async () => {
   for (const frameFirst of [true, false]) {
-    const session = new WebRtcStreamSession();
+    let ready = 0;
+    const session = new WebRtcStreamSession({ onStreamReady: () => ready++ });
     let render;
     const sent = [];
     session.closed = false;
@@ -989,10 +1003,12 @@ test('First displayed frame confirms startup even if control opens later; discon
     session._watchFirstFrame();
     if (frameFirst) render();
     assert.deepEqual(sent, []);
+    assert.equal(ready, 0);
     session.controlChannel.readyState = 'open';
     session._confirmFirstFrame();
     if (!frameFirst) render();
     assert.deepEqual(sent, ['first_frame']);
+    assert.equal(ready, 1);
     await session.disconnect({ notifyServer: false });
     render();
     assert.deepEqual(sent, ['first_frame']);

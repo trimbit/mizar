@@ -36,11 +36,19 @@ import {
 
 const BACKGROUND_FPS_DEBOUNCE_MS = 800;
 
-/**
- * Owns WebRTC session lifecycle, single-gate session callback isolation,
- * fault ReconnectController vs intentional restartStream(), input/renderer/audio/cursor/WakeLock
- * bindings, and live in-stream controls.
- */
+export function createStreamState() {
+  const phase = ref('idle');
+  return {
+    phase,
+    // Keep the stage mounted while changing profiles or recovering a connection.
+    isStreaming: computed(() => ['waiting', 'streaming', 'restarting', 'recovering'].includes(phase.value)),
+    connectionLost: computed(() => phase.value === 'recovering'),
+    multiSessionResizeLocked: ref(false),
+    negotiated: ref(null),
+    stats: reactive(createInitialStats()),
+  };
+}
+
 export function useStreamSession({
   form,
   serverConfig,
@@ -74,26 +82,14 @@ export function useStreamSession({
   resetStickyMods,
   handleShortcut,
   isUnmounted,
-  isStreaming: sharedIsStreaming,
-  connectionLost: sharedConnectionLost,
-  multiSessionResizeLocked: sharedMultiSessionResizeLocked,
-  negotiated: sharedNegotiated,
-  stats: sharedStats,
+  streamState,
 }) {
-  const connecting = ref(false);
+  const { phase, isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats } = streamState;
+  const connecting = computed(() => phase.value === 'starting' || phase.value === 'stopping');
   const disconnectingAll = ref(false);
-  const multiSessionResizeLocked = sharedMultiSessionResizeLocked || ref(false);
-  const isStreaming = sharedIsStreaming || ref(false);
   const connectionState = ref('new');
-  const connectionLost = sharedConnectionLost || ref(false);
-  const reconnecting = ref(false);
-  const reconnectState = reactive({
-    status: 'idle',
-    attempt: 0,
-    maxAttempts: 5,
-    countdownSec: 0,
-    lastError: '',
-  });
+  const reconnectState = reactive({});
+  const reconnecting = computed(() => reconnectState.status === 'attempting');
   const adaptiveResState = reactive({
     scaled: false,
     width: 0,
@@ -116,12 +112,9 @@ export function useStreamSession({
   const isPointerLocked = ref(false);
   const autoplayMuted = ref(false);
   const webglActive = ref(false);
-  const negotiated = sharedNegotiated || ref(null);
   const activeSession = shallowRef(null);
-  const stats = sharedStats || reactive(createInitialStats());
   const isWindowFocused = ref(typeof document === 'undefined' ? true : document.hasFocus());
 
-  let session = null;
   let inputHandler = null;
   let webglRenderer = null;
   let wakeLockSentinel = null;
@@ -129,8 +122,8 @@ export function useStreamSession({
   let abrPulseTimer = null;
   let backgroundFpsTimer = null;
   let activeBackgroundFpsCap = 0;
+  let pendingBackgroundFpsCap = null;
   let manualResizePending = false;
-  let userInitiatedDisconnect = false;
 
   const effectiveCursorMode = computed(() => {
     if (!serverConfig.capabilities.localCursor) {
@@ -216,17 +209,15 @@ export function useStreamSession({
   }
 
   function applyBackgroundFpsCap(targetCap) {
-    if (!isStreaming.value || !session) return;
+    if (!isStreaming.value || !activeSession.value) return;
     const normalized = Math.max(0, Math.round(Number(targetCap) || 0));
-    if (normalized === activeBackgroundFpsCap) return;
-    if (session.setFpsCap(normalized)) {
-      activeBackgroundFpsCap = normalized;
-    }
+    if (normalized === (pendingBackgroundFpsCap ?? activeBackgroundFpsCap)) return;
+    if (activeSession.value.setFpsCap(normalized)) pendingBackgroundFpsCap = normalized;
   }
 
   function syncBackgroundFpsCap({ immediate = false } = {}) {
     clearBackgroundFpsTimer();
-    if (!isStreaming.value || !session) {
+    if (!isStreaming.value || !activeSession.value) {
       activeBackgroundFpsCap = 0;
       return;
     }
@@ -249,7 +240,7 @@ export function useStreamSession({
     }
     backgroundFpsTimer = setTimeout(() => {
       backgroundFpsTimer = null;
-      if (!isStreaming.value || !session || isUnmounted()) return;
+      if (!isStreaming.value || !activeSession.value || isUnmounted()) return;
       const stillHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
       const confirmedCap = computeEffectiveBackgroundFpsCap({
         mode: form.backgroundFpsMode,
@@ -264,8 +255,8 @@ export function useStreamSession({
 
   function applyAudioMute(muted) {
     const nextMuted = Boolean(muted);
-    if (session) {
-      session.setAudioMuted(nextMuted);
+    if (activeSession.value) {
+      activeSession.value.setAudioMuted(nextMuted);
     } else if (videoRef.value) {
       videoRef.value.muted = nextMuted;
     }
@@ -291,12 +282,9 @@ export function useStreamSession({
   }
 
   async function releaseWakeLock() {
-    if (wakeLockSentinel) {
-      try {
-        await wakeLockSentinel.release();
-      } catch (_) {}
-      wakeLockSentinel = null;
-    }
+    const sentinel = wakeLockSentinel;
+    wakeLockSentinel = null;
+    await sentinel?.release().catch(() => {});
   }
 
   function releaseAllSessionInputs() {
@@ -345,16 +333,15 @@ export function useStreamSession({
   }
 
   function handleUnexpectedDisconnect(reason = '') {
-    if (connectionLost.value && reconnectState.status !== 'idle') return;
-    connectionLost.value = true;
+    phase.value = 'recovering';
     releaseAllSessionInputs();
     reconnectController.onConnectionLost(reason);
   }
 
   function handleForegroundHealthyResume() {
-    if (!isStreaming.value || !session) return;
-    session.ensureVideoPlayback();
-    session.requestIdr();
+    if (!isStreaming.value || !activeSession.value) return;
+    activeSession.value.ensureVideoPlayback();
+    activeSession.value.requestIdr();
     startRendererIfNeeded();
     if (form.keepAwake && !wakeLockSentinel) {
       acquireWakeLock();
@@ -363,9 +350,8 @@ export function useStreamSession({
   }
 
   async function performReconnectAttempt() {
-    connectionLost.value = true;
     await cleanupLocalSession({ beacon: true, notifyServer: true, keepStage: true, showDisconnectOverlay: true });
-    if (isUnmounted() || userInitiatedDisconnect || !isStreaming.value) {
+    if (isUnmounted() || phase.value !== 'recovering') {
       return { ok: false, error: 'Reconnect cancelled' };
     }
     return startStream({ isReconnect: true });
@@ -373,21 +359,21 @@ export function useStreamSession({
 
   const reconnectController = new ReconnectController({
     isEnabled: () => Boolean(form.autoReconnect),
-    shouldReconnect: () => isStreaming.value && !userInitiatedDisconnect && !isUnmounted(),
+    shouldReconnect: () => isStreaming.value && !isUnmounted(),
     isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
     isOnline: () => (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true),
-    getHealth: () => (session ? session.getConnectionHealth() : 'closed'),
+    getHealth: () => (activeSession.value ? activeSession.value.getConnectionHealth() : 'closed'),
     doReconnect: () => performReconnectAttempt(),
     onResumeHealthy: () => handleForegroundHealthyResume(),
-    onStateChange: (snap) => {
-      reconnectState.status = snap.status;
-      reconnectState.attempt = snap.attempt;
-      reconnectState.maxAttempts = snap.maxAttempts;
-      reconnectState.countdownSec = snap.countdownSec;
-      reconnectState.lastError = snap.lastError;
-      reconnecting.value = snap.status === 'attempting';
-    },
+    onStateChange: (snap) => Object.assign(reconnectState, snap),
   });
+  Object.assign(reconnectState, reconnectController.getSnapshot());
+
+  function onStreamReady() {
+    phase.value = 'streaming';
+    reconnectController.onConnected();
+    syncBackgroundFpsCap({ immediate: true });
+  }
 
   async function startStream(opts = {}) {
     const isReconnect = Boolean(opts?.isReconnect);
@@ -397,13 +383,9 @@ export function useStreamSession({
     if (!isReconnect) {
       reconnectController.cancel();
       errorMsg.value = '';
-      warningMsg.value = '';
-      connectionLost.value = false;
-      userInitiatedDisconnect = false;
-    } else {
-      warningMsg.value = '';
+      phase.value = 'starting';
     }
-    connecting.value = true;
+    warningMsg.value = '';
     connectionState.value = 'connecting';
     autoplayMuted.value = false;
 
@@ -417,27 +399,24 @@ export function useStreamSession({
       videoRef.value.volume = Math.max(0, Math.min(1, Number(form.volume) / 100));
     }
 
-    // Single session-generation gate: stale sessions can NEVER mutate active UI state.
-    let newSession = null;
+    const isCurrent = () => !isUnmounted() && activeSession.value === newSession;
     const guard = (fn) => (...args) => {
-      if (isUnmounted() || session !== newSession) return undefined;
-      return fn(...args);
+      if (isCurrent()) return fn(...args);
     };
-
-    newSession = new WebRtcStreamSession({
+    const newSession = new WebRtcStreamSession({
+      onStreamReady: guard(onStreamReady),
       onStateChange: guard((state) => {
         connectionState.value = state;
-        if (state === 'connected') {
-          connectionLost.value = false;
-          reconnectController.onConnected();
-        } else if (state === 'disconnected' && isStreaming.value && !userInitiatedDisconnect) {
+        if (state === 'connected' && newSession.ready) {
+          onStreamReady();
+        } else if (state === 'disconnected' && isStreaming.value) {
           reconnectController.onDisconnected();
-        } else if ((state === 'failed' || state === 'closed') && isStreaming.value && !userInitiatedDisconnect) {
+        } else if ((state === 'failed' || state === 'closed') && isStreaming.value) {
           handleUnexpectedDisconnect(`WebRTC connection ${state}`);
         }
       }),
       onChannelClose: guard((channelName) => {
-        if (channelName === 'control' && isStreaming.value && !userInitiatedDisconnect) {
+        if (channelName === 'control' && isStreaming.value) {
           handleUnexpectedDisconnect('Control channel closed');
         }
       }),
@@ -502,6 +481,10 @@ export function useStreamSession({
           }
           manualResizePending = false;
         }
+      }),
+      onFpsCapChanged: guard((msg) => {
+        if (msg.fps === pendingBackgroundFpsCap) pendingBackgroundFpsCap = null;
+        if (msg.ok) activeBackgroundFpsCap = msg.fps;
       }),
       onBitrateChanged: guard((msg) => {
         if (msg?.bitrateKbps > 0) {
@@ -597,16 +580,13 @@ export function useStreamSession({
       }),
       onError: guard((msg) => {
         if (isStreaming.value) {
-          if (!userInitiatedDisconnect) {
-            handleUnexpectedDisconnect(msg);
-          }
+          handleUnexpectedDisconnect(msg);
           showHudToast(msg);
         } else {
           errorMsg.value = msg;
         }
       }),
     });
-    session = newSession;
     activeSession.value = newSession;
 
     try {
@@ -614,7 +594,8 @@ export function useStreamSession({
       let activeHasTurn = serverConfig.hasTurnRelay;
       if (activeHasTurn) {
         try {
-          const freshCfg = await fetchWebRtcConfig();
+          const freshCfg = await fetchWebRtcConfig(newSession.lifetime.signal);
+          if (!isCurrent()) return { ok: false, error: 'Session cancelled' };
           if (Array.isArray(freshCfg?.iceServers)) {
             activeIceServers = freshCfg.iceServers;
             serverConfig.iceServers = activeIceServers;
@@ -626,7 +607,7 @@ export function useStreamSession({
         }
       }
 
-      if (isUnmounted() || session !== newSession) return { ok: false, error: 'Session cancelled' };
+      if (!isCurrent()) return { ok: false, error: 'Session cancelled' };
 
       const { bitrateMbps, options: connectOptions } = buildConnectOptions(form, serverConfig, {
         width,
@@ -639,8 +620,8 @@ export function useStreamSession({
       liveBitrateMbps.value = bitrateMbps;
       const result = await newSession.connect(connectOptions, videoRef.value);
 
-      if (!result || isUnmounted() || session !== newSession) {
-        if (result && (isUnmounted() || session !== newSession)) {
+      if (!result || !isCurrent()) {
+        if (result) {
           await newSession.disconnect({ beacon: false, notifyServer: true }).catch(() => {});
         }
         return { ok: false, error: 'Session cancelled' };
@@ -662,10 +643,10 @@ export function useStreamSession({
       }
       liveScale.value = snapScaleOption(result.negotiated?.scale ?? form.scale);
       scaleUpdating.value = false;
-      isStreaming.value = true;
+      if (newSession.getConnectionHealth() === 'dead') throw new Error('WebRTC connection failed');
+      if (phase.value === 'starting' || phase.value === 'restarting') phase.value = 'waiting';
       activeBackgroundFpsCap = 0;
       syncBackgroundFpsCap({ immediate: true });
-      connectionLost.value = false;
       const adoptedActiveResolution = Boolean(resolvedDim.lockedToActive);
       if (adoptedActiveResolution) {
         multiSessionResizeLocked.value = true;
@@ -687,7 +668,7 @@ export function useStreamSession({
       }
 
       await nextTick();
-      if (isUnmounted() || session !== newSession || !isStreaming.value) {
+      if (!isCurrent() || !isStreaming.value) {
         return { ok: false, error: 'Session cancelled' };
       }
       if (typeof window !== 'undefined') {
@@ -701,10 +682,7 @@ export function useStreamSession({
       viewportCtx.syncBaselineViewportHeight();
       clampHudPosition();
       stageRef.value?.focus();
-      await newSession.ensureVideoPlayback();
-      if (isUnmounted() || session !== newSession || !isStreaming.value) {
-        return { ok: false, error: 'Session cancelled' };
-      }
+      void newSession.ensureVideoPlayback();
       startRendererIfNeeded({ notifyBypass: true });
 
       inputHandler = new StreamInputHandler({
@@ -747,22 +725,20 @@ export function useStreamSession({
       return { ok: true };
     } catch (err) {
       const msg = err?.message || 'Failed to establish WebRTC session';
-      if (session === newSession && !isUnmounted()) {
+      if (isCurrent()) {
         if (isReconnect) {
           await cleanupLocalSession({
             beacon: false,
-            notifyServer: false,
+            notifyServer: true,
             keepStage: true,
             showDisconnectOverlay: true,
           });
         } else {
           errorMsg.value = msg;
-          await cleanupLocalSession({ notifyServer: false });
+          await cleanupLocalSession({ notifyServer: true });
         }
       }
       return { ok: false, error: msg };
-    } finally {
-      connecting.value = false;
     }
   }
 
@@ -771,7 +747,7 @@ export function useStreamSession({
    * Separate from fault ReconnectController so it does NOT flash the "Connection lost" overlay.
    */
   async function restartStream() {
-    if (connecting.value || reconnecting.value) return { ok: false, error: 'Stream busy' };
+    if (connecting.value || reconnecting.value || phase.value === 'restarting') return { ok: false, error: 'Stream busy' };
     reconnectController.cancel();
     if (!isStreaming.value) {
       return startStream();
@@ -782,19 +758,19 @@ export function useStreamSession({
       keepStage: true,
       showDisconnectOverlay: false,
     });
-    if (isUnmounted() || userInitiatedDisconnect || !isStreaming.value) {
+    if (isUnmounted() || phase.value !== 'restarting') {
       return { ok: false, error: 'Restart cancelled' };
     }
     const res = await startStream({ isReconnect: true });
-    if (!res.ok && isStreaming.value && !userInitiatedDisconnect && !isUnmounted()) {
+    if (!res.ok && isStreaming.value && !isUnmounted()) {
       handleUnexpectedDisconnect(res.error || 'Failed to restart stream');
     }
     return res;
   }
 
   async function reconnectStream() {
-    if (reconnecting.value) return;
-    if (isStreaming.value && !userInitiatedDisconnect) {
+    if (reconnecting.value || phase.value === 'restarting') return;
+    if (isStreaming.value) {
       reconnectController.triggerManualReconnect();
       return;
     }
@@ -841,16 +817,13 @@ export function useStreamSession({
     adaptiveResState.baseHeight = 0;
     clearBackgroundFpsTimer();
     activeBackgroundFpsCap = 0;
-    if (session) {
-      const active = session;
-      session = null;
-      activeSession.value = null;
-      await active.disconnect({ beacon, notifyServer });
-    }
+    pendingBackgroundFpsCap = null;
+    const active = activeSession.value;
+    activeSession.value = null;
+    phase.value = keepStage ? (showDisconnectOverlay ? 'recovering' : 'restarting') : 'stopping';
+    const stopped = active?.disconnect({ beacon, notifyServer });
     if (!keepStage && document.fullscreenElement) {
-      try {
-        await document.exitFullscreen();
-      } catch (_) {}
+      void document.exitFullscreen().catch(() => {});
     }
     if (!keepStage && navigator.keyboard?.unlock) {
       try {
@@ -858,14 +831,10 @@ export function useStreamSession({
       } catch (_) {}
     }
     if (!keepStage) {
-      isStreaming.value = false;
-      connectionLost.value = false;
       if (activeDrawer.value !== 'files') {
         activeDrawer.value = null;
       }
       isFullscreen.value = false;
-    } else {
-      connectionLost.value = Boolean(showDisconnectOverlay);
     }
     hudKeysOpen.value = false;
     hudEdgeHidden.value = false;
@@ -880,13 +849,15 @@ export function useStreamSession({
     negotiated.value = null;
     connectionState.value = keepStage ? 'connecting' : 'new';
     resetStats(stats, { keepIceRoute: false });
+    // No session-owned UI writes after waiting on the remote stop request.
+    await stopped;
+    if (!keepStage && phase.value === 'stopping') phase.value = 'idle';
   }
 
   async function disconnectStream() {
-    userInitiatedDisconnect = true;
     reconnectController.cancel();
     await cleanupLocalSession({ beacon: false, notifyServer: true });
-    loadConfig();
+    if (!isUnmounted() && phase.value === 'idle') loadConfig();
   }
 
   async function disconnectAllSessions() {
@@ -894,8 +865,7 @@ export function useStreamSession({
     disconnectingAll.value = true;
     errorMsg.value = '';
     try {
-      if (isStreaming.value || session) {
-        userInitiatedDisconnect = true;
+      if (isStreaming.value || activeSession.value) {
         reconnectController.cancel();
         await cleanupLocalSession({ beacon: false, notifyServer: false });
       }
@@ -936,7 +906,7 @@ export function useStreamSession({
     if (autoplayMuted.value && !form.muteAudio) {
       autoplayMuted.value = false;
       applyAudioMute(false);
-      session?.ensureVideoPlayback();
+      activeSession.value?.ensureVideoPlayback();
       showHudToast('Audio Unmuted');
       return;
     }
@@ -953,15 +923,15 @@ export function useStreamSession({
         autoplayMuted.value = false;
         form.muteAudio = false;
         applyAudioMute(false);
-        session?.ensureVideoPlayback();
+        activeSession.value?.ensureVideoPlayback();
       }
     }
   }
 
   function toggleMicMute() {
-    if (!session) return;
+    if (!activeSession.value) return;
     micMuted.value = !micMuted.value;
-    session.setMicMuted(micMuted.value);
+    activeSession.value.setMicMuted(micMuted.value);
     showHudToast(micMuted.value ? 'Mic Muted' : 'Mic Live');
   }
 
@@ -971,27 +941,27 @@ export function useStreamSession({
     const mbps = Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(candidate || 20)));
     liveBitrateMbps.value = mbps;
     form.bitrateMbps = mbps;
-    if (session?.setBitrate(mbps * 1000)) {
+    if (activeSession.value?.setBitrate(mbps * 1000)) {
       showHudToast(`Bitrate: ${mbps} Mbps`);
     }
   }
 
   function toggleLiveAbr(enabled) {
     form.enableAbr = Boolean(enabled);
-    if (session?.setAbr(form.enableAbr)) {
+    if (activeSession.value?.setAbr(form.enableAbr)) {
       showHudToast(`ABR: ${form.enableAbr ? 'ON' : 'OFF'}`);
     }
   }
 
   function toggleLiveAdaptiveResolution(enabled) {
     form.enableAdaptiveResolution = Boolean(enabled);
-    if (session?.setAdaptiveResolution(form.enableAdaptiveResolution)) {
+    if (activeSession.value?.setAdaptiveResolution(form.enableAdaptiveResolution)) {
       showHudToast(`${t('play.adaptive_resolution_chip')}: ${form.enableAdaptiveResolution ? 'ON' : 'OFF'}`);
     }
   }
 
   function fitWindowNow() {
-    if (!session) return;
+    if (!activeSession.value) return;
     viewportCtx.syncWindowMetrics();
     const target = viewportCtx.windowResolution.value;
     form.resolution = 'window';
@@ -1000,7 +970,7 @@ export function useStreamSession({
     }
     viewportCtx.clearResizeTimers();
     manualResizePending = true;
-    if (session.requestResize(target.width, target.height)) {
+    if (activeSession.value.requestResize(target.width, target.height)) {
       showHudToast(t('play.resizing_to_toast', { res: `${target.width}×${target.height}` }));
     } else {
       manualResizePending = false;
@@ -1008,7 +978,7 @@ export function useStreamSession({
   }
 
   function applyLiveResolution(payload) {
-    if (!session || !payload) return false;
+    if (!activeSession.value || !payload) return false;
     const safe = sanitizeStreamResolution(payload.width, payload.height);
     if (!safe) return false;
     form.customWidth = safe.width;
@@ -1020,7 +990,7 @@ export function useStreamSession({
     }
     viewportCtx.clearResizeTimers();
     manualResizePending = true;
-    if (session.requestResize(safe.width, safe.height)) {
+    if (activeSession.value.requestResize(safe.width, safe.height)) {
       showHudToast(t('play.resizing_to_toast', { res: `${safe.width}×${safe.height}` }));
       return true;
     }
@@ -1029,7 +999,7 @@ export function useStreamSession({
   }
 
   function selectLiveScale(nextScale) {
-    if (!session || scaleUpdating.value) return;
+    if (!activeSession.value || scaleUpdating.value) return;
     const target = Number(nextScale);
     if (!Number.isFinite(target) || target < SCALE_MIN || target > SCALE_MAX) return;
     if (Math.abs(target - liveScale.value) < 0.005) return;
@@ -1038,7 +1008,7 @@ export function useStreamSession({
     scaleUpdateTimer = setTimeout(() => {
       scaleUpdating.value = false;
     }, 8000);
-    if (session.setScale(target)) {
+    if (activeSession.value.setScale(target)) {
       showHudToast(`HiDPI: ${formatScaleLabel(target)}...`);
     } else {
       clearTimeout(scaleUpdateTimer);
@@ -1056,7 +1026,7 @@ export function useStreamSession({
   function toggleHostCursor() {
     const next = !hostCursorEnabled.value;
     hostCursorEnabled.value = next;
-    session?.setHostCursor(next);
+    activeSession.value?.setHostCursor(next);
   }
 
   function selectCursorMode(mode) {
@@ -1115,7 +1085,7 @@ export function useStreamSession({
   }
 
   function requestIdr() {
-    if (session?.requestIdr()) {
+    if (activeSession.value?.requestIdr()) {
       showHudToast('Keyframe requested');
     }
   }
@@ -1160,12 +1130,11 @@ export function useStreamSession({
   function onPageUnload() {
     releaseWakeLock();
     stopRenderer();
-    if (session) {
+    if (activeSession.value) {
       customOverlayRef.value?.releaseAllVirtualInputs();
       inputHandler?.detach();
       inputHandler = null;
-      session.disconnect({ beacon: true, notifyServer: true });
-      session = null;
+      activeSession.value.disconnect({ beacon: true, notifyServer: true });
       activeSession.value = null;
     }
   }
@@ -1181,12 +1150,14 @@ export function useStreamSession({
       }
       return;
     }
-    const shouldResumeOnReturn = isStreaming.value && !userInitiatedDisconnect && !isUnmounted();
+    const shouldResumeOnReturn = isStreaming.value && !isUnmounted();
     onPageUnload();
     if (shouldResumeOnReturn) {
-      connectionLost.value = true;
+      phase.value = 'recovering';
       connectionState.value = 'closed';
       reconnectController.markPendingForegroundReconnect();
+    } else {
+      phase.value = 'idle';
     }
   }
 
@@ -1223,8 +1194,8 @@ export function useStreamSession({
   watch(
     [isStatsUiVisible, isStatsAbrActive, () => form.jitterMode],
     ([uiVisible, abrActive, jitterMode]) => {
-      if (session && !session.closed) {
-        session.setStatsPollingMode({ uiVisible, abrActive, jitterMode });
+      if (activeSession.value && !activeSession.value.closed) {
+        activeSession.value.setStatsPollingMode({ uiVisible, abrActive, jitterMode });
       }
     },
     { immediate: true }
@@ -1275,8 +1246,8 @@ export function useStreamSession({
       cursorShapeCache.clear();
       localCursorCss.value = 'auto';
     }
-    if (isStreaming.value && session && serverConfig.capabilities.localCursor) {
-      session.setCursorMode(next, next === CURSOR_MODE_LOCAL && localCursorSupported);
+    if (isStreaming.value && activeSession.value && serverConfig.capabilities.localCursor) {
+      activeSession.value.setCursorMode(next, next === CURSOR_MODE_LOCAL && localCursorSupported);
     }
   });
 
@@ -1290,7 +1261,7 @@ export function useStreamSession({
   }
 
   return {
-    getSession: () => session,
+    getSession: () => activeSession.value,
     getInputHandler: () => inputHandler,
     activeSession,
     connecting,

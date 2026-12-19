@@ -423,8 +423,14 @@ export function normalizeHostDisplays(rawDisplays, activeIndexRaw = -1) {
   return { displays, activeIndex };
 }
 
-export async function fetchWebRtcConfig() {
+const CONFIG_TIMEOUT_MS = 10000;
+const OFFER_TIMEOUT_MS = 30000;
+const STOP_TIMEOUT_MS = 5000;
+
+export async function fetchWebRtcConfig(signal) {
+  const timeout = AbortSignal.timeout(CONFIG_TIMEOUT_MS);
   const res = await fetch('/api/webrtc/config', {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     method: 'GET',
     credentials: 'same-origin',
     headers: { Accept: 'application/json' },
@@ -437,9 +443,10 @@ export async function fetchWebRtcConfig() {
 
 export async function disconnectAllHostSessions() {
   const headers = { Accept: 'application/json' };
-  let res = await postJson('/api/webrtc/disconnect-all', {}, { headers });
+  const signal = AbortSignal.timeout(CONFIG_TIMEOUT_MS);
+  let res = await postJson('/api/webrtc/disconnect-all', {}, { headers, signal });
   if (res.status === 404) {
-    res = await postJson('/api/apps/close', {}, { headers });
+    res = await postJson('/api/apps/close', {}, { headers, signal });
   }
   if (!res.ok) {
     throw new Error(`Disconnect all failed (${res.status})`);
@@ -450,6 +457,7 @@ export async function disconnectAllHostSessions() {
 export class WebRtcStreamSession {
   constructor(callbacks = {}) {
     this.callbacks = callbacks;
+    this.lifetime = new AbortController();
     this.pc = null;
     this.controlChannel = null;
     this.motionChannel = null;
@@ -568,7 +576,7 @@ export class WebRtcStreamSession {
       return;
     }
     try {
-      await postJson('/api/webrtc/stop', { sessionId });
+      await postJson('/api/webrtc/stop', { sessionId }, { signal: AbortSignal.timeout(STOP_TIMEOUT_MS) });
     } catch (_) {
       // Best-effort teardown notification
     }
@@ -582,6 +590,7 @@ export class WebRtcStreamSession {
   }
 
   async connect(options, videoEl) {
+    if (this.closed) this.lifetime = new AbortController();
     this._cancelFirstFrame?.();
     this._cancelFirstFrame = null;
     this._firstFrameReady = false;
@@ -804,21 +813,11 @@ export class WebRtcStreamSession {
       clientId: options.clientId,
     });
 
+    // Keep reading a late answer after cancellation so we can stop its host session.
     const res = await postJson('/api/webrtc/offer', payload, {
+      signal: AbortSignal.timeout(OFFER_TIMEOUT_MS),
       headers: { Accept: 'application/json' },
     });
-
-    if (this.closed || this.pc !== pc) {
-      if (res.ok) {
-        try {
-          const orphan = await res.json();
-          if (orphan?.sessionId) {
-            await this._notifyServerStop(orphan.sessionId);
-          }
-        } catch (_) {}
-      }
-      return null;
-    }
 
     if (!res.ok) {
       let detail = `Signaling failed (${res.status})`;
@@ -904,6 +903,8 @@ export class WebRtcStreamSession {
         this.negotiated = next;
       }
       this.callbacks.onResized?.(msg);
+    } else if (msg.type === 'fps_cap') {
+      this.callbacks.onFpsCapChanged?.(msg);
     } else if (msg.type === 'bitrate') {
       if (msg.bitrateKbps > 0 && this.negotiated) {
         this.negotiated = { ...this.negotiated, bitrateKbps: msg.bitrateKbps };
@@ -1111,6 +1112,7 @@ export class WebRtcStreamSession {
         method: 'GET',
         credentials: 'same-origin',
         cache: 'no-store',
+        signal: this.lifetime.signal,
       });
       if (!res.ok || this.closed) return;
       if (isText) {
@@ -1152,6 +1154,7 @@ export class WebRtcStreamSession {
 
   async _uploadClipboardBlob(body, mime) {
     const res = await fetch('/api/webrtc/clipboard/blob', {
+      signal: this.lifetime.signal,
       method: 'POST',
       credentials: 'same-origin',
       headers: {
@@ -1374,10 +1377,14 @@ export class WebRtcStreamSession {
     }
   }
 
+  get ready() {
+    return this._firstFrameReady && !this.closed && !this._fatalReported && this.controlChannel?.readyState === 'open';
+  }
+
   _confirmFirstFrame() {
-    if (this._firstFrameReady && !this.closed && this.controlChannel?.readyState === 'open') {
-      this.sendControlJson({ type: 'first_frame' });
-    }
+    if (!this.ready) return;
+    this.sendControlJson({ type: 'first_frame' });
+    this.callbacks.onStreamReady?.();
   }
 
   _isStallDetectionEligible() {
@@ -1645,6 +1652,7 @@ export class WebRtcStreamSession {
 
   async disconnect({ beacon = false, notifyServer = true } = {}) {
     this.closed = true;
+    this.lifetime.abort();
     for (const finish of this._clipboardPending.values()) finish(false);
     this._cancelFirstFrame?.();
     this._cancelFirstFrame = null;

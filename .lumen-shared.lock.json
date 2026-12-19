@@ -133,7 +133,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayApp.vue",
       "win_path": "src_assets/common/play/src/PlayApp.vue",
-      "sha256": "037daf584b76714d0d93d556cdbed0fc84e93d1d8cd0a45d39e1ad393943b91e"
+      "sha256": "b5f62713c2560147bb8269d5f481e56290c1e3bfd0e56183036dd3f6ebc2d952"
     },
     {
       "group": "web_play",
@@ -301,7 +301,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/reconnect_controller.js",
       "win_path": "src_assets/common/play/src/reconnect_controller.js",
-      "sha256": "5724011d0c31f0aa31545b1984b546d482f367db222612e88ca714a93fe7a295"
+      "sha256": "9149e947b912626516c2158038c7fd2cbc0846849a05c6f2eae6fdf54ec4d490"
     },
     {
       "group": "web_play",
@@ -329,7 +329,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/use_stream_session.js",
       "win_path": "src_assets/common/play/src/use_stream_session.js",
-      "sha256": "610ab05491a835e90de66f9623d9a432c55709e5118f5cd287e2948748376ec7"
+      "sha256": "4fbe9911ef638631daa64b8b324c28616ad396f445eafc3ebbb6f4a285f3a9d4"
     },
     {
       "group": "web_play",
@@ -343,7 +343,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/webrtc_session.js",
       "win_path": "src_assets/common/play/src/webrtc_session.js",
-      "sha256": "cfc15cb8c2331703b69ef72bce779ee5866f3816a60a8324199d0fd26119f5f9"
+      "sha256": "92fe2e25b34d0b063cc957985570f67f6dbee2930575cd47dcfc1ecd280696c5"
     },
     {
       "group": "web_tests",
@@ -476,8 +476,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_reconnect_controller.mjs",
       "win_path": "tests/web/test_reconnect_controller.mjs",
-      "mac_sha256": "d3d1e72343f788ac50e21a0ec46d1fb83c793eaa351448f9f6d8ddff5a36d2da",
-      "win_sha256": "e96795a390942a1b52e28c4921a492f6ce31b53927fc338e3224e8559c8eefec",
+      "mac_sha256": "9b399c234d879a3dd11b43b2b9698930b195fe89cfb7e7c4696362db803c3a92",
+      "win_sha256": "e2ab9497fee2538122e07f7d5b4c5a0ffa63de3315e23fcaa8e70661ace4940a",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -490,8 +490,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_runtime_regressions.mjs",
       "win_path": "tests/web/test_runtime_regressions.mjs",
-      "mac_sha256": "6f325bd0d9e85b98902ca5ef45f74eea8a3b1b243542dcf061f6d3f091e16d61",
-      "win_sha256": "3fb8a8cf9e641470dc5f2f741640320b16053f85ef5910d824d711d6a27fa296",
+      "mac_sha256": "4a02b79fcfa7e9ab44ff044be3c4c5e71e8d9591c42357eeba9a787107b74b24",
+      "win_sha256": "7351458f252c2fd824f9a0805a6de0f8822c5eb9310505acf8e6554fc93de16d",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
