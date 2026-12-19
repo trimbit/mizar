@@ -1559,8 +1559,13 @@ const KeyCodeMap kKeyCodesMap[] = {
           state {std::make_shared<macos_touch_client_state_t>()} {
         state->host = host;
         state->source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
-        state->queue = dispatch_queue_create("com.lumen.macos.touch_input", DISPATCH_QUEUE_SERIAL);
-        state->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, state->queue);
+        dispatch_queue_attr_t touch_qos = dispatch_queue_attr_make_with_qos_class(
+          DISPATCH_QUEUE_SERIAL,
+          QOS_CLASS_USER_INTERACTIVE,
+          0
+        );
+        state->queue = dispatch_queue_create("com.lumen.macos.touch_input", touch_qos);
+        state->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, state->queue);
 
         if (state->timer) {
           std::weak_ptr<macos_touch_client_state_t> weak_state = state;
