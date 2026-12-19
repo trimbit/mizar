@@ -97,6 +97,7 @@ def build_default_manifest() -> tuple[SyncEntry, ...]:
         "input_handler.js",
         "moonlight_input.js",
         "play_clipboard.js",
+        "play_http.js",
         "play_settings.js",
         "play_ui.css",
         "reconnect_controller.js",
