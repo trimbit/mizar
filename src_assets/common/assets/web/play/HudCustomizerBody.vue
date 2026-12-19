@@ -703,8 +703,6 @@ onBeforeUnmount(() => {
   padding: calc(4px * var(--hud-scale, 1)) calc(8px * var(--hud-scale, 1));
   border-radius: var(--play-radius-pill);
   background: var(--play-surface-bar);
-  backdrop-filter: var(--play-blur-bar);
-  -webkit-backdrop-filter: var(--play-blur-bar);
   border: 1px solid var(--play-border-strong);
   color: var(--play-text);
   font-size: calc(11px * var(--hud-scale, 1));

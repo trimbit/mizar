@@ -408,9 +408,7 @@ function commitImportJson() {
   display: flex;
   flex-direction: column;
   border-radius: var(--play-radius-drawer);
-  background: var(--play-surface-modal);
-  backdrop-filter: var(--play-blur-drawer);
-  -webkit-backdrop-filter: var(--play-blur-drawer);
+  background: rgba(16, 19, 27, 0.95);
   border: 1px solid var(--play-border-strong);
   color: var(--play-text);
   box-shadow: var(--play-shadow-drawer);

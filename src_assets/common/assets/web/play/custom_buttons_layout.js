@@ -1000,10 +1000,10 @@ export function computeDraggedDockPosition(origX, origY, dxPx, dyPx, viewportW, 
 
 export function computeDockAutoColumns(buttonCount, viewportW = 1280) {
   const count = Math.max(1, Number(buttonCount) || 1);
-  const maxCols = Number(viewportW) < 480 ? 2 : 3;
-  if (count <= 3) return 1;
-  if (count <= 8) return Math.min(2, maxCols);
-  return maxCols;
+  if (Number(viewportW) < 480) return Math.min(count, 3);
+  if (count <= 5) return count;
+  if (count <= 8) return 4;
+  return 5;
 }
 
 export function computeDockTrayPlacement({
@@ -1017,14 +1017,14 @@ export function computeDockTrayPlacement({
   const vh = Math.max(280, Number(viewportH) || 720);
   const cols = computeDockAutoColumns(buttonCount, vw);
   const rows = Math.max(1, Math.ceil(Math.max(1, buttonCount) / cols));
-  const estW = Math.min(vw - 44, cols * 68 + 26);
-  const estH = Math.min(vh - 96, rows * 44 + 54);
+  const estW = Math.min(vw - 44, cols * 60 + Math.max(0, cols - 1) * 6);
+  const estH = Math.min(vh - 96, rows * 38 + Math.max(0, rows - 1) * 6);
   const edge = resolveDockVisualEdge(dockX);
   const anchorX = (clampNumber(dockX, 1, 99) / 100) * vw;
   const anchorY = (clampNumber(dockY, 10, 90) / 100) * vh;
 
   const preferLeft = edge === 'right' || (edge === 'float' && anchorX >= vw * 0.5);
-  const gap = edge === 'float' ? 28 : 34;
+  const gap = edge === 'float' ? 42 : 48;
   let side = preferLeft ? 'left' : 'right';
   let x = preferLeft ? anchorX - gap - estW : anchorX + gap;
   if (preferLeft && x < 10 && anchorX + gap + estW <= vw - 10) {

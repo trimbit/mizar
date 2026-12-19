@@ -70,7 +70,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsEditor.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsEditor.vue",
-      "sha256": "6c11ed28078fab45d6dfe4179243d9b1bcb462bbaa581d9f8a28bb9e7c0763be"
+      "sha256": "f317ac2faabb952c092d9d8b11bc60b07fd1c8e08213eb114b617007074ef6fb"
     },
     {
       "group": "web_play",
@@ -84,7 +84,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsOverlay.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsOverlay.vue",
-      "sha256": "073c9de735cfece8263d781bb1305462e80b28057e8b677bb1d95f8d02fad6cd"
+      "sha256": "e2b573dc9642c48d71a9e802a40263679574ed76ec6bc22970d144f368f8459e"
     },
     {
       "group": "web_play",
@@ -105,7 +105,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsTransferModal.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsTransferModal.vue",
-      "sha256": "2c070532da3fd56691bef65e5d3f7127eb1beffe70b70a341e14575d1d485d0c"
+      "sha256": "ea9aae8484a79ddc29a635ddf42c3355052ebc0aaefc5e1e3629cec16fa0bf77"
     },
     {
       "group": "web_play",
@@ -119,7 +119,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/HudCustomizerBody.vue",
       "win_path": "src_assets/common/play/src/HudCustomizerBody.vue",
-      "sha256": "ebe5cb934c6d7ef7583aba67e94e55dd3e5865f3ce23d11c446a3814e5252f6d"
+      "sha256": "1bfa7bf7baeb87d98441ba1b8c5f65150be96d07e2afb255abbf002099a5134f"
     },
     {
       "group": "web_play",
@@ -133,7 +133,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayApp.vue",
       "win_path": "src_assets/common/play/src/PlayApp.vue",
-      "sha256": "b5f62713c2560147bb8269d5f481e56290c1e3bfd0e56183036dd3f6ebc2d952"
+      "sha256": "6a3ba77223bd0d8a11c3ef04f020f7a4bbca1e5b295526c5195aa2debc7eb51c"
     },
     {
       "group": "web_play",
@@ -154,21 +154,21 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayDrawer.vue",
       "win_path": "src_assets/common/play/src/PlayDrawer.vue",
-      "sha256": "86c054a6c31bf7ee6844615c42342d4fc1ba16546062767fb22dede87c87ba87"
+      "sha256": "983e0d1e5554f5f59599f49e389832445153a9b618bff05cc5d22fade979117d"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayHudBar.vue",
       "win_path": "src_assets/common/play/src/PlayHudBar.vue",
-      "sha256": "339f2b9a1091c7ec3df3a6b5b6d7f07265b7a0989f43f7bab791f2b4f3132207"
+      "sha256": "a1068de6325eb3b8c2fb3ac258412e00da9292b1d6c61f7529152ee6e5ebb523"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayHudPopovers.vue",
       "win_path": "src_assets/common/play/src/PlayHudPopovers.vue",
-      "sha256": "9be5db6c4ee6d0d84e14ed7e46038d3a4e5dd260fdf3ee54be562b3b7de8929c"
+      "sha256": "7ef1a12bf9162be28c5dede88f5a330573b1559a1fe7264a0610284debc2c917"
     },
     {
       "group": "web_play",
@@ -196,7 +196,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayStatusOverlays.vue",
       "win_path": "src_assets/common/play/src/PlayStatusOverlays.vue",
-      "sha256": "d0bb27ce31d896b8285e3c4129d9ff896e92d7c000a9ca5f02ba296e49bdef34"
+      "sha256": "9a84f2b5341cb32e47b43ed8c8827feda4a234d1a23daf785c97b5780a5d4ea4"
     },
     {
       "group": "web_play",
@@ -224,7 +224,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/custom_buttons_layout.js",
       "win_path": "src_assets/common/play/src/custom_buttons_layout.js",
-      "sha256": "e1ee0e7c8d910f3be8a97deee18d865404fe7df838d1ba50e4c46d0fdc18db32"
+      "sha256": "b902e8cb609e165b037e3af27da6328679cec73b3c0ca240a05340a9ed5ecb31"
     },
     {
       "group": "web_play",
@@ -378,8 +378,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_custom_buttons_layout.mjs",
       "win_path": "tests/web/test_custom_buttons_layout.mjs",
-      "mac_sha256": "da5ffd273f2a90fda9905c2ea4eb532a5a621f38bff5cda778aa754d8d8951cd",
-      "win_sha256": "7006718e18ba165b5a250f986003f20fd2738a760615ee193f74fe8d58ba3ef0",
+      "mac_sha256": "28676c07f11dad10778441f32392222837ce4559f7e691ac21ad94332c6bd47e",
+      "win_sha256": "50bed1214e1740b9e08b2b9ae18455bee971a91c8657676650b81a6532766666",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",

@@ -150,6 +150,7 @@
         :custom-buttons-enabled="customButtonsState.enabled"
         :custom-buttons-editing="customButtonsEditing"
         :custom-buttons-state="customButtonsState"
+        :open-custom-dock-ids="openCustomDockIds"
         :has-active-mic="hasActiveMic"
         :mic-muted="micMuted"
         :show-perf-overlay="showPerfOverlay"
@@ -269,6 +270,7 @@
         ref="customOverlayRef"
         :session="activeSession"
         :state="customButtonsState"
+        :open-dock-ids="openCustomDockIds"
         v-model:editing="customButtonsEditing"
         :visible="customButtonsState.enabled || customButtonsEditing"
         :is-streaming="isStreaming"
@@ -478,6 +480,7 @@ const hadSavedCustomButtons = (() => {
   }
 })();
 const customButtonsState = reactive(loadCustomButtonsState({ isTouch: isCoarsePointer }));
+const openCustomDockIds = reactive(new Set());
 const customButtonsEditing = ref(false);
 const customScenePresets = ref(loadCustomScenePresets());
 
@@ -909,11 +912,45 @@ const {
   onNetworkOffline,
 } = streamCtx;
 
+// Debounced localStorage persistence so high-frequency pointermove drags / slider scrubs
+// never trigger 60-120Hz synchronous JSON.stringify + disk writes on the main thread.
+let hudSaveTimer = null;
+let cbSaveTimer = null;
+
+function flushPendingUiSaves() {
+  if (hudSaveTimer) {
+    clearTimeout(hudSaveTimer);
+    hudSaveTimer = null;
+    saveHudConfig(hudConfig);
+  }
+  if (cbSaveTimer) {
+    clearTimeout(cbSaveTimer);
+    cbSaveTimer = null;
+    saveCustomButtonsState(customButtonsState);
+  }
+}
+
+function scheduleHudConfigSave() {
+  if (hudSaveTimer) clearTimeout(hudSaveTimer);
+  hudSaveTimer = setTimeout(() => {
+    hudSaveTimer = null;
+    saveHudConfig(hudConfig);
+  }, 300);
+}
+
+function scheduleCustomButtonsSave() {
+  if (cbSaveTimer) clearTimeout(cbSaveTimer);
+  cbSaveTimer = setTimeout(() => {
+    cbSaveTimer = null;
+    saveCustomButtonsState(customButtonsState);
+  }, 300);
+}
+
 // HUD config & position management
 watch(
   hudConfig,
   () => {
-    saveHudConfig(hudConfig);
+    scheduleHudConfigSave();
     nextTick(() => {
       clampHudPosition();
     });
@@ -926,7 +963,7 @@ watch(form, () => savePlaySettings(form));
 watch(
   customButtonsState,
   () => {
-    saveCustomButtonsState(customButtonsState);
+    scheduleCustomButtonsSave();
   },
   { deep: true }
 );
@@ -1272,6 +1309,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   isUnmounted = true;
+  flushPendingUiSaves();
   configRequest?.abort();
   mountListenersAbort?.abort();
   mountListenersAbort = null;

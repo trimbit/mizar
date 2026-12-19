@@ -532,6 +532,7 @@
         :custom-buttons-enabled="customButtonsEnabled"
         :custom-buttons-editing="customButtonsEditing"
         :custom-buttons-state="customButtonsState"
+        :open-custom-dock-ids="openCustomDockIds"
         :visible-custom-profiles="visibleCustomProfiles"
         @volume-change="emit('volume-change')"
         @toggle-audio-mute="emit('toggle-audio-mute')"
@@ -691,6 +692,7 @@ const props = defineProps({
   customButtonsEnabled: { type: Boolean, default: false },
   customButtonsEditing: { type: Boolean, default: false },
   customButtonsState: { type: Object, default: null },
+  openCustomDockIds: { type: Object, default: null },
   hasActiveMic: { type: Boolean, default: false },
   micMuted: { type: Boolean, default: false },
   showPerfOverlay: { type: Boolean, default: false },
@@ -1229,7 +1231,7 @@ function onEnterCustomButtonsEdit() {
 const hasAnyOpenCustomDock = computed(() => {
   const st = props.customButtonsState;
   const prof = st?.profiles?.find((p) => p.id === st.activeProfileId) || st?.profiles?.[0];
-  return Array.isArray(prof?.docks) && prof.docks.some((d) => Boolean(d._open));
+  return Array.isArray(prof?.docks) && prof.docks.some((d) => Boolean(props.openCustomDockIds?.has(d.id)));
 });
 
 function onCompactCustomButtonsClick(anchorEl) {
@@ -1241,9 +1243,11 @@ function onCompactCustomButtonsClick(anchorEl) {
   const st = props.customButtonsState;
   const activeProf = st?.profiles?.find((p) => p.id === st.activeProfileId) || st?.profiles?.[0];
   const docks = Array.isArray(activeProf?.docks) ? activeProf.docks : [];
-  if (st && docks.length === 1) {
+  if (st && docks.length === 1 && props.openCustomDockIds) {
     st.collapsed = false;
-    docks[0]._open = !docks[0]._open;
+    const id = docks[0].id;
+    if (props.openCustomDockIds.has(id)) props.openCustomDockIds.delete(id);
+    else props.openCustomDockIds.add(id);
     return;
   }
   togglePopover('customButtons', anchorEl);
@@ -1902,10 +1906,8 @@ watch(
   border-radius: 999px;
   background: rgba(226, 232, 240, 0.44);
   border: 1px solid rgba(15, 23, 42, 0.34);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.36);
-  backdrop-filter: var(--play-blur-subtle);
-  -webkit-backdrop-filter: var(--play-blur-subtle);
-  transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34);
+  transition: background-color 140ms ease, transform 140ms ease;
 }
 
 .play-hud-edge-handle-top .play-hud-edge-pill,
@@ -1989,9 +1991,7 @@ watch(
   padding: 0;
   border-radius: var(--play-radius-pill);
   border: 1px solid var(--play-border-strong);
-  background: var(--play-surface-bar);
-  backdrop-filter: var(--play-blur-bar);
-  -webkit-backdrop-filter: var(--play-blur-bar);
+  background: rgba(16, 19, 27, 0.92);
   color: var(--play-text);
   box-shadow: var(--play-shadow-bar);
   opacity: var(--hud-opacity, 0.95);
@@ -2131,9 +2131,7 @@ watch(
   gap: calc(5px * var(--hud-scale, 1));
   padding: calc(5px * var(--hud-scale, 1)) calc(10px * var(--hud-scale, 1));
   border-radius: var(--play-radius-pill);
-  background: var(--play-surface-bar);
-  backdrop-filter: var(--play-blur-bar);
-  -webkit-backdrop-filter: var(--play-blur-bar);
+  background: rgba(16, 19, 27, 0.92);
   border: 1px solid var(--play-border);
   color: var(--play-text);
   font-size: calc(12px * var(--hud-scale, 1));
@@ -2496,9 +2494,7 @@ watch(
   gap: 4px;
   padding: 4px 7px;
   border-radius: 12px;
-  background: var(--play-surface-bar);
-  backdrop-filter: var(--play-blur-bar);
-  -webkit-backdrop-filter: var(--play-blur-bar);
+  background: rgba(16, 19, 27, 0.94);
   border: 1px solid var(--play-border);
   box-shadow: var(--play-shadow-bar);
   overflow-x: auto;

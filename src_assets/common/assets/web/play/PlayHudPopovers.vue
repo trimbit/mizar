@@ -155,7 +155,7 @@
               :key="dock.id"
               type="button"
               class="play-ui-chip play-ui-chip-compact"
-              :class="{ active: Boolean(dock._open) }"
+              :class="{ active: Boolean(openCustomDockIds?.has(dock.id)) }"
               @click="toggleDock(dock)"
             >
               <PanelRight :size="12" />
@@ -261,6 +261,7 @@ const props = defineProps({
   customButtonsEnabled: { type: Boolean, default: false },
   customButtonsEditing: { type: Boolean, default: false },
   customButtonsState: { type: Object, default: null },
+  openCustomDockIds: { type: Object, default: null },
   visibleCustomProfiles: { type: Array, default: () => [] },
 });
 
@@ -301,9 +302,10 @@ const activeProfileDocks = computed(() => {
 });
 
 function toggleDock(dock) {
-  if (!props.customButtonsState || !dock) return;
+  if (!props.customButtonsState || !dock || !props.openCustomDockIds) return;
   props.customButtonsState.collapsed = false;
-  dock._open = !dock._open;
+  if (props.openCustomDockIds.has(dock.id)) props.openCustomDockIds.delete(dock.id);
+  else props.openCustomDockIds.add(dock.id);
 }
 
 function getEl() {
@@ -322,9 +324,7 @@ defineExpose({ getEl });
   overflow-y: auto;
   padding: 10px 12px;
   border-radius: var(--play-radius-panel);
-  background: var(--play-surface-drawer);
-  backdrop-filter: var(--play-blur-panel);
-  -webkit-backdrop-filter: var(--play-blur-panel);
+  background: rgba(16, 19, 27, 0.94);
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-panel);
   color: var(--play-text);

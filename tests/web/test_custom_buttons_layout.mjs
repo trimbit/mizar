@@ -641,14 +641,15 @@ test('multi-dock free drag, edge snap, inward tray placement, and button groupin
   const snappedLeft = computeDraggedDockPosition(50, 50, -630, 0, 1280, 720);
   assert.equal(snappedLeft.xPct, 2);
 
-  assert.equal(computeDockAutoColumns(2, 1280), 1);
-  assert.equal(computeDockAutoColumns(6, 1280), 2);
-  assert.equal(computeDockAutoColumns(10, 1280), 3);
-  assert.equal(computeDockAutoColumns(10, 390), 2);
+  assert.equal(computeDockAutoColumns(2, 1280), 2);
+  assert.equal(computeDockAutoColumns(5, 1280), 5);
+  assert.equal(computeDockAutoColumns(6, 1280), 4);
+  assert.equal(computeDockAutoColumns(10, 1280), 5);
+  assert.equal(computeDockAutoColumns(10, 390), 3);
 
   const rightTray = computeDockTrayPlacement({ dockX: 98, dockY: 50, buttonCount: 5, viewportW: 1280, viewportH: 720 });
   assert.equal(rightTray.side, 'left');
-  assert.ok(rightTray.x > 900 && rightTray.x < 1200);
+  assert.ok(rightTray.x > 800 && rightTray.x < 1200);
 
   const leftTray = computeDockTrayPlacement({ dockX: 2, dockY: 50, buttonCount: 5, viewportW: 1280, viewportH: 720 });
   assert.equal(leftTray.side, 'right');

@@ -1,23 +1,26 @@
 <template>
   <!-- Lazy-loaded CustomButtons Editor Shell: Docked Top Toolbar + Contextual Selection Bar + Single Side PlayDrawer -->
   <div class="cb-editor-shell" data-play-ui-surface="custom-buttons-editor">
-    <!-- Docked Top Action Toolbar -->
-    <div class="cb-top-toolbar" @pointerdown.stop @click.stop>
-      <div class="cb-top-bar play-ui-scroll">
-        <select
-          class="cb-select cb-profile-select"
-          :value="state.activeProfileId"
-          :aria-label="$t('play.custom_profile')"
-          @change="emit('select-profile', $event.target.value)"
-        >
-          <option v-for="p in profiles" :key="p.id" :value="p.id">
-            {{ p.name }} ({{ p.buttons.length }})
-          </option>
-        </select>
+    <!-- Movable Compact Floating Editor Pill (drag anywhere on screen) -->
+    <div
+      ref="toolbarRef"
+      class="cb-top-toolbar"
+      :class="{ 'cb-top-toolbar-dragging': toolbarDragging }"
+      :style="toolbarStyle"
+      @pointerdown.stop
+      @click.stop
+    >
+      <div
+        class="cb-top-bar play-ui-scroll"
+        @pointerdown="onToolbarPointerDown"
+      >
+        <span class="cb-bar-grip" :title="$t('play.drag_hud_hint')">
+          <GripVertical :size="13" />
+        </span>
 
         <button
           type="button"
-          class="cb-tbtn"
+          class="cb-tbtn cb-tbtn-accent"
           :class="{ active: drawerOpen && drawerTab === 'palette' }"
           @click="openTab('palette')"
           :title="$t('play.custom_add_btn')"
@@ -34,53 +37,7 @@
           :title="$t('play.custom_manage_profiles')"
         >
           <FolderCog :size="13" />
-          <span class="cb-tbtn-text">{{ $t('play.custom_profiles_btn') }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="cb-tbtn"
-          :class="{ active: drawerOpen && drawerTab === 'inspector' }"
-          @click="openTab('inspector')"
-          :title="$t('play.custom_btn_settings')"
-        >
-          <SlidersHorizontal :size="13" />
-          <span class="cb-tbtn-text">{{ $t('play.custom_btn_settings') }}</span>
-        </button>
-
-        <span class="cb-bar-sep"></span>
-
-        <button
-          type="button"
-          class="cb-tbtn"
-          :class="{ active: isOrientationPreview }"
-          @click="emit('toggle-edit-orientation')"
-          :title="$t('play.custom_orient_switch_hint')"
-        >
-          <Smartphone v-if="activeOrientation === 'portrait'" :size="13" />
-          <Monitor v-else :size="13" />
-          <span class="cb-tbtn-text">{{ orientationShortLabel }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="cb-tbtn"
-          :disabled="!hasButtons"
-          @click="emit('auto-arrange-orientation')"
-          :title="$t('play.custom_orient_auto_arrange_hint')"
-        >
-          <LayoutGrid :size="13" />
-          <span class="cb-tbtn-text">{{ $t('play.custom_orient_auto_arrange') }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="cb-tbtn"
-          :disabled="!hasButtons"
-          @click="emit('copy-other-orientation')"
-          :title="$t('play.custom_orient_copy_from', { orient: oppositeOrientationLabel })"
-        >
-          <Copy :size="13" />
+          <span class="cb-tbtn-text">{{ $t('play.custom_docks_title') }}</span>
         </button>
 
         <span class="cb-bar-sep"></span>
@@ -92,7 +49,39 @@
           <Redo2 :size="13" />
         </button>
 
+        <button
+          type="button"
+          class="cb-tbtn"
+          :class="{ active: showMoreTools }"
+          @click="showMoreTools = !showMoreTools"
+          :title="$t('play.custom_btn_settings')"
+        >
+          <SlidersHorizontal :size="13" />
+        </button>
+
         <span class="cb-bar-sep"></span>
+
+        <button type="button" class="cb-tbtn cb-tbtn-cancel" @click="emit('cancel-editing')" :title="$t('play.custom_cancel_edit')">
+          <X :size="13" />
+        </button>
+        <button type="button" class="cb-tbtn cb-tbtn-done" @click="emit('finish-editing')" :title="$t('play.custom_save_edit')">
+          <Check :size="13" />
+          <span class="cb-tbtn-text">{{ $t('play.custom_save_edit') }}</span>
+        </button>
+      </div>
+
+      <!-- Optional Expanded Layout Tools Strip (hidden by default to keep editor minimal) -->
+      <div v-if="showMoreTools" class="cb-context-bar play-ui-scroll">
+        <select
+          class="cb-select cb-profile-select"
+          :value="state.activeProfileId"
+          :aria-label="$t('play.custom_profile')"
+          @change="emit('select-profile', $event.target.value)"
+        >
+          <option v-for="p in profiles" :key="p.id" :value="p.id">
+            {{ p.name }} ({{ p.buttons.length }})
+          </option>
+        </select>
 
         <button
           type="button"
@@ -112,6 +101,37 @@
           :title="$t('play.custom_snap_grid')"
         >
           <Grid3x3 :size="13" />
+        </button>
+
+        <button
+          type="button"
+          class="cb-tbtn"
+          :class="{ active: isOrientationPreview }"
+          @click="emit('toggle-edit-orientation')"
+          :title="$t('play.custom_orient_switch_hint')"
+        >
+          <Smartphone v-if="activeOrientation === 'portrait'" :size="13" />
+          <Monitor v-else :size="13" />
+        </button>
+
+        <button
+          type="button"
+          class="cb-tbtn"
+          :disabled="!hasButtons"
+          @click="emit('auto-arrange-orientation')"
+          :title="$t('play.custom_orient_auto_arrange_hint')"
+        >
+          <LayoutGrid :size="13" />
+        </button>
+
+        <button
+          type="button"
+          class="cb-tbtn"
+          :disabled="!hasButtons"
+          @click="emit('copy-other-orientation')"
+          :title="$t('play.custom_orient_copy_from', { orient: oppositeOrientationLabel })"
+        >
+          <Copy :size="13" />
         </button>
 
         <button
@@ -149,17 +169,6 @@
             @change="emit('clear-control-undo')"
           />
         </div>
-
-        <span class="cb-bar-sep"></span>
-
-        <button type="button" class="cb-tbtn cb-tbtn-cancel" @click="emit('cancel-editing')" :title="$t('play.custom_cancel_edit')">
-          <X :size="13" />
-          <span class="cb-tbtn-text">{{ $t('play.custom_cancel_edit') }}</span>
-        </button>
-        <button type="button" class="cb-tbtn cb-tbtn-done" @click="emit('finish-editing')" :title="$t('play.custom_save_edit')">
-          <Check :size="13" />
-          <span class="cb-tbtn-text">{{ $t('play.custom_save_edit') }}</span>
-        </button>
       </div>
 
       <!-- Contextual Selection Action Strip (Single or Multi-Select) -->
@@ -283,12 +292,13 @@
       </button>
     </div>
 
-    <!-- Single Docked Side PlayDrawer with 3 Tabs (Properties / Palette / Profiles) -->
+    <!-- Compact Movable Auto-Avoiding Floating Editor Window (never covers selected button) -->
     <PlayDrawer
       :open="drawerOpen"
       :title="$t('play.custom_buttons')"
       :streaming="true"
-      size="md"
+      size="sm"
+      :preferred-side="autoDrawerSide"
       @close="emit('close-drawer')"
     >
       <template #icon>
@@ -431,7 +441,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   AlignCenterHorizontal,
@@ -448,6 +458,7 @@ import {
   Copy,
   FolderCog,
   Grid3x3,
+  GripVertical,
   LayoutGrid,
   Lock,
   Maximize2,
@@ -548,6 +559,83 @@ const emit = defineEmits([
 
 const { t } = useI18n();
 
+const showMoreTools = ref(false);
+const toolbarRef = ref(null);
+const toolbarDragging = ref(false);
+const toolbarPos = ref(null); // { x, y } in px once dragged
+let toolbarDragSession = null;
+
+const toolbarStyle = computed(() => {
+  if (!toolbarPos.value) return null;
+  return {
+    left: `${toolbarPos.value.x}px`,
+    top: `${toolbarPos.value.y}px`,
+    transform: 'none',
+  };
+});
+
+// Auto-place floating editor window on opposite side of selected button so it never occludes it
+const autoDrawerSide = computed(() => {
+  if (props.singleSelectedGeometry && Number.isFinite(props.singleSelectedGeometry.xPct)) {
+    return props.singleSelectedGeometry.xPct >= 50 ? 'left' : 'right';
+  }
+  return 'left';
+});
+
+function detachToolbarDragListeners() {
+  window.removeEventListener('pointermove', onToolbarPointerMove);
+  window.removeEventListener('pointerup', onToolbarPointerUp);
+  window.removeEventListener('pointercancel', onToolbarPointerUp);
+}
+
+function onToolbarPointerDown(e) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.target instanceof Element && e.target.closest('button, input, select, textarea, a')) return;
+  const el = toolbarRef.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  e.preventDefault();
+  toolbarDragSession = {
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    origX: rect.left,
+    origY: rect.top,
+    width: rect.width,
+    height: rect.height,
+    moved: false,
+  };
+  window.addEventListener('pointermove', onToolbarPointerMove);
+  window.addEventListener('pointerup', onToolbarPointerUp);
+  window.addEventListener('pointercancel', onToolbarPointerUp);
+}
+
+function onToolbarPointerMove(e) {
+  if (!toolbarDragSession || toolbarDragSession.pointerId !== e.pointerId) return;
+  const dx = e.clientX - toolbarDragSession.startX;
+  const dy = e.clientY - toolbarDragSession.startY;
+  if (!toolbarDragSession.moved && Math.hypot(dx, dy) < 4) return;
+  toolbarDragSession.moved = true;
+  toolbarDragging.value = true;
+  const maxX = Math.max(8, window.innerWidth - toolbarDragSession.width - 8);
+  const maxY = Math.max(8, window.innerHeight - toolbarDragSession.height - 8);
+  toolbarPos.value = {
+    x: Math.round(Math.min(maxX, Math.max(8, toolbarDragSession.origX + dx))),
+    y: Math.round(Math.min(maxY, Math.max(8, toolbarDragSession.origY + dy))),
+  };
+}
+
+function onToolbarPointerUp(e) {
+  if (!toolbarDragSession || toolbarDragSession.pointerId !== e.pointerId) return;
+  toolbarDragSession = null;
+  toolbarDragging.value = false;
+  detachToolbarDragListeners();
+}
+
+onBeforeUnmount(() => {
+  detachToolbarDragListeners();
+});
+
 const activeDocks = computed(() =>
   Array.isArray(props.activeProfile?.docks) ? props.activeProfile.docks : []
 );
@@ -628,13 +716,28 @@ function onGlobalOpacityInput(e) {
   overflow-x: auto;
   padding: 5px 8px;
   border-radius: var(--play-radius-panel);
-  background: var(--play-surface-panel);
-  backdrop-filter: var(--play-blur-panel);
-  -webkit-backdrop-filter: var(--play-blur-panel);
+  background: rgba(16, 19, 27, 0.94);
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-panel);
   color: var(--play-text);
   scrollbar-width: none;
+}
+
+.cb-top-bar {
+  cursor: grab;
+  touch-action: none;
+}
+
+.cb-top-toolbar-dragging .cb-top-bar {
+  cursor: grabbing;
+}
+
+.cb-bar-grip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--play-text-muted);
+  padding: 0 2px;
+  flex-shrink: 0;
 }
 
 .cb-top-bar::-webkit-scrollbar,
