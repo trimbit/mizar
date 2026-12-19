@@ -272,67 +272,63 @@ static BOOL checkDisplayInList(uint32_t targetID, uint32_t *outCount) {
  * This un-mirrors the display and positions it to the right of the main display.
  */
 static void forceExtendMode(CGDirectDisplayID virtualID) {
-  CGDirectDisplayID mainDisplay = CGMainDisplayID();
+  const CGDirectDisplayID mainDisplay = CGMainDisplayID();
+  const BOOL mainMirrorsVirtual = (CGDisplayMirrorsDisplay(mainDisplay) == virtualID);
+  const BOOL virtualInMirrorSet = CGDisplayIsInMirrorSet(virtualID);
+  const BOOL virtualMirrorsOther = (CGDisplayMirrorsDisplay(virtualID) != kCGNullDirectDisplay);
+  const BOOL virtualBecameMain = (mainDisplay == virtualID);
 
-  // Check if main display is now mirroring our virtual display
-  CGDirectDisplayID mainMirrorTarget = CGDisplayMirrorsDisplay(mainDisplay);
-  if (mainMirrorTarget == virtualID) {
-    fprintf(stderr, "[vd_helper] Main display is mirroring us (%u), un-mirroring main\n", virtualID);
-    CGDisplayConfigRef config = NULL;
-    CGBeginDisplayConfiguration(&config);
-    if (config) {
-      CGConfigureDisplayMirrorOfDisplay(config, mainMirrorTarget, kCGNullDirectDisplay);
-      CGCompleteDisplayConfiguration(config, kCGConfigureForAppOnly);
+  CGDirectDisplayID restoreMainID = kCGNullDirectDisplay;
+  if (virtualBecameMain) {
+    CGDirectDisplayID activeDisplays[32];
+    uint32_t displayCount = 0;
+    if (CGGetActiveDisplayList(32, activeDisplays, &displayCount) == kCGErrorSuccess) {
+      for (uint32_t i = 0; i < displayCount; i++) {
+        if (activeDisplays[i] != virtualID) {
+          restoreMainID = activeDisplays[i];
+          break;
+        }
+      }
     }
   }
 
-  // Check if our display is in a mirror set
-  if (CGDisplayIsInMirrorSet(virtualID)) {
-    fprintf(stderr, "[vd_helper] Display %u is in mirror set, un-mirroring\n", virtualID);
-    CGDisplayConfigRef config = NULL;
-    CGBeginDisplayConfiguration(&config);
-    if (config) {
-      CGConfigureDisplayMirrorOfDisplay(config, virtualID, kCGNullDirectDisplay);
-      CGCompleteDisplayConfiguration(config, kCGConfigureForAppOnly);
-    }
+  CGDisplayConfigRef config = NULL;
+  if (CGBeginDisplayConfiguration(&config) != kCGErrorSuccess || !config) {
+    return;
   }
 
-  // Also check if virtual display is mirroring main
-  CGDirectDisplayID virtualMirrorTarget = CGDisplayMirrorsDisplay(virtualID);
-  if (virtualMirrorTarget != 0) {
-    fprintf(stderr, "[vd_helper] Display %u mirrors %u, un-mirroring\n", virtualID, virtualMirrorTarget);
-    CGDisplayConfigRef config = NULL;
-    CGBeginDisplayConfiguration(&config);
-    if (config) {
-      CGConfigureDisplayMirrorOfDisplay(config, virtualID, kCGNullDirectDisplay);
-      CGCompleteDisplayConfiguration(config, kCGConfigureForAppOnly);
-    }
+  if (mainMirrorsVirtual) {
+    fprintf(stderr, "[vd_helper] Main display %u is mirroring us (%u), un-mirroring main\n",
+            mainDisplay, virtualID);
+    CGConfigureDisplayMirrorOfDisplay(config, mainDisplay, kCGNullDirectDisplay);
   }
 
-  // Position it to the right of main display
-  {
-    CGDisplayConfigRef config = NULL;
-    CGBeginDisplayConfiguration(&config);
-    if (config) {
-      CGRect mainBounds = CGDisplayBounds(mainDisplay);
-      int32_t originX = (int32_t)llround(mainBounds.origin.x + mainBounds.size.width);
-      int32_t originY = (int32_t)llround(mainBounds.origin.y);
-      CGConfigureDisplayOrigin(config, virtualID, originX, originY);
-      CGCompleteDisplayConfiguration(config, kCGConfigureForAppOnly);
-    }
+  if (virtualInMirrorSet || virtualMirrorsOther) {
+    fprintf(stderr, "[vd_helper] Display %u is mirrored, un-mirroring\n", virtualID);
+    CGConfigureDisplayMirrorOfDisplay(config, virtualID, kCGNullDirectDisplay);
   }
 
-  // If the virtual display became the main display, restore the original
-  CGDirectDisplayID newMain = CGMainDisplayID();
-  if (newMain == virtualID && newMain != mainDisplay) {
-    fprintf(stderr, "[vd_helper] Virtual display became main, restoring original main %u\n", mainDisplay);
-    CGDisplayConfigRef config = NULL;
-    CGBeginDisplayConfiguration(&config);
-    if (config) {
-      CGRect mainBounds = CGDisplayBounds(mainDisplay);
-      CGConfigureDisplayOrigin(config, mainDisplay, (int32_t)llround(mainBounds.origin.x), (int32_t)llround(mainBounds.origin.y));
-      CGCompleteDisplayConfiguration(config, kCGConfigureForAppOnly);
-    }
+  const CGDirectDisplayID anchorDisplay = (restoreMainID != kCGNullDirectDisplay) ? restoreMainID : mainDisplay;
+  if (restoreMainID != kCGNullDirectDisplay) {
+    fprintf(stderr, "[vd_helper] Virtual display %u became main, restoring display %u to origin (0,0)\n",
+            virtualID, restoreMainID);
+    CGConfigureDisplayOrigin(config, restoreMainID, 0, 0);
+  }
+
+  if (anchorDisplay != virtualID) {
+    const CGRect anchorBounds = CGDisplayBounds(anchorDisplay);
+    const int32_t originX = (restoreMainID != kCGNullDirectDisplay)
+                              ? (int32_t)llround(anchorBounds.size.width)
+                              : (int32_t)llround(anchorBounds.origin.x + anchorBounds.size.width);
+    const int32_t originY = (restoreMainID != kCGNullDirectDisplay)
+                              ? 0
+                              : (int32_t)llround(anchorBounds.origin.y);
+    CGConfigureDisplayOrigin(config, virtualID, originX, originY);
+  }
+
+  const CGError completeErr = CGCompleteDisplayConfiguration(config, kCGConfigureForSession);
+  if (completeErr != kCGErrorSuccess) {
+    fprintf(stderr, "[vd_helper] forceExtendMode CGCompleteDisplayConfiguration failed: %d\n", completeErr);
   }
 }
 

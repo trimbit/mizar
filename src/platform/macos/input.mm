@@ -4,6 +4,7 @@
  */
 // standard includes
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -86,7 +87,6 @@ namespace platf {
     std::shared_ptr<macos_keyboard_state_t> keyboard;
 
     // mouse related stuff
-    CGEventRef mouse_event {};  // mouse event source
     bool mouse_down[3] {};  // mouse button status
     std::chrono::steady_clock::steady_clock::time_point last_mouse_event[3][2];  // timestamp of last mouse events
 
@@ -303,10 +303,13 @@ const KeyCodeMap kKeyCodesMap[] = {
   }
 
   static void wake_display_if_asleep() {
-    static auto last_wake_check = std::chrono::steady_clock::time_point {};
-    auto now = std::chrono::steady_clock::now();
-    if (now - last_wake_check > 500ms) {
-      last_wake_check = now;
+    static std::atomic<std::int64_t> last_wake_check_ms {0};
+    const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()
+    ).count();
+    auto prev_ms = last_wake_check_ms.load(std::memory_order_relaxed);
+    if (now_ms - prev_ms > 500 &&
+        last_wake_check_ms.compare_exchange_strong(prev_ms, now_ms, std::memory_order_relaxed)) {
       if (CGDisplayIsAsleep(CGMainDisplayID())) {
         wake_display();
       }
@@ -571,8 +574,7 @@ const KeyCodeMap kKeyCodesMap[] = {
 
     const int media_key = macos::media_key_type_for_win_keycode(modcode);
     if (media_key >= 0) {
-      BOOST_LOG(info) << "keyboard_update: got modcode=0x"sv << std::hex << modcode
-                      << ", media_key="sv << std::dec << media_key << ", release="sv << release;
+      BOOST_LOG(verbose) << "keyboard_update: got media_key="sv << media_key << ", release="sv << release;
       std::lock_guard lock {kb->mutex};
       post_media_key(media_key, release);
       return;
@@ -580,7 +582,7 @@ const KeyCodeMap kKeyCodesMap[] = {
 
     auto key = keysym(modcode);
 
-    BOOST_LOG(info) << "keyboard_update: got modcode=0x"sv << std::hex << modcode << ", translated=0x" << std::hex << key << ", release=" << release;
+    BOOST_LOG(verbose) << "keyboard_update: got modcode=0x"sv << std::hex << modcode << ", translated=0x" << std::hex << key << ", release=" << release;
 
     if (key < 0) {
       return;
@@ -840,9 +842,11 @@ const KeyCodeMap kKeyCodesMap[] = {
   util::point_t get_mouse_loc(input_t &input) {
     // Creating a new event every time to avoid any reuse risk
     const auto macos_input = static_cast<macos_input_t *>(input.get());
-    const auto snapshot_event = CGEventCreate(macos_input->source);
-    const auto current = CGEventGetLocation(snapshot_event);
-    CFRelease(snapshot_event);
+    CGPoint current = CGPointZero;
+    if (const auto snapshot_event = CGEventCreate(macos_input->source)) {
+      current = CGEventGetLocation(snapshot_event);
+      CFRelease(snapshot_event);
+    }
 
     const auto vd_id = virtual_display_get_id();
     std::lock_guard lock {macos_input->virtual_mouse_mutex};
@@ -879,13 +883,12 @@ const KeyCodeMap kKeyCodesMap[] = {
     const int click_count
   ) {
     if (type != kCGEventMouseMoved) {
-      BOOST_LOG(info) << "mouse_button_event: btn="sv << button << ", type="sv << type << ", location:("sv << raw_location.x << ","sv << raw_location.y << "), clicks="sv << click_count;
+      BOOST_LOG(verbose) << "mouse_button_event: btn="sv << button << ", type="sv << type << ", location:("sv << raw_location.x << ","sv << raw_location.y << "), clicks="sv << click_count;
     } else {
       BOOST_LOG(debug) << "mouse_event: "sv << button << ", type: "sv << type << ", location:"sv << raw_location.x << ":"sv << raw_location.y << " click_count: "sv << click_count;
     }
 
     const auto macos_input = static_cast<macos_input_t *>(input.get());
-    const auto event = macos_input->mouse_event;
 
     // Use virtual display if active, otherwise configured display
     auto vd_id = virtual_display_get_id();
@@ -922,8 +925,10 @@ const KeyCodeMap kKeyCodesMap[] = {
       macos_input->virtual_mouse_location_valid = true;
     }
 
-    CGEventSetType(event, type);
-    CGEventSetLocation(event, location);
+    CGEventRef event = CGEventCreateMouseEvent(macos_input->source, type, location, button);
+    if (!event) {
+      return;
+    }
     CGEventSetIntegerValueField(event, kCGMouseEventButtonNumber, button);
     CGEventSetIntegerValueField(event, kCGMouseEventClickState, click_count);
 
@@ -934,6 +939,7 @@ const KeyCodeMap kKeyCodesMap[] = {
     CGEventSetDoubleValueField(event, kCGMouseEventDeltaY, deltaY);
 
     CGEventPost(kCGHIDEventTap, event);
+    CFRelease(event);
     // For why this is here, see:
     // https://stackoverflow.com/questions/15194409/simulated-mouseevent-not-working-properly-osx
     CGWarpMouseCursorPosition(location);
@@ -1856,8 +1862,7 @@ const KeyCodeMap kKeyCodesMap[] = {
     const auto macos_input = static_cast<macos_input_t *>(result.get());
 
     @autoreleasepool {
-      NSDictionary *ax_options = @{(__bridge id)kAXTrustedCheckOptionPrompt: @YES};
-      const bool is_trusted = AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)ax_options);
+      const bool is_trusted = AXIsProcessTrusted();
       NSString *main_bid = [[NSBundle mainBundle] bundleIdentifier];
       NSString *curr_bid = [[NSRunningApplication currentApplication] bundleIdentifier];
       BOOST_LOG(info) << "macOS Accessibility permission trusted: "sv << (is_trusted ? "YES" : "NO")
@@ -1878,7 +1883,7 @@ const KeyCodeMap kKeyCodesMap[] = {
       uint32_t display_count;
       CGDirectDisplayID displays[MAX_DISPLAYS];
       if (CGGetActiveDisplayList(max_display, displays, &display_count) != kCGErrorSuccess) {
-        BOOST_LOG(error) << "Unable to get active display list , error: "sv << std::endl;
+        BOOST_LOG(error) << "Unable to get active display list."sv;
       } else {
         for (int i = 0; i < display_count; i++) {
           CGDirectDisplayID display_id = displays[i];
@@ -1907,7 +1912,6 @@ const KeyCodeMap kKeyCodesMap[] = {
     macos_input->keyboard->kb_flags = 0;
     macos_input->scroll_lines_per_detent = get_scroll_lines_per_detent(macos_input->scrollwheel_scaling);
 
-    macos_input->mouse_event = CGEventCreate(macos_input->source);
     macos_input->mouse_down[0] = false;
     macos_input->mouse_down[1] = false;
     macos_input->mouse_down[2] = false;
@@ -1964,8 +1968,10 @@ const KeyCodeMap kKeyCodesMap[] = {
       }
     }
 
-    CFRelease(input->source);
-    CFRelease(input->mouse_event);
+    if (input->source) {
+      CFRelease(input->source);
+      input->source = nullptr;
+    }
 
     delete input;
   }
@@ -1988,7 +1994,7 @@ const KeyCodeMap kKeyCodesMap[] = {
    * @return Capability flags.
    */
   platform_caps::caps_t get_capabilities() {
-    platform_caps::caps_t caps = platform_caps::controller_touch;
+    platform_caps::caps_t caps = 0;
     if (config::input.native_pen_touch) {
       caps |= platform_caps::pen_touch;
     }
@@ -2162,6 +2168,22 @@ const KeyCodeMap kKeyCodesMap[] = {
     if ([NSThread isMainThread]) {
       captured = capture_cursor_on_main_thread();
     } else {
+      // Avoid stalling 120ms/poll or queuing unbounded blocks on an unpumped main queue
+      // in headless / --no-tray / test runs.
+      if (NSApp == nil) {
+        return std::nullopt;
+      }
+      static std::atomic<bool> main_capture_in_flight {false};
+      static std::atomic<std::int64_t> main_capture_retry_after_ms {0};
+      const auto now_ms = steady_now_ms();
+      if (now_ms < main_capture_retry_after_ms.load(std::memory_order_acquire)) {
+        return std::nullopt;
+      }
+      bool expected = false;
+      if (!main_capture_in_flight.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        return std::nullopt;
+      }
+
       struct main_capture_state_t {
         std::mutex mtx;
         std::optional<system_cursor_shape_t> result;
@@ -2182,6 +2204,8 @@ const KeyCodeMap kKeyCodesMap[] = {
           std::lock_guard lg {state->mtx};
           state->result = std::move(local);
         }
+        main_capture_retry_after_ms.store(0, std::memory_order_release);
+        main_capture_in_flight.store(false, std::memory_order_release);
         if (state->sem) {
           dispatch_semaphore_signal(state->sem);
         }
@@ -2190,6 +2214,8 @@ const KeyCodeMap kKeyCodesMap[] = {
           dispatch_semaphore_wait(state->sem, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC)) == 0) {
         std::lock_guard lg {state->mtx};
         captured = std::move(state->result);
+      } else {
+        main_capture_retry_after_ms.store(steady_now_ms() + 5000, std::memory_order_release);
       }
     }
 

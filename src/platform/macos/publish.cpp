@@ -2,10 +2,8 @@
  * @file src/platform/macos/publish.cpp
  * @brief Definitions for publishing services on macOS.
  */
-// standard includes
-#include <thread>
-
 // platform includes
+#include <dispatch/dispatch.h>
 #include <dns_sd.h>
 
 // local includes
@@ -18,64 +16,42 @@ using namespace std::literals;
 
 namespace platf::publish {
   namespace {
-    /** @brief Custom deleter intended to be used for `std::unique_ptr<DNSServiceRef>`. */
-    struct ServiceRefDeleter {
-      typedef DNSServiceRef pointer;  ///< Type of object to be deleted.
-
-      void operator()(pointer serviceRef) {
-        DNSServiceRefDeallocate(serviceRef);
-        BOOST_LOG(info) << "Deregistered DNS service."sv;
-      }
-    };
-
-    /** @brief This class encapsulates the polling and deinitialization of our connection with
-     *         the mDNS service. Implements the `::platf::deinit_t` interface.
-     */
-    class deinit_t: public ::platf::deinit_t, std::unique_ptr<DNSServiceRef, ServiceRefDeleter> {
+    /** @brief Manages an mDNS DNSServiceRef scheduled on a dedicated serial GCD queue. */
+    class deinit_t: public ::platf::deinit_t {
     public:
-      /** @brief Construct deinit_t object.
-       *
-       * Create a thread that will use `select(2)` to wait for a response from the mDNS service.
-       * The thread will give up if an error is received or if `_stopRequested` becomes true.
-       *
-       * @param serviceRef An initialized reference to the mDNS service.
-       */
-      deinit_t(DNSServiceRef serviceRef):
-          unique_ptr(serviceRef) {
-        _thread = std::thread {[serviceRef, &_stopRequested = std::as_const(_stopRequested)]() {
-          platf::set_thread_name("publish::mdns");
-          const auto socket = DNSServiceRefSockFD(serviceRef);
-          while (!_stopRequested) {
-            auto fdset = fd_set {};
-            FD_ZERO(&fdset);
-            FD_SET(socket, &fdset);
-            auto timeout = timeval {.tv_sec = 3, .tv_usec = 0};  // 3 second timeout
-            const auto ready = select(socket + 1, &fdset, nullptr, nullptr, &timeout);
-            if (ready == -1) {
-              BOOST_LOG(error) << "Failed to obtain response from DNS service."sv;
-              break;
-            } else if (ready != 0) {
-              DNSServiceProcessResult(serviceRef);
-              break;
-            }
-          }
-        }};
+      deinit_t(DNSServiceRef serviceRef, dispatch_queue_t queue):
+          _serviceRef(serviceRef),
+          _queue(queue) {
       }
 
-      /** @brief Ensure that we gracefully finish polling the mDNS service before freeing our
-       *         connection to it.
-       */
+      /** @brief Deallocate the DNSServiceRef on its assigned dispatch queue per dns_sd.h contract. */
       ~deinit_t() override {
-        _stopRequested = true;
-        _thread.join();
+        if (_queue) {
+          dispatch_sync_f(_queue, this, &deinit_t::deallocate_on_queue);
+          dispatch_release(_queue);
+          _queue = nullptr;
+        } else if (_serviceRef) {
+          DNSServiceRefDeallocate(_serviceRef);
+          _serviceRef = nullptr;
+          BOOST_LOG(info) << "Deregistered DNS service."sv;
+        }
       }
 
       deinit_t(const deinit_t &) = delete;
       deinit_t &operator=(const deinit_t &) = delete;
 
     private:
-      std::thread _thread;  ///< Thread for polling the mDNS service for a response.
-      std::atomic<bool> _stopRequested = false;  ///< Whether to stop polling the mDNS service.
+      static void deallocate_on_queue(void *ctx) {
+        auto *self = static_cast<deinit_t *>(ctx);
+        if (self->_serviceRef) {
+          DNSServiceRefDeallocate(self->_serviceRef);
+          self->_serviceRef = nullptr;
+          BOOST_LOG(info) << "Deregistered DNS service."sv;
+        }
+      }
+
+      DNSServiceRef _serviceRef {nullptr};
+      dispatch_queue_t _queue {nullptr};
     };
 
     /** @brief Callback that will be invoked when the mDNS service finishes registering our service.
@@ -93,13 +69,11 @@ namespace platf::publish {
   /**
    * @brief Main entry point for publication of our service on macOS.
    *
-   * This function initiates a connection to the macOS mDNS service and requests to register
-   * our Sunshine service. Registration will occur asynchronously (unless it fails immediately,
-   * which is probably only possible if the host machine is misconfigured).
+   * This function initiates a connection to the macOS mDNS service and schedules event delivery
+   * on a dedicated serial dispatch queue via DNSServiceSetDispatchQueue().
    *
-   * @return Either `nullptr` (if the registration fails immediately) or a `uniqur_ptr<deinit_t>`,
-   *         which will manage polling for a response from the mDNS service, and then, when
-   *         deconstructed, will deregister the service.
+   * @return Either `nullptr` (if registration or queue scheduling fails) or a `unique_ptr<deinit_t>`
+   *         that deregisters the service synchronously on destruction.
    */
   [[nodiscard]] std::unique_ptr<::platf::deinit_t> start() {
     auto serviceRef = DNSServiceRef {};
@@ -121,6 +95,22 @@ namespace platf::publish {
       BOOST_LOG(error) << "Failed immediately to register DNS service: Error "sv << status;
       return nullptr;
     }
-    return std::make_unique<deinit_t>(serviceRef);
+
+    dispatch_queue_t queue = dispatch_queue_create("io.github.trimbit.lumen.publish.mdns", DISPATCH_QUEUE_SERIAL);
+    if (!queue) {
+      DNSServiceRefDeallocate(serviceRef);
+      BOOST_LOG(error) << "Failed to create dispatch queue for DNS service."sv;
+      return nullptr;
+    }
+
+    const auto queue_status = DNSServiceSetDispatchQueue(serviceRef, queue);
+    if (queue_status != kDNSServiceErr_NoError) {
+      DNSServiceRefDeallocate(serviceRef);
+      dispatch_release(queue);
+      BOOST_LOG(error) << "Failed to schedule DNS service on dispatch queue: Error "sv << queue_status;
+      return nullptr;
+    }
+
+    return std::make_unique<deinit_t>(serviceRef, queue);
   }
 }  // namespace platf::publish

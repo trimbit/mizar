@@ -33,7 +33,7 @@ API_AVAILABLE(macos(12.3))
         self.isCapturing = NO;
 
         dispatch_queue_attr_t qos = dispatch_queue_attr_make_with_qos_class(
-            DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, DISPATCH_QUEUE_PRIORITY_HIGH);
+            DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0);
         self.audioQueue = dispatch_queue_create("dev.lizardbyte.sunshine.scAudioQueue", qos);
 
         self.samplesArrivedSignal = [[NSCondition alloc] init];

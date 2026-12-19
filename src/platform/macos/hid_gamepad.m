@@ -105,7 +105,9 @@ static const uint8_t kHIDReportDescriptor[] = {
     0xC0               // End Collection
 };
 
-@implementation HIDGamepad
+@implementation HIDGamepad {
+    dispatch_semaphore_t _cancelSem;
+}
 
 + (BOOL)isAvailable {
     // Probe by attempting to create a minimal IOHIDUserDevice.
@@ -138,6 +140,7 @@ static const uint8_t kHIDReportDescriptor[] = {
         _isConnected = NO;
         _hidDevice = NULL;
         _hidQueue = nil;
+        _cancelSem = NULL;
     }
     return self;
 }
@@ -176,12 +179,28 @@ static const uint8_t kHIDReportDescriptor[] = {
 
     if (!_hidDevice) {
         NSLog(@"[HIDGamepad] Failed to create IOHIDUserDevice for gamepad %d", _gamepadIndex);
-        _hidQueue = nil;
+        if (_hidQueue) {
+            dispatch_release(_hidQueue);
+            _hidQueue = nil;
+        }
         return NO;
     }
 
-    // Set up dispatch queue and activate the device
+    // Set up dispatch queue and install cancel handler BEFORE activation (required by IOKit).
+    _cancelSem = dispatch_semaphore_create(0);
+    IOHIDUserDeviceRef devToRelease = _hidDevice;
+    dispatch_semaphore_t cancelSem = _cancelSem;
+    if (cancelSem) {
+        dispatch_retain(cancelSem);
+    }
     IOHIDUserDeviceSetDispatchQueue(_hidDevice, _hidQueue);
+    IOHIDUserDeviceSetCancelHandler(_hidDevice, ^{
+        CFRelease(devToRelease);
+        if (cancelSem) {
+            dispatch_semaphore_signal(cancelSem);
+            dispatch_release(cancelSem);
+        }
+    });
     IOHIDUserDeviceActivate(_hidDevice);
 
     _isConnected = YES;
@@ -289,21 +308,24 @@ static uint16_t mapButtons(uint32_t sf) {
 
     IOHIDUserDeviceRef device = _hidDevice;
     dispatch_queue_t queue = _hidQueue;
+    dispatch_semaphore_t cancelSem = _cancelSem;
     int index = _gamepadIndex;
 
     _hidDevice = NULL;
+    _hidQueue = nil;
+    _cancelSem = NULL;
 
     if (queue) {
-        // Cancel the device and release in the cancel handler
-        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-        IOHIDUserDeviceSetCancelHandler(device, ^{
-            CFRelease(device);
-            dispatch_semaphore_signal(sem);
-        });
         IOHIDUserDeviceCancel(device);
-        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-        _hidQueue = nil;
+        if (cancelSem) {
+            dispatch_semaphore_wait(cancelSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+            dispatch_release(cancelSem);
+        }
+        dispatch_release(queue);
     } else {
+        if (cancelSem) {
+            dispatch_release(cancelSem);
+        }
         CFRelease(device);
     }
 

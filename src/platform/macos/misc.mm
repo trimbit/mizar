@@ -17,6 +17,7 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <thread>
+#include <unordered_map>
 
 // platform includes
 #include <AppKit/AppKit.h>
@@ -150,32 +151,26 @@ namespace platf {
   std::string get_mac_address(const std::string_view &address) {
     auto ifaddrs = get_ifaddrs();
 
+    const char *target_ifname = nullptr;
     for (auto pos = ifaddrs.get(); pos != nullptr; pos = pos->ifa_next) {
       if (pos->ifa_addr && address == from_sockaddr(pos->ifa_addr)) {
-        BOOST_LOG(verbose) << "Looking for MAC of "sv << pos->ifa_name;
+        target_ifname = pos->ifa_name;
+        break;
+      }
+    }
 
-        struct ifaddrs *ifap, *ifaptr;
-        unsigned char *ptr;
-        std::string mac_address;
-
-        if (getifaddrs(&ifap) == 0) {
-          for (ifaptr = ifap; ifaptr != nullptr; ifaptr = (ifaptr)->ifa_next) {
-            if (!strcmp((ifaptr)->ifa_name, pos->ifa_name) && (((ifaptr)->ifa_addr)->sa_family == AF_LINK)) {
-              ptr = (unsigned char *) LLADDR((struct sockaddr_dl *) (ifaptr)->ifa_addr);
-              char buff[100];
-
-              snprintf(buff, sizeof(buff), "%02x:%02x:%02x:%02x:%02x:%02x", *ptr, *(ptr + 1), *(ptr + 2), *(ptr + 3), *(ptr + 4), *(ptr + 5));
-              mac_address = buff;
-              break;
-            }
-          }
-
-          freeifaddrs(ifap);
-
-          if (ifaptr != nullptr) {
-            BOOST_LOG(verbose) << "Found MAC of "sv << pos->ifa_name << ": "sv << mac_address;
-            return mac_address;
-          }
+    if (target_ifname) {
+      BOOST_LOG(verbose) << "Looking for MAC of "sv << target_ifname;
+      for (auto pos = ifaddrs.get(); pos != nullptr; pos = pos->ifa_next) {
+        if (pos->ifa_name && pos->ifa_addr &&
+            strcmp(pos->ifa_name, target_ifname) == 0 &&
+            pos->ifa_addr->sa_family == AF_LINK) {
+          const auto *ptr = reinterpret_cast<const unsigned char *>(LLADDR(reinterpret_cast<const struct sockaddr_dl *>(pos->ifa_addr)));
+          char buff[32];
+          snprintf(buff, sizeof(buff), "%02x:%02x:%02x:%02x:%02x:%02x", ptr[0], ptr[1], ptr[2], ptr[3], ptr[4], ptr[5]);
+          std::string mac_address = buff;
+          BOOST_LOG(verbose) << "Found MAC of "sv << target_ifname << ": "sv << mac_address;
+          return mac_address;
         }
       }
     }
@@ -210,18 +205,42 @@ namespace platf {
    * @param url The url to open.
    */
   void open_url(const std::string &url) {
-    boost::filesystem::path working_dir;
-    std::string cmd = R"(open ")" + url + R"(")";
-
-    boost::process::v1::environment _env = boost::this_process::environment();
-    std::error_code ec;
-    auto child = run_command(false, false, cmd, working_dir, _env, nullptr, ec, nullptr);
-    if (ec) {
-      BOOST_LOG(warning) << "Couldn't open url ["sv << url << "]: System: "sv << ec.message();
-    } else {
-      BOOST_LOG(info) << "Opened url ["sv << url << "]"sv;
-      child.detach();
+    if (url.empty()) {
+      return;
     }
+
+    char executable[] = "/usr/bin/open";
+    std::string url_arg = url;
+    char *args[] = {executable, url_arg.data(), nullptr};
+
+    posix_spawnattr_t attributes;
+    int err = posix_spawnattr_init(&attributes);
+    if (err != 0) {
+      BOOST_LOG(warning) << "Couldn't open url ["sv << url << "]: "sv << strerror(err);
+      return;
+    }
+    auto attr_cleanup = util::fail_guard([&attributes]() {
+      posix_spawnattr_destroy(&attributes);
+    });
+
+    err = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    pid_t pid = 0;
+    if (err == 0) {
+      err = posix_spawn(&pid, executable, nullptr, &attributes, args, *_NSGetEnviron());
+    }
+    if (err != 0) {
+      BOOST_LOG(warning) << "Couldn't open url ["sv << url << "]: "sv << strerror(err);
+      return;
+    }
+
+    BOOST_LOG(info) << "Opened url ["sv << url << "]"sv;
+    std::thread([pid]() {
+      int status = 0;
+      pid_t res;
+      do {
+        res = waitpid(pid, &status, 0);
+      } while (res < 0 && errno == EINTR);
+    }).detach();
   }
 
   void adjust_thread_priority(thread_priority_e priority) {
@@ -294,37 +313,30 @@ namespace platf {
   }
 
   void wake_display() {
-    // 1. Declare local user activity with fresh assertion ID
-    IOPMAssertionID fresh_id = kIOPMNullAssertionID;
-    IOReturn res = IOPMAssertionDeclareUserActivity(
+    // 1. Declare local user activity via IOKit and release the returned assertion ID
+    //    after a short wake window so assertions never leak in powerd.
+    IOPMAssertionID wake_id = kIOPMNullAssertionID;
+    const IOReturn res = IOPMAssertionDeclareUserActivity(
       CFSTR("Lumen Wake Up Display"),
       kIOPMUserActiveLocal,
-      &fresh_id
+      &wake_id
     );
     if (res == kIOReturnSuccess) {
-      BOOST_LOG(info) << "Wake up display succeeded (assertion id: "sv << fresh_id << ")"sv;
+      BOOST_LOG(debug) << "Wake up display succeeded (assertion id: "sv << wake_id << ")"sv;
+      if (wake_id != kIOPMNullAssertionID) {
+        dispatch_after(
+          dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
+          dispatch_get_global_queue(QOS_CLASS_BACKGROUND, 0),
+          ^{
+            IOPMAssertionRelease(wake_id);
+          }
+        );
+      }
     } else {
       BOOST_LOG(warning) << "Wake up display failed (error code: "sv << res << ")"sv;
     }
 
-    // 2. Create UserIsActive assertion (officially documented to power on display if off)
-    IOPMAssertionID user_active_id = kIOPMNullAssertionID;
-    if (IOPMAssertionCreateWithName(
-          CFSTR("UserIsActive"),
-          kIOPMUserActiveLocal,
-          CFSTR("Lumen User Is Active"),
-          &user_active_id) == kIOReturnSuccess) {
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_BACKGROUND, 0), ^{
-        IOPMAssertionRelease(user_active_id);
-      });
-    }
-
-    // 3. Spawn caffeinate -u -t 2 asynchronously to let Apple's privileged utility force display wake
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-      system("/usr/bin/caffeinate -u -t 2 >/dev/null 2>&1 &");
-    });
-
-    // 4. Synthesize a micro mouse move event to trigger window server user activity
+    // 2. Synthesize a micro mouse move event to trigger WindowServer user activity.
     CGPoint loc = CGPointZero;
     if (CGEventRef locEvent = CGEventCreate(NULL)) {
       loc = CGEventGetLocation(locEvent);
@@ -974,21 +986,32 @@ namespace platf {
   }
 #endif
 
-  // We can't track QoS state separately for each destination on this OS,
-  // so we keep a ref count to only disable QoS options when all clients
-  // are disconnected.
-  static std::atomic<int> qos_ref_count = 0;
+  // Track per-socket QoS ref counts so audio and video sockets independently
+  // reset their own options when their last client disconnects.
+  static std::mutex qos_ref_mutex;
+  static std::unordered_map<int, int> qos_ref_counts;
 
   class qos_t: public deinit_t {
   public:
     qos_t(int sockfd, std::vector<std::tuple<int, int, int>> options):
         sockfd(sockfd),
-        options(options) {
-      qos_ref_count++;
+        options(std::move(options)) {
+      std::lock_guard lg {qos_ref_mutex};
+      ++qos_ref_counts[sockfd];
     }
 
     virtual ~qos_t() {
-      if (--qos_ref_count == 0) {
+      bool should_reset = false;
+      {
+        std::lock_guard lg {qos_ref_mutex};
+        if (auto it = qos_ref_counts.find(sockfd); it != qos_ref_counts.end()) {
+          if (--it->second <= 0) {
+            qos_ref_counts.erase(it);
+            should_reset = true;
+          }
+        }
+      }
+      if (should_reset) {
         for (const auto &tuple : options) {
           auto reset_val = std::get<2>(tuple);
           if (setsockopt(sockfd, std::get<0>(tuple), std::get<1>(tuple), &reset_val, sizeof(reset_val)) < 0) {

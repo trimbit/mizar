@@ -98,8 +98,12 @@ API_AVAILABLE(macos(12.3))
         // to default QoS). 0 is the highest relative priority within QOS_CLASS_USER_INTERACTIVE.
         dispatch_queue_attr_t qos = dispatch_queue_attr_make_with_qos_class(
             DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
-        self.videoQueue = dispatch_queue_create("dev.lizardbyte.sunshine.videoQueue", qos);
-        self.audioQueue = dispatch_queue_create("dev.lizardbyte.sunshine.audioQueue", qos);
+        dispatch_queue_t vq = dispatch_queue_create("dev.lizardbyte.sunshine.videoQueue", qos);
+        self.videoQueue = vq;
+        dispatch_release(vq);
+        dispatch_queue_t aq = dispatch_queue_create("dev.lizardbyte.sunshine.audioQueue", qos);
+        self.audioQueue = aq;
+        dispatch_release(aq);
 
         // Ensure display is awake before querying ScreenCaptureKit shareable content
         macos_wake_display();
@@ -119,8 +123,10 @@ API_AVAILABLE(macos(12.3))
         }];
 
         dispatch_semaphore_wait(initSemaphore, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+        dispatch_release(initSemaphore);
 
         if (!initSuccess) {
+            [self release];
             return nil;
         }
     }
@@ -129,6 +135,26 @@ API_AVAILABLE(macos(12.3))
 
 - (void)dealloc {
     [self stopCapture];
+    [_stream release];
+    _stream = nil;
+    [_shareableContent release];
+    _shareableContent = nil;
+    if (_videoQueue) {
+        dispatch_release(_videoQueue);
+        _videoQueue = nil;
+    }
+    if (_audioQueue) {
+        dispatch_release(_audioQueue);
+        _audioQueue = nil;
+    }
+    if (_captureSignal) {
+        dispatch_release(_captureSignal);
+        _captureSignal = nil;
+    }
+    [_videoCallback release];
+    _videoCallback = nil;
+    [_audioCallback release];
+    _audioCallback = nil;
     [_sdrColorMatrix release];
     [_sdrColorSpaceName release];
     [_hdrColorSpaceName release];
@@ -254,6 +280,7 @@ API_AVAILABLE(macos(12.3))
         }];
 
         dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+        dispatch_release(sem);
 
         if (success) {
             display = [self findDisplayWithID:displayID];
@@ -277,17 +304,23 @@ API_AVAILABLE(macos(12.3))
                 dispatch_semaphore_signal(stopSem);
             }];
             dispatch_semaphore_wait(stopSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+            dispatch_release(stopSem);
             self.stream = nil;
         }
 
         self.stopping = NO;  // Reset stopping flag for new capture cycle
         self.videoCallback = videoCallback;
         self.audioCallback = audioCallback;
-        self.captureSignal = dispatch_semaphore_create(0);
+        dispatch_semaphore_t sig = dispatch_semaphore_create(0);
+        self.captureSignal = sig;
+        dispatch_release(sig);
 
         SCDisplay *display = [self findDisplayWithIDRetrying:self.displayID];
         if (!display) {
             NSLog(@"[SCCapture] Display not found after retries: %u", self.displayID);
+            self.captureSignal = nil;
+            self.videoCallback = nil;
+            self.audioCallback = nil;
             return nil;
         }
 
@@ -434,16 +467,27 @@ API_AVAILABLE(macos(12.3))
 
         // Create and configure the stream
         NSError *error = nil;
-        self.stream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:self];
+        SCStream *newStream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:self];
+        [filter release];
+        [config release];
+        self.stream = newStream;
+        [newStream release];
 
         if (!self.stream) {
             NSLog(@"[SCCapture] Failed to create SCStream");
+            self.captureSignal = nil;
+            self.videoCallback = nil;
+            self.audioCallback = nil;
             return nil;
         }
 
         // Add video output
         if (![self.stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.videoQueue error:&error]) {
             NSLog(@"[SCCapture] Failed to add video output: %@", error.localizedDescription);
+            self.stream = nil;
+            self.captureSignal = nil;
+            self.videoCallback = nil;
+            self.audioCallback = nil;
             return nil;
         }
 
@@ -472,8 +516,13 @@ API_AVAILABLE(macos(12.3))
         }];
 
         dispatch_semaphore_wait(startSemaphore, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+        dispatch_release(startSemaphore);
 
         if (!startSuccess) {
+            self.stream = nil;
+            self.captureSignal = nil;
+            self.videoCallback = nil;
+            self.audioCallback = nil;
             return nil;
         }
 
@@ -497,6 +546,7 @@ API_AVAILABLE(macos(12.3))
             }];
 
             dispatch_semaphore_wait(stopSemaphore, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+            dispatch_release(stopSemaphore);
             self.stream = nil;
         }
 
@@ -530,6 +580,7 @@ API_AVAILABLE(macos(12.3))
                 dispatch_semaphore_signal(stopSem);
             }];
             dispatch_semaphore_wait(stopSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+            dispatch_release(stopSem);
             self.stream = nil;
 
             // Restart with same callbacks
