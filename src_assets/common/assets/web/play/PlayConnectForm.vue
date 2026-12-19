@@ -115,14 +115,15 @@
                 <select
                   id="play-app"
                   class="form-select"
-                  v-model.number="form.appid"
+                  :value="selectedAppId(apps, form.appid)"
+                  @change="form.appid = Number($event.target.value)"
                   :disabled="loadingConfig || connecting || apps.length === 0"
                   required
                 >
                   <option v-if="apps.length === 0" :value="0" disabled>
                     {{ loadingConfig ? $t('play.loading_apps') : $t('play.no_apps') }}
                   </option>
-                  <option v-for="app in apps" :key="app.index" :value="app.index">
+                  <option v-for="app in apps" :key="app.id ?? app.index" :value="app.id ?? app.index">
                     {{ app.name }}
                   </option>
                 </select>
@@ -866,6 +867,7 @@ import {
   RESOLUTION_PRESETS,
   SHARPNESS_PRESETS,
   clampStreamFps,
+  selectedAppId,
 } from './play_settings.js';
 
 const { t } = useI18n();

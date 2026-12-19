@@ -220,6 +220,25 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
   };
 }  // namespace
 
+TEST_F(ConfigHttpTest, AppEditsRejectStaleVersionsAndKeepExistingSnapshots) {
+  ScopedSaveAppAppsFile apps_file("stale_app_edits");
+  std::ofstream(config::stream.file_apps) << R"({"env":{},"apps":[{"name":"Desktop"}]})";
+  proc::refresh(config::stream.file_apps);
+  const auto before = proc::proc.get_apps();
+  auto headers = authenticated_json_headers();
+  const auto listing = client->request("GET", "/api/apps", "", headers);
+  const auto tag = listing->header.find("ETag");
+  ASSERT_NE(tag, listing->header.end());
+  headers.emplace("If-Match", tag->second);
+  const auto added = client->request("POST", "/api/apps", R"({"index":-1,"name":"Another"})", headers);
+  ASSERT_EQ(added->status_code, "200 OK");
+  const auto stale = client->request("DELETE", "/api/apps/0", "", headers);
+  EXPECT_EQ(stale->status_code, "412 Precondition Failed");
+  ASSERT_EQ(before.size(), 1u);
+  EXPECT_EQ(before.front().name, "Desktop");
+  EXPECT_EQ(proc::proc.get_apps().size(), 2u);
+}
+
 TEST_F(ConfigHttpTest, SaveAppNormalizesOptionalImagePath) {
   using json = nlohmann::json;
   ScopedSaveAppAppsFile apps_file("save_app_image_path");

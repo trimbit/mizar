@@ -372,6 +372,7 @@ import {
   loadCustomScenePresets,
   loadHudPosition,
   loadPlaySettings,
+  selectedAppId,
   parseFullPlayBackup,
   saveCustomScenePresets,
   saveHudPosition,
@@ -419,8 +420,7 @@ const isMacHost = computed(() => !serverConfig.platform || isMacHostPlatform(ser
 const apps = computed(() => serverConfig.apps || []);
 const availableCodecs = computed(() => serverConfig.codecs || ['h264']);
 
-const form = reactive(createDefaultPlayForm({ isCoarsePointer }));
-let suppressFormPersistence = false;
+const form = reactive(loadPlaySettings({ isCoarsePointer }));
 
 const loadingConfig = ref(true);
 const errorMsg = ref('');
@@ -730,6 +730,9 @@ async function loadConfig() {
       }
     }
     serverConfig.apps = Array.isArray(cfg.apps) ? cfg.apps : [];
+    // Upgrade a saved list position once, before a later catalog refresh can reorder it.
+    const legacyApp = serverConfig.apps.find((app) => app.index === form.appid);
+    if (legacyApp?.id != null) form.appid = selectedAppId(serverConfig.apps, form.appid);
     serverConfig.codecs = Array.isArray(cfg.codecs) && cfg.codecs.length > 0 ? cfg.codecs : ['h264'];
     const displaySnap = normalizeHostDisplays(cfg.displays, cfg.activeDisplayIndex);
     serverConfig.displays = displaySnap.displays;
@@ -765,13 +768,6 @@ async function loadConfig() {
     serverConfig.iceServers = Array.isArray(cfg.iceServers) ? cfg.iceServers : [];
     serverConfig.hasTurnRelay = Boolean(cfg.hasTurnRelay);
 
-    // Reconcile only missing appid for the connect dropdown without overwriting persisted
-    // user capability preferences (enableMic, enableClipboard, forceRelay, codec).
-    if (serverConfig.apps.length > 0 && !serverConfig.apps.some((a) => a.index === form.appid)) {
-      suppressFormPersistence = true;
-      form.appid = serverConfig.apps[0].index;
-      suppressFormPersistence = false;
-    }
   } catch (err) {
     errorMsg.value = err?.message || 'Failed to load WebRTC configuration';
   } finally {
@@ -928,15 +924,7 @@ watch(
   { deep: true }
 );
 
-watch(
-  form,
-  () => {
-    if (!suppressFormPersistence) {
-      savePlaySettings(form);
-    }
-  },
-  { deep: true }
-);
+watch(form, () => savePlaySettings(form));
 
 watch(
   customButtonsState,
@@ -1248,10 +1236,6 @@ const onWindowPointerDown = () => clipboardController.onWindowPointerDown();
 let mountListenersAbort = null;
 
 onMounted(() => {
-  suppressFormPersistence = true;
-  Object.assign(form, loadPlaySettings({ isCoarsePointer }));
-  suppressFormPersistence = false;
-
   const initialOri = getViewportOrientation(windowSize.width, windowSize.height);
   const loadedHudPos = loadHudPosition({ orientation: initialOri });
   hudPos.custom = Boolean(loadedHudPos.custom);

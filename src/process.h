@@ -73,6 +73,11 @@ namespace proc {
     std::chrono::seconds exit_timeout;
   };
 
+  struct app_catalog_t {
+    boost::process::v1::environment env;
+    std::vector<ctx_t> apps;
+  };
+
   class proc_t {
   public:
     proc_t();
@@ -80,17 +85,6 @@ namespace proc {
     proc_t &operator=(const proc_t &) = delete;
     proc_t(proc_t &&other);
     proc_t &operator=(proc_t &&other);
-
-    proc_t(
-      boost::process::v1::environment &&env,
-      std::vector<ctx_t> &&apps
-    ):
-        _app_id(0),
-        _env(std::move(env)),
-        _apps(std::move(apps)),
-        _app_prep_it(_app.prep_cmds.begin()),
-        _app_prep_begin(_app.prep_cmds.begin()) {
-    }
 
     int execute(int app_id, std::shared_ptr<rtsp_stream::launch_session_t> launch_session);
 
@@ -101,8 +95,8 @@ namespace proc {
 
     ~proc_t();
 
-    const std::vector<ctx_t> &get_apps() const;
-    std::vector<ctx_t> &get_apps();
+    void replace_catalog(app_catalog_t catalog);
+    std::vector<ctx_t> get_apps() const;
     std::string get_app_image(int app_id);
     std::string get_last_run_app_name();
     void terminate();
@@ -119,7 +113,7 @@ namespace proc {
     int _app_id;
 
     boost::process::v1::environment _env;
-    std::vector<ctx_t> _apps;
+    app_catalog_t _catalog;
     ctx_t _app;
     std::chrono::steady_clock::time_point _app_launch_time;
 
@@ -147,7 +141,7 @@ namespace proc {
   bool check_valid_png(const std::filesystem::path &path);
   std::string validate_app_image_path(std::string app_image_path);
   void refresh(const std::string &file_name);
-  std::optional<proc::proc_t> parse(const std::string &file_name);
+  app_catalog_t parse_catalog(std::istream &input);
 
   /**
    * @brief Initialize proc functions

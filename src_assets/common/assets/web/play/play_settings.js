@@ -5,7 +5,6 @@ export const HUD_POS_STORAGE_KEY = 'lumen.play.hudPos.v1';
 export const PLAY_SCENE_PRESETS_STORAGE_KEY = 'lumen.play.scenePresets.v1';
 export const BITRATE_MIN_MBPS = 1;
 export const BITRATE_MAX_MBPS = 500;
-export const BITRATE_PRESETS = [6, 15, 30, 60, 100, 150];
 export const VIDEO_FIT_MODES = ['contain', 'cover', 'fill'];
 export const TOUCH_MODES = ['ios', 'direct', 'trackpad'];
 export const SCALE_MIN = 1.0;
@@ -818,6 +817,12 @@ export function snapHudPositionToNearestEdge({
   });
 }
 
+// Older clients stored a list position. Hosts that supply IDs can now reorder apps freely.
+export function selectedAppId(apps, selection) {
+  const app = apps.find((a) => a.id === selection) ?? apps.find((a) => a.index === selection) ?? apps[0];
+  return app?.id ?? app?.index ?? selection;
+}
+
 /**
  * Purely derive effective stream options from persisted user preferences + current host capabilities.
  * Never mutates the persisted `form` object so temporary host constraints never overwrite localStorage.
@@ -845,23 +850,9 @@ export function deriveEffectivePlayOptions(form, serverConfig, { hasTurnRelay } 
     effective.codec = 'auto';
   }
   if (Array.isArray(serverConfig.apps) && serverConfig.apps.length > 0) {
-    const exists = serverConfig.apps.some((a) => a.index === effective.appid);
-    if (!exists) {
-      effective.appid = serverConfig.apps[0].index;
-    }
+    effective.appid = selectedAppId(serverConfig.apps, form.appid);
   }
   return effective;
-}
-
-export function applyServerCapabilitiesToForm(form, serverConfig) {
-  if (!form || !serverConfig) return form;
-  const effective = deriveEffectivePlayOptions(form, serverConfig);
-  form.enableMic = effective.enableMic;
-  form.enableClipboard = effective.enableClipboard;
-  form.forceRelay = effective.forceRelay;
-  form.codec = effective.codec;
-  form.appid = effective.appid;
-  return form;
 }
 
 export function sanitizeStreamResolution(width, height) {

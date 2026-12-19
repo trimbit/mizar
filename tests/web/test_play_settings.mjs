@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   BITRATE_MAX_MBPS,
-  BITRATE_PRESETS,
   BUILTIN_SCENE_PRESETS,
   FPS_MAX,
   FPS_MIN,
@@ -18,7 +17,7 @@ import {
   TRACKPAD_SENS_MAX,
   TRACKPAD_SENS_MIN,
   applyScenePresetToForm,
-  applyServerCapabilitiesToForm,
+  selectedAppId,
   applySessionStats,
   buildConnectOptions,
   buildStreamingViewportContent,
@@ -214,27 +213,12 @@ test('snapScaleOption and formatScaleLabel handle preset tolerance and custom sc
   assert.equal(formatScaleLabel(0), '1.0×');
 });
 
-test('applyServerCapabilitiesToForm disables unsupported options and reconciles codec & appid', () => {
-  const form = createDefaultPlayForm();
-  form.enableMic = true;
-  form.enableClipboard = true;
-  form.forceRelay = true;
-  form.codec = 'hevc';
-  form.appid = 999;
-
-  applyServerCapabilitiesToForm(form, {
-    micEnabled: false,
-    clipboardEnabled: false,
-    hasTurnRelay: false,
-    codecs: ['h264'],
-    apps: [{ index: 1, name: 'Desktop' }, { index: 2, name: 'Steam' }],
-  });
-
-  assert.equal(form.enableMic, false);
-  assert.equal(form.enableClipboard, false);
-  assert.equal(form.forceRelay, false);
-  assert.equal(form.codec, 'auto');
-  assert.equal(form.appid, 1);
+test('application preferences survive reordering and still accept legacy indexes', () => {
+  const apps = [{ id: 91, index: 0 }, { id: 87, index: 1 }];
+  assert.equal(selectedAppId(apps, 1), 87);
+  const reordered = [{ id: 87, index: 0 }, { id: 91, index: 1 }];
+  assert.equal(selectedAppId(reordered, 87), 87);
+  assert.equal(selectedAppId([{ index: 4 }], 4), 4);
 });
 
 test('resolution, HiDPI logical preview, and buildConnectOptions respect capabilities gating', () => {
@@ -873,7 +857,6 @@ test('unlocked colorSpace, bitDepth, chromaSubsampling, and hdrMode normalize an
 });
 
 test('deriveEffectivePlayOptions is pure (does not mutate persisted form) and schema constants stay aligned', () => {
-  assert.ok(Array.isArray(BITRATE_PRESETS) && BITRATE_PRESETS.length > 0);
   assert.deepEqual(TOUCH_MODES, ['ios', 'direct', 'trackpad']);
   assert.equal(SCALE_MIN, 1.0);
   assert.equal(SCALE_MAX, 2.0);

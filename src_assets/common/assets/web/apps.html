@@ -13,7 +13,7 @@
       <p>{{ $t('apps.applications_desc') }}</p>
     </div>
 
-    <!-- Apps Grid -->
+    <div v-if="saveError" role="alert" class="alert alert-danger">{{ saveError }}</div>
     <div class="row g-3" v-if="apps && apps.length > 0">
       <div class="col-12 col-sm-6 col-md-4 col-lg-3" v-for="(app,i) in apps" :key="i">
         <div class="card app-card h-100">
@@ -414,6 +414,8 @@
     data() {
       return {
         apps: [],
+        appsVersion: "",
+        saveError: "",
         showEditForm: false,
         editForm: null,
         detachedCmd: "",
@@ -426,12 +428,10 @@
       };
     },
     created() {
-      fetch("./api/apps")
-        .then((r) => r.json())
-        .then((r) => {
-          console.log(r);
-          this.apps = r.apps;
-        });
+      fetch("./api/apps").then(async (response) => {
+        this.appsVersion = response.headers.get("ETag");
+        this.apps = (await response.json()).apps;
+      });
 
       fetch("./api/config")
         .then(r => r.json())
@@ -483,14 +483,20 @@
           "Are you sure to delete " + this.apps[id].name + "?"
         );
         if (resp) {
-          fetch("./api/apps/" + id, {
-            method: "DELETE",
-            headers: {
-              "Content-Type": "application/json"
-            },
-          }).then((r) => {
-            if (r.status === 200) document.location.reload();
-          });
+          this.updateApps("./api/apps/" + id, "DELETE");
+        }
+      },
+      async updateApps(url, method, body) {
+        this.saveError = "";
+        const headers = { "Content-Type": "application/json" };
+        if (this.appsVersion) headers["If-Match"] = this.appsVersion;
+        try {
+          const response = await fetch(url, { method, headers, body });
+          const result = await response.json();
+          if (!response.ok || !result.status) throw new Error(result.error || response.statusText);
+          document.location.reload();
+        } catch (error) {
+          this.saveError = error.message;
         }
       },
       addPrepCmd() {
@@ -613,15 +619,7 @@
         } else {
           this.editForm["image-path"] = imagePath;
         }
-        fetch("./api/apps", {
-          method: "POST",
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(this.editForm),
-        }).then((r) => {
-          if (r.status === 200) document.location.reload();
-        });
+        this.updateApps("./api/apps", "POST", JSON.stringify(this.editForm));
       },
       handleImageError(index) {
         this.failedCoverIndices[index] = true;

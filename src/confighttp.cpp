@@ -1158,10 +1158,8 @@ namespace confighttp {
    * @param request The HTTP request object.
    * @param index The application index/id.
    */
-  bool check_app_index(resp_https_t response, req_https_t request, int index) {
-    std::string file = file_handler::read_file(config::stream.file_apps.c_str());
-    nlohmann::json file_tree = nlohmann::json::parse(file);
-    if (const auto &apps = file_tree["apps"]; index < 0 || index >= static_cast<int>(apps.size())) {
+  bool check_app_index(resp_https_t response, req_https_t request, const nlohmann::json &apps, int index) {
+    if (index < 0 || index >= static_cast<int>(apps.size())) {
       std::string error;
       if (const int max_index = static_cast<int>(apps.size()) - 1; max_index < 0) {
         error = "No applications found";
@@ -2277,6 +2275,32 @@ namespace confighttp {
     response->write(SimpleWeb::StatusCode::success_ok, in, headers);
   }
 
+  namespace {
+    std::mutex apps_mutex;
+
+    std::string apps_version(const std::string &content) {
+      return "\"" + util::hex(crypto::hash(content)).to_string() + "\"";
+    }
+
+    bool apps_changed(resp_https_t response, req_https_t request, const std::string &content) {
+      const auto version = request->header.find("If-Match");
+      if (version == request->header.end() || version->second == apps_version(content)) {
+        return false;
+      }
+      response->write(SimpleWeb::StatusCode::client_error_precondition_failed,
+                      R"({"error":"Application list changed. Reload the page and try again."})", make_json_security_headers());
+      return true;
+    }
+
+    void commit_apps(const nlohmann::json &tree) {
+      const auto content = tree.dump(4);
+      std::istringstream input(content);
+      auto catalog = proc::parse_catalog(input);
+      file_handler::write_file_atomic(config::stream.file_apps, content);
+      proc::proc.replace_catalog(std::move(catalog));
+    }
+  }  // namespace
+
   /**
    * @brief Get the list of available applications.
    * @param response The HTTP response object.
@@ -2330,7 +2354,9 @@ namespace confighttp {
         }
       }
 
-      send_response(response, file_tree);
+      auto headers = make_json_security_headers();
+      headers.emplace("ETag", apps_version(content));
+      response->write(file_tree.dump(), headers);
     } catch (std::exception &e) {
       BOOST_LOG(warning) << "GetApps: "sv << e.what();
       bad_request(response, request, e.what());
@@ -2476,10 +2502,11 @@ namespace confighttp {
     std::stringstream ss;
     ss << request->content.rdbuf();
     try {
-      // TODO: Input Validation
       nlohmann::json output_tree;
-      nlohmann::json input_tree = nlohmann::json::parse(ss);
-      std::string file = file_handler::read_file(config::stream.file_apps.c_str());
+      auto input_tree = nlohmann::json::parse(ss);
+      std::lock_guard lock(apps_mutex);
+      const auto file = file_handler::read_file(config::stream.file_apps.c_str());
+      if (apps_changed(response, request, file)) return;
       nlohmann::json file_tree = nlohmann::json::parse(file);
 
       normalize_optional_app_fields(input_tree);
@@ -2492,15 +2519,8 @@ namespace confighttp {
       if (index == -1) {
         apps_node.push_back(input_tree);
       } else {
-        nlohmann::json newApps = nlohmann::json::array();
-        for (size_t i = 0; i < apps_node.size(); ++i) {
-          if (i == index) {
-            newApps.push_back(input_tree);
-          } else {
-            newApps.push_back(apps_node[i]);
-          }
-        }
-        file_tree["apps"] = newApps;
+        if (!check_app_index(response, request, apps_node, index)) return;
+        apps_node[index] = std::move(input_tree);
       }
 
       // Sort the apps array by name
@@ -2508,11 +2528,13 @@ namespace confighttp {
         return a["name"].get<std::string>() < b["name"].get<std::string>();
       });
 
-      file_handler::write_file(config::stream.file_apps.c_str(), file_tree.dump(4));
-      proc::refresh(config::stream.file_apps);
+      commit_apps(file_tree);
 
       output_tree["status"] = true;
       send_response(response, output_tree);
+    } catch (const std::system_error &e) {
+      BOOST_LOG(error) << "Saving applications failed: "sv << e.what();
+      response->write(SimpleWeb::StatusCode::server_error_internal_server_error, R"({"error":"Failed to write applications"})", make_json_security_headers());
     } catch (std::exception &e) {
       BOOST_LOG(warning) << "SaveApp: "sv << e.what();
       bad_request(response, request, e.what());
@@ -2548,30 +2570,22 @@ namespace confighttp {
 
     try {
       nlohmann::json output_tree;
-      nlohmann::json new_apps = nlohmann::json::array();
       const int index = std::stoi(request->path_match[1]);
-
-      if (!check_app_index(response, request, index)) {
-        return;
-      }
-
-      std::string file = file_handler::read_file(config::stream.file_apps.c_str());
-      nlohmann::json file_tree = nlohmann::json::parse(file);
-      auto &apps = file_tree["apps"];
-
-      for (size_t i = 0; i < apps.size(); ++i) {
-        if (i != index) {
-          new_apps.push_back(apps[i]);
-        }
-      }
-      file_tree["apps"] = new_apps;
-
-      file_handler::write_file(config::stream.file_apps.c_str(), file_tree.dump(4));
-      proc::refresh(config::stream.file_apps);
+      std::lock_guard lock(apps_mutex);
+      const auto file = file_handler::read_file(config::stream.file_apps.c_str());
+      if (apps_changed(response, request, file)) return;
+      auto file_tree = nlohmann::json::parse(file);
+      auto &apps = file_tree.at("apps");
+      if (!check_app_index(response, request, apps, index)) return;
+      apps.erase(index);
+      commit_apps(file_tree);
 
       output_tree["status"] = true;
       output_tree["result"] = std::format("application {} deleted", index);
       send_response(response, output_tree);
+    } catch (const std::system_error &e) {
+      BOOST_LOG(error) << "Saving applications failed: "sv << e.what();
+      response->write(SimpleWeb::StatusCode::server_error_internal_server_error, R"({"error":"Failed to write applications"})", make_json_security_headers());
     } catch (std::exception &e) {
       BOOST_LOG(warning) << "DeleteApp: "sv << e.what();
       bad_request(response, request, e.what());
@@ -3022,14 +3036,11 @@ namespace confighttp {
 
     try {
       const int index = std::stoi(request->path_match[1]);
-      if (!check_app_index(response, request, index)) {
-        return;
-      }
-
       std::string file = file_handler::read_file(config::stream.file_apps.c_str());
       nlohmann::json file_tree = nlohmann::json::parse(file);
       auto &apps = file_tree["apps"];
 
+      if (!check_app_index(response, request, apps, index)) return;
       auto &app = apps[index];
 
       // Get the image path from the app configuration

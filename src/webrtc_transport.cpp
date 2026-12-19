@@ -3166,6 +3166,11 @@ namespace webrtc {
     const std::string session_id = uuid_util::uuid_t::generate().string();
     const std::uint32_t launch_session_id = g_next_launch_session_id.fetch_add(1, std::memory_order_relaxed);
     const int resolved_appid = resolve_appid(req.appid);
+    if (resolved_appid < 0) {
+      resp.status_code = 400;
+      resp.error = "Selected application no longer exists";
+      return resp;
+    }
 
     const auto identity = resolve_launch_identity(req.client_id, session_id);
     auto launch_session = std::make_shared<rtsp_stream::launch_session_t>();

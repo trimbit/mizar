@@ -55,7 +55,7 @@ namespace webrtc {
   int resolve_appid(int requested_appid) {
     const auto apps = list_apps();
     if (apps.empty()) {
-      return 0;
+      return requested_appid == 0 ? 0 : -1;
     }
 
     if (requested_appid > 0) {
@@ -74,11 +74,7 @@ namespace webrtc {
       }
     }
 
-    try {
-      return std::stoi(apps.front().id);
-    } catch (...) {
-      return 0;
-    }
+    return -1;
   }
 
   host_prepare_result_t prepare_host_session(
