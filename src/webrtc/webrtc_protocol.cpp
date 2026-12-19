@@ -504,6 +504,24 @@ namespace webrtc {
     return "level-id=" + std::to_string(level) + ";profile-id=" + std::to_string(resolved_profile) + ";tier-flag=0;tx-mode=SRST";
   }
 
+  std::string normalize_jitter_mode(std::string_view mode) {
+    const std::string lower = to_lower_ascii(trim_ascii(mode));
+    if (lower == "balanced") {
+      return "balanced";
+    }
+    if (lower == "smooth") {
+      return "smooth";
+    }
+    return "ultra";
+  }
+
+  std::pair<std::uint16_t, std::uint16_t> resolve_playout_delay_bounds_10ms(std::string_view mode) {
+    if (normalize_jitter_mode(mode) == "ultra") {
+      return {0u, 0u};
+    }
+    return {0u, 4095u};
+  }
+
   negotiated_video_profile_t negotiate_video_profile(
     const offer_video_info_t &video_info,
     const video_profile_request_t &req,

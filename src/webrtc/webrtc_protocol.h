@@ -155,6 +155,19 @@ namespace webrtc {
   };
 
   /**
+   * @brief Normalize a client jitter buffer mode ("ultra" | "balanced" | "smooth").
+   */
+  std::string normalize_jitter_mode(std::string_view mode);
+
+  /**
+   * @brief Resolve RTP playout-delay (min, max) bounds in 10ms units for a jitter mode.
+   *        "ultra" uses (0, 0) to activate Chromium/WebKit zero-delay rendering; "balanced" and
+   *        "smooth" use (0, 4095) so W3C RTCRtpReceiver.jitterBufferTarget and native JitterEstimator
+   *        operate without an artificially capped ceiling.
+   */
+  std::pair<std::uint16_t, std::uint16_t> resolve_playout_delay_bounds_10ms(std::string_view mode);
+
+  /**
    * @brief Negotiate concrete WebRTC video payload type, profile, bit depth, chroma, color space, and HDR settings
    *        against both the browser's SDP offer and the host encoder's probed hardware capabilities.
    */

@@ -261,7 +261,7 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
   if (['fit', 'native'].includes(saved.scaleMode)) out.scaleMode = saved.scaleMode;
   if (VIDEO_FIT_MODES.includes(saved.videoFitMode)) out.videoFitMode = saved.videoFitMode;
   if (PACKETSIZE_OPTIONS.includes(saved.packetsize)) out.packetsize = saved.packetsize;
-  if (['ultra', 'balanced'].includes(saved.jitterMode)) out.jitterMode = saved.jitterMode;
+  if (['ultra', 'balanced', 'smooth'].includes(saved.jitterMode)) out.jitterMode = saved.jitterMode;
   if (typeof saved.hostAudio === 'boolean') out.hostAudio = saved.hostAudio;
   if (typeof saved.muteAudio === 'boolean') out.muteAudio = saved.muteAudio;
   if (AUDIO_BITRATE_OPTIONS.includes(saved.audioBitrateKbps)) out.audioBitrateKbps = saved.audioBitrateKbps;

@@ -1871,8 +1871,15 @@ TEST(WebRtcTransportTest, Hevc4k120AndColorSpaceSdpAnswerNegotiation) {
   EXPECT_NE(answer_4k120.find("a=fmtp:100 level-id=156;profile-id=1;tier-flag=0;tx-mode=SRST"), std::string::npos);
   EXPECT_NE(answer_4k120.find("a=fmtp:101 apt=100"), std::string::npos);
   EXPECT_NE(answer_4k120.find("a=extmap:7 http://www.webrtc.org/experiments/rtp-hdrext/color-space"), std::string::npos);
-  // Server must not force legacy playout-delay so client RTCRtpReceiver.jitterBufferTarget retains single ownership.
-  EXPECT_EQ(answer_4k120.find("playout-delay"), std::string::npos);
+  // Server negotiates playout-delay extmap so ultra mode can enforce (0,0) while balanced/smooth unlock the ceiling.
+  EXPECT_NE(answer_4k120.find("a=extmap:5 http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"), std::string::npos);
+  EXPECT_EQ(webrtc::normalize_jitter_mode("ultra"), "ultra");
+  EXPECT_EQ(webrtc::normalize_jitter_mode("balanced"), "balanced");
+  EXPECT_EQ(webrtc::normalize_jitter_mode("smooth"), "smooth");
+  EXPECT_EQ(webrtc::normalize_jitter_mode("unknown"), "ultra");
+  EXPECT_EQ(webrtc::resolve_playout_delay_bounds_10ms("ultra"), (std::pair<std::uint16_t, std::uint16_t> {0u, 0u}));
+  EXPECT_EQ(webrtc::resolve_playout_delay_bounds_10ms("balanced"), (std::pair<std::uint16_t, std::uint16_t> {0u, 4095u}));
+  EXPECT_EQ(webrtc::resolve_playout_delay_bounds_10ms("smooth"), (std::pair<std::uint16_t, std::uint16_t> {0u, 4095u}));
 
   auto no_cs_info = video_info;
   no_cs_info.color_space_ext_id = 0;

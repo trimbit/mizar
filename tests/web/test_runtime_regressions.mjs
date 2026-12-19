@@ -1020,27 +1020,32 @@ test('WebRtcStreamSession syncs runtime jitterMode and avoids idle telemetry int
   assert.deepEqual(jitterWrites, [20, 0]);
 
   // Idle 5s polling must send telemetry on every tick even with negative timer jitter (e.g. 4990ms elapsed).
+  const statsSentCount = () => sentControl.filter((m) => m.type === 'stats').length;
+  assert.deepEqual(
+    sentControl.filter((m) => m.type === 'set_jitter_mode').map((m) => m.mode),
+    ['balanced', 'ultra']
+  );
   const origPerfNow = performance.now.bind(performance);
   let fakeNow = 10_000;
   performance.now = () => fakeNow;
   try {
     await session._pollStats();
-    assert.equal(sentControl.length, 1);
+    assert.equal(statsSentCount(), 1);
 
     fakeNow += 4990;
     await session._pollStats();
-    assert.equal(sentControl.length, 2, 'idle 5s poll with slight negative jitter must not skip to 10s');
+    assert.equal(statsSentCount(), 2, 'idle 5s poll with slight negative jitter must not skip to 10s');
 
     // Active 1s polling without ABR throttles telemetry to ~5s with jitter tolerance.
     session.setStatsPollingMode({ uiVisible: true, abrActive: false, jitterMode: 'ultra' });
     assert.equal(session.statsIntervalMs, 1000);
     fakeNow += 2000;
     await session._pollStats();
-    assert.equal(sentControl.length, 2, 'active non-ABR telemetry should stay throttled before ~5s');
+    assert.equal(statsSentCount(), 2, 'active non-ABR telemetry should stay throttled before ~5s');
 
     fakeNow += 2800; // total 4800ms since last telemetry (within 250ms jitter tolerance)
     await session._pollStats();
-    assert.equal(sentControl.length, 3, 'active non-ABR telemetry should fire within 250ms jitter tolerance of 5s');
+    assert.equal(statsSentCount(), 3, 'active non-ABR telemetry should fire within 250ms jitter tolerance of 5s');
   } finally {
     performance.now = origPerfNow;
   }
@@ -2048,4 +2053,30 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   assert.ok(inspectorSrc.includes('getSymbolQuickPicksForPlatform(props.hostPlatform)'));
   assert.ok(playAppSrc.includes(':is-mac-host="isMacHost"'));
   assert.ok(playAppSrc.includes('isBuiltinProfileMismatchedForHost('));
+});
+
+test('3-tier jitterMode (ultra / balanced / smooth) updates receiver jitterBufferTarget and notifies host via control channel', () => {
+  const sent = [];
+  const videoReceiver = { track: { kind: 'video' }, jitterBufferTarget: 0 };
+  const audioReceiver = { track: { kind: 'audio' }, jitterBufferTarget: 0 };
+  const sess = new WebRtcStreamSession({});
+  sess.pc = { getReceivers: () => [videoReceiver, audioReceiver] };
+  sess.sendControlJson = (msg) => sent.push(msg);
+
+  sess.setJitterMode('smooth');
+  assert.equal(videoReceiver.jitterBufferTarget, null);
+  assert.equal(audioReceiver.jitterBufferTarget, null);
+  assert.deepEqual(sent.at(-1), { type: 'set_jitter_mode', mode: 'smooth' });
+  assert.equal(sess._isJitterElevated(), false);
+
+  sess.setJitterMode('balanced');
+  assert.equal(videoReceiver.jitterBufferTarget, 20);
+  assert.deepEqual(sent.at(-1), { type: 'set_jitter_mode', mode: 'balanced' });
+
+  sess.setJitterMode('ultra');
+  assert.equal(videoReceiver.jitterBufferTarget, 0);
+  assert.deepEqual(sent.at(-1), { type: 'set_jitter_mode', mode: 'ultra' });
+
+  const offerPayload = buildOfferPayload({ jitterMode: 'smooth' }, 'v=0\r\n', { clientId: 'test-client-3tier' });
+  assert.equal(offerPayload.jitterMode, 'smooth');
 });

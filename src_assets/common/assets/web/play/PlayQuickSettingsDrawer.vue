@@ -259,6 +259,14 @@
             >
               {{ $t('play.jitter_balanced_short') }}
             </button>
+            <button
+              type="button"
+              class="play-chip"
+              :class="{ active: form.jitterMode === 'smooth' }"
+              @click="form.jitterMode = 'smooth'"
+            >
+              {{ $t('play.jitter_smooth_short') }}
+            </button>
           </div>
         </div>
       </div>

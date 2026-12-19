@@ -488,6 +488,8 @@ namespace webrtc {
     std::uint8_t payload_type = 96;
     int packetsize = 1200;
     std::uint8_t playout_delay_ext_id = 0;
+    std::uint16_t playout_delay_min_10ms = 0;
+    std::uint16_t playout_delay_max_10ms = 0;
     std::uint8_t mid_ext_id = 0;
     std::string mid;
   };

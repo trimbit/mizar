@@ -137,6 +137,8 @@ namespace webrtc {
         std::uint32_t video_ssrc = 0;
         std::uint32_t video_rtx_ssrc = 0;
         std::uint8_t playout_delay_ext_id = 0;
+        std::uint16_t playout_delay_min_10ms = 0;
+        std::uint16_t playout_delay_max_10ms = 0;
         std::uint8_t mid_ext_id = 0;
         std::uint8_t color_space_ext_id = 0;
         rtp_color_space_t rtp_color_space {};
@@ -153,6 +155,8 @@ namespace webrtc {
           enable_abr_ {cfg_.enable_abr},
           enable_adaptive_resolution_ {cfg_.enable_adaptive_resolution},
           adaptive_res_ {cfg_.initial_width, cfg_.initial_height} {
+        playout_delay_min_10ms_.store(cfg_.playout_delay_min_10ms, std::memory_order_relaxed);
+        playout_delay_max_10ms_.store(cfg_.playout_delay_max_10ms, std::memory_order_relaxed);
         auto built = create_video_rtp_packetizer(video_rtp_packetizer_config_t {
           .use_hevc = (cfg_.video_codec == video_codec_e::hevc),
           .codec = cfg_.video_codec,
@@ -161,6 +165,8 @@ namespace webrtc {
           .payload_type = cfg_.video_pt,
           .packetsize = cfg_.packetsize,
           .playout_delay_ext_id = cfg_.playout_delay_ext_id,
+          .playout_delay_min_10ms = cfg_.playout_delay_min_10ms,
+          .playout_delay_max_10ms = cfg_.playout_delay_max_10ms,
           .mid_ext_id = cfg_.mid_ext_id,
           .mid = cfg_.video_mid,
         });
@@ -1224,6 +1230,19 @@ namespace webrtc {
               {"ok", ok},
               {"fps", req_fps},
             });
+          } else if (type == "set_jitter_mode") {
+            const std::string mode = normalize_jitter_mode(json_string_or(msg, "mode", "ultra"));
+            const auto [pd_min, pd_max] = resolve_playout_delay_bounds_10ms(mode);
+            playout_delay_min_10ms_.store(pd_min, std::memory_order_relaxed);
+            playout_delay_max_10ms_.store(pd_max, std::memory_order_relaxed);
+            BOOST_LOG(info) << "WebRTC ["sv << cfg_.session_id << "]: live jitter mode set to "sv << mode
+                            << " (playout_delay="sv << (static_cast<int>(pd_min) * 10)
+                            << ".."sv << (static_cast<int>(pd_max) * 10) << "ms)"sv;
+            send_control_json({
+              {"type", "jitter_mode"},
+              {"ok", true},
+              {"mode", mode},
+            });
           } else if (type == "set_abr") {
             const bool enabled = json_bool_or(msg, "enabled", false);
             enable_abr_.store(enabled, std::memory_order_release);
@@ -1942,6 +1961,10 @@ namespace webrtc {
 
           // Packetize exclusively on the pacer thread immediately prior to transmission so
           // dropped/flushed unpacketized frames can never create RTP sequence number holes.
+          if (video_rtp_config_ && cfg_.playout_delay_ext_id > 0) {
+            video_rtp_config_->playoutDelayMin = playout_delay_min_10ms_.load(std::memory_order_relaxed);
+            video_rtp_config_->playoutDelayMax = playout_delay_max_10ms_.load(std::memory_order_relaxed);
+          }
           auto raw_packets = packetize_video_frame(
             *packetizer_,
             cfg_.video_pt,
@@ -2161,6 +2184,8 @@ namespace webrtc {
 
       std::shared_ptr<rtc::RtpPacketizationConfig> video_rtp_config_;
       std::shared_ptr<rtc::RtpPacketizer> packetizer_;
+      std::atomic<std::uint16_t> playout_delay_min_10ms_ {0};
+      std::atomic<std::uint16_t> playout_delay_max_10ms_ {0};
       video_rtp_timestamp_clock_t video_rtp_clock_;
       std::atomic<bool> video_epoch_ready_ {false};
       std::atomic<std::int64_t> video_epoch_steady_ns_ {0};
@@ -2577,10 +2602,9 @@ namespace webrtc {
         video_desc.addSSRC(opts.video_rtx_ssrc, opts.cname, opts.msid, "lumen-video");
         video_desc.addAttribute("ssrc-group:FID " + std::to_string(opts.video_ssrc) + " " + std::to_string(opts.video_rtx_ssrc));
       }
-      // Intentionally omit the legacy `playout-delay` RTP header extension from the answer:
-      // stamping playout-delay(0,0) overrides W3C RTCRtpReceiver.jitterBufferTarget, defeats
-      // client-selected balanced buffering, and starves decoders with multi-ms decode pipelines
-      // (e.g. WebKit/Safari GPUProcess or 4K120 decode) into periodic VSync judder and drops.
+      if (video_info.playout_delay_ext_id > 0) {
+        video_desc.addExtMap(rtc::Description::Entry::ExtMap(video_info.playout_delay_ext_id, std::string(kPlayoutDelayUri)));
+      }
       if (video_info.mid_ext_id > 0) {
         video_desc.addExtMap(rtc::Description::Entry::ExtMap(video_info.mid_ext_id, std::string(kMidUri)));
       }
@@ -3307,7 +3331,11 @@ namespace webrtc {
     sink_cfg.rtx_negotiated = rtx_negotiated;
     sink_cfg.video_ssrc = video_ssrc;
     sink_cfg.video_rtx_ssrc = video_rtx_ssrc;
-    sink_cfg.playout_delay_ext_id = 0;
+    const std::string resolved_jitter_mode = normalize_jitter_mode(req.jitter_mode);
+    const auto [pd_min_10ms, pd_max_10ms] = resolve_playout_delay_bounds_10ms(resolved_jitter_mode);
+    sink_cfg.playout_delay_ext_id = video_info.playout_delay_ext_id;
+    sink_cfg.playout_delay_min_10ms = pd_min_10ms;
+    sink_cfg.playout_delay_max_10ms = pd_max_10ms;
     sink_cfg.mid_ext_id = video_info.mid_ext_id;
     sink_cfg.color_space_ext_id = video_info.color_space_ext_id;
     sink_cfg.rtp_color_space = negotiated_profile.rtp_color_space;
@@ -3542,7 +3570,8 @@ namespace webrtc {
                     << " range="sv << (negotiated_profile.full_range ? "full"sv : "limited"sv)
                     << " abr="sv << (req.enable_abr ? "on"sv : "off"sv)
                     << " rtx="sv << (rtx_negotiated ? "on"sv : "off"sv)
-                    << " pd_ext=0"sv
+                    << " pd_ext="sv << static_cast<int>(video_info.playout_delay_ext_id)
+                    << "("sv << resolved_jitter_mode << ")"sv
                     << " ice="sv << rtc_cfg.iceServers.size()
                     << (effective_force_relay ? "(relay)"sv : ""sv)
                     << " mic="sv << (enable_mic_track ? "on"sv : "off"sv);

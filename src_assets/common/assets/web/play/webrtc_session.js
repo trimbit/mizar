@@ -54,6 +54,18 @@ export const CLIPBOARD_FILE_OFFER_MIME = 'application/vnd.sunshine.file-offer+js
 const CLIPBOARD_OFFER_ID_RE = /^[0-9a-f]{64}$/;
 const CLIPBOARD_BLOB_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
+export function normalizeJitterMode(mode) {
+  if (mode === 'balanced' || mode === 'smooth') return mode;
+  return 'ultra';
+}
+
+function initialJitterTargetForMode(mode) {
+  const normalized = normalizeJitterMode(mode);
+  if (normalized === 'smooth') return 'auto';
+  if (normalized === 'balanced') return BALANCED_BASE_TARGET_MS;
+  return 0;
+}
+
 export function resolveJitterBufferTarget({
   jitterMode = 'ultra',
   lossPct = 0,
@@ -80,6 +92,10 @@ export function resolveJitterBufferTarget({
 
   let targetMs = null;
   let nextCleanSinceMs = cleanSinceMs;
+
+  if (jitterMode === 'smooth') {
+    return { targetMs: null, nextCleanSinceMs: null, nextBaselineRttMs };
+  }
 
   if (jitterMode === 'balanced') {
     if (lossPct >= BALANCED_LOSS_THRESHOLD_PCT) {
@@ -395,6 +411,7 @@ export function buildOfferPayload(options = {}, sdp = '', { micActive = false, e
     chromaSubsampling: options.chromaSubsampling === '444' ? '444' : '420',
     colorSpace: ['p3', 'bt2020'].includes(options.colorSpace) ? options.colorSpace : 'bt709',
     hdrMode: ['pq', 'hlg'].includes(options.hdrMode) ? options.hdrMode : 'sdr',
+    jitterMode: normalizeJitterMode(options.jitterMode),
     enableAbr: Boolean(options.enableAbr),
     enableAdaptiveResolution: Boolean(options.enableAdaptiveResolution),
     forceRelay: Boolean(effectiveForceRelay),
@@ -996,7 +1013,7 @@ export class WebRtcStreamSession {
     this.lastAppliedAudioJitterTargetMs = null;
     this._sentInitialStats = false;
     this._lastTelemetrySentMs = 0;
-    this.jitterMode = options.jitterMode === 'balanced' ? 'balanced' : 'ultra';
+    this.jitterMode = normalizeJitterMode(options.jitterMode);
     this.statsAbrActive = Boolean(options?.enableAbr || options?.enableAdaptiveResolution);
 
     const iceServers = Array.isArray(options.iceServers) ? options.iceServers : [];
@@ -1044,7 +1061,7 @@ export class WebRtcStreamSession {
     pc.ontrack = (event) => {
       if (!this.remoteStream) return;
       const track = event.track;
-      const initTarget = this.jitterMode === 'balanced' ? 20 : 0;
+      const initTarget = initialJitterTargetForMode(this.jitterMode);
       if (track?.kind === 'video' && event.receiver) {
         this._applyVideoJitterBufferTarget(event.receiver, initTarget);
       }
@@ -1691,13 +1708,14 @@ export class WebRtcStreamSession {
   }
 
   setJitterMode(mode) {
-    const normalized = mode === 'balanced' ? 'balanced' : 'ultra';
-    this.setStatsPollingMode({ jitterMode: normalized });
+    this.setStatsPollingMode({ jitterMode: normalizeJitterMode(mode) });
   }
 
   _isJitterElevated() {
+    if (this.jitterMode === 'smooth') return false;
     const baseTarget = this.jitterMode === 'balanced' ? BALANCED_BASE_TARGET_MS : 0;
-    return (this.lastAppliedJitterTargetMs ?? baseTarget) > baseTarget;
+    const applied = typeof this.lastAppliedJitterTargetMs === 'number' ? this.lastAppliedJitterTargetMs : baseTarget;
+    return applied > baseTarget;
   }
 
   _syncStatsPollingInterval() {
@@ -1726,11 +1744,11 @@ export class WebRtcStreamSession {
     if (typeof abrActive === 'boolean') {
       this.statsAbrActive = abrActive;
     }
-    if (jitterMode === 'ultra' || jitterMode === 'balanced') {
+    if (jitterMode === 'ultra' || jitterMode === 'balanced' || jitterMode === 'smooth') {
       if (this.jitterMode !== jitterMode) {
         this.jitterMode = jitterMode;
         this.cleanSinceMs = null;
-        const nextTarget = jitterMode === 'balanced' ? 20 : 0;
+        const nextTarget = initialJitterTargetForMode(jitterMode);
         const receivers = this.pc?.getReceivers?.() || [];
         const videoReceiver = receivers.find((r) => r.track?.kind === 'video');
         if (videoReceiver) {
@@ -1740,6 +1758,7 @@ export class WebRtcStreamSession {
         if (audioReceiver) {
           this._applyAudioJitterBufferTarget(audioReceiver, nextTarget);
         }
+        this.sendControlJson({ type: 'set_jitter_mode', mode: jitterMode });
       }
     }
     this._syncStatsPollingInterval();
@@ -2269,17 +2288,18 @@ export class WebRtcStreamSession {
   }
 
   _applyReceiverJitterBufferTarget(receiver, targetMs, lastTargetKey) {
-    if (!receiver || targetMs === null || targetMs === this[lastTargetKey]) {
+    if (!receiver || targetMs === null || targetMs === undefined || targetMs === this[lastTargetKey]) {
       return false;
     }
     const hasJbTarget = 'jitterBufferTarget' in receiver;
     const hasPlayoutHint = 'playoutDelayHint' in receiver;
     if (!hasJbTarget && !hasPlayoutHint) return false;
 
+    const isAuto = targetMs === 'auto';
     let applied = false;
     if (hasJbTarget) {
       try {
-        receiver.jitterBufferTarget = targetMs;
+        receiver.jitterBufferTarget = isAuto ? null : targetMs;
         applied = true;
       } catch (_) {
         // Fall back to legacy playoutDelayHint if jitterBufferTarget fails
@@ -2287,7 +2307,7 @@ export class WebRtcStreamSession {
     }
     if (!applied && hasPlayoutHint) {
       try {
-        receiver.playoutDelayHint = targetMs / 1000;
+        receiver.playoutDelayHint = isAuto ? null : targetMs / 1000;
         applied = true;
       } catch (_) {
         // Ignore browser-specific playoutDelayHint validation errors

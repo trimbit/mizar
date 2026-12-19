@@ -46,6 +46,7 @@ namespace webrtc {
     std::string chroma_subsampling = "420";
     std::string color_space = "bt709";
     std::string hdr_mode = "sdr";
+    std::string jitter_mode = "ultra";
     bool enable_abr = false;
     bool enable_adaptive_resolution = false;
     bool force_relay = false;

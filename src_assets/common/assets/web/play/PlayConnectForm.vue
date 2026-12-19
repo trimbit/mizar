@@ -460,6 +460,7 @@
               <select id="play-jitter-mode" class="form-select" v-model="form.jitterMode" :disabled="connecting">
                 <option value="ultra">{{ $t('play.jitter_ultra') }}</option>
                 <option value="balanced">{{ $t('play.jitter_balanced') }}</option>
+                <option value="smooth">{{ $t('play.jitter_smooth') }}</option>
               </select>
             </div>
           </div>

@@ -1450,6 +1450,7 @@ namespace confighttp {
       offer_req.chroma_subsampling = body.value("chromaSubsampling", std::string("420"));
       offer_req.color_space = body.value("colorSpace", std::string("bt709"));
       offer_req.hdr_mode = body.value("hdrMode", std::string("sdr"));
+      offer_req.jitter_mode = body.value("jitterMode", std::string("ultra"));
       offer_req.enable_abr = body.value("enableAbr", false);
       offer_req.enable_adaptive_resolution = body.value("enableAdaptiveResolution", false);
       offer_req.force_relay = body.value("forceRelay", false);

@@ -961,8 +961,8 @@ namespace webrtc {
       rtc::RtpPacketizer::VideoClockRate
     );
     out.config->playoutDelayId = cfg.playout_delay_ext_id;
-    out.config->playoutDelayMin = 0;
-    out.config->playoutDelayMax = 0;  // min=0/max=0 enables Chromium zero-latency render path
+    out.config->playoutDelayMin = std::min<std::uint16_t>(cfg.playout_delay_min_10ms, 4095u);
+    out.config->playoutDelayMax = std::min<std::uint16_t>(cfg.playout_delay_max_10ms, 4095u);
     if (cfg.mid_ext_id > 0 && !cfg.mid.empty() && cfg.mid.size() <= 16) {
       out.config->midId = cfg.mid_ext_id;
       out.config->mid = cfg.mid;
