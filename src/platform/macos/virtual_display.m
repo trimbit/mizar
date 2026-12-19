@@ -238,35 +238,93 @@ static NSString *helperPath(void) {
   return [dir stringByAppendingPathComponent:@"vd_helper"];
 }
 
-// Clean up any stale orphaned vd_helper processes owned by the current user
-static void cleanup_existing_vd_helpers(void) {
-  pid_t pids[1024];
-  int bytes = proc_listpids(PROC_ALL_PIDS, 0, pids, sizeof(pids));
-  if (bytes <= 0) return;
-  int count = bytes / (int)sizeof(pid_t);
-  pid_t my_pid = getpid();
-  uid_t my_uid = getuid();
+static NSString *virtual_display_config_dir(void) {
+  const char *config_dir = getenv("LUMEN_CONFIG_DIR");
+  if (config_dir && config_dir[0] != '\0') {
+    return [NSString stringWithUTF8String:config_dir];
+  }
+  const char *home = getenv("HOME");
+  if (!home || home[0] == '\0') {
+    return nil;
+  }
+  return [[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@".config/sunshine"];
+}
 
-  for (int i = 0; i < count; i++) {
-    pid_t p = pids[i];
-    if (p <= 1 || p == my_pid) continue;
+static NSString *virtual_display_id_file_path(void) {
+  NSString *dir = virtual_display_config_dir();
+  return dir ? [dir stringByAppendingPathComponent:@"sunshine_vd_id"] : nil;
+}
 
+static NSString *virtual_display_pid_file_path(void) {
+  NSString *dir = virtual_display_config_dir();
+  return dir ? [dir stringByAppendingPathComponent:@".vd_helper.pid"] : nil;
+}
+
+static void write_vd_helper_pid_file(pid_t pid) {
+  if (pid <= 1) {
+    return;
+  }
+  NSString *path = virtual_display_pid_file_path();
+  if (!path) {
+    return;
+  }
+  NSString *dir = [path stringByDeletingLastPathComponent];
+  [[NSFileManager defaultManager] createDirectoryAtPath:dir
+                            withIntermediateDirectories:YES
+                                             attributes:nil
+                                                  error:nil];
+  unsigned long long start_sec = 0;
+  struct proc_bsdinfo bsdinfo;
+  if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdinfo, sizeof(bsdinfo)) > 0) {
+    start_sec = (unsigned long long)bsdinfo.pbi_start_tvsec;
+  }
+  NSString *content = [NSString stringWithFormat:@"%d %llu\n", (int)pid, start_sec];
+  [content writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+static void remove_vd_helper_pid_file(void) {
+  NSString *path = virtual_display_pid_file_path();
+  if (path) {
+    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+  }
+}
+
+// Clean up a stale orphaned vd_helper recorded in this instance's PID file (never scans UID-wide).
+static void cleanup_stale_vd_helper_from_pid_file(void) {
+  NSString *path = virtual_display_pid_file_path();
+  if (!path) {
+    return;
+  }
+  NSString *content = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+  if (!content) {
+    return;
+  }
+
+  long parsed_pid = 0;
+  unsigned long long recorded_start_sec = 0;
+  const int fields = sscanf(content.UTF8String ?: "", "%ld %llu", &parsed_pid, &recorded_start_sec);
+  const pid_t p = (pid_t)parsed_pid;
+  const pid_t my_pid = getpid();
+  const uid_t my_uid = getuid();
+
+  if (fields >= 1 && p > 1 && p != my_pid) {
     struct proc_bsdinfo bsdinfo;
-    if (proc_pidinfo(p, PROC_PIDTBSDINFO, 0, &bsdinfo, sizeof(bsdinfo)) <= 0) continue;
-    if (bsdinfo.pbi_uid != my_uid) continue;
-
-    char path[PROC_PIDPATHINFO_MAXSIZE];
-    if (proc_pidpath(p, path, sizeof(path)) > 0) {
-      const char *slash = strrchr(path, '/');
-      const char *base = slash ? (slash + 1) : path;
-      if (strcmp(base, "vd_helper") == 0) {
-        NSLog(@"[Sunshine] Found stale vd_helper (pid=%d), terminating with SIGKILL", p);
-        kill(p, SIGKILL);
-        int status;
-        waitpid(p, &status, 0);
+    if (proc_pidinfo(p, PROC_PIDTBSDINFO, 0, &bsdinfo, sizeof(bsdinfo)) > 0 &&
+        bsdinfo.pbi_uid == my_uid &&
+        (recorded_start_sec == 0 || (unsigned long long)bsdinfo.pbi_start_tvsec == recorded_start_sec)) {
+      char proc_path[PROC_PIDPATHINFO_MAXSIZE];
+      if (proc_pidpath(p, proc_path, sizeof(proc_path)) > 0) {
+        const char *slash = strrchr(proc_path, '/');
+        const char *base = slash ? (slash + 1) : proc_path;
+        if (strcmp(base, "vd_helper") == 0) {
+          NSLog(@"[Sunshine] Found tracked stale vd_helper (pid=%d), terminating with SIGKILL", p);
+          kill(p, SIGKILL);
+        }
       }
     }
   }
+
+  [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
 }
 
 // Terminate a helper process reliably with SIGTERM, stdin EOF, and SIGKILL fallback
@@ -305,22 +363,11 @@ static void terminate_helper_process(pid_t pid, uint32_t display_id) {
   }
 
   NSLog(@"[Sunshine] Destroyed virtual display %u (vd_helper pid=%d exited)", display_id, pid);
-  const char *home = getenv("HOME");
-  if (home && home[0] != '\0') {
-    NSString *vdIdPath = [[[NSString stringWithUTF8String:home]
-      stringByAppendingPathComponent:@".config/sunshine"]
-      stringByAppendingPathComponent:@"sunshine_vd_id"];
+  remove_vd_helper_pid_file();
+  NSString *vdIdPath = virtual_display_id_file_path();
+  if (vdIdPath) {
     [[NSFileManager defaultManager] removeItemAtPath:vdIdPath error:nil];
   }
-}
-
-static NSString *virtual_display_id_file_path(void) {
-  const char *home = getenv("HOME");
-  if (!home || home[0] == '\0') {
-    return nil;
-  }
-  NSString *dir = [[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@".config/sunshine"];
-  return [dir stringByAppendingPathComponent:@"sunshine_vd_id"];
 }
 
 static void write_virtual_display_id_file(uint32_t display_id) {
@@ -350,8 +397,8 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
     vd_last_params.valid = false;
   }
 
-  // Clean up any stale orphaned vd_helper processes from previous runs/crashes
-  cleanup_existing_vd_helpers();
+  // Clean up any stale orphaned vd_helper tracked by this instance's PID file
+  cleanup_stale_vd_helper_from_pid_file();
 
   NSString *helper = helperPath();
   if (!helper) {
@@ -455,6 +502,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
 
   vd_ctrl_pipe_write = inpipe[1];
   vd_ctrl_pipe_read = outpipe[0];
+  write_vd_helper_pid_file(pid);
   NSLog(@"[Sunshine] vd_helper spawned (pid=%d)", pid);
 
   // Read full displayID line from child's stdout (with 10s timeout via poll)

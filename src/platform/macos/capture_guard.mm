@@ -2,12 +2,9 @@
  * @file src/platform/macos/capture_guard.mm
  * @brief Definitions for serializing macOS capture backend callbacks with the capture thread.
  */
-// system includes
-#include <chrono>
-#include <thread>
-
 // local includes
 #include "src/platform/macos/capture_guard.h"
+#include "src/utility.h"
 
 namespace platf {
   capture_cb_guard_t::capture_cb_guard_t(const push_cb_t &push_cb, const pull_cb_t &pull_cb):
@@ -16,47 +13,34 @@ namespace platf {
   }
 
   bool capture_cb_guard_t::pull(std::shared_ptr<img_t> &img_out) {
-    in_flight.fetch_add(1, std::memory_order_acq_rel);
-
-    bool result = false;
-    {
-      std::lock_guard<std::mutex> lock {cb_mutex};
-      if (!detached) {
-        result = pull_cb(img_out);
-      }
+    std::lock_guard<std::mutex> lock {cb_mutex};
+    if (detached) {
+      return false;
     }
-
-    in_flight.fetch_sub(1, std::memory_order_acq_rel);
-    return result;
+    in_flight.fetch_add(1, std::memory_order_acq_rel);
+    auto dec = util::fail_guard([this]() {
+      in_flight.fetch_sub(1, std::memory_order_acq_rel);
+    });
+    return pull_cb(img_out);
   }
 
   bool capture_cb_guard_t::push(std::shared_ptr<img_t> &&img, bool frame_captured) {
-    in_flight.fetch_add(1, std::memory_order_acq_rel);
-
-    bool result = false;
-    {
-      std::lock_guard<std::mutex> lock {cb_mutex};
-      if (!detached) {
-        result = push_cb(std::move(img), frame_captured);
-      }
+    std::lock_guard<std::mutex> lock {cb_mutex};
+    if (detached) {
+      return false;
     }
-
-    in_flight.fetch_sub(1, std::memory_order_acq_rel);
-    return result;
+    in_flight.fetch_add(1, std::memory_order_acq_rel);
+    auto dec = util::fail_guard([this]() {
+      in_flight.fetch_sub(1, std::memory_order_acq_rel);
+    });
+    return push_cb(std::move(img), frame_captured);
   }
 
   void capture_cb_guard_t::detach() {
-    {
-      std::lock_guard<std::mutex> lock {cb_mutex};
-      detached = true;
-    }
-
-    // Wait without holding the mutex: an in-flight callback may still be inside the bound
-    // callback, and a callback that has not started yet must be able to take the mutex to
-    // observe the detached flag and leave.
-    while (in_flight.load(std::memory_order_acquire) > 0) {
-      std::this_thread::sleep_for(std::chrono::milliseconds {1});
-    }
+    // Acquiring cb_mutex waits for any active callback to complete and finish decrementing
+    // in_flight; once detached is set, no future pull()/push() can invoke bound callbacks.
+    std::lock_guard<std::mutex> lock {cb_mutex};
+    detached = true;
   }
 
   int capture_cb_guard_t::in_flight_count() const {

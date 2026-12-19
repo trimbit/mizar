@@ -11,7 +11,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <vector>
@@ -298,59 +297,27 @@ namespace video::macos_hdr {
   };
 
   // ============================================================================
-  // 64-Slot Frame-Index Staging Ring Buffer (Zero Allocation, Overflow-Safe)
+  // Per-Frame Inline Dynamic HDR Payload & Unified Per-Session Controller
   // ============================================================================
 
-  class staged_payload_ring_t {
-  public:
-    static constexpr std::size_t kCapacity = 64;
-    static constexpr std::size_t kMaxPayloadBytes = 256;
+  /**
+   * @brief Fixed-capacity per-frame dynamic HDR payload carried directly on the encoder's
+   *        per-frame context (`frame_ctx_t`), eliminating cross-thread staging queues,
+   *        mutex contention, and per-frame heap allocations.
+   */
+  struct dynamic_hdr_frame_payload_t {
+    dynamic_hdr_format_e format = dynamic_hdr_format_e::none;
+    std::uint16_t size = 0;
+    std::array<std::uint8_t, kMaxDvRpuNalSize> bytes {};
 
-    /// Stage payload bytes for @p frame_index. Returns false if full or oversized (never evicts).
-    bool stage(std::uint64_t frame_index, std::span<const std::uint8_t> payload);
+    bool empty() const {
+      return format == dynamic_hdr_format_e::none || size == 0;
+    }
 
-    /// Pop payload for @p frame_index into @p out. Returns false if not found.
-    bool take(std::uint64_t frame_index, std::vector<std::uint8_t> &out);
-
-    /// Discard any staged payload for @p frame_index (e.g. on dropped/failed encode).
-    bool discard(std::uint64_t frame_index);
-
-    void clear();
-    std::size_t size() const;
-
-  private:
-    struct entry_t {
-      std::uint64_t frame_index = 0;
-      std::uint16_t size = 0;
-      bool used = false;
-      std::array<std::uint8_t, kMaxPayloadBytes> data {};
-    };
-
-    std::array<entry_t, kCapacity> entries_ {};
+    const std::uint8_t *data() const {
+      return bytes.data();
+    }
   };
-
-  // ============================================================================
-  // HEVC Annex-B NALU Splicer
-  // ============================================================================
-
-  /// Locate the `00 00 01` start-code prefix of the first VCL NAL (`nal_unit_type <= 31`).
-  std::optional<std::size_t> hevc_find_first_vcl_offset(std::span<const std::uint8_t> au);
-
-  /// Insert a pre-formatted Annex-B prefix SEI NAL unit immediately before the first VCL NAL.
-  /// Returns false and leaves @p bitstream unmodified on empty SEI or header-only AU.
-  bool inject_hevc_prefix_sei(std::span<const std::uint8_t> sei_annexb, std::vector<std::uint8_t> &bitstream);
-
-  /// Remove all HEVC UNSPEC62 (`nal_unit_type == 62`) NAL units from @p bitstream.
-  /// Returns true if at least one NAL was removed.
-  bool strip_hevc_unspec62_nalus(std::vector<std::uint8_t> &bitstream);
-
-  /// Strip any existing UNSPEC62 NALs and append `00 00 00 01` + @p rpu_nalu as the final NAL.
-  /// Skips header-only AUs (returns false).
-  bool inject_hevc_dolby_vision_rpu(std::span<const std::uint8_t> rpu_nalu, std::vector<std::uint8_t> &bitstream);
-
-  // ============================================================================
-  // Unified Per-Session Dynamic HDR Controller (Thread-Safe Staging/Injection)
-  // ============================================================================
 
   struct dynamic_hdr_session_config_t {
     dynamic_hdr_format_e format = dynamic_hdr_format_e::none;
@@ -363,28 +330,19 @@ namespace video::macos_hdr {
     bool configure(const dynamic_hdr_session_config_t &config);
     void disable();
 
-    bool enabled() const;
-    dynamic_hdr_format_e format() const;
+    bool enabled() const {
+      return enabled_;
+    }
 
-    /// Stage dynamic metadata for @p frame_index on frame submission.
-    /// On 64-slot ring overflow, disables dynamic metadata for the rest of the session.
-    void stage(std::uint64_t frame_index, const frame_luminance_stats_t &stats);
+    dynamic_hdr_format_e format() const {
+      return format_;
+    }
 
-    /// Discard staged metadata for @p frame_index (e.g. dropped frame or encode failure).
-    void discard(std::uint64_t frame_index);
-
-    /// Pop staged metadata for @p frame_index so the encoder can splice it inline during AVCC->Annex-B
-    /// conversion without scanning or memmoving the full encoded AU.
-    bool take(std::uint64_t frame_index, dynamic_hdr_format_e &out_format, std::vector<std::uint8_t> &out_payload);
-
-    /// Splice staged metadata for @p frame_index into the encoded HEVC Annex-B AU.
-    /// For non-DV sessions, also strips any unexpected UNSPEC62 if requested by caller.
-    bool inject(std::uint64_t frame_index, std::vector<std::uint8_t> &bitstream);
+    /// Generate the per-frame HDR10+ prefix SEI or Dolby Vision UNSPEC62 RPU payload
+    /// on the encoder submission thread to attach directly to `frame_ctx_t`.
+    dynamic_hdr_frame_payload_t generate(const frame_luminance_stats_t &stats);
 
   private:
-    void disable_locked();
-
-    mutable std::mutex mtx_;
     dynamic_hdr_format_e format_ = dynamic_hdr_format_e::none;
     std::uint16_t target_display_nits_ = 1000;
     bool enabled_ = false;
@@ -396,7 +354,6 @@ namespace video::macos_hdr {
     std::optional<dv_frame_metadata_t> last_dv_metadata_;
     std::optional<frame_luminance_stats_t> last_hdr10plus_stats_;
     bool pending_scene_refresh_ = false;
-    staged_payload_ring_t ring_ {};
   };
 
 }  // namespace video::macos_hdr

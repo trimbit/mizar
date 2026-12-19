@@ -18,6 +18,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <math.h>
 #include <string.h>
 #include <unistd.h>
@@ -74,8 +75,57 @@ static BOOL currentHidpi = NO;
 static BOOL currentHDR = NO;
 static dispatch_source_t stdin_src = nil;
 static dispatch_queue_t ctrl_queue = nil;
+static dispatch_semaphore_t displayReconfigSem = nil;
+static _Atomic uint64_t displayReconfigSeq = 0;
 
 static volatile sig_atomic_t shouldExit = 0;
+
+static void displayReconfigCallback(CGDirectDisplayID display,
+                                    CGDisplayChangeSummaryFlags flags,
+                                    void *userInfo) {
+  (void)display;
+  (void)userInfo;
+  if ((flags & kCGDisplayBeginConfigurationFlag) != 0) {
+    return;
+  }
+  atomic_fetch_add_explicit(&displayReconfigSeq, 1, memory_order_release);
+  if (displayReconfigSem) {
+    dispatch_semaphore_signal(displayReconfigSem);
+  }
+  CFRunLoopStop(CFRunLoopGetMain());
+}
+
+static void waitForReconfigOrTimeoutMs(int timeoutMs, uint64_t observedSeq) {
+  if (timeoutMs <= 0) {
+    return;
+  }
+  if (atomic_load_explicit(&displayReconfigSeq, memory_order_acquire) != observedSeq) {
+    return;
+  }
+  const double deadline = [[NSProcessInfo processInfo] systemUptime] + ((double)timeoutMs / 1000.0);
+  if ([NSThread isMainThread]) {
+    while (atomic_load_explicit(&displayReconfigSeq, memory_order_acquire) == observedSeq) {
+      const double remaining = deadline - [[NSProcessInfo processInfo] systemUptime];
+      if (remaining <= 0.0) {
+        break;
+      }
+      CFRunLoopRunInMode(kCFRunLoopDefaultMode, remaining, true);
+    }
+    return;
+  }
+  if (displayReconfigSem) {
+    while (atomic_load_explicit(&displayReconfigSeq, memory_order_acquire) == observedSeq) {
+      const double remaining = deadline - [[NSProcessInfo processInfo] systemUptime];
+      if (remaining <= 0.0) {
+        break;
+      }
+      dispatch_semaphore_wait(displayReconfigSem,
+                              dispatch_time(DISPATCH_TIME_NOW, (int64_t)(remaining * (double)NSEC_PER_SEC)));
+    }
+  } else {
+    usleep((useconds_t)timeoutMs * 1000u);
+  }
+}
 
 static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
                                 int backingWidth, int backingHeight,
@@ -415,35 +465,29 @@ static BOOL validateDisplay(CGDirectDisplayID displayID, int expectedLogicalWidt
 static BOOL waitForDisplayValidation(CGDirectDisplayID displayID, int expectedLogicalWidth, int expectedLogicalHeight,
                                      int expectedPixelWidth, int expectedPixelHeight, int expectedFPS, BOOL hidpi,
                                      int minSettleMs, int maxWaitMs, BOOL checkMirror) {
-  int elapsedMs = 0;
-  int unmirrorSettleRemainingMs = 0;
+  const double start = [[NSProcessInfo processInfo] systemUptime];
+  const double minSettleUntil = start + ((double)minSettleMs / 1000.0);
+  const double deadline = start + ((double)maxWaitMs / 1000.0);
+  double unmirrorSettleUntil = 0.0;
   int unmirrorAttempts = 0;
-  const int stepMs = 25;
 
-  while (elapsedMs < maxWaitMs) {
-    usleep((useconds_t)stepMs * 1000u);
-    elapsedMs += stepMs;
-    if (unmirrorSettleRemainingMs > 0) {
-      unmirrorSettleRemainingMs = (unmirrorSettleRemainingMs > stepMs) ? (unmirrorSettleRemainingMs - stepMs) : 0;
-    }
+  while (YES) {
+    const uint64_t seq = atomic_load_explicit(&displayReconfigSeq, memory_order_acquire);
+    const double now = [[NSProcessInfo processInfo] systemUptime];
 
     BOOL mirrored = NO;
     if (checkMirror && (CGDisplayIsInMirrorSet(displayID) || CGDisplayMirrorsDisplay(displayID) != 0)) {
       mirrored = YES;
-      if (unmirrorAttempts < 2 && unmirrorSettleRemainingMs == 0) {
+      if (unmirrorAttempts < 2 && now >= unmirrorSettleUntil) {
+        const int elapsedMs = (int)((now - start) * 1000.0);
         fprintf(stderr, "[vd_helper +%lldms] Mirror detected at %dms, forcing extend mode\n", vdElapsedMs(), elapsedMs);
         forceExtendMode(displayID);
         unmirrorAttempts++;
-        unmirrorSettleRemainingMs = 150;
-        continue;
+        unmirrorSettleUntil = [[NSProcessInfo processInfo] systemUptime] + 0.15;
       }
     }
 
-    if (elapsedMs < minSettleMs || unmirrorSettleRemainingMs > 0 || mirrored) {
-      continue;
-    }
-
-    if (checkDisplayInList(displayID, NULL)) {
+    if (!mirrored && now >= minSettleUntil && now >= unmirrorSettleUntil && checkDisplayInList(displayID, NULL)) {
       if (validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
                           expectedPixelWidth, expectedPixelHeight, expectedFPS, hidpi, NO)) {
         return validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
@@ -453,7 +497,7 @@ static BOOL waitForDisplayValidation(CGDirectDisplayID displayID, int expectedLo
       // On macOS versions that initialize a HiDPI virtual display in its LoDPI twin
       // (logical == backing) even when HiDPI was requested in settings, break out as soon
       // as WindowServer has synthesized the target HiDPI mode so tryLegacyModeSelection()
-      // can switch immediately instead of burning the remaining 1000ms wait budget.
+      // can switch immediately instead of burning the remaining wait budget.
       if (hidpi) {
         CGDisplayModeRef cur = CGDisplayCopyDisplayMode(displayID);
         BOOL inLodpiTwin = NO;
@@ -478,6 +522,19 @@ static BOOL waitForDisplayValidation(CGDirectDisplayID displayID, int expectedLo
         }
       }
     }
+
+    const double remainingSec = deadline - [[NSProcessInfo processInfo] systemUptime];
+    if (remainingSec <= 0.0) {
+      break;
+    }
+    int waitMs = (int)(remainingSec * 1000.0);
+    if (waitMs > 100) {
+      waitMs = 100;
+    }
+    if (waitMs < 1) {
+      waitMs = 1;
+    }
+    waitForReconfigOrTimeoutMs(waitMs, seq);
   }
 
   return validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
@@ -525,7 +582,9 @@ static BOOL waitForModeMatch(CGDirectDisplayID displayID,
                              int expectedLogicalWidth, int expectedLogicalHeight,
                              int expectedPixelWidth, int expectedPixelHeight,
                              int maxWaitMs) {
-  for (int waitedMs = 0; waitedMs <= maxWaitMs; waitedMs += 25) {
+  const double deadline = [[NSProcessInfo processInfo] systemUptime] + ((double)maxWaitMs / 1000.0);
+  while (YES) {
+    const uint64_t seq = atomic_load_explicit(&displayReconfigSeq, memory_order_acquire);
     CGDisplayModeRef cur = CGDisplayCopyDisplayMode(displayID);
     if (cur) {
       const BOOL matched =
@@ -538,10 +597,15 @@ static BOOL waitForModeMatch(CGDirectDisplayID displayID,
         return YES;
       }
     }
-    if (waitedMs >= maxWaitMs) {
+    const double remainingSec = deadline - [[NSProcessInfo processInfo] systemUptime];
+    if (remainingSec <= 0.0) {
       break;
     }
-    usleep(25000);
+    int waitMs = (int)(remainingSec * 1000.0);
+    if (waitMs > 100) {
+      waitMs = 100;
+    }
+    waitForReconfigOrTimeoutMs(waitMs > 0 ? waitMs : 1, seq);
   }
   return NO;
 }
@@ -551,12 +615,13 @@ static BOOL tryLegacyModeSelection(CGDirectDisplayID displayID,
                                    int expectedPixelWidth, int expectedPixelHeight,
                                    int expectedFPS) {
   for (int attempt = 1; attempt <= 3; ++attempt) {
+    const uint64_t seq = atomic_load_explicit(&displayReconfigSeq, memory_order_acquire);
     CGDisplayModeRef wanted = copyMatchingDisplayMode(
       displayID, expectedLogicalWidth, expectedLogicalHeight,
       expectedPixelWidth, expectedPixelHeight, expectedFPS
     );
     if (!wanted) {
-      usleep(150000);
+      waitForReconfigOrTimeoutMs(150, seq);
       continue;
     }
 
@@ -910,6 +975,9 @@ int main(int argc, const char *argv[]) {
     // Set up shutdown handlers (GCD signal sources & stdin EOF monitoring)
     setupShutdownHandlers();
 
+    displayReconfigSem = dispatch_semaphore_create(0);
+    CGDisplayRegisterReconfigurationCallback(displayReconfigCallback, NULL);
+
     const BOOL hidpi = (logicalWidth != streamWidth || logicalHeight != streamHeight) ||
                        (backingWidth != logicalWidth || backingHeight != logicalHeight);
 
@@ -964,12 +1032,14 @@ int main(int argc, const char *argv[]) {
       if (ctrl_queue) {
         dispatch_sync(ctrl_queue, ^{});
       }
+      CGDisplayRemoveReconfigurationCallback(displayReconfigCallback, NULL);
       fprintf(stderr, "[vd_helper] Shutting down, releasing display %u\n", resultID);
       keepAlive = nil;
       keepDesc = nil;
       return 0;
     }
 
+    CGDisplayRemoveReconfigurationCallback(displayReconfigCallback, NULL);
     fprintf(stderr, "[vd_helper] Failed to create a validated virtual display\n");
     fprintf(stdout, "0\n");
     fflush(stdout);

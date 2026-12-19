@@ -14,6 +14,7 @@
 
 // local includes
 #include "src/platform/common.h"
+#include "src/platform/macos/macos_colorimetry.h"
 
 namespace platf {
   /**
@@ -68,20 +69,7 @@ namespace platf {
    * @brief Map (chroma 4:4:4, 10-bit depth, full range) onto the matching CoreVideo BiPlanar format.
    */
   inline OSType cv_pixel_format_for_stream(bool is_yuv444, bool is_10bit, bool full_range) {
-    if (is_yuv444) {
-      if (is_10bit) {
-        return full_range ? kCVPixelFormatType_444YpCbCr10BiPlanarFullRange :
-                            kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange;
-      }
-      return full_range ? kCVPixelFormatType_444YpCbCr8BiPlanarFullRange :
-                          kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange;
-    }
-    if (is_10bit) {
-      return full_range ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange :
-                          kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
-    }
-    return full_range ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange :
-                        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    return macos_cv_pixel_format_for_stream(is_yuv444, is_10bit, full_range);
   }
 
   /**
@@ -134,6 +122,11 @@ namespace platf {
       }
     }
 
+    av_sample_buf_t(const av_sample_buf_t &) = delete;
+    av_sample_buf_t &operator=(const av_sample_buf_t &) = delete;
+    av_sample_buf_t(av_sample_buf_t &&) = delete;
+    av_sample_buf_t &operator=(av_sample_buf_t &&) = delete;
+
     ~av_sample_buf_t() {
       if (buf != nullptr) {
         CFRelease(buf);
@@ -152,6 +145,11 @@ namespace platf {
           CMSampleBufferGetImageBuffer(sb)
         ) {
     }
+
+    av_pixel_buf_t(const av_pixel_buf_t &) = delete;
+    av_pixel_buf_t &operator=(const av_pixel_buf_t &) = delete;
+    av_pixel_buf_t(av_pixel_buf_t &&) = delete;
+    av_pixel_buf_t &operator=(av_pixel_buf_t &&) = delete;
 
     [[nodiscard]] uint8_t *data() const {
       if (buf == nullptr) {

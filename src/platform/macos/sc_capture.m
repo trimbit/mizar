@@ -4,6 +4,7 @@
  * @details Captures both video AND system audio using Apple's ScreenCaptureKit API.
  */
 #import "sc_capture.h"
+#import "macos_colorimetry.h"
 #import "sc_capture_pacing.h"
 
 // system includes
@@ -25,6 +26,7 @@ API_AVAILABLE(macos(12.3))
   NSUInteger _pacedSkipped;
   NSInteger _lastOtherStatus;
   NSString *_lastCaptureConfigSummary;
+  SCStreamConfiguration *_activeConfig;
 
   /// Phase-preserving fractional pacer used only when target FPS is below display Hz.
   macos_sck_fractional_pacer_t _fractionalPacer;
@@ -159,6 +161,8 @@ API_AVAILABLE(macos(12.3))
     [_sdrColorSpaceName release];
     [_hdrColorSpaceName release];
     [_lastCaptureConfigSummary release];
+    [_activeConfig release];
+    _activeConfig = nil;
     [super dealloc];
 }
 
@@ -261,14 +265,21 @@ API_AVAILABLE(macos(12.3))
     SCDisplay *display = [self findDisplayWithID:displayID];
     if (display) return display;
 
-    // Virtual displays may not appear immediately or display may be asleep — wake and retry
-    const NSTimeInterval backoffSeconds[3] = {0.2, 0.4, 0.8};
-    for (int attempt = 1; attempt <= 3; attempt++) {
-        NSLog(@"[SCCapture] Display %u not found in SCShareableContent, waking display and refreshing (attempt %d/3)", displayID, attempt);
-        macos_wake_display();
-        [NSThread sleepForTimeInterval:backoffSeconds[attempt - 1]];
+    // Refresh SCShareableContent immediately before sleeping, then retry inside one bounded 1.2s window.
+    const NSTimeInterval deadline = [[NSProcessInfo processInfo] systemUptime] + 1.2;
+    BOOL woke = NO;
+    int attempt = 0;
+
+    while (YES) {
+        ++attempt;
+        if (!woke) {
+            NSLog(@"[SCCapture] Display %u not in cached SCShareableContent, waking display and refreshing", displayID);
+            macos_wake_display();
+            woke = YES;
+        }
 
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        dispatch_retain(sem);
         __block BOOL success = NO;
 
         [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *error) {
@@ -277,18 +288,28 @@ API_AVAILABLE(macos(12.3))
                 success = YES;
             }
             dispatch_semaphore_signal(sem);
+            dispatch_release(sem);
         }];
 
-        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+        const NSTimeInterval remaining = deadline - [[NSProcessInfo processInfo] systemUptime];
+        const NSTimeInterval waitSec = remaining > 0.2 ? (remaining < 2.0 ? remaining : 2.0) : 0.5;
+        dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(waitSec * (NSTimeInterval)NSEC_PER_SEC)));
         dispatch_release(sem);
 
         if (success) {
             display = [self findDisplayWithID:displayID];
             if (display) {
-                NSLog(@"[SCCapture] Found display %u after refresh", displayID);
+                NSLog(@"[SCCapture] Found display %u after refresh (attempt %d)", displayID, attempt);
                 return display;
             }
         }
+
+        const NSTimeInterval after = [[NSProcessInfo processInfo] systemUptime];
+        if (after >= deadline) {
+            break;
+        }
+        const NSTimeInterval sleepSec = (deadline - after) < 0.1 ? (deadline - after) : 0.1;
+        [NSThread sleepForTimeInterval:sleepSec];
     }
 
     return nil;
@@ -306,6 +327,8 @@ API_AVAILABLE(macos(12.3))
             dispatch_semaphore_wait(stopSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
             dispatch_release(stopSem);
             self.stream = nil;
+            [_activeConfig release];
+            _activeConfig = nil;
         }
 
         self.stopping = NO;  // Reset stopping flag for new capture cycle
@@ -469,12 +492,16 @@ API_AVAILABLE(macos(12.3))
         NSError *error = nil;
         SCStream *newStream = [[SCStream alloc] initWithFilter:filter configuration:config delegate:self];
         [filter release];
+        [_activeConfig release];
+        _activeConfig = [config retain];
         [config release];
         self.stream = newStream;
         [newStream release];
 
         if (!self.stream) {
             NSLog(@"[SCCapture] Failed to create SCStream");
+            [_activeConfig release];
+            _activeConfig = nil;
             self.captureSignal = nil;
             self.videoCallback = nil;
             self.audioCallback = nil;
@@ -485,6 +512,8 @@ API_AVAILABLE(macos(12.3))
         if (![self.stream addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self.videoQueue error:&error]) {
             NSLog(@"[SCCapture] Failed to add video output: %@", error.localizedDescription);
             self.stream = nil;
+            [_activeConfig release];
+            _activeConfig = nil;
             self.captureSignal = nil;
             self.videoCallback = nil;
             self.audioCallback = nil;
@@ -520,6 +549,8 @@ API_AVAILABLE(macos(12.3))
 
         if (!startSuccess) {
             self.stream = nil;
+            [_activeConfig release];
+            _activeConfig = nil;
             self.captureSignal = nil;
             self.videoCallback = nil;
             self.audioCallback = nil;
@@ -550,6 +581,9 @@ API_AVAILABLE(macos(12.3))
             self.stream = nil;
         }
 
+        [_activeConfig release];
+        _activeConfig = nil;
+
         if (self.captureSignal) {
             dispatch_semaphore_signal(self.captureSignal);
             self.captureSignal = nil;
@@ -560,34 +594,38 @@ API_AVAILABLE(macos(12.3))
     }
 }
 
-- (void)updateShowsCursor:(BOOL)showsCursor {
+- (BOOL)updateShowsCursor:(BOOL)showsCursor {
     @synchronized(self) {
         os_unfair_lock_lock(&_stateLock);
         _showsCursor = showsCursor;
         os_unfair_lock_unlock(&_stateLock);
-        // If stream is already running, we need to restart it to apply the new setting
-        if (self.stream) {
-            // Save current callback blocks
-            VideoFrameCallbackBlock vidCb = self.videoCallback;
-            AudioSampleCallbackBlock audCb = self.audioCallback;
 
-            // Stop current capture
-            dispatch_semaphore_t stopSem = dispatch_semaphore_create(0);
-            [self.stream stopCaptureWithCompletionHandler:^(NSError *error) {
-                if (error) {
-                    NSLog(@"[SCCapture] Error stopping capture for cursor update: %@", error.localizedDescription);
-                }
-                dispatch_semaphore_signal(stopSem);
-            }];
-            dispatch_semaphore_wait(stopSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-            dispatch_release(stopSem);
-            self.stream = nil;
-
-            // Restart with same callbacks
-            if (vidCb) {
-                [self captureVideo:vidCb audioCallback:audCb];
-            }
+        if (!self.stream) {
+            return YES;
         }
+        if (!_activeConfig) {
+            return NO;
+        }
+
+        _activeConfig.showsCursor = showsCursor;
+        dispatch_semaphore_t updateSem = dispatch_semaphore_create(0);
+        dispatch_retain(updateSem);
+        __block BOOL updated = NO;
+
+        [self.stream updateConfiguration:_activeConfig completionHandler:^(NSError *error) {
+            if (error) {
+                NSLog(@"[SCCapture] Live updateConfiguration(showsCursor=%d) failed: %@",
+                      showsCursor ? 1 : 0, error.localizedDescription);
+            } else {
+                updated = YES;
+            }
+            dispatch_semaphore_signal(updateSem);
+            dispatch_release(updateSem);
+        }];
+
+        const long waitRes = dispatch_semaphore_wait(updateSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+        dispatch_release(updateSem);
+        return (waitRes == 0 && updated);
     }
 }
 
@@ -671,18 +709,7 @@ API_AVAILABLE(macos(12.3))
         // 709->2020 cleanly and the Metal luminance analyzer reads the buffer's actual YCbCr matrix.
         if (self.hdrColorSpaceName.length > 0 &&
             [self.hdrColorSpaceName isEqualToString:(NSString *) kCGColorSpaceITUR_2100_HLG]) {
-            if (!CVBufferHasAttachment(pixelBuffer, kCVImageBufferColorPrimariesKey)) {
-                CVBufferSetAttachment(pixelBuffer,
-                                      kCVImageBufferColorPrimariesKey,
-                                      kCVImageBufferColorPrimaries_ITU_R_2020,
-                                      kCVAttachmentMode_ShouldPropagate);
-            }
-            if (!CVBufferHasAttachment(pixelBuffer, kCVImageBufferTransferFunctionKey)) {
-                CVBufferSetAttachment(pixelBuffer,
-                                      kCVImageBufferTransferFunctionKey,
-                                      kCVImageBufferTransferFunction_ITU_R_2100_HLG,
-                                      kCVAttachmentMode_ShouldPropagate);
-            }
+            macos_tag_hlg_pixel_buffer(pixelBuffer, false);
         }
 
         // Take our own reference to the callback under the lock, then deliver outside of it:

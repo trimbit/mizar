@@ -802,7 +802,7 @@ TEST(HdrDynamicMetadata, SceneCutDetectorAndEmaSmoothing) {
   EXPECT_FLOAT_EQ(ema.smoothed(s3).percentile_99, 3000.0f);
 }
 
-TEST(HdrDynamicMetadata, DynamicHdrSessionOutOfOrderMatchAnd64SlotOverflowDisablesSession) {
+TEST(HdrDynamicMetadata, DynamicHdrSessionGeneratesInlinePerFramePayloads) {
   dynamic_hdr_session_t session;
   dynamic_hdr_session_config_t cfg {};
   cfg.format = dynamic_hdr_format_e::dolby_vision_8_1;
@@ -812,99 +812,41 @@ TEST(HdrDynamicMetadata, DynamicHdrSessionOutOfOrderMatchAnd64SlotOverflowDisabl
 
   const auto s1 = make_sample_stats(100.0f, 1000.0f, 1);
   const auto s2 = make_sample_stats(110.0f, 1020.0f, 2);
-  session.stage(10, s1);  // Scene cut -> scene_refresh = 1
-  session.stage(11, s2);  // Normal -> scene_refresh = 0
+  const auto p1 = session.generate(s1);  // First frame -> scene_refresh = 1
+  const auto p2 = session.generate(s2);  // Continuous -> scene_refresh = 0
+  ASSERT_FALSE(p1.empty());
+  ASSERT_FALSE(p2.empty());
+  EXPECT_EQ(p1.format, dynamic_hdr_format_e::dolby_vision_8_1);
+  EXPECT_EQ(p2.format, dynamic_hdr_format_e::dolby_vision_8_1);
 
-  std::vector<std::uint8_t> au11 {0x00, 0x00, 0x00, 0x01, 0x02, 0x01, 0xAA};
-  std::vector<std::uint8_t> au10 {0x00, 0x00, 0x00, 0x01, 0x26, 0x01, 0xBB};
-  ASSERT_TRUE(session.inject(11, au11));
-  ASSERT_TRUE(session.inject(10, au10));
+  std::vector<std::uint8_t> nal1(p1.data(), p1.data() + p1.size);
+  std::vector<std::uint8_t> nal2(p2.data(), p2.data() + p2.size);
+  EXPECT_EQ(parse_dv_rpu_nal(nal1).scene_refresh_flag, 1u);
+  EXPECT_EQ(parse_dv_rpu_nal(nal2).scene_refresh_flag, 0u);
 
-  const auto nals10 = split_hevc_annexb(au10);
-  const auto nals11 = split_hevc_annexb(au11);
-  ASSERT_EQ(nals10.size(), 2u);
-  ASSERT_EQ(nals11.size(), 2u);
-  EXPECT_EQ(parse_dv_rpu_nal(nals10.back().bytes).scene_refresh_flag, 1u);
-  EXPECT_EQ(parse_dv_rpu_nal(nals11.back().bytes).scene_refresh_flag, 0u);
+  // Invalid / cold-analyzer stats produce an empty payload without disabling the session.
+  const auto empty_cold = session.generate({});
+  EXPECT_TRUE(empty_cold.empty());
+  EXPECT_TRUE(session.enabled());
 
-  // Fill all 64 slots cleanly
-  for (std::uint64_t i = 100; i < 164; ++i) {
-    session.stage(i, s2);
-    ASSERT_TRUE(session.enabled());
-  }
-  // Discarding one slot keeps session alive for one more stage
-  session.discard(100);
-  session.stage(164, s2);
-  ASSERT_TRUE(session.enabled());
+  // HDR10+ session generates an Annex-B prefix SEI payload directly.
+  dynamic_hdr_session_t hdr10p_session;
+  dynamic_hdr_session_config_t hdr10p_cfg {};
+  hdr10p_cfg.format = dynamic_hdr_format_e::hdr10_plus;
+  hdr10p_cfg.target_display_luminance_nits = 1000;
+  ASSERT_TRUE(hdr10p_session.configure(hdr10p_cfg));
+  const auto p_sei = hdr10p_session.generate(s1);
+  ASSERT_FALSE(p_sei.empty());
+  EXPECT_EQ(p_sei.format, dynamic_hdr_format_e::hdr10_plus);
+  EXPECT_EQ(p_sei.bytes[0], 0x00u);
+  EXPECT_EQ(p_sei.bytes[1], 0x00u);
+  EXPECT_EQ(p_sei.bytes[2], 0x00u);
+  EXPECT_EQ(p_sei.bytes[3], 0x01u);
 
-  // 65th in-flight frame overflows the 64-slot ring and safely disables dynamic HDR for the session
-  session.stage(165, s2);
+  // Explicit disable returns empty payloads immediately.
+  session.disable();
   EXPECT_FALSE(session.enabled());
-  std::vector<std::uint8_t> au_after {0x00, 0x00, 0x00, 0x01, 0x02, 0x01, 0xCC};
-  EXPECT_FALSE(session.inject(101, au_after));
-}
-
-// ============================================================================
-// 6. HEVC Annex-B NALU Splicer Tests
-// ============================================================================
-
-TEST(HdrDynamicMetadata, AnnexBSplicerOrderingHeaderOnlyAndIdempotentStrip) {
-  // Build IDR AU: VPS(32) + SPS(33) + PPS(34) + AUD(35) + IDR_W_RADL(19) + stale UNSPEC62(62)
-  std::vector<std::uint8_t> au {
-    0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0x11,  // VPS (32)
-    0x00, 0x00, 0x00, 0x01, 0x42, 0x01, 0x22,  // SPS (33)
-    0x00, 0x00, 0x00, 0x01, 0x44, 0x01, 0x33,  // PPS (34)
-    0x00, 0x00, 0x00, 0x01, 0x46, 0x01, 0x10,  // AUD (35)
-    0x00, 0x00, 0x00, 0x01, 0x26, 0x01, 0xAA,  // IDR_W_RADL (19, VCL)
-    0x00, 0x00, 0x00, 0x01, 0x7C, 0x01, 0xDE, 0xAD,  // stale UNSPEC62 (62)
-  };
-
-  std::vector<std::uint8_t> sei;
-  ASSERT_TRUE(build_hdr10plus_hevc_sei(make_sample_stats(120.0f, 800.0f), 1000, sei));
-  ASSERT_TRUE(inject_hevc_prefix_sei(sei, au));
-
-  dv_rpu_generator_t gen;
-  ASSERT_TRUE(gen.configure({}));
-  const auto rpu = gen.generate({0, 3079, 1500, false});
-  ASSERT_TRUE(inject_hevc_dolby_vision_rpu(rpu, au));
-
-  const auto nals = split_hevc_annexb(au);
-  ASSERT_EQ(nals.size(), 7u);
-  EXPECT_EQ(nals[0].nal_type, 32u);  // VPS
-  EXPECT_EQ(nals[1].nal_type, 33u);  // SPS
-  EXPECT_EQ(nals[2].nal_type, 34u);  // PPS
-  EXPECT_EQ(nals[3].nal_type, 35u);  // AUD
-  EXPECT_EQ(nals[4].nal_type, 39u);  // Prefix SEI before VCL!
-  EXPECT_EQ(nals[5].nal_type, 19u);  // VCL IDR
-  EXPECT_EQ(nals[6].nal_type, 62u);  // Our UNSPEC62 as last NAL (stale one stripped!)
-  EXPECT_TRUE(parse_dv_rpu_nal(nals[6].bytes).crc_ok);
-
-  // Repeated strip + inject must not grow buffer size (zero leading-zero leak)
-  const std::size_t size_after_first = au.size();
-  ASSERT_TRUE(inject_hevc_dolby_vision_rpu(rpu, au));
-  EXPECT_EQ(au.size(), size_after_first);
-
-  // Stripping UNSPEC62 must NOT eat preceding VCL cabac_zero_word bytes (0x00 0x00)
-  // and must preserve a following NAL's 4-byte start code intact.
-  std::vector<std::uint8_t> cabac_au {
-    0x00, 0x00, 0x00, 0x01, 0x26, 0x01, 0xAA, 0x00, 0x00,  // VCL ending in cabac_zero_word
-    0x00, 0x00, 0x00, 0x01, 0x7C, 0x01, 0xDE, 0xAD,        // UNSPEC62 to strip
-    0x00, 0x00, 0x00, 0x01, 0x50, 0x01, 0xBB,              // Trailing suffix SEI with 4-byte start code
-  };
-  ASSERT_TRUE(strip_hevc_unspec62_nalus(cabac_au));
-  const std::vector<std::uint8_t> expected_cabac_au {
-    0x00, 0x00, 0x00, 0x01, 0x26, 0x01, 0xAA, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x01, 0x50, 0x01, 0xBB,
-  };
-  EXPECT_EQ(cabac_au, expected_cabac_au);
-
-  // Header-only AU (no VCL) refuses both prefix SEI and DV RPU
-  std::vector<std::uint8_t> header_only {
-    0x00, 0x00, 0x00, 0x01, 0x40, 0x01, 0x11,
-    0x00, 0x00, 0x00, 0x01, 0x42, 0x01, 0x22,
-  };
-  EXPECT_FALSE(inject_hevc_prefix_sei(sei, header_only));
-  EXPECT_FALSE(inject_hevc_dolby_vision_rpu(rpu, header_only));
+  EXPECT_TRUE(session.generate(s2).empty());
 }
 
 // ============================================================================

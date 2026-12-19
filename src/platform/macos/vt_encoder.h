@@ -37,13 +37,6 @@ namespace video::vt {
   /// pre-pop sleeping (e.g. 1080p60, 4K60, 1440p120 finish well before the next capture arrives).
   inline constexpr int64_t kJitSaturationThresholdPct = 85;
 
-  /// Pixel-rate reference threshold (retained for API compatibility).
-  /// Empirically on Apple Silicon M4 (macOS 26), RealTime=true provides no latency advantage over
-  /// RealTime=false + MaximizePowerEfficiency=false + AllowFrameReordering=false + PrioritizeSpeed=true,
-  /// while triggering both the ~5s Media Engine power governor (even at 2K@144 and 3440x1440@120) and
-  /// VBV hard frame drops on low-bitrate HEVC streams.
-  inline constexpr std::int64_t kHighPixelRateHevcThreshold = 600'000'000LL;
-
   /// Rate-control DataRateLimits parameters (bytes allowed over window_sec).
   struct data_rate_limit_t {
     std::int64_t bytes;
@@ -74,17 +67,6 @@ namespace video::vt {
     int bitrate_kbps,
     bool is_hevc = true,
     bool allow_sub_mbps = false
-  );
-
-  /**
-   * @brief Decide whether kVTCompressionPropertyKey_RealTime should be enabled for a session.
-   */
-  bool should_use_vt_realtime(
-    bool config_realtime,
-    bool is_hevc,
-    int width,
-    int height,
-    double expected_fps
   );
 
   /// Upper bound on pre-pop JIT pacing wait (microseconds) so stall detection & shutdown remain responsive.

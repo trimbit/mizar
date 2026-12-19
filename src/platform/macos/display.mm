@@ -19,6 +19,7 @@
 #include "src/platform/macos/av_video.h"
 #include "src/platform/macos/capture_guard.h"
 #include "src/platform/macos/hdr_capture.h"
+#include "src/platform/macos/macos_colorimetry.h"
 #include "src/platform/macos/misc.h"
 #include "src/utility.h"
 #import "src/platform/macos/sc_capture.h"
@@ -372,35 +373,23 @@ namespace platf {
   static double display_potential_edr(CGDirectDisplayID display_id) {
     const bool is_virtual_display = (display_id != 0 && display_id == platf::virtual_display_get_id());
     const double vd_edr = is_virtual_display ? platf::virtual_display_get_edr_headroom() : 1.0;
-    const int max_attempts = is_virtual_display ? 5 : 1;
+    if (is_virtual_display && vd_edr > 1.0) {
+      BOOST_LOG(info) << "Using vd_helper-measured EDR headroom ("sv << vd_edr
+                      << "x) for virtual display "sv << display_id;
+      return vd_edr;
+    }
 
     double found_edr = 1.0;
     bool found_screen = false;
-    for (int attempt = 0; attempt < max_attempts; ++attempt) {
-      for (NSScreen *screen in [NSScreen screens]) {
-        const NSNumber *screen_number = screen.deviceDescription[@"NSScreenNumber"];
-        if (screen_number.unsignedIntValue == display_id) {
-          found_screen = true;
-          if (@available(macOS 10.15, *)) {
-            found_edr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue;
-          }
-          break;
+    for (NSScreen *screen in [NSScreen screens]) {
+      const NSNumber *screen_number = screen.deviceDescription[@"NSScreenNumber"];
+      if (screen_number.unsignedIntValue == display_id) {
+        found_screen = true;
+        if (@available(macOS 10.15, *)) {
+          found_edr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue;
         }
-      }
-      if (found_screen && (!is_virtual_display || found_edr > 1.0 || vd_edr <= 1.0)) {
         break;
       }
-      if (attempt + 1 < max_attempts) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-      }
-    }
-
-    if (is_virtual_display && vd_edr > found_edr) {
-      BOOST_LOG(info) << "Using vd_helper-measured EDR headroom ("sv << vd_edr
-                      << "x) for virtual display "sv << display_id
-                      << " (AppKit NSScreen "sv << (found_screen ? "reported "sv : "not yet populated; "sv)
-                      << found_edr << "x)"sv;
-      return vd_edr;
     }
 
     if (!found_screen) {
@@ -564,8 +553,11 @@ namespace platf {
         }
         if (sc_capture.showsCursor != desired_cursor) {
           *cursor = desired_cursor;
-          [sc_capture stopCapture];
-          return capture_e::reinit;
+          if (![sc_capture updateShowsCursor:desired_cursor ? YES : NO]) {
+            BOOST_LOG(warning) << "ScreenCaptureKit live cursor toggle failed; reinitializing capture"sv;
+            [sc_capture stopCapture];
+            return capture_e::reinit;
+          }
         }
 
         const auto poll_now = std::chrono::steady_clock::now();
@@ -853,28 +845,10 @@ namespace platf {
               initial_cs.full_range
             );
             if (!disp->hdr_capture) {
-              switch (initial_cs.colorspace) {
-                case video::colorspace_e::rec601:
-                  disp->sc_capture.sdrColorMatrix = (NSString *) kCGDisplayStreamYCbCrMatrix_ITU_R_601_4;
-                  disp->sc_capture.sdrColorSpaceName = (NSString *) kCGColorSpaceSRGB;
-                  break;
-                case video::colorspace_e::rec709:
-                  disp->sc_capture.sdrColorMatrix = (NSString *) kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
-                  disp->sc_capture.sdrColorSpaceName = (NSString *) kCGColorSpaceSRGB;
-                  break;
-                case video::colorspace_e::display_p3:
-                  disp->sc_capture.sdrColorMatrix = (NSString *) kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
-                  disp->sc_capture.sdrColorSpaceName = (NSString *) kCGColorSpaceDisplayP3;
-                  break;
-                case video::colorspace_e::bt2020sdr:
-                  disp->sc_capture.sdrColorMatrix = nil;
-                  disp->sc_capture.sdrColorSpaceName = (NSString *) kCGColorSpaceITUR_2020;
-                  break;
-                default:
-                  disp->sc_capture.sdrColorMatrix = nil;
-                  disp->sc_capture.sdrColorSpaceName = nil;
-                  break;
-              }
+              const auto cm = macos_colorimetry::from_colorspace(initial_cs.colorspace);
+              disp->sc_capture.sdrColorMatrix = (NSString *) cm.sck_sdr_color_matrix;
+              disp->sc_capture.sdrColorSpaceName =
+                video::colorspace_is_hdr(initial_cs) ? nil : (NSString *) cm.sck_color_space_name;
             }
           }
           disp->width = config.width;

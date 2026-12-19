@@ -1561,23 +1561,6 @@ TEST(VtEncoderLive, H264LowLatencyEncodesZeroDropsWithIdrAndPFrames) {
   EXPECT_EQ(session->flush(), 0);
 }
 
-TEST(VtEncoderUnit, ShouldUseVtRealtimeDisablesGovernorForHardwareSessions) {
-  // Explicit config opt-out is always respected.
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(false, true, 1920, 1080, 60.0));
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(false, false, 1920, 1080, 60.0));
-
-  // Apple Silicon hardware VT disables RealTime=true (paired with MaximizePowerEfficiency=false)
-  // across H.264 and HEVC to prevent both the ~5s Media Engine power governor downclocking
-  // (observed on 2K@144, 3440x1440@120, and 4K@90/120) and low-bitrate VBV hard frame drops.
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(true, false, 2560, 1440, 120.0));
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(true, false, 3840, 2160, 90.0));
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(true, true, 1920, 1080, 60.0));
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(true, true, 2560, 1440, 144.0));
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(true, true, 3440, 1440, 120.0));
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(true, true, 3840, 2160, 90.0));
-  EXPECT_FALSE(video::vt::should_use_vt_realtime(true, true, 3840, 2160, 120.0));
-}
-
 TEST(VtEncoderUnit, ComputeDataRateLimitAdaptsByCodecAndBitrate) {
   // H.264 omits DataRateLimits to prevent Apple Silicon's scene-cut leaky-bucket latch bug.
   const auto h264_low = video::vt::compute_data_rate_limits(8000, false);

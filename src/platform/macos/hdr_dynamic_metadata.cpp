@@ -17,7 +17,6 @@ namespace video::macos_hdr {
     constexpr double kSt2084C2 = 2413.0 / 4096.0 * 32.0;
     constexpr double kSt2084C3 = 2392.0 / 4096.0 * 32.0;
 
-    constexpr std::uint8_t kHevcLastVclNut = 31;
     constexpr std::uint8_t kHevcPrefixSeiNut = 39;
     constexpr std::uint8_t kHevcUnspec62Nut = 62;
     constexpr std::uint32_t kSeiPayloadTypeT35 = 4;
@@ -124,41 +123,6 @@ namespace video::macos_hdr {
         out.push_back(byte);
         zero_run = (byte == 0x00u) ? (zero_run + 1) : 0;
       }
-    }
-
-    std::optional<std::size_t> find_hevc_start_code(std::span<const std::uint8_t> au, std::size_t from) {
-      for (std::size_t offset = from; offset + 3 <= au.size(); ++offset) {
-        if (au[offset] == 0x00u && au[offset + 1] == 0x00u && au[offset + 2] == 0x01u) {
-          return offset;
-        }
-      }
-      return std::nullopt;
-    }
-
-    std::size_t erase_hevc_nal(std::vector<std::uint8_t> &au, std::size_t start_code) {
-      // Back up at most 1 byte to consume a 4-byte start code's leading zero without
-      // eating trailing cabac_zero_word bytes belonging to the preceding VCL slice.
-      std::size_t begin = start_code;
-      if (begin > 0 && au[begin - 1] == 0x00u) {
-        --begin;
-      }
-
-      const std::size_t payload = start_code + 3;
-      std::size_t next = payload + 1;
-      while (next + 3 <= au.size() &&
-             !(au[next] == 0x00u && au[next + 1] == 0x00u && au[next + 2] == 0x01u)) {
-        ++next;
-      }
-      std::size_t end = (next + 3 <= au.size()) ? next : au.size();
-      // Preserve a following NAL's 4-byte start code (do not consume its leading 0x00).
-      if (next + 3 <= au.size() && end > payload && au[end - 1] == 0x00u) {
-        --end;
-      }
-      au.erase(
-        au.begin() + static_cast<std::ptrdiff_t>(begin),
-        au.begin() + static_cast<std::ptrdiff_t>(end)
-      );
-      return begin;
     }
 
     bool has_valid_scene_metrics(const frame_luminance_stats_t &stats) {
@@ -907,159 +871,11 @@ namespace video::macos_hdr {
   }
 
   // ============================================================================
-  // 64-Slot Frame-Index Staging Ring Buffer
-  // ============================================================================
-
-  bool staged_payload_ring_t::stage(std::uint64_t frame_index, std::span<const std::uint8_t> payload) {
-    if (payload.empty() || payload.size() > kMaxPayloadBytes) {
-      return false;
-    }
-    // Overwrite in place if the same frame_index is somehow re-staged; otherwise pick first free slot.
-    entry_t *free_slot = nullptr;
-    for (auto &entry : entries_) {
-      if (entry.used && entry.frame_index == frame_index) {
-        free_slot = &entry;
-        break;
-      }
-      if (!entry.used && !free_slot) {
-        free_slot = &entry;
-      }
-    }
-    if (!free_slot) {
-      return false;
-    }
-    free_slot->frame_index = frame_index;
-    free_slot->size = static_cast<std::uint16_t>(payload.size());
-    std::copy(payload.begin(), payload.end(), free_slot->data.begin());
-    free_slot->used = true;
-    return true;
-  }
-
-  bool staged_payload_ring_t::take(std::uint64_t frame_index, std::vector<std::uint8_t> &out) {
-    for (auto &entry : entries_) {
-      if (entry.used && entry.frame_index == frame_index) {
-        out.assign(entry.data.begin(), entry.data.begin() + entry.size);
-        entry.used = false;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  bool staged_payload_ring_t::discard(std::uint64_t frame_index) {
-    for (auto &entry : entries_) {
-      if (entry.used && entry.frame_index == frame_index) {
-        entry.used = false;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  void staged_payload_ring_t::clear() {
-    for (auto &entry : entries_) {
-      entry.used = false;
-    }
-  }
-
-  std::size_t staged_payload_ring_t::size() const {
-    std::size_t count = 0;
-    for (const auto &entry : entries_) {
-      if (entry.used) {
-        ++count;
-      }
-    }
-    return count;
-  }
-
-  // ============================================================================
-  // HEVC Annex-B NALU Splicer
-  // ============================================================================
-
-  std::optional<std::size_t> hevc_find_first_vcl_offset(std::span<const std::uint8_t> au) {
-    for (std::size_t offset = 0; offset + 3 <= au.size();) {
-      if (au[offset] != 0x00u || au[offset + 1] != 0x00u || au[offset + 2] != 0x01u) {
-        ++offset;
-        continue;
-      }
-      const std::size_t header = offset + 3;
-      if (header >= au.size()) {
-        return std::nullopt;
-      }
-      const std::uint8_t nal_type = static_cast<std::uint8_t>((au[header] >> 1) & 0x3Fu);
-      if (nal_type <= kHevcLastVclNut) {
-        return offset;
-      }
-      offset = header + 1;
-    }
-    return std::nullopt;
-  }
-
-  bool inject_hevc_prefix_sei(std::span<const std::uint8_t> sei_annexb, std::vector<std::uint8_t> &bitstream) {
-    if (sei_annexb.empty()) {
-      return false;
-    }
-    const auto vcl_offset = hevc_find_first_vcl_offset(bitstream);
-    if (!vcl_offset) {
-      return false;
-    }
-    // If the VCL NAL has a 4-byte start code (00 00 00 01), back up 1 byte so the
-    // inserted 4-byte-prefixed SEI sits cleanly before the full start code.
-    std::size_t insert_pos = *vcl_offset;
-    if (insert_pos > 0 && bitstream[insert_pos - 1] == 0x00u) {
-      --insert_pos;
-    }
-    bitstream.insert(
-      bitstream.begin() + static_cast<std::ptrdiff_t>(insert_pos),
-      sei_annexb.begin(),
-      sei_annexb.end()
-    );
-    return true;
-  }
-
-  bool strip_hevc_unspec62_nalus(std::vector<std::uint8_t> &bitstream) {
-    bool removed = false;
-    std::size_t search = 0;
-    while (auto start_code = find_hevc_start_code(bitstream, search)) {
-      const std::size_t payload = *start_code + 3;
-      if (payload >= bitstream.size()) {
-        break;
-      }
-      const std::uint8_t nal_type = static_cast<std::uint8_t>((bitstream[payload] >> 1) & 0x3Fu);
-      if (nal_type == kHevcUnspec62Nut) {
-        search = erase_hevc_nal(bitstream, *start_code);
-        removed = true;
-      } else {
-        search = payload + 1;
-      }
-    }
-    return removed;
-  }
-
-  bool inject_hevc_dolby_vision_rpu(std::span<const std::uint8_t> rpu_nalu, std::vector<std::uint8_t> &bitstream) {
-    if (rpu_nalu.size() < 3 ||
-        rpu_nalu[0] != static_cast<std::uint8_t>(kHevcUnspec62Nut << 1) ||
-        rpu_nalu[1] != 0x01u) {
-      return false;
-    }
-    // Skip header-only access units (no picture VCL NAL).
-    if (!hevc_find_first_vcl_offset(bitstream)) {
-      return false;
-    }
-
-    strip_hevc_unspec62_nalus(bitstream);
-    bitstream.insert(bitstream.end(), {0x00u, 0x00u, 0x00u, 0x01u});
-    bitstream.insert(bitstream.end(), rpu_nalu.begin(), rpu_nalu.end());
-    return true;
-  }
-
-  // ============================================================================
   // Unified Per-Session Dynamic HDR Controller
   // ============================================================================
 
   bool dynamic_hdr_session_t::configure(const dynamic_hdr_session_config_t &config) {
-    std::lock_guard<std::mutex> lk(mtx_);
-    disable_locked();
+    disable();
 
     format_ = config.format;
     target_display_nits_ = std::clamp<std::uint16_t>(
@@ -1089,11 +905,6 @@ namespace video::macos_hdr {
   }
 
   void dynamic_hdr_session_t::disable() {
-    std::lock_guard<std::mutex> lk(mtx_);
-    disable_locked();
-  }
-
-  void dynamic_hdr_session_t::disable_locked() {
     enabled_ = false;
     format_ = dynamic_hdr_format_e::none;
     scene_detector_.reset();
@@ -1103,23 +914,12 @@ namespace video::macos_hdr {
     last_dv_metadata_.reset();
     last_hdr10plus_stats_.reset();
     pending_scene_refresh_ = false;
-    ring_.clear();
   }
 
-  bool dynamic_hdr_session_t::enabled() const {
-    std::lock_guard<std::mutex> lk(mtx_);
-    return enabled_;
-  }
-
-  dynamic_hdr_format_e dynamic_hdr_session_t::format() const {
-    std::lock_guard<std::mutex> lk(mtx_);
-    return format_;
-  }
-
-  void dynamic_hdr_session_t::stage(std::uint64_t frame_index, const frame_luminance_stats_t &stats) {
-    std::lock_guard<std::mutex> lk(mtx_);
+  dynamic_hdr_frame_payload_t dynamic_hdr_session_t::generate(const frame_luminance_stats_t &stats) {
+    dynamic_hdr_frame_payload_t out {};
     if (!enabled_) {
-      return;
+      return out;
     }
 
     const bool is_cut = scene_detector_.observe(stats);
@@ -1136,17 +936,17 @@ namespace video::macos_hdr {
         pending_scene_refresh_ = false;
       }
       if (!last_hdr10plus_stats_) {
-        return;  // Cold analyzer: ship frame without SEI until first valid analysis
+        return out;  // Cold analyzer: ship frame without SEI until first valid analysis
       }
       std::vector<std::uint8_t> sei;
-      if (!build_hdr10plus_hevc_sei(*last_hdr10plus_stats_, target_display_nits_, sei)) {
-        return;
+      if (!build_hdr10plus_hevc_sei(*last_hdr10plus_stats_, target_display_nits_, sei) ||
+          sei.empty() || sei.size() > out.bytes.size()) {
+        return out;
       }
-      if (!ring_.stage(frame_index, sei)) {
-        // 64-slot ring overflow: disable dynamic metadata for session (never attach stale SEI)
-        disable_locked();
-      }
-      return;
+      out.format = format_;
+      out.size = static_cast<std::uint16_t>(sei.size());
+      std::copy(sei.begin(), sei.end(), out.bytes.begin());
+      return out;
     }
 
     if (format_ == dynamic_hdr_format_e::dolby_vision_8_1 ||
@@ -1158,59 +958,21 @@ namespace video::macos_hdr {
         pending_scene_refresh_ = false;
       }
       if (!last_dv_metadata_) {
-        return;  // Cold analyzer: ship frame without RPU until first valid analysis
+        return out;  // Cold analyzer: ship frame without RPU until first valid analysis
       }
       const auto metadata_for_frame = *last_dv_metadata_;
       last_dv_metadata_->scene_refresh = false;  // Scene refresh belongs to one picture only
       const auto rpu_nalu = dv_generator_.generate(metadata_for_frame);
-      if (rpu_nalu.empty()) {
-        return;
+      if (rpu_nalu.empty() || rpu_nalu.size() > out.bytes.size()) {
+        return out;
       }
-      if (!ring_.stage(frame_index, rpu_nalu)) {
-        // 64-slot ring overflow: disable DV for session (never attach stale RPU)
-        disable_locked();
-      }
-    }
-  }
-
-  void dynamic_hdr_session_t::discard(std::uint64_t frame_index) {
-    std::lock_guard<std::mutex> lk(mtx_);
-    if (!enabled_) {
-      return;
-    }
-    ring_.discard(frame_index);
-  }
-
-  bool dynamic_hdr_session_t::take(
-    std::uint64_t frame_index,
-    dynamic_hdr_format_e &out_format,
-    std::vector<std::uint8_t> &out_payload
-  ) {
-    std::lock_guard<std::mutex> lk(mtx_);
-    if (!enabled_) {
-      out_format = dynamic_hdr_format_e::none;
-      out_payload.clear();
-      return false;
-    }
-    out_format = format_;
-    return ring_.take(frame_index, out_payload);
-  }
-
-  bool dynamic_hdr_session_t::inject(std::uint64_t frame_index, std::vector<std::uint8_t> &bitstream) {
-    dynamic_hdr_format_e fmt = dynamic_hdr_format_e::none;
-    std::vector<std::uint8_t> payload;
-    if (!take(frame_index, fmt, payload)) {
-      return false;
+      out.format = format_;
+      out.size = static_cast<std::uint16_t>(rpu_nalu.size());
+      std::copy(rpu_nalu.begin(), rpu_nalu.end(), out.bytes.begin());
+      return out;
     }
 
-    if (fmt == dynamic_hdr_format_e::hdr10_plus) {
-      return inject_hevc_prefix_sei(payload, bitstream);
-    }
-    if (fmt == dynamic_hdr_format_e::dolby_vision_8_1 ||
-        fmt == dynamic_hdr_format_e::dolby_vision_8_4) {
-      return inject_hevc_dolby_vision_rpu(payload, bitstream);
-    }
-    return false;
+    return out;
   }
 
 }  // namespace video::macos_hdr

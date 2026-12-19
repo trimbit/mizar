@@ -27,36 +27,12 @@
 #include "src/platform/macos/av_img_t.h"
 #include "src/platform/macos/hdr_dynamic_metadata.h"
 #include "src/platform/macos/hdr_luminance_analyzer.h"
+#include "src/platform/macos/macos_colorimetry.h"
 #include "src/utility.h"
 
 using namespace std::literals;
 
 namespace platf {
-  namespace {
-    OSType select_vt_cv_pixel_format(pix_fmt_e pix_fmt, bool is_10bit, bool full_range) {
-      const bool is_444 = (pix_fmt == pix_fmt_e::ayuv || pix_fmt == pix_fmt_e::yuv444p16);
-      if (is_444) {
-        if (is_10bit) {
-          return full_range ?
-                   kCVPixelFormatType_444YpCbCr10BiPlanarFullRange :
-                   kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange;
-        }
-        return full_range ?
-                 kCVPixelFormatType_444YpCbCr8BiPlanarFullRange :
-                 kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange;
-      }
-
-      if (is_10bit) {
-        return full_range ?
-                 kCVPixelFormatType_420YpCbCr10BiPlanarFullRange :
-                 kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
-      }
-      return full_range ?
-               kCVPixelFormatType_420YpCbCr8BiPlanarFullRange :
-               kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-    }
-  }  // namespace
-
   vt_encode_device_t::~vt_encode_device_t() {
     void *old_buffer = nullptr;
     {
@@ -83,8 +59,9 @@ namespace platf {
     // Apply initial capture pixel format immediately; configure_capture() refines
     // full-range vs video-range once colorspace is populated.
     if (pixel_format_fn_) {
+      const bool is_444 = (pix_fmt == pix_fmt_e::ayuv || pix_fmt == pix_fmt_e::yuv444p16);
       const bool is_10bit = (pix_fmt == pix_fmt_e::p010 || pix_fmt == pix_fmt_e::yuv444p16);
-      const OSType initial_fmt = select_vt_cv_pixel_format(pix_fmt, is_10bit, false);
+      const OSType initial_fmt = cv_pixel_format_for_stream(is_444, is_10bit, false);
       pixel_format_fn_(display_, initial_fmt);
     }
     return 0;
@@ -93,10 +70,11 @@ namespace platf {
   void vt_encode_device_t::configure_capture(int width, int height, const video::sunshine_colorspace_t &cs) {
     colorspace = cs;
 
+    const bool is_444 = (pix_fmt_ == pix_fmt_e::ayuv || pix_fmt_ == pix_fmt_e::yuv444p16);
     const bool is_10bit = (pix_fmt_ == pix_fmt_e::p010 ||
                            pix_fmt_ == pix_fmt_e::yuv444p16 ||
                            cs.bit_depth == 10);
-    const OSType cv_fmt = select_vt_cv_pixel_format(pix_fmt_, is_10bit, cs.full_range);
+    const OSType cv_fmt = cv_pixel_format_for_stream(is_444, is_10bit, cs.full_range);
 
     if (pixel_format_fn_) {
       pixel_format_fn_(display_, cv_fmt);
@@ -374,27 +352,6 @@ namespace video::vt {
       short_window_sec = static_cast<double>(short_burst_bytes) / bytes_per_sec;
     }
     return {{sustained_bytes, kSustainedWindowSec}, {short_burst_bytes, short_window_sec}};
-  }
-
-  bool should_use_vt_realtime(
-    bool config_realtime,
-    bool is_hevc,
-    int width,
-    int height,
-    double expected_fps
-  ) {
-    (void) config_realtime;
-    (void) is_hevc;
-    (void) width;
-    (void) height;
-    (void) expected_fps;
-    // Empirically verified on Apple Silicon M4 (macOS 26) across 1080p60/144, 2K120/144,
-    // 3440x1440@120 (4:2:0 & 4:4:4), and 4K90/120 for both H.264 and HEVC:
-    // RealTime=false + MaximizePowerEfficiency=false + AllowFrameReordering=false +
-    // PrioritizeEncodingSpeedOverQuality=true matches or beats RealTime=true latency while
-    // completely eliminating (1) the ~5s Media Engine power governor downclocking and
-    // (2) low-bitrate (<10 Mbps) VBV hard frame drops.
-    return false;
   }
 
   int clamp_bitrate_kbps(int bitrate_kbps, int max_bitrate_kbps) {
@@ -700,6 +657,7 @@ namespace video {
       encode_session_t *owner {nullptr};
       int64_t submit_us {-1};
       bool requested_idr {false};
+      macos_hdr::dynamic_hdr_frame_payload_t dynamic_hdr {};
     };
 
     OSStatus set_vt_bool(VTCompressionSessionRef session, CFStringRef key, bool value) {
@@ -910,7 +868,6 @@ namespace video {
     bool is_hevc_ {false};
     bool is_hdr_ {false};
     bool is_hlg_ {false};
-    bool low_latency_ {false};
     bool logged_first_real_frame_ {false};
     CFStringRef color_primaries_ {nullptr};
     CFStringRef transfer_function_ {nullptr};
@@ -1055,28 +1012,17 @@ namespace video {
         self->in_flight_cv_.notify_one();
       });
 
-      const std::uint64_t frame_idx = ctx ? static_cast<std::uint64_t>(ctx->frame_nr) : 0;
-
       if (self->shutting_down_.load(std::memory_order_acquire)) {
-        if (ctx) {
-          self->dynamic_hdr_session_.discard(frame_idx);
-        }
         return;
       }
 
       if (status != noErr) {
-        if (ctx) {
-          self->dynamic_hdr_session_.discard(frame_idx);
-        }
         BOOST_LOG(error) << "VideoToolbox: encode callback error status="sv << status;
         self->fatal_error_.store(true, std::memory_order_release);
         return;
       }
 
       if ((info_flags & kVTEncodeInfo_FrameDropped) != 0 || !sample_buffer || !CMSampleBufferDataIsReady(sample_buffer)) {
-        if (ctx) {
-          self->dynamic_hdr_session_.discard(frame_idx);
-        }
         {
           std::lock_guard<std::mutex> lk(self->state_mtx_);
           ++self->stats_dropped_;
@@ -1088,9 +1034,6 @@ namespace video {
       CMFormatDescriptionRef format_desc = CMSampleBufferGetFormatDescription(sample_buffer);
       CMBlockBufferRef block_buffer = CMSampleBufferGetDataBuffer(sample_buffer);
       if (!format_desc || !block_buffer) {
-        if (ctx) {
-          self->dynamic_hdr_session_.discard(frame_idx);
-        }
         BOOST_LOG(warning) << "VideoToolbox: sample buffer missing format description or block buffer"sv;
         return;
       }
@@ -1103,33 +1046,29 @@ namespace video {
       char *data_ptr = nullptr;
       const OSStatus bb_status = CMBlockBufferGetDataPointer(block_buffer, 0, &len_at_offset, &total_len, &data_ptr);
       if (bb_status != kCMBlockBufferNoErr || total_len == 0) {
-        if (ctx) {
-          self->dynamic_hdr_session_.discard(frame_idx);
-        }
         BOOST_LOG(warning) << "VideoToolbox: failed to access CMBlockBuffer (status="sv << bb_status << ")"sv;
         return;
       }
 
-      macos_hdr::dynamic_hdr_format_e dyn_fmt = macos_hdr::dynamic_hdr_format_e::none;
-      std::vector<std::uint8_t> dyn_payload;
-      const bool have_dyn_payload =
-        self->is_hevc_ && ctx && self->dynamic_hdr_session_.enabled() &&
-        self->dynamic_hdr_session_.take(frame_idx, dyn_fmt, dyn_payload);
+      const bool have_dyn_payload = self->is_hevc_ && ctx && !ctx->dynamic_hdr.empty();
+      const auto dyn_fmt = have_dyn_payload ? ctx->dynamic_hdr.format : macos_hdr::dynamic_hdr_format_e::none;
+      const std::uint8_t *dyn_bytes = have_dyn_payload ? ctx->dynamic_hdr.data() : nullptr;
+      const std::size_t dyn_size = have_dyn_payload ? ctx->dynamic_hdr.size : 0;
       const bool have_hdr10plus_sei =
-        have_dyn_payload && dyn_fmt == macos_hdr::dynamic_hdr_format_e::hdr10_plus && !dyn_payload.empty();
+        have_dyn_payload && dyn_fmt == macos_hdr::dynamic_hdr_format_e::hdr10_plus;
       const bool have_dv_rpu =
         have_dyn_payload &&
         (dyn_fmt == macos_hdr::dynamic_hdr_format_e::dolby_vision_8_1 ||
          dyn_fmt == macos_hdr::dynamic_hdr_format_e::dolby_vision_8_4) &&
-        dyn_payload.size() >= 3 &&
-        dyn_payload[0] == static_cast<std::uint8_t>(62u << 1) &&
-        dyn_payload[1] == 0x01u;
+        dyn_size >= 3 &&
+        dyn_bytes[0] == static_cast<std::uint8_t>(62u << 1) &&
+        dyn_bytes[1] == 0x01u;
 
       const bool have_static_hdr_sei = is_idr && self->is_hevc_ && !self->static_hdr_sei_annexb_.empty();
       const std::size_t extra_hdr_bytes =
         (have_static_hdr_sei ? self->static_hdr_sei_annexb_.size() : 0) +
-        (have_hdr10plus_sei ? dyn_payload.size() : 0) +
-        (have_dv_rpu ? (4 + dyn_payload.size()) : 0);
+        (have_hdr10plus_sei ? dyn_size : 0) +
+        (have_dv_rpu ? (4 + dyn_size) : 0);
 
       std::vector<std::uint8_t> out;
       out.reserve(total_len + (is_idr ? 512 : 256) + extra_hdr_bytes);
@@ -1177,8 +1116,8 @@ namespace video {
           self->is_hdr_,
           have_static_hdr_sei ? self->static_hdr_sei_annexb_.data() : nullptr,
           have_static_hdr_sei ? self->static_hdr_sei_annexb_.size() : 0,
-          have_hdr10plus_sei ? dyn_payload.data() : nullptr,
-          have_hdr10plus_sei ? dyn_payload.size() : 0,
+          have_hdr10plus_sei ? dyn_bytes : nullptr,
+          have_hdr10plus_sei ? dyn_size : 0,
           &saw_vcl
         );
       } else {
@@ -1220,7 +1159,7 @@ namespace video {
       // Append Dolby Vision Profile 8.1/8.4 UNSPEC62 RPU as the final NALU of VCL access units.
       if (have_dv_rpu && saw_vcl) {
         out.insert(out.end(), {0x00u, 0x00u, 0x00u, 0x01u});
-        out.insert(out.end(), dyn_payload.begin(), dyn_payload.end());
+        out.insert(out.end(), dyn_bytes, dyn_bytes + dyn_size);
       }
 
       if (!ctx || !ctx->packets || self->shutting_down_.load(std::memory_order_acquire)) {
@@ -1451,7 +1390,8 @@ namespace video {
       impl_->force_idr_ = false;
 
       const auto submit_tp = std::chrono::steady_clock::now();
-      impl_->last_submit_us_ = std::chrono::duration_cast<std::chrono::microseconds>(submit_tp - impl_->start_time_).count();
+      const int64_t now_us = std::chrono::duration_cast<std::chrono::microseconds>(submit_tp - impl_->start_time_).count();
+      impl_->last_submit_us_ = now_us;
       if (frame_timestamp) {
         const int64_t cap_age_us = std::max<int64_t>(
           0,
@@ -1465,8 +1405,7 @@ namespace video {
 
     // Monotonic wall-clock microsecond PTS so DataRateLimits measures true bitrate across
     // variable capture rates (e.g., 120Hz -> 60Hz -> 1Hz idle ramp-down).
-    const auto now = std::chrono::steady_clock::now();
-    const int64_t submit_us = std::chrono::duration_cast<std::chrono::microseconds>(now - impl_->start_time_).count();
+    const int64_t submit_us = impl_->last_submit_us_;
     int64_t pts_us = submit_us;
     if (pts_us <= impl_->last_pts_us_) {
       pts_us = impl_->last_pts_us_ + 1;
@@ -1513,16 +1452,7 @@ namespace video {
     // any existing YCbCrMatrix attachment so VT converts 709->2020 cleanly without hue shift.
     bool color_aligned = false;
     if (impl_->is_hlg_) {
-      auto ensure_attachment = [pixel_buffer](CFStringRef key, CFTypeRef value) {
-        if (CFTypeRef existing = CVBufferCopyAttachment(pixel_buffer, key, nullptr)) {
-          CFRelease(existing);
-          return;
-        }
-        CVBufferSetAttachment(pixel_buffer, key, value, kCVAttachmentMode_ShouldPropagate);
-      };
-      ensure_attachment(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020);
-      ensure_attachment(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_2100_HLG);
-      ensure_attachment(kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020);
+      macos_tag_hlg_pixel_buffer(pixel_buffer, true);
     } else if (impl_->is_hdr_) {
       // Preserve HDR PQ / DV buffers' existing tags; only tag completely untagged planar buffers.
       color_aligned = vt::tag_untagged_ycbcr_colorimetry(
@@ -1558,8 +1488,9 @@ namespace video {
     }
 
     // Zero-copy Metal luminance analysis (completely bypassed when dynamic_hdr_session_ is disabled).
-    const bool staged_dynamic_hdr = impl_->luminance_analyzer_ && impl_->dynamic_hdr_session_.enabled();
-    if (staged_dynamic_hdr) {
+    // Payload is attached inline to frame_ctx_t so VT's sourceFrameRefCon carries it 1:1 with zero locking.
+    macos_hdr::dynamic_hdr_frame_payload_t dyn_hdr {};
+    if (impl_->luminance_analyzer_ && impl_->dynamic_hdr_session_.enabled()) {
       const auto transfer = impl_->is_hlg_ ?
                               macos_hdr::transfer_function_e::hlg :
                               macos_hdr::transfer_function_e::pq;
@@ -1567,9 +1498,7 @@ namespace video {
       const auto stats = impl_->luminance_analyzer_->analyze(pixel_buffer, transfer, wait_first);
       if (stats && stats->valid) {
         impl_->dynamic_hdr_warmed_up_ = true;
-        impl_->dynamic_hdr_session_.stage(static_cast<std::uint64_t>(frame_nr), *stats);
-      } else {
-        impl_->dynamic_hdr_session_.stage(static_cast<std::uint64_t>(frame_nr), {});
+        dyn_hdr = impl_->dynamic_hdr_session_.generate(*stats);
       }
     }
 
@@ -1581,6 +1510,7 @@ namespace video {
       this,
       submit_us,
       do_idr,
+      dyn_hdr,
     };
 
     VTEncodeInfoFlags info_flags = 0;
@@ -1595,9 +1525,6 @@ namespace video {
     );
 
     if (status != noErr) {
-      if (staged_dynamic_hdr) {
-        impl_->dynamic_hdr_session_.discard(static_cast<std::uint64_t>(frame_nr));
-      }
       delete ctx;
       {
         std::lock_guard<std::mutex> lk(impl_->state_mtx_);
@@ -1916,9 +1843,7 @@ namespace video {
     // and drops 50%-90% of frames under high entropy, scene-cuts, or low bitrates (<10 Mbps).
     // Standard hardware H.264 with RealTime=false + MaximizePowerEfficiency=false +
     // PrioritizeEncodingSpeedOverQuality=true achieves zero drops and equivalent ~8.5ms
-    // paced latency once SDR colorimetry is aligned.
-    constexpr bool h264_low_latency = false;
-
+    // paced latency once SDR colorimetry is aligned (never enable LowLatencyRateControl).
     auto impl = std::make_unique<vt_encode_session_t::impl_t>();
     impl->is_hevc_ = is_hevc;
     impl->is_hdr_ = colorspace_is_hdr(colorspace);
@@ -1945,30 +1870,22 @@ namespace video {
       return nullptr;
     }
     impl->session_ = session;
-    impl->low_latency_ = h264_low_latency;
 
     const double expected_fps = config.framerateX100 > 0 ?
                                   static_cast<double>(config.framerateX100) / 100.0 :
                                   static_cast<double>(config.framerate);
 
     // Real-time & low-latency pipeline properties.
-    // On Apple Silicon M4 (macOS 26), RealTime=true triggers a ~5-second Media Engine power
-    // governor on high-pixel-rate HEVC (>600 MP/s, e.g. 4K@90/120), downclocking from ~105fps
-    // (9.5ms) to ~70fps (14.1ms). Switching to RealTime=false + MaximizePowerEfficiency=false
-    // preserves 0-frame buffering (with AllowFrameReordering=false + PrioritizeSpeed=true) and
-    // holds full sustained clock.
-    const bool config_realtime = config::video.vt.vt_realtime != 0;
-    const bool realtime = vt::should_use_vt_realtime(config_realtime, is_hevc, width, height, expected_fps);
-    set_vt_bool(session, kVTCompressionPropertyKey_RealTime, realtime);
-    if (!realtime) {
-      if (@available(macOS 10.14, *)) {
-        set_vt_bool(session, kVTCompressionPropertyKey_MaximizePowerEfficiency, false);
-      }
+    // On Apple Silicon (macOS 26), RealTime=true triggers a ~5-second Media Engine power governor
+    // and low-bitrate VBV hard frame drops, while RealTime=false + MaximizePowerEfficiency=false +
+    // AllowFrameReordering=false + PrioritizeEncodingSpeedOverQuality=true holds full sustained clock
+    // with 0-frame buffering across H.264 and HEVC.
+    set_vt_bool(session, kVTCompressionPropertyKey_RealTime, false);
+    if (@available(macOS 10.14, *)) {
+      set_vt_bool(session, kVTCompressionPropertyKey_MaximizePowerEfficiency, false);
     }
-    if (!h264_low_latency) {
-      if (@available(macOS 11.0, *)) {
-        set_vt_bool(session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, true);
-      }
+    if (@available(macOS 11.0, *)) {
+      set_vt_bool(session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, true);
     }
     set_vt_bool(session, kVTCompressionPropertyKey_AllowTemporalCompression, true);
     set_vt_bool(session, kVTCompressionPropertyKey_AllowFrameReordering, false);
@@ -2018,13 +1935,10 @@ namespace video {
         }
       }
     } else {
-      const CFStringRef h264_profile = h264_low_latency ?
-                                         kVTProfileLevel_H264_ConstrainedHigh_AutoLevel :
-                                         kVTProfileLevel_H264_High_AutoLevel;
       const OSStatus profile_status = VTSessionSetProperty(
         session,
         kVTCompressionPropertyKey_ProfileLevel,
-        h264_profile
+        kVTProfileLevel_H264_High_AutoLevel
       );
       if (profile_status != noErr) {
         BOOST_LOG(warning) << "VideoToolbox: failed to set H.264 ProfileLevel (status="sv << profile_status << ")"sv;
@@ -2059,48 +1973,14 @@ namespace video {
     BOOST_LOG(info) << "VideoToolbox: streaming bitrate is "sv << (static_cast<int64_t>(initial_kbps) * 1000LL);
     apply_vt_bitrate_locked(session, initial_kbps, is_hevc, false);
 
-    // Colorimetry
-    CFStringRef primaries = kCVImageBufferColorPrimaries_ITU_R_709_2;
-    CFStringRef transfer = kCVImageBufferTransferFunction_ITU_R_709_2;
-    CFStringRef matrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
-    switch (colorspace.colorspace) {
-      case colorspace_e::rec601:
-        primaries = kCVImageBufferColorPrimaries_SMPTE_C;
-        transfer = kCVImageBufferTransferFunction_ITU_R_709_2;
-        matrix = kCVImageBufferYCbCrMatrix_ITU_R_601_4;
-        break;
-      case colorspace_e::rec709:
-        primaries = kCVImageBufferColorPrimaries_ITU_R_709_2;
-        transfer = kCVImageBufferTransferFunction_ITU_R_709_2;
-        matrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
-        break;
-      case colorspace_e::display_p3:
-        primaries = kCVImageBufferColorPrimaries_P3_D65;
-        transfer = kCVImageBufferTransferFunction_sRGB;
-        matrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
-        break;
-      case colorspace_e::bt2020sdr:
-        primaries = kCVImageBufferColorPrimaries_ITU_R_2020;
-        transfer = kCVImageBufferTransferFunction_ITU_R_2020;
-        matrix = kCVImageBufferYCbCrMatrix_ITU_R_2020;
-        break;
-      case colorspace_e::bt2020:
-        primaries = kCVImageBufferColorPrimaries_ITU_R_2020;
-        transfer = kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ;
-        matrix = kCVImageBufferYCbCrMatrix_ITU_R_2020;
-        break;
-      case colorspace_e::bt2020hlg:
-        primaries = kCVImageBufferColorPrimaries_ITU_R_2020;
-        transfer = kCVImageBufferTransferFunction_ITU_R_2100_HLG;
-        matrix = kCVImageBufferYCbCrMatrix_ITU_R_2020;
-        break;
-    }
-    impl->color_primaries_ = primaries;
-    impl->transfer_function_ = transfer;
-    impl->ycbcr_matrix_ = matrix;
-    VTSessionSetProperty(session, kVTCompressionPropertyKey_ColorPrimaries, primaries);
-    VTSessionSetProperty(session, kVTCompressionPropertyKey_TransferFunction, transfer);
-    VTSessionSetProperty(session, kVTCompressionPropertyKey_YCbCrMatrix, matrix);
+    // Colorimetry (single source of truth in macos_colorimetry.h)
+    const auto cm = platf::macos_colorimetry::from_colorspace(colorspace.colorspace);
+    impl->color_primaries_ = cm.cv_primaries;
+    impl->transfer_function_ = cm.cv_transfer;
+    impl->ycbcr_matrix_ = cm.cv_matrix;
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_ColorPrimaries, cm.cv_primaries);
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_TransferFunction, cm.cv_transfer);
+    VTSessionSetProperty(session, kVTCompressionPropertyKey_YCbCrMatrix, cm.cv_matrix);
 
     // HDR10 static metadata (ST.2086 Mastering Display + Content Light Level)
     SS_HDR_METADATA hdr_metadata {};
@@ -2223,8 +2103,7 @@ namespace video {
                     << ", "sv << colorspace.bit_depth << "-bit"sv
                     << (colorspace.full_range ? ", full"sv : ", limited"sv)
                     << ", fps="sv << expected_fps << ", refs="sv << ref_count
-                    << ", realtime="sv << (realtime ? "true"sv : "false"sv)
-                    << ", low_latency="sv << (h264_low_latency ? "true"sv : "false"sv) << ")"sv;
+                    << ", realtime=false)"sv;
 
     return std::make_unique<vt_encode_session_t>(std::move(impl));
   }
