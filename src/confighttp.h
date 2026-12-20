@@ -27,6 +27,16 @@ namespace confighttp {
   std::filesystem::path session_store_path();
 
   /**
+   * @brief Strictly test whether a numeric IP string is loopback (`127.0.0.1`, `::1`, or `::ffff:127.0.0.1`).
+   */
+  bool is_loopback_address(std::string_view raw_address);
+
+  /**
+   * @brief Return true when a companion `127.0.0.1` listener is required alongside `bind_address`.
+   */
+  bool needs_loopback_listener(std::string_view bind_address);
+
+  /**
    * @brief Save an application with optional fields normalized before persistence.
    */
   void saveApp(
@@ -50,6 +60,7 @@ const std::map<std::string, std::string> mime_types = {
   {"svg", "image/svg+xml"},
   {"ttf", "font/ttf"},
   {"txt", "text/plain"},
+  {"webp", "image/webp"},
   {"woff2", "font/woff2"},
   {"xml", "text/xml"},
 };

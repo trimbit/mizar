@@ -94,6 +94,8 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/httpcommon.h"
         "${CMAKE_SOURCE_DIR}/src/confighttp.cpp"
         "${CMAKE_SOURCE_DIR}/src/confighttp.h"
+        "${CMAKE_SOURCE_DIR}/src/local_auth_token.cpp"
+        "${CMAKE_SOURCE_DIR}/src/local_auth_token.h"
         "${CMAKE_SOURCE_DIR}/src/web_files/web_files.cpp"
         "${CMAKE_SOURCE_DIR}/src/web_files/web_files.h"
         "${CMAKE_SOURCE_DIR}/src/rtsp.cpp"

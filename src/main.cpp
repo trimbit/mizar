@@ -19,6 +19,7 @@
 // local includes
 #include "clipboard.h"
 #include "confighttp.h"
+#include "local_auth_token.h"
 #include "display_device.h"
 #include "entry_handler.h"
 #include "globals.h"
@@ -318,6 +319,13 @@ int main(int argc, char *argv[]) {
   // FIXME: Temporary workaround: Simple-Web_server needs to be updated or replaced
   if (shutdown_event->peek()) {
     return lifetime::desired_exit_code;
+  }
+
+  auto local_token_guard = util::fail_guard([]() {
+    confighttp::local_auth_token::cleanup();
+  });
+  if (!confighttp::local_auth_token::initialize()) {
+    BOOST_LOG(warning) << "Local Web UI token authentication is unavailable for this session"sv;
   }
 
   std::thread httpThread {nvhttp::start};

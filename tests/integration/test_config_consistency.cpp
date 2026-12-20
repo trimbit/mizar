@@ -370,8 +370,8 @@ protected:
   }
 
   // Helper function to validate option existence across files
-  static void validateOptionExistence(const std::string &option, const std::map<std::string, std::string, std::less<>> &htmlOptions, const std::map<std::string, std::string, std::less<>> &mdOptions, const std::set<std::string, std::less<>> &jsonOptions, std::vector<std::string> &missingFromFiles, bool checkMd = true) {
-    if (!isOptionInHtml(option, htmlOptions)) {
+  static void validateOptionExistence(const std::string &option, const std::map<std::string, std::string, std::less<>> &htmlOptions, const std::map<std::string, std::string, std::less<>> &mdOptions, const std::set<std::string, std::less<>> &jsonOptions, std::vector<std::string> &missingFromFiles, bool checkMd = true, bool checkHtml = true) {
+    if (checkHtml && !isOptionInHtml(option, htmlOptions)) {
       missingFromFiles.push_back(std::format("config.html missing: {}", option));
     }
 
@@ -439,7 +439,8 @@ protected:
 
 TEST_F(ConfigConsistencyTest, AllConfigOptionsExistInAllFiles) {
   const auto cppOptions = extractConfigCppOptions();
-  const auto htmlOptions = extractConfigHtmlOptions();
+  const bool hasConfigHtml = std::filesystem::exists("src_assets/common/assets/web/config.html");
+  const auto htmlOptions = hasConfigHtml ? extractConfigHtmlOptions() : std::map<std::string, std::string, std::less<>> {};
   const bool hasConfigMd = std::filesystem::exists("docs/configuration.md");
   const auto mdOptions = hasConfigMd ? extractConfigMdOptions() : std::map<std::string, std::string, std::less<>> {};
   const auto jsonOptions = extractEnJsonConfigOptions();
@@ -460,7 +461,7 @@ TEST_F(ConfigConsistencyTest, AllConfigOptionsExistInAllFiles) {
       continue;  // Skip internal options
     }
 
-    validateOptionExistence(option, htmlOptions, mdOptions, jsonOptions, missingFromFiles, hasConfigMd);
+    validateOptionExistence(option, htmlOptions, mdOptions, jsonOptions, missingFromFiles, hasConfigMd, hasConfigHtml);
   }
 
   if (!missingFromFiles.empty()) {
@@ -473,8 +474,8 @@ TEST_F(ConfigConsistencyTest, AllConfigOptionsExistInAllFiles) {
 }
 
 TEST_F(ConfigConsistencyTest, ConfigTabsMatchDocumentationSections) {
-  if (!std::filesystem::exists("docs/configuration.md")) {
-    GTEST_SKIP() << "docs/configuration.md is not present in this repository";
+  if (!std::filesystem::exists("docs/configuration.md") || !std::filesystem::exists("src_assets/common/assets/web/config.html")) {
+    GTEST_SKIP() << "docs/configuration.md or legacy config.html is not present in this repository";
   }
 
   auto htmlOptions = extractConfigHtmlOptions();
@@ -516,6 +517,9 @@ TEST_F(ConfigConsistencyTest, ConfigTabsMatchDocumentationSections) {
 }
 
 TEST_F(ConfigConsistencyTest, ConfigOptionsInSameOrderWithinSections) {
+  if (!std::filesystem::exists("src_assets/common/assets/web/config.html")) {
+    GTEST_SKIP() << "Legacy config.html removed in Mizar Admin SPA";
+  }
   // Extract options with order preserved
   auto htmlOptionsByTab = extractConfigHtmlOptionsWithOrder();
   auto mdOptionsBySection = extractConfigMdOptionsWithOrder();
@@ -623,6 +627,9 @@ TEST_F(ConfigConsistencyTest, DummyConfigOptionsDoNotExist) {
 }
 
 TEST_F(ConfigConsistencyTest, TestFrameworkDetectsMissingOptions) {
+  if (!std::filesystem::exists("src_assets/common/assets/web/config.html") || !std::filesystem::exists("docs/configuration.md")) {
+    GTEST_SKIP() << "Legacy config.html or docs/configuration.md not present";
+  }
   const auto cppOptions = extractConfigCppOptions();
   const auto htmlOptions = extractConfigHtmlOptions();
   const auto mdOptions = extractConfigMdOptions();

@@ -25,6 +25,7 @@
 #include "confighttp.h"
 #include "display_device.h"
 #include "httpcommon.h"
+#include "local_auth_token.h"
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
@@ -422,12 +423,31 @@ namespace local_control {
                                       config::nvhttp.sunshine_name :
                                       platf::get_host_name();
 
+      const int running_app_id = proc::proc.running();
+      std::string running_app_name;
+      if (running_app_id > 0) {
+        for (const auto &app : proc::proc.get_apps()) {
+          try {
+            if (std::stoi(app.id) == running_app_id) {
+              running_app_name = app.name;
+              break;
+            }
+          } catch (...) {
+          }
+        }
+      }
+
       const auto running_sessions = stream::session::list_running_sessions();
       nlohmann::json sessions_json = nlohmann::json::array();
+      std::size_t session_index = 0;
       for (const auto &s : running_sessions) {
+        ++session_index;
         sessions_json.push_back({
+          {"id", s.transport + "-" + std::to_string(session_index)},
+          {"type", s.transport},
           {"clientName", s.client_name},
           {"address", s.client_address},
+          {"appName", running_app_name},
           {"transport", s.transport},
           {"width", s.width},
           {"height", s.height},
@@ -448,7 +468,8 @@ namespace local_control {
         {"credentialsConfigured", !creds.username.empty()},
         {"screenCaptureAllowed", platf::is_screen_capture_allowed()},
         {"activeSessions", stream::total_active_session_count()},
-        {"runningAppId", proc::proc.running()},
+        {"localAuthTokenPath", confighttp::local_auth_token::current_path()},
+        {"runningAppId", running_app_id},
         {"sessions", std::move(sessions_json)},
         {"pairedClients", std::move(paired_clients)},
       };

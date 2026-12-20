@@ -31,6 +31,7 @@
 #include <src/crypto.h>
 #include <src/web_files/web_files.h>
 #include <src/httpcommon.h>
+#include <src/local_auth_token.h>
 #include <src/network.h>
 #include <src/process.h>
 #include <src/utility.h>
@@ -1233,5 +1234,210 @@ TEST_F(ConfigHttpTest, NodeModulesHandlesNonRegularAndEmptyExtensionSafely) {
   {
     const auto resp = client->request("GET", "/api/configLocale");
     EXPECT_EQ(resp->status_code, "200 OK");
+  }
+}
+
+TEST_F(ConfigHttpTest, LoopbackAddressAndListenerHelpers) {
+  EXPECT_TRUE(confighttp::is_loopback_address("127.0.0.1"));
+  EXPECT_TRUE(confighttp::is_loopback_address("::1"));
+  EXPECT_TRUE(confighttp::is_loopback_address("::ffff:127.0.0.1"));
+  EXPECT_FALSE(confighttp::is_loopback_address("127.0.0.2"));
+  EXPECT_FALSE(confighttp::is_loopback_address("192.168.1.10"));
+  EXPECT_FALSE(confighttp::is_loopback_address("100.64.0.1"));
+  EXPECT_FALSE(confighttp::is_loopback_address("not-an-ip"));
+
+  EXPECT_FALSE(confighttp::needs_loopback_listener(""));
+  EXPECT_FALSE(confighttp::needs_loopback_listener("0.0.0.0"));
+  EXPECT_FALSE(confighttp::needs_loopback_listener("::"));
+  EXPECT_FALSE(confighttp::needs_loopback_listener("127.0.0.1"));
+  EXPECT_FALSE(confighttp::needs_loopback_listener("::ffff:127.0.0.1"));
+  EXPECT_TRUE(confighttp::needs_loopback_listener("192.168.1.10"));
+  EXPECT_TRUE(confighttp::needs_loopback_listener("100.100.100.100"));
+  EXPECT_TRUE(confighttp::needs_loopback_listener("::1"));
+}
+
+TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
+  using json = nlohmann::json;
+
+  const auto token_file = test_dir / "local-auth.token";
+  ::setenv("MIZAR_LOCAL_TOKEN_FILE", token_file.c_str(), 1);
+  ASSERT_TRUE(confighttp::local_auth_token::initialize());
+  auto cleanup_token = util::fail_guard([]() {
+    confighttp::local_auth_token::cleanup();
+    ::unsetenv("MIZAR_LOCAL_TOKEN_FILE");
+  });
+
+  std::ifstream token_in(token_file, std::ios::binary);
+  const std::string token((std::istreambuf_iterator<char>(token_in)), std::istreambuf_iterator<char>());
+  ASSERT_EQ(token.size(), 64u);
+
+  const std::string saved_config_file = config::sunshine.config_file;
+  const std::string saved_log_file = config::sunshine.log_file;
+  const auto tmp_conf = test_dir / "mizar_diag_test.conf";
+  const auto tmp_log = test_dir / "mizar_diag_test.log";
+  config::sunshine.config_file = tmp_conf.string();
+  config::sunshine.log_file = tmp_log.string();
+  auto restore_paths = util::fail_guard([&]() {
+    config::sunshine.config_file = saved_config_file;
+    config::sunshine.log_file = saved_log_file;
+  });
+
+  {
+    std::ofstream conf_out(tmp_conf);
+    conf_out << "sunshine_name = MizarTestBox\n"
+             << "webrtc_turn_password = super-secret-turn-pw\n"
+             << "webrtc_turn_secret = super-secret-hmac\n"
+             << "webrtc_ice_servers = turn:alice:inline-turn-pw@turn.example.com:3478\n"
+             << "web_pkey = /tmp/some-private-key.pem\n";
+  }
+  {
+    std::ofstream log_out(tmp_log);
+    log_out << "[2026-12-20 18:00:00.000]: Info: line 1\n"
+            << "[2026-12-20 18:00:01.000]: Info: X-Mizar-Local-Token: " << token << "\n"
+            << "[2026-12-20 18:00:02.000]: Info: Cookie: lumen_session=deadbeef\n"
+            << "[2026-12-20 18:00:03.000]: Info: line 4\n";
+  }
+
+  // Unauthenticated /api/auth/status works and reports none.
+  {
+    const auto resp = client->request("GET", "/api/auth/status");
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto body = json::parse(resp->content.string());
+    EXPECT_FALSE(body.at("authenticated").get<bool>());
+    EXPECT_EQ(body.at("authMethod").get<std::string>(), "none");
+    EXPECT_TRUE(body.at("credentialsConfigured").get<bool>());
+    EXPECT_TRUE(body.at("isLoopback").get<bool>());
+  }
+
+  // Token in query param or cookie must NEVER authenticate.
+  {
+    const auto q_resp = client->request("GET", "/api/status?X-Mizar-Local-Token=" + token);
+    EXPECT_EQ(q_resp->status_code, "401 Unauthorized");
+
+    SimpleWeb::CaseInsensitiveMultimap cookie_hdr {{"Cookie", "X-Mizar-Local-Token=" + token}};
+    const auto c_resp = client->request("GET", "/api/status", "", cookie_hdr);
+    EXPECT_EQ(c_resp->status_code, "401 Unauthorized");
+  }
+
+  // Invalid local token header is rejected with 401 and no WWW-Authenticate prompt.
+  {
+    SimpleWeb::CaseInsensitiveMultimap bad_hdr {{"X-Mizar-Local-Token", std::string(64, '0')}};
+    const auto resp = client->request("GET", "/api/status", "", bad_hdr);
+    EXPECT_EQ(resp->status_code, "401 Unauthorized");
+    EXPECT_EQ(resp->header.find("www-authenticate"), resp->header.end());
+  }
+
+  const std::string same_origin = std::format("https://localhost:{}", port);
+  SimpleWeb::CaseInsensitiveMultimap token_hdr {
+    {"X-Mizar-Local-Token", token},
+    {"Origin", same_origin},
+    {"Sec-Fetch-Site", "same-origin"},
+  };
+
+  // Valid loopback local token authenticates without issuing cookies.
+  {
+    const auto resp = client->request("GET", "/api/auth/status", "", token_hdr);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    EXPECT_EQ(resp->header.find("set-cookie"), resp->header.end());
+    const auto body = json::parse(resp->content.string());
+    EXPECT_TRUE(body.at("authenticated").get<bool>());
+    EXPECT_EQ(body.at("authMethod").get<std::string>(), "local-token");
+    EXPECT_TRUE(body.at("isLoopback").get<bool>());
+  }
+
+  // Cross-origin POST with valid local token must still be blocked by CSRF check.
+  {
+    SimpleWeb::CaseInsensitiveMultimap xorigin_hdr {
+      {"X-Mizar-Local-Token", token},
+      {"Origin", "https://evil.example:47990"},
+    };
+    const auto resp = client->request("POST", "/api/sessions/disconnect-all", "", xorigin_hdr);
+    EXPECT_EQ(resp->status_code, "403 Forbidden");
+  }
+
+  // GET /api/status returns expected Mizar schema.
+  {
+    const auto resp = client->request("GET", "/api/status", "", token_hdr);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    EXPECT_EQ(resp->header.find("set-cookie"), resp->header.end());
+    const auto body = json::parse(resp->content.string());
+    EXPECT_EQ(body.at("product").get<std::string>(), "Mizar");
+    EXPECT_EQ(body.at("platform").get<std::string>(), "macos");
+    EXPECT_TRUE(body.contains("webPort") && body.contains("httpsPort") && body.contains("rtspPort"));
+    EXPECT_TRUE(body.contains("activeSessions") && body.at("activeSessions").is_array());
+    EXPECT_TRUE(body.contains("endpoints") && body.at("endpoints").is_array());
+    EXPECT_GE(body.at("endpoints").size(), 1u);
+  }
+
+  // GET /api/doctor returns structured checks.
+  {
+    const auto resp = client->request("GET", "/api/doctor", "", token_hdr);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto body = json::parse(resp->content.string());
+    EXPECT_TRUE(body.contains("ok") && body.at("ok").is_boolean());
+    EXPECT_TRUE(body.contains("generatedAt") && body.at("generatedAt").is_string());
+    ASSERT_TRUE(body.contains("checks") && body.at("checks").is_array());
+    EXPECT_FALSE(body.at("checks").empty());
+  }
+
+  // GET /api/diagnostics strictly redacts secrets, hashes, salts, private keys, cookies, and local-auth.token.
+  {
+    const auto resp = client->request("GET", "/api/diagnostics", "", token_hdr);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const std::string raw = resp->content.string();
+    EXPECT_EQ(raw.find(token), std::string::npos);
+    EXPECT_EQ(raw.find("super-secret-turn-pw"), std::string::npos);
+    EXPECT_EQ(raw.find("super-secret-hmac"), std::string::npos);
+    EXPECT_EQ(raw.find("inline-turn-pw"), std::string::npos);
+    EXPECT_EQ(raw.find("deadbeef"), std::string::npos);
+    EXPECT_EQ(raw.find(config::sunshine.password), std::string::npos);
+    EXPECT_EQ(raw.find(config::sunshine.salt), std::string::npos);
+    EXPECT_EQ(raw.find("/tmp/some-private-key.pem"), std::string::npos);
+    const auto body = json::parse(raw);
+    EXPECT_EQ(body.at("config").at("sunshine_name"), "MizarTestBox");
+    EXPECT_EQ(body.at("config").at("webrtc_turn_password"), "********");
+    EXPECT_EQ(body.at("config").at("web_pkey"), "********");
+  }
+
+  // GET /api/logs supports ?tail=N plain text and ?format=json&tail=N.
+  {
+    const auto plain = client->request("GET", "/api/logs?tail=2", "", token_hdr);
+    ASSERT_EQ(plain->status_code, "200 OK");
+    const std::string plain_body = plain->content.string();
+    EXPECT_EQ(plain_body.find("line 1"), std::string::npos);
+    EXPECT_NE(plain_body.find("line 4"), std::string::npos);
+
+    const auto js = client->request("GET", "/api/logs?format=json&tail=2", "", token_hdr);
+    ASSERT_EQ(js->status_code, "200 OK");
+    const auto body = json::parse(js->content.string());
+    ASSERT_EQ(body.at("lines").size(), 2u);
+    EXPECT_EQ(body.at("logPath").get<std::string>(), tmp_log.string());
+  }
+
+  // SPA routes serve 200 without forced redirect to /login or /welcome even when unconfigured/unauthenticated.
+  {
+    const std::string saved_user = config::sunshine.username;
+    config::sunshine.username.clear();
+    auto restore_user = util::fail_guard([&]() {
+      config::sunshine.username = saved_user;
+    });
+    for (const char *route : {"/", "/overview", "/devices", "/apps", "/settings", "/diagnostics", "/logs", "/setup", "/login", "/welcome"}) {
+      const auto resp = client->request("GET", route);
+      EXPECT_EQ(resp->status_code, "200 OK") << "route=" << route;
+    }
+
+    // Valid loopback local token remains authenticated even before password setup.
+    const auto auth_resp = client->request("GET", "/api/auth/status", "", token_hdr);
+    ASSERT_EQ(auth_resp->status_code, "200 OK");
+    const auto auth_body = json::parse(auth_resp->content.string());
+    EXPECT_TRUE(auth_body.at("authenticated").get<bool>());
+    EXPECT_EQ(auth_body.at("authMethod").get<std::string>(), "local-token");
+    EXPECT_FALSE(auth_body.at("credentialsConfigured").get<bool>());
+  }
+
+  // Image route rejects path traversal cleanly.
+  {
+    const auto resp = client->request("GET", "/images/../index.html");
+    EXPECT_TRUE(resp->status_code == "400 Bad Request" || resp->status_code == "404 Not Found");
   }
 }

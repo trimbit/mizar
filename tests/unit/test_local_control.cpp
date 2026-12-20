@@ -67,7 +67,20 @@ TEST(LocalControlTest, HandleRequestValidatesCommandsAndPayloads) {
 
   local_control::callbacks_t cbs;
   cbs.status = []() {
-    return nlohmann::json {{"version", "0.3.0"}, {"activeSessions", 1}};
+    return nlohmann::json {
+      {"version", "0.3.0"},
+      {"activeSessions", 1},
+      {"localAuthTokenPath", "/tmp/mizar-test/local-auth.token"},
+      {"sessions", nlohmann::json::array({{
+        {"id", "webrtc-1"},
+        {"type", "webrtc"},
+        {"clientName", "iPad"},
+        {"appName", "Desktop"},
+        {"width", 1920},
+        {"height", 1080},
+        {"fps", 60},
+      }})},
+    };
   };
   cbs.pin = [&](const std::string &pin, const std::string &name) {
     last_pin = pin;
@@ -92,6 +105,9 @@ TEST(LocalControlTest, HandleRequestValidatesCommandsAndPayloads) {
   EXPECT_TRUE(status_res.at("ok").get<bool>());
   EXPECT_EQ(status_res.at("data").at("version"), "0.3.0");
   EXPECT_EQ(status_res.at("data").at("activeSessions"), 1);
+  EXPECT_EQ(status_res.at("data").at("localAuthTokenPath"), "/tmp/mizar-test/local-auth.token");
+  ASSERT_TRUE(status_res.at("data").at("sessions").is_array());
+  EXPECT_EQ(status_res.at("data").at("sessions").size(), 1u);
 
   EXPECT_FALSE(local_control::handle_request({{"cmd", "pin"}, {"pin", "12"}}, cbs).at("ok").get<bool>());
   EXPECT_FALSE(local_control::handle_request({{"cmd", "pin"}, {"pin", "abcd"}}, cbs).at("ok").get<bool>());

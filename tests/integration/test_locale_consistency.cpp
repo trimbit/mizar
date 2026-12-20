@@ -137,6 +137,9 @@ TEST_F(LocaleConsistencyTest, AllLocaleFilesHaveConfigCppEntries) {
 }
 
 TEST_F(LocaleConsistencyTest, AllLocaleFilesHaveGeneralVueEntries) {
+  if (!fs::exists("src_assets/common/assets/web/configs/tabs/General.vue")) {
+    GTEST_SKIP() << "Legacy General.vue removed in Mizar Admin SPA";
+  }
   const auto vueLocales = extractGeneralVueLocales();
   const auto localeFiles = getAvailableLocaleFiles();
 
@@ -181,6 +184,9 @@ TEST_F(LocaleConsistencyTest, AllConfigCppLocalesHaveFiles) {
 }
 
 TEST_F(LocaleConsistencyTest, AllGeneralVueLocalesHaveFiles) {
+  if (!fs::exists("src_assets/common/assets/web/configs/tabs/General.vue")) {
+    GTEST_SKIP() << "Legacy General.vue removed in Mizar Admin SPA";
+  }
   const auto vueLocales = extractGeneralVueLocales();
   const auto localeFiles = getAvailableLocaleFiles();
 
@@ -203,6 +209,9 @@ TEST_F(LocaleConsistencyTest, AllGeneralVueLocalesHaveFiles) {
 }
 
 TEST_F(LocaleConsistencyTest, ConfigCppAndGeneralVueLocalesMatch) {
+  if (!fs::exists("src_assets/common/assets/web/configs/tabs/General.vue")) {
+    GTEST_SKIP() << "Legacy General.vue removed in Mizar Admin SPA";
+  }
   const auto configLocales = extractConfigCppLocales();
   const auto vueLocales = extractGeneralVueLocales();
 
@@ -265,6 +274,9 @@ TEST_F(LocaleConsistencyTest, AllLocaleFilesAreValid) {
 }
 
 TEST_F(LocaleConsistencyTest, LocaleDisplayNamesAreConsistent) {
+  if (!fs::exists("src_assets/common/assets/web/configs/tabs/General.vue")) {
+    GTEST_SKIP() << "Legacy General.vue removed in Mizar Admin SPA";
+  }
   const auto vueLocales = extractGeneralVueLocales();
   const auto localeFiles = getAvailableLocaleFiles();
   std::vector<std::string> inconsistentDisplayNames;
