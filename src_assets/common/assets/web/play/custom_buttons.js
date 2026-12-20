@@ -12,7 +12,7 @@ import { MODIFIER, MOUSE_BUTTON } from './moonlight_input.js';
 import { BUTTON_SIZE_BOUNDS } from './custom_buttons_layout.js';
 
 export const CUSTOM_BUTTONS_STORAGE_KEY = 'lumen.play.customButtons.v1';
-export const BUILTIN_PRESETS_VERSION = 8;
+export const BUILTIN_PRESETS_VERSION = 9;
 export const MAX_IMPORT_JSON_BYTES = 512 * 1024;
 export const MAX_PROFILES_COUNT = 30;
 export const MAX_BUTTONS_PER_PROFILE = 80;
@@ -743,21 +743,21 @@ export function sanitizeDock(raw = {}) {
 
 export const BUILTIN_PROFILE_DOCKS = Object.freeze({
   'desktop-shortcuts': {
-    docks: [{ id: 'dock-win', label: '窗口', xPct: 98, yPct: 64, autoCollapse: true }],
+    docks: [{ id: 'dock-win', label: '窗口', xPct: 98, yPct: 34, autoCollapse: true }],
     map: { 'ds-sp-l': 'dock-win', 'ds-sp-r': 'dock-win', 'ds-close': 'dock-win', 'ds-quit': 'dock-win', 'ds-shot': 'dock-win' },
   },
   'desktop-minimal': {
-    docks: [{ id: 'dock-more', label: '更多', xPct: 98, yPct: 62, autoCollapse: true }],
+    docks: [{ id: 'dock-more', label: '更多', xPct: 98, yPct: 34, autoCollapse: true }],
     map: { 'dm-mc': 'dock-more', 'dm-close': 'dock-more' },
   },
   'mobile-onehand': {
-    docks: [{ id: 'dock-ext', label: '扩展', xPct: 98, yPct: 50, autoCollapse: true }],
+    docks: [{ id: 'dock-ext', label: '扩展', xPct: 98, yPct: 34, autoCollapse: true }],
     map: { 'm1-cmd': 'dock-ext', 'm1-touch': 'dock-ext', 'm1-lmb': 'dock-ext', 'm1-bs': 'dock-ext' },
   },
   'mobile-office': {
     docks: [
-      { id: 'dock-mod', label: '修饰', xPct: 2, yPct: 48, autoCollapse: true },
-      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 48, autoCollapse: true },
+      { id: 'dock-mod', label: '修饰', xPct: 2, yPct: 34, autoCollapse: true },
+      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 34, autoCollapse: true },
     ],
     map: {
       'mo-cmd': 'dock-mod', 'mo-ctrl': 'dock-mod', 'mo-opt': 'dock-mod', 'mo-shift': 'dock-mod', 'mo-tab': 'dock-mod', 'mo-lmb': 'dock-mod',
@@ -766,8 +766,8 @@ export const BUILTIN_PROFILE_DOCKS = Object.freeze({
   },
   'mobile-terminal': {
     docks: [
-      { id: 'dock-nav', label: '方向', xPct: 2, yPct: 52, autoCollapse: false },
-      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 52, autoCollapse: true },
+      { id: 'dock-nav', label: '方向', xPct: 2, yPct: 34, autoCollapse: false },
+      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 34, autoCollapse: true },
     ],
     map: {
       'mt-up': 'dock-nav', 'mt-left': 'dock-nav', 'mt-down': 'dock-nav', 'mt-right': 'dock-nav', 'mt-scrup': 'dock-nav', 'mt-scrdn': 'dock-nav',
@@ -775,21 +775,21 @@ export const BUILTIN_PROFILE_DOCKS = Object.freeze({
     },
   },
   'desktop-windows-shortcuts': {
-    docks: [{ id: 'dock-win', label: '窗口', xPct: 98, yPct: 64, autoCollapse: true }],
+    docks: [{ id: 'dock-win', label: '窗口', xPct: 98, yPct: 34, autoCollapse: true }],
     map: { 'win-tab': 'dock-win', 'win-v': 'dock-win', 'win-close': 'dock-win', 'win-taskmgr': 'dock-win', 'win-altf4': 'dock-win' },
   },
   'desktop-windows-minimal': {
-    docks: [{ id: 'dock-more', label: '更多', xPct: 98, yPct: 62, autoCollapse: true }],
+    docks: [{ id: 'dock-more', label: '更多', xPct: 98, yPct: 34, autoCollapse: true }],
     map: { 'dwm-e': 'dock-more', 'dwm-close': 'dock-more' },
   },
   'mobile-windows-onehand': {
-    docks: [{ id: 'dock-ext', label: '扩展', xPct: 98, yPct: 50, autoCollapse: true }],
+    docks: [{ id: 'dock-ext', label: '扩展', xPct: 98, yPct: 34, autoCollapse: true }],
     map: { 'mwin1-ctrl': 'dock-ext', 'mwin1-touch': 'dock-ext', 'mwin1-lmb': 'dock-ext', 'mwin1-bs': 'dock-ext' },
   },
   'mobile-windows-office': {
     docks: [
-      { id: 'dock-mod', label: '修饰', xPct: 2, yPct: 48, autoCollapse: true },
-      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 48, autoCollapse: true },
+      { id: 'dock-mod', label: '修饰', xPct: 2, yPct: 34, autoCollapse: true },
+      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 34, autoCollapse: true },
     ],
     map: {
       'mwin-win': 'dock-mod', 'mwin-ctrl': 'dock-mod', 'mwin-alt': 'dock-mod', 'mwin-shift': 'dock-mod', 'mwin-tab': 'dock-mod', 'mwin-lmb': 'dock-mod',
@@ -798,8 +798,8 @@ export const BUILTIN_PROFILE_DOCKS = Object.freeze({
   },
   'mobile-windows-terminal': {
     docks: [
-      { id: 'dock-nav', label: '方向', xPct: 2, yPct: 52, autoCollapse: false },
-      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 52, autoCollapse: true },
+      { id: 'dock-nav', label: '方向', xPct: 2, yPct: 34, autoCollapse: false },
+      { id: 'dock-edit', label: '编辑', xPct: 98, yPct: 34, autoCollapse: true },
     ],
     map: {
       'mwint-up': 'dock-nav', 'mwint-left': 'dock-nav', 'mwint-down': 'dock-nav', 'mwint-right': 'dock-nav', 'mwint-scrup': 'dock-nav', 'mwint-scrdn': 'dock-nav',
@@ -821,8 +821,8 @@ function applyDefaultBuiltinDocks(profiles) {
           ...b,
           dockId,
           placement: dockId ? 'drawer' : 'pinned',
-          // Outside pinned buttons are freely draggable out-of-the-box
-          locked: dockId ? b.locked : false,
+          // All built-in buttons (outside and folded inside docks) are freely movable out-of-the-box
+          locked: false,
         };
       }),
     };
@@ -1850,23 +1850,24 @@ export function loadCustomButtonsState({ isTouch = false, hostPlatform = '' } = 
           return changed ? { ...p, buttons: nextButtons } : p;
         });
       }
-      if (storedPresetVer < 8) {
-        // v6/v7 -> v8 upgrade: partition built-in profiles into draggable pinned buttons + multi-dock sidebars
-        // while preserving any custom profiles and button geometry/labels.
+      if (storedPresetVer < 9) {
+        // v6/v7/v8 -> v9 upgrade: partition built-in profiles into multi-dock sidebars and unlock
+        // all built-in buttons (both outside and inside docks) so every button can be adjusted freely.
         profiles = profiles.map((p) => {
           if (!p.builtin || !Array.isArray(p.buttons)) return p;
           const spec = BUILTIN_PROFILE_DOCKS[p.id];
           if (!spec) return p;
+          const hasDocks = Array.isArray(p.docks) && p.docks.length > 0;
           return {
             ...p,
-            docks: spec.docks.map(sanitizeDock),
+            docks: hasDocks ? p.docks : spec.docks.map(sanitizeDock),
             buttons: p.buttons.map((b) => {
-              const dockId = spec.map[b.id] || null;
+              const dockId = storedPresetVer < 8 ? (spec.map[b.id] || null) : (b.dockId || null);
               return {
                 ...b,
                 dockId,
                 placement: dockId ? 'drawer' : 'pinned',
-                locked: dockId ? b.locked : false,
+                locked: false,
               };
             }),
           };

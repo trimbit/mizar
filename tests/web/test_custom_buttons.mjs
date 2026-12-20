@@ -718,7 +718,7 @@ test('multi-dock model, v7->v8 builtin migration, and draggable pinned buttons r
     const docked = profile.buttons.filter((b) => Boolean(b.dockId));
     assert.ok(pinned.length >= 2 && pinned.length <= 4, `${profile.id} pinned count ${pinned.length}`);
     assert.ok(docked.length >= 2, `${profile.id} docked count ${docked.length}`);
-    assert.ok(pinned.every((b) => b.locked === false), `${profile.id} pinned buttons should be draggable`);
+    assert.ok(profile.buttons.every((b) => b.locked === false), `${profile.id} all buttons (pinned and docked) should be freely adjustable`);
   }
   // Mobile office / terminal ship with 2 independent collapsible docks (left + right)
   assert.equal(builtins.find((p) => p.id === 'mobile-office')?.docks.length, 2);
