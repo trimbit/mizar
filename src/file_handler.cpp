@@ -4,6 +4,7 @@
  */
 
 // standard includes
+#include <cerrno>
 #include <cstdio>
 #include <filesystem>
 #include <unistd.h>
@@ -71,8 +72,18 @@ namespace file_handler {
       throw std::system_error(error, std::generic_category(), "Open temporary file");
     }
     const auto written = std::fwrite(contents.data(), 1, contents.size(), out);
-    if (std::fclose(out) != 0 || written != contents.size()) {
-      throw std::system_error(errno, std::generic_category(), "Write temporary file");
+    if (written != contents.size()) {
+      const auto error = errno ? errno : EIO;
+      std::fclose(out);
+      throw std::system_error(error, std::generic_category(), "Write temporary file");
+    }
+    if (std::fflush(out) != 0 || ::fsync(::fileno(out)) != 0) {
+      const auto error = errno ? errno : EIO;
+      std::fclose(out);
+      throw std::system_error(error, std::generic_category(), "Flush temporary file");
+    }
+    if (std::fclose(out) != 0) {
+      throw std::system_error(errno ? errno : EIO, std::generic_category(), "Close temporary file");
     }
     std::filesystem::rename(temp, path);
     cleanup.disable();

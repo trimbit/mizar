@@ -1156,7 +1156,8 @@ namespace confighttp {
    * @brief Validates the application index and sends error response if invalid.
    * @param response The HTTP response object.
    * @param request The HTTP request object.
-   * @param index The application index/id.
+   * @param apps The same catalog snapshot used by the caller.
+   * @param index The application index.
    */
   bool check_app_index(resp_https_t response, req_https_t request, const nlohmann::json &apps, int index) {
     if (index < 0 || index >= static_cast<int>(apps.size())) {
@@ -2699,7 +2700,6 @@ namespace confighttp {
   }
 
   namespace {
-    std::mutex config_file_mutex;
     constexpr std::string_view CONFIG_SECRET_MASK = "********";
 
     bool is_masked_config_key(std::string_view key) {
@@ -2824,7 +2824,7 @@ namespace confighttp {
 
     std::unordered_map<std::string, std::string> vars;
     {
-      std::lock_guard<std::mutex> lock(config_file_mutex);
+      std::lock_guard<std::mutex> lock(config::config_file_mutex());
       vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
     }
 
@@ -2937,11 +2937,12 @@ namespace confighttp {
       }
       bool bitrate_cap_changed = false;
       {
-        std::lock_guard<std::mutex> lock(config_file_mutex);
+        std::lock_guard<std::mutex> lock(config::config_file_mutex());
         const auto existing_vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
 
+        const bool update_dir = has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir;
         std::string effective_ft_dir = config::stream.web_file_transfer_dir;
-        if (has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir) {
+        if (update_dir) {
           auto &wf_svc = web_files_service();
           const auto ft_res = wf_svc.prepare_default_dir(requested_ft_dir);
           if (ft_res.http_status != 200) {
@@ -2992,7 +2993,7 @@ namespace confighttp {
         }
 
         file_handler::write_file_atomic(config::sunshine.config_file, config_stream.str());
-        if (has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir) {
+        if (update_dir) {
           web_files_service().restore_configured_default_dir(effective_ft_dir);
           config::stream.web_file_transfer_dir = effective_ft_dir;
         }
@@ -3466,7 +3467,7 @@ namespace confighttp {
         return;
       }
 
-      std::lock_guard<std::mutex> lock(config_file_mutex);
+      std::lock_guard<std::mutex> lock(config::config_file_mutex());
       auto &svc = web_files_service();
       const auto res = svc.prepare_default_dir(requested_dir);
       if (res.http_status == 200) {

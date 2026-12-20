@@ -29,7 +29,7 @@
       </slot>
     </div>
 
-    <div v-if="showPresets" class="play-bitrate-presets">
+    <div v-if="presets.length" class="play-bitrate-presets">
       <button
         v-for="mbps in presets"
         :key="mbps"
@@ -75,8 +75,7 @@ const props = defineProps({
     default: 'drawer',
     validator: (v) => ['popover', 'drawer', 'form'].includes(v),
   },
-  presets: { type: Array, default: () => [10, 20, 40, 80, 150] },
-  showPresets: { type: Boolean, default: true },
+  presets: { type: Array, default: () => [] },
   showHeader: { type: Boolean, default: true },
   disabled: { type: Boolean, default: false },
   inputId: { type: String, default: '' },

@@ -328,10 +328,12 @@ namespace clipboard {
       auto result = compounds.add(sid, token, kind, std::move(bytes));
       if (!result.accepted) {
         BOOST_LOG(warning) << "Clipboard compound item rejected for session "sv << sid;
-      } else if (result.complete) {
+        return false;
+      }
+      if (result.complete) {
         return write_pasteboard(&*result.item.text, &*result.item.png);
       }
-      return false;
+      return true;
     }
 
     void stager_main() {
@@ -489,14 +491,19 @@ namespace clipboard {
     state.running = true;
     state.ready.store(true, std::memory_order_release);
     bridge_t::instance().set_inbound_sink([](session_id_t sid, payload_t bytes, bridge_t::completion_t complete) {
+      bool queued = false;
       {
         std::lock_guard lock(state.mutex);
-        if (!state.running) {
-          return;
+        if (state.running) {
+          state.inbound.push_back({sid, std::move(bytes), std::move(complete)});
+          queued = true;
         }
-        state.inbound.push_back({sid, std::move(bytes), std::move(complete)});
       }
-      state.wake.notify_one();
+      if (queued) {
+        state.wake.notify_one();
+      } else if (complete) {
+        complete(false);
+      }
     });
     bridge_t::instance().set_session_stop_sink([](session_id_t sid) {
       compounds.erase_session(sid);
@@ -517,12 +524,18 @@ namespace clipboard {
     state.stager_wake.notify_all();
     clipboard_file_pull::clear();
 
+    std::deque<inbound_t> dropped_inbound;
     {
       std::lock_guard lock(state.mutex);
       if (state.running) {
         state.running = false;
-        state.inbound.clear();
+        dropped_inbound.swap(state.inbound);
         state.staged_files.clear();
+      }
+    }
+    for (auto &item : dropped_inbound) {
+      if (item.complete) {
+        item.complete(false);
       }
     }
     state.wake.notify_one();

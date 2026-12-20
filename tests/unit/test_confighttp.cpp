@@ -642,6 +642,33 @@ TEST_F(ConfigHttpTest, FileTransferHttpUploadOffsetValidationDownloadAndConfigIn
   }
 }
 
+TEST_F(ConfigHttpTest, ExplicitEmptyUploadDirectoryResetsWhileOmissionPreserves) {
+  const auto original = config::sunshine.config_file;
+  const auto dir = config::stream.web_file_transfer_dir;
+  const auto bitrate = config::host_max_bitrate_kbps();
+  auto restore = util::fail_guard([&] {
+    config::sunshine.config_file = original;
+    config::stream.web_file_transfer_dir = dir;
+    config::set_host_max_bitrate_kbps(bitrate);
+  });
+  const auto file = test_dir / "upload-dir.conf";
+  config::sunshine.config_file = file.string();
+  auto headers = authenticated_json_headers();
+  headers.emplace("Origin", std::format("https://localhost:{}", port));
+  const auto save = [&](const std::string &json) {
+    return client->request("POST", "/api/config", json, headers)->status_code;
+  };
+  ASSERT_EQ(save(R"({"web_file_transfer_dir":"~/custom-uploads"})"), "200 OK");
+  ASSERT_FALSE(config::stream.web_file_transfer_dir.empty());
+  const auto custom = config::stream.web_file_transfer_dir;
+  ASSERT_EQ(save("{}"), "200 OK");
+  EXPECT_EQ(config::stream.web_file_transfer_dir, custom);
+  ASSERT_EQ(save(R"({"web_file_transfer_dir":""})"), "200 OK");
+  EXPECT_TRUE(config::stream.web_file_transfer_dir.empty());
+  std::ifstream saved(file);
+  EXPECT_EQ(saved.peek(), std::ifstream::traits_type::eof());
+}
+
 TEST_F(ConfigHttpTest, FailedConfigCommitLeavesLiveSettingsUnchanged) {
   const auto original = config::sunshine.config_file;
   const auto bitrate = config::host_max_bitrate_kbps();
@@ -659,6 +686,31 @@ TEST_F(ConfigHttpTest, FailedConfigCommitLeavesLiveSettingsUnchanged) {
   EXPECT_EQ(response->status_code, "500 Internal Server Error");
   EXPECT_EQ(config::host_max_bitrate_kbps(), bitrate);
   EXPECT_EQ(config::stream.web_file_transfer_dir, dir);
+}
+
+TEST_F(ConfigHttpTest, SaveShowCursorPersistsAtomicallyWithoutLosingKeys) {
+  const auto original = config::sunshine.config_file;
+  auto restore = util::fail_guard([&] {
+    config::sunshine.config_file = original;
+  });
+  const auto file = test_dir / "cursor.conf";
+  std::ofstream(file) << "max_bitrate = 50000\n";
+  config::sunshine.config_file = file.string();
+
+  const auto read_all = [&] {
+    std::ifstream in(file);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  };
+
+  config::save_show_cursor(false);
+  auto vars = config::parse_config(read_all());
+  EXPECT_EQ(vars["max_bitrate"], "50000");
+  EXPECT_EQ(vars["show_cursor"], "false");
+
+  config::save_show_cursor(true);
+  vars = config::parse_config(read_all());
+  EXPECT_EQ(vars["max_bitrate"], "50000");
+  EXPECT_EQ(vars["show_cursor"], "true");
 }
 
 TEST_F(ConfigHttpTest, SaveConfigHotUpdatesMaxBitrateForTrimmedOverflowAndFloatValues) {

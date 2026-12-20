@@ -47,6 +47,10 @@ After going in circles, it makes more sense to come back to Moonlight. The ecosy
 - Streams over WebRTC at `https://<host>:47990/play` without installing a Moonlight client.
 - Supports AV1 / H.265 / H.264 (up to 500 Mbps), display fit modes, scene presets, customizable on-screen buttons, clipboard sync, sandboxed file transfer (`/api/files/*`), PWA fullscreen, and self-hosted STUN/TURN (including Coturn HMAC-SHA1 ephemeral credentials).
 
+The web client remembers applications by their host ID. Reordering the list keeps the same selection. If another browser edits the list, reload the Applications page before saving an older edit.
+
+When both sides support clipboard acknowledgements, the browser waits for macOS to confirm the write before sending the paste shortcut. Older hosts retain the timed paste behavior.
+
 ### Desktop Input & Clipboard
 - Supports Foundation (`0x5508`) bidirectional clipboard sync for UTF-8 text, PNG images, and Finder files/folders.
 - Native macOS Caps Lock / input-source and media key handling, plus virtual display cursor confinement.
