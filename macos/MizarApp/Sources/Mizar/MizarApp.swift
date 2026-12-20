@@ -1,10 +1,11 @@
 import AppKit
+import Darwin
 import MizarCore
 import SwiftUI
 
 enum MizarWindowID {
+    static let console = "console"
     static let onboarding = "onboarding"
-    static let settings = "settings"
     static let qrCode = "qrcode"
     static let pairing = "pairing"
 }
@@ -13,6 +14,9 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
     static let reopenNotification = Notification.Name("io.github.trimbit.mizar.reopen")
     var onReopenRequested: (() -> Void)?
     var onWillTerminate: (() -> Void)?
+
+    private var signalSources: [DispatchSourceSignal] = []
+    private var didRunTermination = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let bundleID = Bundle.main.bundleIdentifier {
@@ -35,7 +39,28 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
             )
         }
 
+        installTerminationSignalHandlers()
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    private func installTerminationSignalHandlers() {
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.runWillTerminateOnce()
+                NSApp.terminate(nil)
+            }
+            source.resume()
+            signalSources.append(source)
+        }
+    }
+
+    private func runWillTerminateOnce() {
+        guard !didRunTermination else { return }
+        didRunTermination = true
+        onWillTerminate?()
     }
 
     @objc private func handleExternalReopen() {
@@ -50,7 +75,7 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        onWillTerminate?()
+        runWillTerminateOnce()
     }
 }
 
@@ -67,7 +92,7 @@ struct MizarApp: App {
             MenuBarView(
                 engine: engine,
                 openOnboarding: { openManagedWindow(MizarWindowID.onboarding) },
-                openSettings: { openManagedWindow(MizarWindowID.settings) },
+                openConsole: { openManagedWindow(MizarWindowID.console) },
                 openQRCode: { openManagedWindow(MizarWindowID.qrCode) },
                 openPairing: { openManagedWindow(MizarWindowID.pairing) }
             )
@@ -85,23 +110,39 @@ struct MizarApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("欢迎使用 Mizar", id: MizarWindowID.onboarding) {
+        Window("Mizar", id: MizarWindowID.console) {
+            ConsoleWindowView(
+                engine: engine,
+                openQRCode: { openManagedWindow(MizarWindowID.qrCode) },
+                openPairing: { openManagedWindow(MizarWindowID.pairing) }
+            )
+        }
+        .defaultSize(width: 1080, height: 720)
+        .defaultPosition(.center)
+        .windowStyle(.titleBar)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: true))
+        .commands {
+            TextEditingCommands()
+            CommandGroup(after: .toolbar) {
+                Button("重新加载控制台") {
+                    NotificationCenter.default.post(name: .mizarReloadConsole, object: nil)
+                }
+                .keyboardShortcut("r", modifiers: .command)
+
+                Button("打开控制台") {
+                    openManagedWindow(MizarWindowID.console)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+        }
+
+        Window("权限引导", id: MizarWindowID.onboarding) {
             OnboardingView(
                 engine: engine,
-                onOpenSettings: { openManagedWindow(MizarWindowID.settings) }
+                onOpenConsole: { openManagedWindow(MizarWindowID.console) }
             )
         }
         .windowResizability(.contentSize)
-        .defaultPosition(.center)
-
-        Window("Mizar 控制台", id: MizarWindowID.settings) {
-            SettingsView(
-                engine: engine,
-                openPairing: { openManagedWindow(MizarWindowID.pairing) },
-                openQRCode: { openManagedWindow(MizarWindowID.qrCode) }
-            )
-        }
-        .defaultSize(width: 680, height: 500)
         .defaultPosition(.center)
 
         Window("连接二维码", id: MizarWindowID.qrCode) {
@@ -122,7 +163,7 @@ struct MizarApp: App {
         didBoot = true
 
         appDelegate.onReopenRequested = {
-            openManagedWindow(engine.needsOnboarding ? MizarWindowID.onboarding : MizarWindowID.settings)
+            openManagedWindow(MizarWindowID.console)
         }
         appDelegate.onWillTerminate = {
             engine.stopSynchronouslyForAppExit()
@@ -130,9 +171,9 @@ struct MizarApp: App {
 
         engine.start()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             engine.refreshLocalEnvironment()
-            if !suppressAutoOnboarding && engine.needsOnboarding {
+            if !suppressAutoOnboarding && engine.needsNativePermissionOnboarding {
                 openManagedWindow(MizarWindowID.onboarding)
             }
         }
@@ -140,6 +181,11 @@ struct MizarApp: App {
 
     private func openManagedWindow(_ id: String) {
         NSApp.activate(ignoringOtherApps: true)
+        if id == MizarWindowID.console,
+           let existing = NSApp.windows.first(where: { $0.title == "Mizar" && $0.canBecomeMain }) {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
         openWindow(id: id)
     }
 }
@@ -156,9 +202,7 @@ private struct MenuBarStatusIcon: View {
             switch lifecycle {
             case .streaming:
                 return "sparkles"
-            case .running, .starting:
-                return "sparkle"
-            case .stopped, .error:
+            case .running, .starting, .stopped, .error:
                 return "sparkle"
             }
         }()

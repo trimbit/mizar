@@ -10,11 +10,35 @@ public enum PermissionManager {
         let screenRecording = CGPreflightScreenCaptureAccess()
         let accessibility = AXIsProcessTrusted()
         let mic = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        // On macOS 14+, ScreenCaptureKit system audio shares the "Screen & System Audio Recording" TCC grant.
         return PermissionSnapshot(
             screenRecording: screenRecording,
             accessibility: accessibility,
+            systemAudio: screenRecording,
             microphoneGranted: mic
         )
+    }
+
+    public static func request(_ kind: MizarPermissionKind) {
+        switch kind {
+        case .screenRecording, .systemAudio:
+            requestScreenRecording()
+        case .accessibility:
+            requestAccessibility()
+        case .microphone:
+            requestMicrophone()
+        }
+    }
+
+    public static func openSettings(for kind: MizarPermissionKind) {
+        switch kind {
+        case .screenRecording, .systemAudio:
+            openScreenRecordingSettings()
+        case .accessibility:
+            openAccessibilitySettings()
+        case .microphone:
+            openMicrophoneSettings()
+        }
     }
 
     public static func requestScreenRecording() {
@@ -27,6 +51,15 @@ public enum PermissionManager {
         let options = [key: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         openPrivacyPane("Privacy_Accessibility")
+    }
+
+    public static func requestMicrophone() {
+        let status = AVCaptureDevice.authorizationStatus(for: .audio)
+        if status == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+        } else {
+            openPrivacyPane("Privacy_Microphone")
+        }
     }
 
     public static func openScreenRecordingSettings() {
@@ -54,6 +87,16 @@ public enum LoginItemManager {
         SMAppService.mainApp.status == .enabled
     }
 
+    public static var statusKey: String {
+        switch SMAppService.mainApp.status {
+        case .enabled: return "enabled"
+        case .requiresApproval: return "requiresApproval"
+        case .notRegistered: return "notRegistered"
+        case .notFound: return "notFound"
+        @unknown default: return "unknown"
+        }
+    }
+
     public static var statusDescription: String {
         switch SMAppService.mainApp.status {
         case .enabled: return "已开启"
@@ -62,6 +105,14 @@ public enum LoginItemManager {
         case .notFound: return "仅打包后的 App 支持"
         @unknown default: return "未知"
         }
+    }
+
+    public static func bridgeDictionary() -> [String: Any] {
+        [
+            "enabled": isEnabled,
+            "status": statusKey,
+            "statusDescription": statusDescription
+        ]
     }
 
     public static func setEnabled(_ enabled: Bool) throws {

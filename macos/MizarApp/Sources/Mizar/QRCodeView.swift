@@ -5,7 +5,14 @@ import SwiftUI
 struct QRCodeView: View {
     @ObservedObject var engine: EngineController
     @State private var selectedEndpointID: String?
+    @State private var targetMode: TargetMode = .play
     @State private var copied = false
+
+    private enum TargetMode: String, CaseIterable, Identifiable {
+        case play = "/play 串流"
+        case admin = "管理控制台"
+        var id: String { rawValue }
+    }
 
     private var activeEndpoint: NetworkEndpoint? {
         if let id = selectedEndpointID, let found = engine.endpoints.first(where: { $0.id == id }) {
@@ -16,15 +23,22 @@ struct QRCodeView: View {
 
     private var targetURL: String {
         if let ep = activeEndpoint {
-            return ep.playURL(port: engine.webPort)
+            return targetMode == .play ? ep.playURL(port: engine.webPort) : ep.adminURL(port: engine.webPort)
         }
-        return engine.primaryPlayURL
+        return targetMode == .play ? engine.primaryPlayURL : "https://127.0.0.1:\(engine.webPort)"
     }
 
     var body: some View {
         VStack(spacing: 14) {
-            Text("扫码在浏览器打开 Mizar /play")
+            Text(targetMode == .play ? "扫码在浏览器打开 /play" : "扫码打开 Mizar 控制台")
                 .font(.headline)
+
+            Picker("目标页面", selection: $targetMode) {
+                ForEach(TargetMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
 
             if engine.endpoints.count > 1 {
                 Picker("网络地址", selection: Binding(
@@ -69,7 +83,7 @@ struct QRCodeView: View {
             .buttonStyle(.borderedProminent)
         }
         .padding(22)
-        .frame(width: 340)
+        .frame(width: 360)
         .onAppear {
             engine.refreshLocalEnvironment()
         }

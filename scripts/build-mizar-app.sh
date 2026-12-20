@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Build-only bundler for Mizar.app inside the local checkout's build/ directory.
-# Never modifies ~/.local/share/lumen, ~/.config/sunshine, LaunchAgents, or running services.
+# Never modifies /Applications, ~/.local/share/lumen, ~/.config/sunshine, LaunchAgents, or running services.
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${LUMEN_BUILD_DIR:-$REPO_DIR/build}"
@@ -18,8 +18,8 @@ usage() {
     cat <<'EOF'
 Usage: ./scripts/build-mizar-app.sh [options]
 
-Builds the native SwiftUI Mizar.app server shell wrapping mizar-core and vd_helper
-strictly into build/Mizar.app.
+Builds the native SwiftUI/WKWebView Mizar.app server shell wrapping mizar-core
+and vd_helper strictly into build/Mizar.app with bundled non-system dylibs.
 
 Options:
   --skip-core             Reuse existing build/lumen and build/vd_helper
@@ -35,9 +35,15 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --skip-core) SKIP_CORE=true ;;
         --no-web) NO_WEB=true ;;
-        --bundle-id) shift; BUNDLE_ID="$1" ;;
-        --version) shift; APP_VERSION="$1" ;;
-        --sign-identity) shift; SIGN_IDENTITY="$1" ;;
+        --bundle-id)
+            [ "$#" -ge 2 ] || { echo "error: --bundle-id requires a value" >&2; exit 1; }
+            shift; BUNDLE_ID="$1" ;;
+        --version)
+            [ "$#" -ge 2 ] || { echo "error: --version requires a value" >&2; exit 1; }
+            shift; APP_VERSION="$1" ;;
+        --sign-identity)
+            [ "$#" -ge 2 ] || { echo "error: --sign-identity requires a value" >&2; exit 1; }
+            shift; SIGN_IDENTITY="$1" ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; echo "error: unknown option: $1" >&2; exit 1 ;;
     esac
@@ -55,7 +61,7 @@ fi
 [ -x "$BUILD_DIR/lumen" ] || { echo "error: missing $BUILD_DIR/lumen" >&2; exit 1; }
 [ -x "$BUILD_DIR/vd_helper" ] || { echo "error: missing $BUILD_DIR/vd_helper" >&2; exit 1; }
 
-echo "[Mizar] Building SwiftUI host shell (release)..."
+echo "[Mizar] Building SwiftUI/WKWebView host shell (release)..."
 swift build -c release --package-path "$MIZAR_PKG"
 MIZAR_BIN_DIR="$(swift build -c release --package-path "$MIZAR_PKG" --show-bin-path)"
 MIZAR_BIN="$MIZAR_BIN_DIR/Mizar"
@@ -70,7 +76,7 @@ iconutil -c icns "$ICONSET_DIR" -o "$ICNS_PATH"
 
 STAGE_APP="$BUILD_DIR/.Mizar.app.stage"
 rm -rf "$STAGE_APP"
-mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources"
+mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources" "$STAGE_APP/Contents/Frameworks"
 
 cp -f "$MIZAR_PKG/Resources/Info.plist" "$STAGE_APP/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$STAGE_APP/Contents/Info.plist"
@@ -82,18 +88,241 @@ cp -f "$ICNS_PATH" "$STAGE_APP/Contents/Resources/Mizar.icns"
 cp -f "$MIZAR_BIN" "$STAGE_APP/Contents/MacOS/Mizar"
 cp -f "$BUILD_DIR/lumen" "$STAGE_APP/Contents/MacOS/mizar-core"
 cp -f "$BUILD_DIR/vd_helper" "$STAGE_APP/Contents/MacOS/vd_helper"
-chmod +x "$STAGE_APP/Contents/MacOS/Mizar" "$STAGE_APP/Contents/MacOS/mizar-core" "$STAGE_APP/Contents/MacOS/vd_helper"
+chmod 755 "$STAGE_APP/Contents/MacOS/Mizar" "$STAGE_APP/Contents/MacOS/mizar-core" "$STAGE_APP/Contents/MacOS/vd_helper"
 
 if [ -d "$BUILD_DIR/assets" ]; then
     mkdir -p "$STAGE_APP/Contents/Resources/assets"
     cp -Rf "$BUILD_DIR/assets/." "$STAGE_APP/Contents/Resources/assets/"
 fi
 
+echo "[Mizar] Bundling and relocating non-system dylibs..."
+python3 - "$STAGE_APP" <<'PY'
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+
+stage_app = os.path.abspath(sys.argv[1])
+macos_dir = os.path.join(stage_app, "Contents", "MacOS")
+frameworks_dir = os.path.join(stage_app, "Contents", "Frameworks")
+executables = [
+    os.path.join(macos_dir, "mizar-core"),
+    os.path.join(macos_dir, "vd_helper"),
+]
+all_executables = [os.path.join(macos_dir, "Mizar")] + executables
+
+def run(cmd):
+    subprocess.run(cmd, check=True)
+
+def get_deps(macho_path):
+    out = subprocess.check_output(["otool", "-L", macho_path], text=True)
+    lines = out.splitlines()[1:]
+    deps = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        dep = stripped.split(" (", 1)[0]
+        deps.append(dep)
+    return deps
+
+def get_rpaths(macho_path):
+    out = subprocess.check_output(["otool", "-l", macho_path], text=True)
+    return re.findall(r"cmd LC_RPATH\n\s+cmdsize \d+\n\s+path (.*?) \(offset", out)
+
+def get_install_id(macho_path):
+    out = subprocess.check_output(["otool", "-D", macho_path], text=True).splitlines()
+    if len(out) >= 2:
+        return out[1].strip()
+    return None
+
+def is_system_dep(dep):
+    return dep.startswith("/System/") or dep.startswith("/usr/lib/")
+
+def is_bundle_rel_rpath(rpath):
+    return rpath.startswith("@executable_path") or rpath.startswith("@loader_path")
+
+def resolve_dep(dep, source_path, fallback_rpaths):
+    if dep.startswith("/"):
+        return dep
+    if dep.startswith("@loader_path/"):
+        rel = dep[len("@loader_path/"):]
+        return os.path.normpath(os.path.join(os.path.dirname(source_path), rel))
+    if dep.startswith("@executable_path/"):
+        rel = dep[len("@executable_path/"):]
+        return os.path.normpath(os.path.join(macos_dir, rel))
+    if dep.startswith("@rpath/"):
+        rel = dep[len("@rpath/"):]
+        search_paths = get_rpaths(source_path) + fallback_rpaths
+        for rp in search_paths:
+            if rp.startswith("@"):
+                continue
+            cand = os.path.normpath(os.path.join(rp, rel))
+            if os.path.exists(cand):
+                return cand
+    raise RuntimeError(f"Unable to resolve dependency '{dep}' referenced by '{source_path}'")
+
+# Track bundled libraries by basename and enforce unique realpath per basename
+bundled_real_by_name = {}
+bundled_src_by_name = {}
+bundled_dst_by_name = {}
+rewrite_map_for_bin = {}
+
+fallback_rpaths = []
+for exe in executables:
+    fallback_rpaths.extend([rp for rp in get_rpaths(exe) if not rp.startswith("@")])
+
+queue = []
+for exe in executables:
+    exe_id = get_install_id(exe)
+    exe_changes = []
+    for dep in get_deps(exe):
+        if is_system_dep(dep) or dep == exe_id:
+            continue
+        resolved = resolve_dep(dep, exe, fallback_rpaths)
+        if not os.path.exists(resolved):
+            raise RuntimeError(f"Missing dependency '{resolved}' (from '{dep}') for '{exe}'")
+        real = os.path.realpath(resolved)
+        base = os.path.basename(dep)
+        if base in bundled_real_by_name and bundled_real_by_name[base] != real:
+            raise RuntimeError(f"Basename collision for '{base}': {bundled_real_by_name[base]} vs {real}")
+        if base not in bundled_real_by_name:
+            dst = os.path.join(frameworks_dir, base)
+            shutil.copy2(real, dst)
+            mode = os.stat(dst).st_mode
+            os.chmod(dst, mode | stat.S_IWUSR | stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+            bundled_real_by_name[base] = real
+            bundled_src_by_name[base] = resolved
+            bundled_dst_by_name[base] = dst
+            queue.append(base)
+        exe_changes.append((dep, f"@rpath/{base}"))
+    rewrite_map_for_bin[exe] = exe_changes
+
+rewrite_map_for_dylib = {}
+while queue:
+    base = queue.pop(0)
+    src = bundled_src_by_name[base]
+    dst = bundled_dst_by_name[base]
+    own_id = get_install_id(dst)
+    changes = []
+    for dep in get_deps(dst):
+        if is_system_dep(dep) or dep == own_id:
+            continue
+        resolved = resolve_dep(dep, src, fallback_rpaths)
+        if not os.path.exists(resolved):
+            raise RuntimeError(f"Missing transitive dependency '{resolved}' (from '{dep}') for '{base}'")
+        real = os.path.realpath(resolved)
+        dep_base = os.path.basename(dep)
+        if dep_base in bundled_real_by_name and bundled_real_by_name[dep_base] != real:
+            raise RuntimeError(f"Basename collision for '{dep_base}': {bundled_real_by_name[dep_base]} vs {real}")
+        if dep_base not in bundled_real_by_name:
+            dep_dst = os.path.join(frameworks_dir, dep_base)
+            shutil.copy2(real, dep_dst)
+            mode = os.stat(dep_dst).st_mode
+            os.chmod(dep_dst, mode | stat.S_IWUSR | stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+            bundled_real_by_name[dep_base] = real
+            bundled_src_by_name[dep_base] = resolved
+            bundled_dst_by_name[dep_base] = dep_dst
+            queue.append(dep_base)
+        changes.append((dep, f"@loader_path/{dep_base}"))
+    rewrite_map_for_dylib[base] = changes
+
+# Rewrite bundled dylibs
+for base, dst in sorted(bundled_dst_by_name.items()):
+    args = ["install_name_tool", "-id", f"@rpath/{base}"]
+    for old_ref, new_ref in rewrite_map_for_dylib.get(base, []):
+        args.extend(["-change", old_ref, new_ref])
+    for rp in get_rpaths(dst):
+        if not is_bundle_rel_rpath(rp):
+            args.extend(["-delete_rpath", rp])
+    args.append(dst)
+    run(args)
+
+# Rewrite executables
+target_rpath = "@executable_path/../Frameworks"
+for exe in executables:
+    args = ["install_name_tool"]
+    changes = rewrite_map_for_bin.get(exe, [])
+    for old_ref, new_ref in changes:
+        args.extend(["-change", old_ref, new_ref])
+    rpaths = get_rpaths(exe)
+    for rp in rpaths:
+        if not is_bundle_rel_rpath(rp):
+            args.extend(["-delete_rpath", rp])
+    if changes and target_rpath not in rpaths:
+        args.extend(["-add_rpath", target_rpath])
+    if len(args) > 1:
+        args.append(exe)
+        run(args)
+
+def is_allowed_host_rpath(rpath):
+    return (
+        is_bundle_rel_rpath(rpath)
+        or rpath == "/usr/lib/swift"
+        or (rpath.startswith("/Applications/Xcode.app/") and "/usr/lib/swift" in rpath)
+    )
+
+# Verify zero non-system absolute paths or dangling bundle refs remain
+checked_files = list(all_executables) + sorted(bundled_dst_by_name.values())
+errors = []
+host_binary = os.path.join(macos_dir, "Mizar")
+for path in checked_files:
+    own_id = get_install_id(path)
+    for rp in get_rpaths(path):
+        if path == host_binary:
+            if not is_allowed_host_rpath(rp):
+                errors.append(f"{path}: unexpected LC_RPATH remains: {rp}")
+        elif not is_bundle_rel_rpath(rp):
+            errors.append(f"{path}: non-bundle LC_RPATH remains: {rp}")
+    for dep in get_deps(path):
+        if is_system_dep(dep) or dep == own_id:
+            continue
+        if dep.startswith("@rpath/"):
+            target = os.path.join(frameworks_dir, dep[len("@rpath/"):])
+            if not os.path.exists(target):
+                errors.append(f"{path}: unresolved {dep} -> {target}")
+        elif dep.startswith("@loader_path/"):
+            target = os.path.normpath(os.path.join(os.path.dirname(path), dep[len("@loader_path/"):]))
+            if not os.path.exists(target):
+                errors.append(f"{path}: unresolved {dep} -> {target}")
+        else:
+            errors.append(f"{path}: non-system dependency remains: {dep}")
+
+if errors:
+    for err in errors:
+        print(f"error: {err}", file=sys.stderr)
+    sys.exit(1)
+
+print(f"[Mizar] Bundled {len(bundled_dst_by_name)} dylib(s) into Contents/Frameworks (verified clean).")
+PY
+
+# Verify required bundle artifacts before signing
+for required in \
+    "$STAGE_APP/Contents/Info.plist" \
+    "$STAGE_APP/Contents/Resources/Mizar.icns" \
+    "$STAGE_APP/Contents/Resources/assets/web/index.html" \
+    "$STAGE_APP/Contents/Resources/assets/web/play.html"; do
+    if [ ! -f "$required" ]; then
+        echo "error: missing required bundle asset: $required" >&2
+        exit 1
+    fi
+done
+plutil -lint "$STAGE_APP/Contents/Info.plist" >/dev/null
+
 # Sign inside-out for single-bundle TCC inheritance
 SIGN_ARGS=(--force --sign "$SIGN_IDENTITY")
 if [ "$SIGN_IDENTITY" = "-" ]; then
     SIGN_ARGS+=(--timestamp=none)
 fi
+
+shopt -s nullglob
+for dylib in "$STAGE_APP/Contents/Frameworks/"*.dylib; do
+    codesign "${SIGN_ARGS[@]}" "$dylib"
+done
+shopt -u nullglob
+
 codesign "${SIGN_ARGS[@]}" "$STAGE_APP/Contents/MacOS/vd_helper"
 codesign "${SIGN_ARGS[@]}" "$STAGE_APP/Contents/MacOS/mizar-core"
 codesign "${SIGN_ARGS[@]}" "$STAGE_APP/Contents/MacOS/Mizar"

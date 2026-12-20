@@ -5,11 +5,11 @@ import SwiftUI
 struct MenuBarView: View {
     @ObservedObject var engine: EngineController
     let openOnboarding: () -> Void
-    let openSettings: () -> Void
+    let openConsole: () -> Void
     let openQRCode: () -> Void
     let openPairing: () -> Void
 
-    @State private var copiedAddress = false
+    @State private var copiedEndpointID: String?
     @State private var isDisconnecting = false
     @State private var actionFeedback: String?
 
@@ -31,6 +31,24 @@ struct MenuBarView: View {
                 .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
             }
 
+            Button {
+                openConsole()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "macwindow")
+                    Text("打开 Mizar 控制台")
+                        .fontWeight(.semibold)
+                    Spacer()
+                    Text("⌘,")
+                        .font(.caption.monospaced())
+                        .opacity(0.8)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 2)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+
             if let sessions = engine.status?.sessions, !sessions.isEmpty {
                 activeSessionsCard(sessions)
             }
@@ -46,7 +64,7 @@ struct MenuBarView: View {
             footerSection
         }
         .padding(14)
-        .frame(width: 332)
+        .frame(width: 344)
         .onAppear {
             engine.pollNow()
         }
@@ -58,14 +76,14 @@ struct MenuBarView: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color(red: 0.11, green: 0.17, blue: 0.36), Color(red: 0.14, green: 0.45, blue: 0.68)],
+                            colors: [Color(red: 0.08, green: 0.14, blue: 0.30), Color(red: 0.11, green: 0.38, blue: 0.58)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: 36, height: 36)
+                    .frame(width: 38, height: 38)
                 Image(systemName: "sparkles")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
             }
 
@@ -73,6 +91,11 @@ struct MenuBarView: View {
                 HStack(spacing: 6) {
                     Text("Mizar")
                         .font(.headline)
+                    if let ver = engine.status?.version, !ver.isEmpty {
+                        Text("v\(ver)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                     statusPill
                 }
@@ -82,11 +105,11 @@ struct MenuBarView: View {
                     .foregroundStyle(.primary)
 
                 if let ep = engine.primaryEndpoint {
-                    Text("\(ep.kind.rawValue) · \(ep.address):\(engine.webPort)")
+                    Text(verbatim: "\(ep.kind.rawValue) · \(ep.address):\(engine.webPort)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("localhost:\(engine.webPort)")
+                    Text(verbatim: "127.0.0.1:\(engine.webPort)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -124,14 +147,14 @@ struct MenuBarView: View {
     private func activeSessionsCard(_ sessions: [ActiveSessionInfo]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("当前连接", systemImage: "display")
+                Label("活跃会话 (\(sessions.count))", systemImage: "display")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button(role: .destructive) {
                     disconnectAll()
                 } label: {
-                    Text(isDisconnecting ? "断开中..." : "断开全部")
+                    Text(isDisconnecting ? "断开中..." : "断开连接")
                         .font(.caption.weight(.medium))
                 }
                 .buttonStyle(.bordered)
@@ -140,20 +163,25 @@ struct MenuBarView: View {
             }
 
             ForEach(sessions) { session in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(session.displayName)
-                            .font(.subheadline.weight(.medium))
-                        Spacer()
-                        Text(session.transportLabel)
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.cyan.opacity(0.16), in: Capsule())
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(session.displayName)
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Text(session.transportLabel)
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.cyan.opacity(0.16), in: Capsule())
+                        }
+                        if !session.metadataLine.isEmpty {
+                            Text(session.metadataLine)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    Text("\(session.width)×\(session.height) · \(session.fps) FPS · \(session.bitrateText)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -163,25 +191,32 @@ struct MenuBarView: View {
 
     private var quickActionsSection: some View {
         VStack(spacing: 4) {
-            menuRow(title: "配对新设备 (Moonlight PIN)", icon: "plus.circle") {
-                openPairing()
+            if engine.endpoints.isEmpty {
+                copyAddressRow(
+                    id: "localhost",
+                    label: "复制本机 /play 地址",
+                    url: engine.primaryPlayURL
+                )
+            } else {
+                ForEach(engine.endpoints.prefix(2)) { ep in
+                    copyAddressRow(
+                        id: ep.id,
+                        label: "复制 \(ep.kind.rawValue) (\(ep.address))",
+                        url: ep.playURL(port: engine.webPort)
+                    )
+                }
             }
+
             menuRow(title: "显示连接二维码 (/play)", icon: "qrcode") {
                 openQRCode()
             }
-            menuRow(
-                title: copiedAddress ? "已复制 \(engine.primaryPlayURL)" : "复制浏览器直连地址",
-                icon: copiedAddress ? "checkmark.circle.fill" : "doc.on.doc"
-            ) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(engine.primaryPlayURL, forType: .string)
-                copiedAddress = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                    copiedAddress = false
-                }
+            menuRow(title: "配对新设备 (Moonlight PIN)", icon: "plus.circle") {
+                openPairing()
             }
-            menuRow(title: "打开 Web 高级管理台", icon: "safari") {
-                NSWorkspace.shared.open(engine.localhostAdminURL)
+            menuRow(title: "在浏览器打开 /play", icon: "play.rectangle") {
+                if let url = URL(string: engine.primaryPlayURL) {
+                    NSWorkspace.shared.open(url)
+                }
             }
 
             if let feedback = actionFeedback {
@@ -194,6 +229,23 @@ struct MenuBarView: View {
         }
     }
 
+    private func copyAddressRow(id: String, label: String, url: String) -> some View {
+        let isCopied = copiedEndpointID == id
+        return menuRow(
+            title: isCopied ? "已复制 \(url)" : label,
+            icon: isCopied ? "checkmark.circle.fill" : "doc.on.doc"
+        ) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url, forType: .string)
+            copiedEndpointID = id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                if copiedEndpointID == id {
+                    copiedEndpointID = nil
+                }
+            }
+        }
+    }
+
     private var permissionsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -202,7 +254,7 @@ struct MenuBarView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !engine.permissions.coreReady {
-                    Button("打开引导") {
+                    Button("权限引导") {
                         openOnboarding()
                     }
                     .font(.caption)
@@ -241,37 +293,40 @@ struct MenuBarView: View {
 
     private var footerSection: some View {
         VStack(spacing: 6) {
-            Toggle(isOn: Binding(
-                get: { engine.loginItemEnabled },
-                set: { engine.toggleLoginItem($0) }
-            )) {
-                Label("登录 Mac 时自动启动", systemImage: "power")
-                    .font(.subheadline)
+            HStack {
+                Toggle(isOn: Binding(
+                    get: { engine.loginItemEnabled },
+                    set: { engine.toggleLoginItem($0) }
+                )) {
+                    Label("登录时自动启动", systemImage: "power")
+                        .font(.subheadline)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+                if LoginItemManager.statusKey == "requiresApproval" {
+                    Text("需允许")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                }
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
 
             Divider()
 
             HStack(spacing: 8) {
-                Button("控制台与设备…") {
-                    openSettings()
-                }
-                .keyboardShortcut(",", modifiers: .command)
-
                 Spacer()
 
                 if engine.lifecycle.isActive {
-                    Button("重启") {
+                    Button("重启核心") {
                         engine.restart()
                     }
                 } else {
-                    Button("启动") {
+                    Button("启动核心") {
                         engine.start()
                     }
                 }
 
-                Button("退出") {
+                Button("退出 Mizar") {
                     NSApp.terminate(nil)
                 }
                 .keyboardShortcut("q", modifiers: .command)
@@ -290,6 +345,7 @@ struct MenuBarView: View {
                 Text(title)
                     .font(.subheadline)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                 Spacer()
             }
             .padding(.horizontal, 8)
@@ -306,7 +362,7 @@ struct MenuBarView: View {
             defer { isDisconnecting = false }
             do {
                 let count = try await engine.disconnectAllSessions()
-                actionFeedback = "已断开 \(count) 个连接"
+                actionFeedback = "已断开 \(count) 个远程连接"
             } catch {
                 actionFeedback = error.localizedDescription
             }

@@ -25,7 +25,10 @@ let package = Package(
         .executableTarget(
             name: "Mizar",
             dependencies: ["MizarCore"],
-            path: "Sources/Mizar"
+            path: "Sources/Mizar",
+            linkerSettings: [
+                .linkedFramework("WebKit")
+            ]
         ),
         .testTarget(
             name: "MizarCoreTests",
