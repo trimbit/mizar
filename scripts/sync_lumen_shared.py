@@ -45,6 +45,7 @@ WIN_PROTECTED_COPY_PREFIXES: tuple[str, ...] = (
 
 WEB_TEST_IMPORT_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ("../../src_assets/common/assets/web/play/", "../../src_assets/common/play/src/"),
+    ("from 'vue';", "from '../../src_assets/common/play/node_modules/vue/index.mjs';"),
 )
 
 
@@ -61,15 +62,19 @@ class SyncEntry:
 def build_default_manifest() -> tuple[SyncEntry, ...]:
     """Declarative manifest of all shared files and locale merge rules."""
     cpp_exact = (
-        "src/audio_silence_gate.h",
-        "src/web_files/web_files.h",
-        "src/web_files/web_files.cpp",
-        "src/webrtc/webrtc_protocol.h",
-        "src/webrtc/webrtc_protocol.cpp",
-        "src/webrtc/webrtc_rtp.h",
-        "src/webrtc/webrtc_rtp.cpp",
-        "tests/unit/test_web_files.cpp",
-        "tests/unit/test_webrtc_protocol.cpp",
+        ("src/audio_silence_gate.h", "src/audio_silence_gate.h"),
+        ("src/web_files/web_files.h", "src/web_files/web_files.h"),
+        ("src/web_files/web_files.cpp", "src/web_files/web_files.cpp"),
+        ("src/webrtc/webrtc_protocol.h", "src/webrtc/webrtc_protocol.h"),
+        ("src/webrtc/webrtc_protocol.cpp", "src/webrtc/webrtc_protocol.cpp"),
+        ("src/webrtc/webrtc_rtp.h", "src/webrtc/webrtc_rtp.h"),
+        ("src/webrtc/webrtc_rtp.cpp", "src/webrtc/webrtc_rtp.cpp"),
+        ("src/webrtc_pacer.h", "src/webrtc/webrtc_pacer.h"),
+        ("src/webrtc_pacer.cpp", "src/webrtc/webrtc_pacer.cpp"),
+        ("src/webrtc_startup_idr.h", "src/webrtc/webrtc_startup_idr.h"),
+        ("src/webrtc_startup_idr.cpp", "src/webrtc/webrtc_startup_idr.cpp"),
+        ("tests/unit/test_web_files.cpp", "tests/unit/test_web_files.cpp"),
+        ("tests/unit/test_webrtc_protocol.cpp", "tests/unit/test_webrtc_protocol.cpp"),
     )
 
     web_play_exact = (
@@ -133,13 +138,13 @@ def build_default_manifest() -> tuple[SyncEntry, ...]:
 
     entries: list[SyncEntry] = []
 
-    for rel in cpp_exact:
+    for mac_rel, win_rel in cpp_exact:
         entries.append(
             SyncEntry(
                 group="cpp",
                 mode="exact",
-                mac_path=rel,
-                win_path=rel,
+                mac_path=mac_rel,
+                win_path=win_rel,
             )
         )
 

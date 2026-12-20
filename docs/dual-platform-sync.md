@@ -35,21 +35,29 @@
 
 ## 2. Shared Scope vs. Platform-Specific Boundaries
 
-### Managed Shared Modules (`scripts/sync_lumen_shared.py`, 51 entries)
+### Managed Shared Modules (`scripts/sync_lumen_shared.py`, 66 entries)
 
-1. **C++ Pure Logic & Protocol Cores (9 files, 1:1 byte-identical):**
+1. **C++ Pure Logic & Protocol Cores (13 files, 1:1 byte-identical):**
    - `src/audio_silence_gate.h`
    - `src/web_files/web_files.h`, `src/web_files/web_files.cpp`,
      `tests/unit/test_web_files.cpp`
    - `src/webrtc/webrtc_protocol.h`, `src/webrtc/webrtc_protocol.cpp`
    - `src/webrtc/webrtc_rtp.h`, `src/webrtc/webrtc_rtp.cpp`
+   - `src/webrtc_pacer.h`, `src/webrtc_pacer.cpp` →
+     `src/webrtc/webrtc_pacer.{h,cpp}`
+   - `src/webrtc_startup_idr.h`, `src/webrtc_startup_idr.cpp` →
+     `src/webrtc/webrtc_startup_idr.{h,cpp}`
    - `tests/unit/test_webrtc_protocol.cpp`
-2. **Modular `/play` Web Client Core (29 files, 1:1 byte-identical):**
+2. **Modular `/play` Web Client Core (40 files, 1:1 byte-identical):**
    - `src_assets/common/assets/web/play/*` → `src_assets/common/play/src/*`
    - Includes `PlayApp.vue`, `PlayConnectForm.vue`, `PlayHudBar.vue`,
+     `PlayHudPopovers.vue`, `PlayPerfOverlay.vue`, `PlayBitrateControl.vue`,
+     `PlayResolutionPicker.vue`, `PlayTouchModePicker.vue`,
      `PlayQuickSettingsDrawer.vue`, `PlayStatusOverlays.vue`,
-     `play_settings.js`, `play_clipboard.js`, `CustomButtons*.vue`,
-     `custom_buttons*.js/css`, `FileTransferDrawer.vue`,
+     `play_settings.js`, `play_clipboard.js`, `play_http.js`,
+     `use_escape_stack.js`, `use_host_displays.js`, `use_stage_viewport.js`,
+     `use_stream_session.js`, `CustomButtons*.vue`, `custom_buttons*.js/css`,
+     `FileTransferDrawer.vue`, `HudCustomizerBody.vue`,
      `HudCustomizerDrawer.vue`, `PlayDrawer.vue`, `cursor_controller.js`,
      `reconnect_controller.js`, `webrtc_session.js`, `webgl_renderer.js`,
      `input_handler.js`, `moonlight_input.js`, `file_transfer.js`,

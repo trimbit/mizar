@@ -54,6 +54,34 @@
     {
       "group": "cpp",
       "mode": "exact",
+      "mac_path": "src/webrtc_pacer.h",
+      "win_path": "src/webrtc/webrtc_pacer.h",
+      "sha256": "9e74d678c6858aae4a73d0d350ab9cef617f9ea45fc9e4c399c11452ddfbc3d8"
+    },
+    {
+      "group": "cpp",
+      "mode": "exact",
+      "mac_path": "src/webrtc_pacer.cpp",
+      "win_path": "src/webrtc/webrtc_pacer.cpp",
+      "sha256": "9b6d261148ca984e6517bcbecdea7900ea34fe129a4c6bcf0b2cbb070c032670"
+    },
+    {
+      "group": "cpp",
+      "mode": "exact",
+      "mac_path": "src/webrtc_startup_idr.h",
+      "win_path": "src/webrtc/webrtc_startup_idr.h",
+      "sha256": "2b077b93dc435d8b7c29cced896a31bf224023b5685b3f594e76f866c7076400"
+    },
+    {
+      "group": "cpp",
+      "mode": "exact",
+      "mac_path": "src/webrtc_startup_idr.cpp",
+      "win_path": "src/webrtc/webrtc_startup_idr.cpp",
+      "sha256": "9f1ab6f814e4d35001c6040c2605d6c6226b0431779e7fc6f879d1dc43f0efe3"
+    },
+    {
+      "group": "cpp",
+      "mode": "exact",
       "mac_path": "tests/unit/test_web_files.cpp",
       "win_path": "tests/unit/test_web_files.cpp",
       "sha256": "2dc412f645c89d06b0f8bd5314d5232a11d608fd90ff00e77e24e620d996e6d9"
@@ -343,7 +371,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/webrtc_session.js",
       "win_path": "src_assets/common/play/src/webrtc_session.js",
-      "sha256": "5a872bbb62019959fcee840534479cdd86f55579d875bfb2c55a448c4b5b2486"
+      "sha256": "3c87b49ed222c26471c42687d2c152af34cfd3e4a108525977011c5329aab9dc"
     },
     {
       "group": "web_tests",
@@ -356,6 +384,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -370,6 +402,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -384,6 +420,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -398,6 +438,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -412,6 +456,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -426,6 +474,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -440,6 +492,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -454,6 +510,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -468,6 +528,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -482,6 +546,10 @@
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },
@@ -490,12 +558,16 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_runtime_regressions.mjs",
       "win_path": "tests/web/test_runtime_regressions.mjs",
-      "mac_sha256": "6d9118f52f50b2f4035280919cef1fafdb2df5680e96cb2ba0d1d14c5a88e06e",
-      "win_sha256": "853892039b092dd66699bf7bc35460323a968fd60b5c9569f5ef071c8d16baab",
+      "mac_sha256": "7915598e4cbc7bb7de517dd32de69d847b923c736c22860b20311e3649d61eba",
+      "win_sha256": "e5aec23a2e48351050c51c4d995130443902d40b24c46c282569211ed7a85333",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
           "../../src_assets/common/play/src/"
+        ],
+        [
+          "from 'vue';",
+          "from '../../src_assets/common/play/node_modules/vue/index.mjs';"
         ]
       ]
     },

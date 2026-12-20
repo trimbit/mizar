@@ -704,6 +704,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       clipboard: false,
       fileTransfer: true,
       ...defaultVideoCaps,
+      displayP3: false,
     }
   );
 
@@ -741,6 +742,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       clipboard: false,
       fileTransfer: true,
       ...defaultVideoCaps,
+      displayP3: false,
     }
   );
 
@@ -758,6 +760,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       clipboard: false,
       fileTransfer: true,
       ...defaultVideoCaps,
+      displayP3: false,
     }
   );
 });

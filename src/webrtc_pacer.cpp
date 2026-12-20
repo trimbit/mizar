@@ -1,9 +1,37 @@
 #include "webrtc_pacer.h"
 
 #include <algorithm>
-#include "video_pacing.h"
+#include <cmath>
 
 namespace webrtc {
+  namespace {
+    inline std::chrono::nanoseconds video_frame_interval_ns(double fps) noexcept {
+      if (!(fps > 0.0)) {
+        return {};
+      }
+      return std::chrono::nanoseconds {static_cast<std::int64_t>(std::llround(1.0e9 / fps))};
+    }
+
+    inline std::uint64_t mul_div_u64(
+      std::uint64_t a,
+      std::uint64_t b,
+      std::uint64_t denom,
+      bool round_up = false
+    ) noexcept {
+      if (denom == 0) {
+        return 0;
+      }
+#ifdef __SIZEOF_INT128__
+      const unsigned __int128 prod = static_cast<unsigned __int128>(a) * static_cast<unsigned __int128>(b);
+      const unsigned __int128 num = round_up ? (prod + static_cast<unsigned __int128>(denom - 1ULL)) : prod;
+      return static_cast<std::uint64_t>(num / static_cast<unsigned __int128>(denom));
+#else
+      const long double prod = static_cast<long double>(a) * static_cast<long double>(b);
+      const long double num = round_up ? (prod + static_cast<long double>(denom - 1ULL)) : prod;
+      return static_cast<std::uint64_t>(num / static_cast<long double>(denom));
+#endif
+    }
+  }  // namespace
   bool is_pacer_backlog_exceeded(
     std::size_t queued_packets,
     std::chrono::milliseconds head_age,
@@ -54,7 +82,7 @@ namespace webrtc {
       return {};
     }
     const auto ns = static_cast<std::int64_t>(
-      (static_cast<unsigned __int128>(wire_bytes) * 8'000'000'000ULL + rate_bps - 1ULL) / rate_bps
+      mul_div_u64(static_cast<std::uint64_t>(wire_bytes), 8'000'000'000ULL, rate_bps, true)
     );
     return std::chrono::nanoseconds {std::max<std::int64_t>(ns, 0)};
   }
@@ -135,7 +163,7 @@ namespace webrtc {
     plan.chunk_packets = packet_count;
 
     const int safe_fps = std::max(target_fps, 1);
-    const auto frame_interval = streaming::video_frame_interval(static_cast<double>(safe_fps));
+    const auto frame_interval = video_frame_interval_ns(static_cast<double>(safe_fps));
     const std::uint64_t target_bps = static_cast<std::uint64_t>(std::max(target_video_bitrate_kbps, 1000)) * 1000ULL;
     const double avg_frame_bytes =
       (static_cast<double>(target_bps) * static_cast<double>(frame_interval.count())) / 8.0e9;
@@ -144,7 +172,7 @@ namespace webrtc {
     // do not halve burst headroom and chop normal LAN frames into tiny paced chunks.
     const double burst_ref_bytes = (loss_free_path && safe_fps > 60) ?
                                      ((static_cast<double>(target_bps) *
-                                       static_cast<double>(streaming::video_frame_interval(60.0).count())) / 8.0e9) :
+                                       static_cast<double>(video_frame_interval_ns(60.0).count())) / 8.0e9) :
                                      avg_frame_bytes;
     const double burst_mult = loss_free_path ? 2.0 : 1.25;
     const std::size_t max_burst = loss_free_path ? kWebRtcPacerCleanMaxBurstBytes : kWebRtcPacerLossyMaxBurstBytes;
@@ -167,9 +195,11 @@ namespace webrtc {
     // Raise effective pacing rate up to wire ceiling if needed to honor the 25ms max frame spread.
     const auto max_spread_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(kWebRtcPacerMaxFrameSpread).count();
     const std::uint64_t min_spread_rate_bps = (max_spread_ns > 0) ?
-                                                static_cast<std::uint64_t>(
-                                                  (static_cast<unsigned __int128>(wire_bytes) * 8'000'000'000ULL) /
-                                                  static_cast<unsigned __int128>(max_spread_ns)
+                                                mul_div_u64(
+                                                  static_cast<std::uint64_t>(wire_bytes),
+                                                  8'000'000'000ULL,
+                                                  static_cast<std::uint64_t>(max_spread_ns),
+                                                  false
                                                 ) :
                                                 base_rate_bps;
     const std::uint64_t effective_rate_bps = std::min<std::uint64_t>(
