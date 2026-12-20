@@ -2700,7 +2700,6 @@ namespace confighttp {
   }
 
   namespace {
-    std::mutex config_file_mutex;
     constexpr std::string_view CONFIG_SECRET_MASK = "********";
 
     bool is_masked_config_key(std::string_view key) {
@@ -2825,7 +2824,7 @@ namespace confighttp {
 
     std::unordered_map<std::string, std::string> vars;
     {
-      std::lock_guard<std::mutex> lock(config_file_mutex);
+      std::lock_guard<std::mutex> lock(config::config_file_mutex());
       vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
     }
 
@@ -2938,7 +2937,7 @@ namespace confighttp {
       }
       bool bitrate_cap_changed = false;
       {
-        std::lock_guard<std::mutex> lock(config_file_mutex);
+        std::lock_guard<std::mutex> lock(config::config_file_mutex());
         const auto existing_vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
 
         const bool update_dir = has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir;
@@ -3468,7 +3467,7 @@ namespace confighttp {
         return;
       }
 
-      std::lock_guard<std::mutex> lock(config_file_mutex);
+      std::lock_guard<std::mutex> lock(config::config_file_mutex());
       auto &svc = web_files_service();
       const auto res = svc.prepare_default_dir(requested_dir);
       if (res.http_status == 200) {

@@ -1313,7 +1313,13 @@ namespace config {
     return 0;
   }
 
+  std::mutex &config_file_mutex() {
+    static std::mutex mutex;
+    return mutex;
+  }
+
   void save_show_cursor(bool show_cursor) {
+    std::lock_guard<std::mutex> lock(config_file_mutex());
     auto &path = sunshine.config_file;
     auto content = file_handler::read_file(path.c_str());
 
@@ -1336,6 +1342,10 @@ namespace config {
       content += new_value + '\n';
     }
 
-    file_handler::write_file(path.c_str(), content);
+    try {
+      file_handler::write_file_atomic(path, content);
+    } catch (const std::exception &e) {
+      BOOST_LOG(error) << "Failed to persist show_cursor setting: "sv << e.what();
+    }
   }
 }  // namespace config

@@ -7,6 +7,7 @@
 // standard includes
 #include <bitset>
 #include <chrono>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -251,6 +252,7 @@ namespace config {
 
   int parse(int argc, char *argv[]);
   std::unordered_map<std::string, std::string> parse_config(const std::string_view &file_content);
+  std::mutex &config_file_mutex();
   void save_show_cursor(bool show_cursor);
   int parse_max_bitrate(std::string_view value);
   int host_max_bitrate_kbps();

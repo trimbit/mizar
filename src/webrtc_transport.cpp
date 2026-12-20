@@ -1120,12 +1120,19 @@ namespace webrtc {
         if (type == "clipboard_ref") {
           const auto id = json_string_or(msg, "id");
           const auto mime = json_string_or(msg, "mime");
-          const auto size = msg.value("size", std::uint64_t {0});
+          const auto size_it = msg.find("size");
+          const std::uint64_t size = (size_it != msg.end() && size_it->is_number_unsigned()) ?
+                                       size_it->get<std::uint64_t>() :
+                                       std::uint64_t {0};
+          const auto token_it = msg.find("token");
+          const std::uint32_t token = (token_it != msg.end() && token_it->is_number_unsigned()) ?
+                                        static_cast<std::uint32_t>(token_it->get<std::uint64_t>()) :
+                                        std::uint32_t {0};
           if (id.empty() || id.size() > 128 || !clipboard::valid_mime(mime) || !size || size > clipboard::max_blob_bytes) {
             return {};
           }
           const auto ref = nlohmann::json {{"id", id}, {"mime", mime}, {"size", size}}.dump();
-          return clipboard::encode_frame(clipboard::kind_e::ref, msg.value("token", 0u), {ref.begin(), ref.end()});
+          return clipboard::encode_frame(clipboard::kind_e::ref, token, {ref.begin(), ref.end()});
         }
 
         clipboard::item_t item;
