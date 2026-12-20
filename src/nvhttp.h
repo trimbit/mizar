@@ -7,8 +7,12 @@
 
 // standard includes
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // lib includes
 #include <boost/property_tree/ptree.hpp>
@@ -17,6 +21,8 @@
 
 // local includes
 #include "crypto.h"
+#include "platform/common.h"
+#include "rtsp.h"
 #include "thread_safe.h"
 
 /**
@@ -387,6 +393,48 @@ namespace nvhttp {
      * @brief Reload paired-client authorization state from the configured state file.
      */
     void reload_client_state();
+
+    /**
+     * @brief Construct a launch_session_t from query arguments for unit testing.
+     */
+    std::shared_ptr<rtsp_stream::launch_session_t> make_launch_session_for_test(
+      bool host_audio,
+      const SimpleWeb::CaseInsensitiveMultimap &args
+    );
+
+    /**
+     * @brief Build the VoidLink GET /displays JSON payload from explicit display metadata.
+     */
+    nlohmann::json build_displays_json_for_test(const std::vector<platf::display_info_t> &displays);
+
+    /**
+     * @brief Dispatch a plain-HTTP GET /displays request through the production handler.
+     */
+    void displays_http(
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request> request,
+      std::function<std::vector<platf::display_info_t>()> enumerator = {}
+    );
+
+    /**
+     * @brief Dispatch a plain-HTTP GET /actions/clipboard request through the production handler.
+     */
+    void actions_clipboard_get_http(
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request> request,
+      bool has_active_session,
+      std::function<std::optional<std::string>()> reader = {}
+    );
+
+    /**
+     * @brief Dispatch a plain-HTTP POST /actions/clipboard request through the production handler.
+     */
+    void actions_clipboard_set_http(
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request> request,
+      bool has_active_session,
+      std::function<bool(std::string_view)> writer = {}
+    );
   }  // namespace test_support
 #endif
 }  // namespace nvhttp

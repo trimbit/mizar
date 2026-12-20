@@ -60,9 +60,20 @@ namespace display_device {
     const config::video_t &video_config,
     const rtsp_stream::launch_session_t &session
   ) {
-    // Clean up any warm virtual display when the user disabled virtual_display in config.
-    if (video_config.virtual_display != "enabled") {
-      if (platf::virtual_display_get_id() != 0) {
+    // Per-session `useVdd` overrides the host default; an explicit `display_name`
+    // without `useVdd` targets that display instead of spinning up a virtual one.
+    const bool want_virtual_display = session.use_vdd.has_value()
+      ? *session.use_vdd
+      : (session.display_name.empty() && video_config.virtual_display == "enabled");
+
+    // Clean up any warm virtual display when virtual display is not wanted for this session,
+    // unless the client explicitly asked for that warm virtual display by ID.
+    if (!want_virtual_display) {
+      const auto existing_vd_id = platf::virtual_display_get_id();
+      const bool targets_existing_vd = existing_vd_id != 0 &&
+        !session.display_name.empty() &&
+        session.display_name == std::to_string(existing_vd_id);
+      if (existing_vd_id != 0 && !targets_existing_vd) {
         platf::virtual_display_destroy();
       }
       return;

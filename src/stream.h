@@ -161,6 +161,7 @@ namespace stream {
     bool scale_encode_resolution(session_t &session, int &width_io, int &height_io);
     std::string client_key(const session_t &session);
     std::optional<std::string> session_client_uuid(std::uint64_t launch_session_id);
+    bool has_running_session_for_client_uuid(std::string_view client_uuid);
     int current_total_bitrate_kbps(const session_t &session);
     bool enqueue_webrtc_mic_packet(
       std::uint32_t session_id,

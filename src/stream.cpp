@@ -4381,6 +4381,22 @@ namespace stream {
       return std::nullopt;
     }
 
+    bool has_running_session_for_client_uuid(std::string_view client_uuid) {
+      if (client_uuid.empty()) {
+        return false;
+      }
+      std::lock_guard lg {g_active_sessions_mutex};
+      for (auto *session : g_active_sessions) {
+        if (!session || session->state.load(std::memory_order_acquire) != state_e::RUNNING) {
+          continue;
+        }
+        if (session->client_uuid == client_uuid) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     int current_total_bitrate_kbps(const session_t &session) {
       return session.current_total_bitrate_kbps.load(std::memory_order_relaxed);
     }

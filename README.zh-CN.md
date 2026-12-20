@@ -35,7 +35,7 @@ Lumen 是一个运行于 Apple Silicon macOS 的开源自托管串流服务端�
 ## 做了什么
 
 ### 虚拟显示与视频编码
-- 通过独立子进程 `vd_helper` 在客户端连接时按请求的分辨率、刷新率与 HiDPI 缩放创建 `CGVirtualDisplay`，断开后自动销毁；macOS 15+ 支持按需开启 HDR 虚拟屏。
+- 通过独立子进程 `vd_helper` 在客户端连接时按请求的分辨率、刷新率与 HiDPI 缩放创建 `CGVirtualDisplay`，断开后自动销毁；macOS 15+ 支持按需开启 HDR 虚拟屏，并支持 VoidLink / Foundation 客户端的显示器枚举（`GET /displays`）与会话级 `useVdd` / `display_name` 覆盖。
 - 采集与编码线程并行，IOSurface 零拷贝直入 VideoToolbox（`VTCompressionSession`），支持 H.264、HEVC（含 4:4:4 10-bit）与 AV1，支持推流中动态调整码率。
 - 支持流中自适应码率（ABR）、动态视频 FEC、大帧 UDP 平滑发包以及静止画面多级降帧（`5 → 0.25 FPS`）。
 
@@ -48,7 +48,7 @@ Lumen 是一个运行于 Apple Silicon macOS 的开源自托管串流服务端�
 - 支持 AV1 / H.265 / H.264（码率上限 500 Mbps）、画面适配模式、场景预设、自定义虚拟按键、剪贴板同步、沙箱文件传输（`/api/files/*`）与 PWA 全屏，支持配置自建 STUN/TURN（含 Coturn HMAC-SHA1 短期动态凭据）。
 
 ### 桌面输入与剪贴板
-- 支持 Foundation（`0x5508`）双向剪贴板同步（UTF-8 文本、PNG 图片及 Finder 文件/文件夹）。
+- 支持 Foundation（`0x5508`）双向剪贴板同步（UTF-8 文本、PNG 图片及 Finder 文件/文件夹），并兼容 Artemis / Apollo 的 HTTP 纯文本剪贴板接口（`GET`/`POST /actions/clipboard?type=text`）。
 - 原生处理 macOS Caps Lock / 输入法切换与媒体键，支持虚拟屏光标限位。
 
 ---

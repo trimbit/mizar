@@ -670,6 +670,16 @@ namespace platf {
   // A list of names of displays accepted as display_name with the mem_type_e
   std::vector<std::string> display_names(mem_type_e hwdevice_type);
 
+  struct display_info_t {
+    std::string display_name;
+    std::string device_id;
+    std::string friendly_name;
+    bool is_primary {false};
+    std::optional<int> current_scale_percent;
+  };
+
+  std::vector<display_info_t> enumerate_displays(mem_type_e hwdevice_type);
+
   /**
    * @brief Check if GPUs/drivers have changed since the last call to this function.
    * @return `true` if a change has occurred or if it is unknown whether a change occurred.

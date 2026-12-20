@@ -29,7 +29,6 @@ namespace clipboard {
   namespace {
     constexpr auto poll_interval = std::chrono::milliseconds(500);
     constexpr auto file_echo_ttl = std::chrono::seconds(5);
-    constexpr std::size_t max_text_bytes = 1ULL * 1024 * 1024;
     constexpr std::uint8_t png_signature[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
 
     struct inbound_t {
@@ -68,6 +67,7 @@ namespace clipboard {
       max_compound_bytes,
       std::chrono::seconds(compound_ttl_seconds)
     );
+    std::mutex pasteboard_mutex;
     NSInteger last_change_count = -1;
 
     struct file_echo_entry_t {
@@ -455,17 +455,27 @@ namespace clipboard {
         }
 
         @autoreleasepool {
-          NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
-          if (pasteboard.changeCount != last_change_count) {
-            last_change_count = pasteboard.changeCount;
-            publish_local_change();
+          {
+            std::lock_guard pb_lock(pasteboard_mutex);
+            NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+            if (pasteboard.changeCount != last_change_count) {
+              last_change_count = pasteboard.changeCount;
+              publish_local_change();
+            }
           }
           for (const auto &message : inbound) {
-            const bool applied = apply_inbound(message);
+            bool applied = false;
+            {
+              std::lock_guard pb_lock(pasteboard_mutex);
+              applied = apply_inbound(message);
+            }
             if (message.complete) message.complete(applied);
           }
-          for (const auto &paths : staged_files) {
-            write_file_urls_to_pasteboard(paths);
+          if (!staged_files.empty()) {
+            std::lock_guard pb_lock(pasteboard_mutex);
+            for (const auto &paths : staged_files) {
+              write_file_urls_to_pasteboard(paths);
+            }
           }
           compounds.sweep_expired();
         }
@@ -553,6 +563,39 @@ namespace clipboard {
 
   bool available() {
     return state.ready.load(std::memory_order_acquire);
+  }
+
+  std::optional<std::string> read_host_text() {
+    std::lock_guard pb_lock(pasteboard_mutex);
+    @autoreleasepool {
+      NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+      auto bytes = pasteboard_text(pasteboard);
+      if (!bytes) {
+        return std::nullopt;
+      }
+      return std::string(reinterpret_cast<const char *>(bytes->data()), bytes->size());
+    }
+  }
+
+  bool write_host_text(std::string_view text) {
+    if (text.size() > max_text_bytes) {
+      return false;
+    }
+    std::lock_guard pb_lock(pasteboard_mutex);
+    @autoreleasepool {
+      if (text.empty()) {
+        NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+        [pasteboard declareTypes:@[NSPasteboardTypeString] owner:nil];
+        const bool ok = [pasteboard setString:@"" forType:NSPasteboardTypeString];
+        last_change_count = pasteboard.changeCount;
+        return ok;
+      }
+      payload_t bytes(
+        reinterpret_cast<const std::uint8_t *>(text.data()),
+        reinterpret_cast<const std::uint8_t *>(text.data()) + text.size()
+      );
+      return write_pasteboard(&bytes, nullptr);
+    }
   }
 }  // namespace clipboard
 

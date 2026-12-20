@@ -529,6 +529,32 @@ namespace nvhttp {
     launch_session->continuous_audio = util::from_view(get_arg(args, "continuousAudio", "0"));
     launch_session->gcmap = (int) util::from_view(get_arg(args, "gcmap", "0"));
     launch_session->enable_hdr = util::from_view(get_arg(args, "hdrMode", "0"));
+    if (const auto it = args.find("useVdd"s); it != args.end()) {
+      std::string lowered;
+      lowered.reserve(it->second.size());
+      for (const unsigned char ch : it->second) {
+        if (!std::isspace(ch)) {
+          lowered.push_back(static_cast<char>(std::tolower(ch)));
+        }
+      }
+      if (lowered == "1" || lowered == "true" || lowered == "yes" || lowered == "on") {
+        launch_session->use_vdd = true;
+      } else if (lowered == "0" || lowered == "false" || lowered == "no" || lowered == "off") {
+        launch_session->use_vdd = false;
+      }
+    }
+    if (const auto it = args.find("display_name"s); it != args.end()) {
+      std::string_view sv = it->second;
+      while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front()))) {
+        sv.remove_prefix(1);
+      }
+      while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back()))) {
+        sv.remove_suffix(1);
+      }
+      if (!sv.empty()) {
+        launch_session->display_name.assign(sv.begin(), sv.end());
+      }
+    }
     {
       const auto find_arg = [&args](const std::string &key) -> std::optional<std::string_view> {
         const auto it = args.find(key);
@@ -1511,6 +1537,200 @@ namespace nvhttp {
   }
 
   namespace {
+    nlohmann::json build_displays_json(const std::vector<platf::display_info_t> &displays) {
+      nlohmann::json displays_array = nlohmann::json::array();
+      for (std::size_t i = 0; i < displays.size(); ++i) {
+        const auto &d = displays[i];
+        const std::string &device_id = d.device_id.empty() ? d.display_name : d.device_id;
+        const std::string &friendly = d.friendly_name.empty() ? d.display_name : d.friendly_name;
+        const nlohmann::json scale_json = d.current_scale_percent
+          ? nlohmann::json(*d.current_scale_percent)
+          : nlohmann::json(nullptr);
+        displays_array.push_back({
+          {"index", static_cast<int>(i)},
+          {"display_name", d.display_name},
+          {"device_id", device_id},
+          {"friendly_name", friendly},
+          {"is_primary", d.is_primary},
+          {"current_scale_percent", scale_json},
+          {"recommended_scale_percent", scale_json},
+          {"supported_scale_percents", nlohmann::json::array()},
+          {"scale_set_supported", false},
+        });
+      }
+      return {
+        {"status_code", 200},
+        {"status_message", "OK"},
+        {"count", static_cast<int>(displays_array.size())},
+        {"displays", std::move(displays_array)},
+      };
+    }
+
+    SimpleWeb::CaseInsensitiveMultimap closing_json_headers() {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "application/json");
+      headers.emplace("Cache-Control", "no-store");
+      headers.emplace("Connection", "close");
+      return headers;
+    }
+
+    SimpleWeb::CaseInsensitiveMultimap closing_plain_text_headers() {
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "text/plain; charset=utf-8");
+      headers.emplace("Cache-Control", "no-store");
+      headers.emplace("Connection", "close");
+      return headers;
+    }
+
+    template<class T>
+    void get_displays_impl(
+      std::shared_ptr<typename SimpleWeb::ServerBase<T>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<T>::Request> request,
+      const std::function<std::vector<platf::display_info_t>()> &enumerator
+    ) {
+      print_req<T>(request);
+      const auto displays = enumerator
+        ? enumerator()
+        : platf::enumerate_displays(platf::mem_type_e::videotoolbox);
+      response->write(
+        SimpleWeb::StatusCode::success_ok,
+        build_displays_json(displays).dump(),
+        closing_json_headers()
+      );
+      response->close_connection_after_response = true;
+    }
+
+    template<class T>
+    void actions_get_clipboard_impl(
+      std::shared_ptr<typename SimpleWeb::ServerBase<T>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<T>::Request> request,
+      bool has_active_session,
+      const std::function<std::optional<std::string>()> &reader
+    ) {
+      print_req<T>(request);
+      const auto args = request->parse_query_string();
+      const auto type = args.find("type"s);
+      if (type == args.end() || type->second != "text"sv) {
+        response->write(
+          SimpleWeb::StatusCode::client_error_bad_request,
+          R"({"error":"unsupported_type"})",
+          closing_json_headers()
+        );
+        response->close_connection_after_response = true;
+        return;
+      }
+      if (!config::input.clipboard_sync) {
+        response->write(
+          SimpleWeb::StatusCode::client_error_forbidden,
+          R"({"error":"clipboard_sync_disabled"})",
+          closing_json_headers()
+        );
+        response->close_connection_after_response = true;
+        return;
+      }
+      if (!has_active_session) {
+        response->write(
+          SimpleWeb::StatusCode::client_error_forbidden,
+          R"({"error":"not_streaming"})",
+          closing_json_headers()
+        );
+        response->close_connection_after_response = true;
+        return;
+      }
+      const auto text = (reader ? reader() : clipboard::read_host_text()).value_or(std::string {});
+      response->write(
+        SimpleWeb::StatusCode::success_ok,
+        text,
+        closing_plain_text_headers()
+      );
+      response->close_connection_after_response = true;
+    }
+
+    template<class T>
+    void actions_set_clipboard_impl(
+      std::shared_ptr<typename SimpleWeb::ServerBase<T>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<T>::Request> request,
+      bool has_active_session,
+      const std::function<bool(std::string_view)> &writer
+    ) {
+      print_req<T>(request);
+      const auto args = request->parse_query_string();
+      const auto type = args.find("type"s);
+      if (type == args.end() || type->second != "text"sv) {
+        response->write(
+          SimpleWeb::StatusCode::client_error_bad_request,
+          R"({"error":"unsupported_type"})",
+          closing_json_headers()
+        );
+        response->close_connection_after_response = true;
+        return;
+      }
+      if (!config::input.clipboard_sync) {
+        response->write(
+          SimpleWeb::StatusCode::client_error_forbidden,
+          R"({"error":"clipboard_sync_disabled"})",
+          closing_json_headers()
+        );
+        response->close_connection_after_response = true;
+        return;
+      }
+      if (!has_active_session) {
+        response->write(
+          SimpleWeb::StatusCode::client_error_forbidden,
+          R"({"error":"not_streaming"})",
+          closing_json_headers()
+        );
+        response->close_connection_after_response = true;
+        return;
+      }
+      std::ostringstream body_stream;
+      body_stream << request->content.rdbuf();
+      const std::string text = body_stream.str();
+      if (text.size() > clipboard::max_text_bytes) {
+        response->write(
+          SimpleWeb::StatusCode::client_error_payload_too_large,
+          R"({"error":"payload_too_large"})",
+          closing_json_headers()
+        );
+        response->close_connection_after_response = true;
+        return;
+      }
+      const bool ok = writer ? writer(text) : clipboard::write_host_text(text);
+      if (!ok) {
+        response->write(
+          SimpleWeb::StatusCode::server_error_internal_server_error,
+          R"({"error":"write_failed"})",
+          closing_json_headers()
+        );
+        response->close_connection_after_response = true;
+        return;
+      }
+      response->write(
+        SimpleWeb::StatusCode::success_ok,
+        R"({"ok":true})",
+        closing_json_headers()
+      );
+      response->close_connection_after_response = true;
+    }
+  }  // namespace
+
+  void get_displays(resp_https_t response, req_https_t request) {
+    get_displays_impl<SunshineHTTPS>(std::move(response), std::move(request), {});
+  }
+
+  void actions_get_clipboard(resp_https_t response, req_https_t request) {
+    const auto client_uuid = paired_client_uuid_from_request(request);
+    const bool has_session = stream::session::has_running_session_for_client_uuid(client_uuid);
+    actions_get_clipboard_impl<SunshineHTTPS>(std::move(response), std::move(request), has_session, {});
+  }
+
+  void actions_set_clipboard(resp_https_t response, req_https_t request) {
+    const auto client_uuid = paired_client_uuid_from_request(request);
+    const bool has_session = stream::session::has_running_session_for_client_uuid(client_uuid);
+    actions_set_clipboard_impl<SunshineHTTPS>(std::move(response), std::move(request), has_session, {});
+  }
+
+  namespace {
     SimpleWeb::CaseInsensitiveMultimap abr_json_headers() {
       SimpleWeb::CaseInsensitiveMultimap headers;
       headers.emplace("Content-Type", "application/json");
@@ -1939,6 +2159,9 @@ namespace nvhttp {
     https_server.resource["^/api/abr$"]["POST"] = abr_configure;
     https_server.resource["^/api/abr/feedback$"]["POST"] = abr_feedback;
     https_server.resource["^/bitrate$"]["GET"] = change_bitrate;
+    https_server.resource["^/displays$"]["GET"] = get_displays;
+    https_server.resource["^/actions/clipboard$"]["GET"] = actions_get_clipboard;
+    https_server.resource["^/actions/clipboard$"]["POST"] = actions_set_clipboard;
 
     https_server.config.reuse_address = true;
     https_server.config.thread_pool_size = HTTPS_THREAD_POOL_SIZE;
@@ -2088,6 +2311,43 @@ namespace nvhttp {
 
     void reload_client_state() {
       load_state();
+    }
+
+    std::shared_ptr<rtsp_stream::launch_session_t> make_launch_session_for_test(
+      bool host_audio,
+      const SimpleWeb::CaseInsensitiveMultimap &args
+    ) {
+      return make_launch_session(host_audio, args);
+    }
+
+    nlohmann::json build_displays_json_for_test(const std::vector<platf::display_info_t> &displays) {
+      return build_displays_json(displays);
+    }
+
+    void displays_http(
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request> request,
+      std::function<std::vector<platf::display_info_t>()> enumerator
+    ) {
+      get_displays_impl<SimpleWeb::HTTP>(std::move(response), std::move(request), enumerator);
+    }
+
+    void actions_clipboard_get_http(
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request> request,
+      bool has_active_session,
+      std::function<std::optional<std::string>()> reader
+    ) {
+      actions_get_clipboard_impl<SimpleWeb::HTTP>(std::move(response), std::move(request), has_active_session, reader);
+    }
+
+    void actions_clipboard_set_http(
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Response> response,
+      std::shared_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTP>::Request> request,
+      bool has_active_session,
+      std::function<bool(std::string_view)> writer
+    ) {
+      actions_set_clipboard_impl<SimpleWeb::HTTP>(std::move(response), std::move(request), has_active_session, writer);
     }
   }  // namespace test_support
 #endif

@@ -615,9 +615,37 @@ namespace platf {
 
     CGDirectDisplayID selected_display_id;
 
-    // Check if a virtual display is active — use it preferentially.
+    // Check if a virtual display is active — use it preferentially unless the caller
+    // explicitly requested a different display by ID or friendly name.
     auto vd_id = platf::virtual_display_get_id();
-    if (vd_id != 0) {
+    auto display_array = [SCCapture displayNames];
+    std::optional<CGDirectDisplayID> requested_display_id;
+    if (!display_name.empty()) {
+      for (NSDictionary *item in display_array) {
+        NSNumber *display_id = item[@"id"];
+        NSString *id_str = item[@"name"];
+        NSString *friendly = item[@"displayName"];
+        const auto candidate_id = [display_id unsignedIntValue];
+        const bool id_match = (id_str && display_name == id_str.UTF8String) ||
+                              (std::atoi(display_name.c_str()) > 0 &&
+                               static_cast<uint32_t>(std::atoi(display_name.c_str())) == candidate_id);
+        const bool name_match = friendly && display_name == friendly.UTF8String;
+        if (id_match || name_match) {
+          requested_display_id = candidate_id;
+          break;
+        }
+      }
+      if (!requested_display_id) {
+        BOOST_LOG(warning) << "Requested display '"sv << display_name
+                           << "' not found among active displays; falling back to default"sv;
+      }
+    }
+
+    if (requested_display_id) {
+      selected_display_id = *requested_display_id;
+      BOOST_LOG(info) << "Using explicitly requested display (id: "sv << selected_display_id
+                      << ", request: '"sv << display_name << "') for capture"sv;
+    } else if (vd_id != 0) {
       BOOST_LOG(info) << "Using virtual display (id: "sv << vd_id << ") for capture"sv;
       selected_display_id = (CGDirectDisplayID) vd_id;
     } else {
@@ -625,15 +653,11 @@ namespace platf {
       selected_display_id = CGMainDisplayID();
 
       // Print all displays available with its name and id
-      auto display_array = [SCCapture displayNames];
       BOOST_LOG(info) << "Detecting displays"sv;
       for (NSDictionary *item in display_array) {
         NSNumber *display_id = item[@"id"];
         NSString *name = item[@"displayName"];
         BOOST_LOG(info) << "Detected display: "sv << name.UTF8String << " (id: "sv << [NSString stringWithFormat:@"%@", display_id].UTF8String << ") connected: true"sv;
-        if (!display_name.empty() && std::atoi(display_name.c_str()) == [display_id unsignedIntValue]) {
-          selected_display_id = [display_id unsignedIntValue];
-        }
       }
     }
     BOOST_LOG(info) << "Configuring selected display ("sv << selected_display_id << ") to stream"sv;
@@ -728,6 +752,38 @@ namespace platf {
     }];
 
     return display_names;
+  }
+
+  std::vector<display_info_t> enumerate_displays(mem_type_e /*hwdevice_type*/) {
+    std::vector<display_info_t> result;
+    const auto main_id = CGMainDisplayID();
+    auto display_array = [SCCapture displayNames];
+    result.reserve([display_array count]);
+
+    for (NSDictionary *item in display_array) {
+      NSNumber *id_num = item[@"id"];
+      NSString *id_str = item[@"name"];
+      NSString *friendly = item[@"displayName"];
+      const auto display_id = static_cast<CGDirectDisplayID>([id_num unsignedIntValue]);
+
+      display_info_t info;
+      info.display_name = id_str ? id_str.UTF8String : std::to_string(display_id);
+      info.device_id = info.display_name;
+      info.friendly_name = friendly ? friendly.UTF8String : info.display_name;
+      info.is_primary = (display_id == main_id);
+
+      if (auto mode = CGDisplayCopyDisplayMode(display_id)) {
+        const auto logical_w = CGDisplayModeGetWidth(mode);
+        const auto pixel_w = CGDisplayModeGetPixelWidth(mode);
+        CFRelease(mode);
+        if (logical_w > 0 && pixel_w > 0) {
+          info.current_scale_percent = static_cast<int>(std::llround(static_cast<double>(pixel_w) * 100.0 / static_cast<double>(logical_w)));
+        }
+      }
+      result.push_back(std::move(info));
+    }
+
+    return result;
   }
 
   /**

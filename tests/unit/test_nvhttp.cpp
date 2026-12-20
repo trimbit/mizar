@@ -26,6 +26,7 @@
 #include <Simple-Web-Server/server_http.hpp>
 
 // local includes
+#include <src/clipboard.h>
 #include <src/config.h>
 #include <src/crypto.h>
 #include <src/httpcommon.h>
@@ -627,4 +628,216 @@ TEST_F(SunshineHttpsServerResilienceTest, ThreadPoolServesFastRequestWhileSlowHa
   const auto [slow_resp, slow_ec] = slow_client.get();
   ASSERT_FALSE(slow_ec) << slow_ec.message();
   EXPECT_NE(slow_resp.find("slow=\"1\""), std::string::npos);
+}
+
+TEST(NvHttpVoidLinkLaunchArgsTest, ParsesUseVddAndDisplayName) {
+  auto make_base_args = []() {
+    SimpleWeb::CaseInsensitiveMultimap args;
+    args.emplace("rikey", "00112233445566778899aabbccddeeff");
+    args.emplace("rikeyid", "1");
+    args.emplace("mode", "1920x1080x60");
+    args.emplace("appid", "1");
+    return args;
+  };
+
+  {
+    const auto args = make_base_args();
+    const auto sess = nvhttp::test_support::make_launch_session_for_test(false, args);
+    ASSERT_NE(sess, nullptr);
+    EXPECT_FALSE(sess->use_vdd.has_value());
+    EXPECT_TRUE(sess->display_name.empty());
+  }
+
+  {
+    auto args = make_base_args();
+    args.emplace("useVdd", "1");
+    args.emplace("display_name", "  69733382  ");
+    const auto sess = nvhttp::test_support::make_launch_session_for_test(false, args);
+    ASSERT_NE(sess, nullptr);
+    ASSERT_TRUE(sess->use_vdd.has_value());
+    EXPECT_TRUE(*sess->use_vdd);
+    EXPECT_EQ(sess->display_name, "69733382");
+  }
+
+  {
+    auto args = make_base_args();
+    args.emplace("useVdd", "FALSE");
+    args.emplace("display_name", "   ");
+    const auto sess = nvhttp::test_support::make_launch_session_for_test(false, args);
+    ASSERT_NE(sess, nullptr);
+    ASSERT_TRUE(sess->use_vdd.has_value());
+    EXPECT_FALSE(*sess->use_vdd);
+    EXPECT_TRUE(sess->display_name.empty());
+  }
+
+  {
+    auto args = make_base_args();
+    args.emplace("useVdd", "maybe");
+    const auto sess = nvhttp::test_support::make_launch_session_for_test(false, args);
+    ASSERT_NE(sess, nullptr);
+    EXPECT_FALSE(sess->use_vdd.has_value());
+  }
+}
+
+TEST(NvHttpVoidLinkEndpointsTest, ServesDisplaysJsonAndArtemisTextClipboard) {
+  const bool saved_clipboard_sync = config::input.clipboard_sync;
+  config::input.clipboard_sync = true;
+  auto restore_config = util::fail_guard([saved_clipboard_sync]() {
+    config::input.clipboard_sync = saved_clipboard_sync;
+  });
+
+  std::string fake_clipboard = "hello-from-host-中文";
+  bool has_active_session = true;
+  bool writer_should_succeed = true;
+
+  SimpleWeb::Server<SimpleWeb::HTTP> server;
+  server.config.address = "127.0.0.1";
+  server.config.port = 0;
+  server.config.reuse_address = true;
+
+  server.resource["^/displays$"]["GET"] = [](auto resp, auto req) {
+    nvhttp::test_support::displays_http(std::move(resp), std::move(req), []() {
+      return std::vector<platf::display_info_t> {
+        {
+          .display_name = "69733382",
+          .device_id = "69733382",
+          .friendly_name = "Built-in Retina Display",
+          .is_primary = true,
+          .current_scale_percent = 200,
+        },
+        {
+          .display_name = "4128832",
+          .device_id = "4128832",
+          .friendly_name = "DELL U2723QE",
+          .is_primary = false,
+          .current_scale_percent = std::nullopt,
+        },
+      };
+    });
+  };
+  server.resource["^/actions/clipboard$"]["GET"] = [&](auto resp, auto req) {
+    nvhttp::test_support::actions_clipboard_get_http(
+      std::move(resp),
+      std::move(req),
+      has_active_session,
+      [&]() -> std::optional<std::string> { return fake_clipboard; }
+    );
+  };
+  server.resource["^/actions/clipboard$"]["POST"] = [&](auto resp, auto req) {
+    nvhttp::test_support::actions_clipboard_set_http(
+      std::move(resp),
+      std::move(req),
+      has_active_session,
+      [&](std::string_view text) {
+        if (!writer_should_succeed) {
+          return false;
+        }
+        fake_clipboard.assign(text.begin(), text.end());
+        return true;
+      }
+    );
+  };
+
+  std::promise<unsigned short> port_promise;
+  auto port_future = port_promise.get_future();
+  std::thread server_thread([&]() {
+    server.start([&](unsigned short bound_port) {
+      port_promise.set_value(bound_port);
+    });
+  });
+  ASSERT_EQ(port_future.wait_for(std::chrono::seconds(3)), std::future_status::ready);
+  const auto port = port_future.get();
+  auto stop_guard = util::fail_guard([&]() {
+    server.stop();
+    if (server_thread.joinable()) {
+      server_thread.join();
+    }
+  });
+
+  auto request = [&](const std::string &method, const std::string &path, const std::string &body = {}) {
+    SimpleWeb::Client<SimpleWeb::HTTP> client("127.0.0.1:" + std::to_string(port));
+    auto res = client.request(method, path, body);
+    std::ostringstream ss;
+    ss << res->content.rdbuf();
+    return std::make_pair(res->status_code, ss.str());
+  };
+
+  // 1. GET /displays returns VoidLink-compatible display list JSON.
+  {
+    const auto [status, body] = request("GET", "/displays");
+    EXPECT_EQ(status.substr(0, 3), "200");
+    const auto json = nlohmann::json::parse(body);
+    EXPECT_EQ(json.at("status_code"), 200);
+    EXPECT_EQ(json.at("status_message"), "OK");
+    EXPECT_EQ(json.at("count"), 2);
+    ASSERT_EQ(json.at("displays").size(), 2u);
+    EXPECT_EQ(json["displays"][0]["index"], 0);
+    EXPECT_EQ(json["displays"][0]["display_name"], "69733382");
+    EXPECT_EQ(json["displays"][0]["device_id"], "69733382");
+    EXPECT_EQ(json["displays"][0]["friendly_name"], "Built-in Retina Display");
+    EXPECT_EQ(json["displays"][0]["is_primary"], true);
+    EXPECT_EQ(json["displays"][0]["current_scale_percent"], 200);
+    EXPECT_EQ(json["displays"][0]["scale_set_supported"], false);
+    EXPECT_EQ(json["displays"][1]["is_primary"], false);
+    EXPECT_TRUE(json["displays"][1]["current_scale_percent"].is_null());
+  }
+
+  // 2. /actions/clipboard rejects missing or non-text type with 400.
+  {
+    const auto [status1, body1] = request("GET", "/actions/clipboard");
+    EXPECT_EQ(status1.substr(0, 3), "400");
+    EXPECT_EQ(nlohmann::json::parse(body1).at("error"), "unsupported_type");
+
+    const auto [status2, body2] = request("POST", "/actions/clipboard?type=image", "png");
+    EXPECT_EQ(status2.substr(0, 3), "400");
+    EXPECT_EQ(nlohmann::json::parse(body2).at("error"), "unsupported_type");
+  }
+
+  // 3. /actions/clipboard rejects non-streaming clients with 403.
+  has_active_session = false;
+  {
+    const auto [status, body] = request("GET", "/actions/clipboard?type=text");
+    EXPECT_EQ(status.substr(0, 3), "403");
+    EXPECT_EQ(nlohmann::json::parse(body).at("error"), "not_streaming");
+  }
+  has_active_session = true;
+
+  // 4. /actions/clipboard respects clipboard_sync config toggle.
+  config::input.clipboard_sync = false;
+  {
+    const auto [status, body] = request("POST", "/actions/clipboard?type=text", "abc");
+    EXPECT_EQ(status.substr(0, 3), "403");
+    EXPECT_EQ(nlohmann::json::parse(body).at("error"), "clipboard_sync_disabled");
+  }
+  config::input.clipboard_sync = true;
+
+  // 5. GET & POST round-trip plain UTF-8 text when streaming.
+  {
+    const auto [status, body] = request("GET", "/actions/clipboard?type=text");
+    EXPECT_EQ(status.substr(0, 3), "200");
+    EXPECT_EQ(body, "hello-from-host-中文");
+  }
+  {
+    const auto [status, body] = request("POST", "/actions/clipboard?type=text", "updated-from-artemis");
+    EXPECT_EQ(status.substr(0, 3), "200");
+    EXPECT_EQ(nlohmann::json::parse(body).at("ok"), true);
+    EXPECT_EQ(fake_clipboard, "updated-from-artemis");
+  }
+
+  // 6. POST returns 500 when pasteboard write fails.
+  writer_should_succeed = false;
+  {
+    const auto [status, body] = request("POST", "/actions/clipboard?type=text", "should-fail");
+    EXPECT_EQ(status.substr(0, 3), "500");
+    EXPECT_EQ(nlohmann::json::parse(body).at("error"), "write_failed");
+  }
+  writer_should_succeed = true;
+
+  // 7. POST rejects oversized payloads with 413.
+  {
+    const std::string huge(clipboard::max_text_bytes + 1, 'a');
+    const auto [status, body] = request("POST", "/actions/clipboard?type=text", huge);
+    EXPECT_EQ(status.substr(0, 3), "413");
+    EXPECT_EQ(nlohmann::json::parse(body).at("error"), "payload_too_large");
+  }
 }

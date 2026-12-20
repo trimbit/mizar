@@ -93,6 +93,7 @@ namespace video {
     // Defaults to true so Moonlight/test configs with dynamicRange > 0 remain HDR-eligible unless
     // explicitly marked SDR-only (e.g. WebRTC 10-bit SDR or Moonlight hdrMode=0 + 10-bit).
     bool allowHdr {true};
+    std::string outputName {};
 
     bool requests_10bit() const {
       return dynamicRange > 0;

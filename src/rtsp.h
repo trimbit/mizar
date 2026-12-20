@@ -46,6 +46,9 @@ namespace rtsp_stream {
     std::uint16_t client_min_brightness {0};
     std::uint16_t client_max_average_brightness {0};
 
+    std::optional<bool> use_vdd;
+    std::string display_name;
+
     std::optional<crypto::cipher::gcm_t> rtsp_cipher;
     std::string rtsp_url_scheme;
     uint32_t rtsp_iv_counter;

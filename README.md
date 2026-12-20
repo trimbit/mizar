@@ -35,7 +35,7 @@ After going in circles, it makes more sense to come back to Moonlight. The ecosy
 ## What Changed
 
 ### Virtual Display & Video Encoding
-- Spawns an isolated `vd_helper` subprocess to create a `CGVirtualDisplay` matching the client's resolution, refresh rate, and HiDPI scale on connect, and tears it down on disconnect; supports HDR virtual displays on macOS 15+.
+- Spawns an isolated `vd_helper` subprocess to create a `CGVirtualDisplay` matching the client's resolution, refresh rate, and HiDPI scale on connect, and tears it down on disconnect; supports HDR virtual displays on macOS 15+, VoidLink/Foundation display enumeration (`GET /displays`), and per-session `useVdd` / `display_name` overrides.
 - Runs capture and encoding in parallel with zero-copy IOSurface submission into VideoToolbox (`VTCompressionSession`), supporting H.264, HEVC (including 4:4:4 10-bit), and AV1, with mid-stream bitrate updates.
 - Supports mid-stream adaptive bitrate (ABR), dynamic video FEC, UDP large-frame pacing, and staged idle FPS ramp-down (`5 → 0.25 FPS`).
 
@@ -52,7 +52,7 @@ The web client remembers applications by their host ID. Reordering the list keep
 When both sides support clipboard acknowledgements, the browser waits for macOS to confirm the write before sending the paste shortcut. Older hosts retain the timed paste behavior.
 
 ### Desktop Input & Clipboard
-- Supports Foundation (`0x5508`) bidirectional clipboard sync for UTF-8 text, PNG images, and Finder files/folders.
+- Supports Foundation (`0x5508`) bidirectional clipboard sync for UTF-8 text, PNG images, and Finder files/folders, plus Artemis/Apollo HTTP text clipboard endpoints (`GET`/`POST /actions/clipboard?type=text`) for active paired sessions.
 - Native macOS Caps Lock / input-source and media key handling, plus virtual display cursor confinement.
 
 ---

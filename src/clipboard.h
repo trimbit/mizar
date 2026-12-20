@@ -23,6 +23,7 @@ namespace clipboard {
   constexpr std::size_t max_control_payload_bytes = 65500;
   constexpr std::size_t wire_header_bytes = 10;
   constexpr std::size_t inline_threshold_bytes = 60000;
+  constexpr std::size_t max_text_bytes = 1ULL * 1024 * 1024;
   constexpr std::size_t max_blob_bytes = 64ULL * 1024 * 1024;
   constexpr std::size_t max_store_bytes = 256ULL * 1024 * 1024;
   constexpr std::string_view file_offer_mime = "application/vnd.sunshine.file-offer+json";
@@ -212,4 +213,8 @@ namespace clipboard {
   void start();
   void stop();
   bool available();
+
+  /** Read/write plain UTF-8 text on the host pasteboard (used by HTTP clipboard actions). */
+  std::optional<std::string> read_host_text();
+  bool write_host_text(std::string_view text);
 }  // namespace clipboard

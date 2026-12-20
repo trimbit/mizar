@@ -817,9 +817,18 @@ namespace video {
    * @param display_names The list of display names to repopulate.
    * @param current_display_index The current display index or -1 if not yet known.
    */
-  void refresh_displays(platf::mem_type_e dev_type, std::vector<std::string> &display_names, int &current_display_index) {
+  void refresh_displays(
+    platf::mem_type_e dev_type,
+    std::vector<std::string> &display_names,
+    int &current_display_index,
+    const std::string &preferred_output = {}
+  ) {
     // It is possible that the output name may be empty even if it wasn't before (device disconnected) or vice-versa
-    const auto output_name {display_device::map_output_name(config::video.output_name)};
+    const auto output_name {
+      preferred_output.empty()
+        ? display_device::map_output_name(config::video.output_name)
+        : display_device::map_output_name(preferred_output)
+    };
     std::string current_display_name;
 
     // If we have a current display index, let's start with that
@@ -918,8 +927,13 @@ namespace video {
     // get the most up-to-date list available monitors
     std::vector<std::string> display_names;
     int display_p = -1;
-    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
-    auto disp = platf::display(encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
+    const auto &requested_output = capture_ctxs.front().config.outputName;
+    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, requested_output);
+    const std::string initial_display_name =
+      (!requested_output.empty() && display_names[display_p] != requested_output)
+        ? requested_output
+        : display_names[display_p];
+    auto disp = platf::display(encoder.platform_formats->dev_type, initial_display_name, capture_ctxs.front().config);
     if (!disp) {
       return;
     }
@@ -1164,7 +1178,12 @@ namespace video {
               disp.reset();
 
               // Refresh display names since a display removal might have caused the reinitialization
-              refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
+              refresh_displays(
+                encoder.platform_formats->dev_type,
+                display_names,
+                display_p,
+                capture_ctxs.front().config.outputName
+              );
 
               // Process any pending display switch with the new list of displays
               if (switch_display_event->peek()) {
