@@ -501,8 +501,44 @@ test('stream readiness and background FPS follow host events, including a reject
   assert.ok(!form.enableAbr);
   session._handleControlMessage('{"type":"abr","enabled":true}');
   assert.equal(form.enableAbr, true);
+
+  // When ABR adjusts bitrate below form.bitrateMbps, a failed manual bitrate send rolls back to host-confirmed Mbps.
+  form.bitrateMbps = 40;
+  session._handleControlMessage('{"type":"bitrate","ok":true,"bitrateKbps":12000,"reason":"abr"}');
+  assert.equal(stream.liveBitrateMbps.value, 12);
+  session.sendControlJson = () => false;
+  stream.liveBitrateMbps.value = 80;
+  stream.commitLiveBitrate();
+  assert.equal(stream.liveBitrateMbps.value, 12);
+  assert.equal(form.bitrateMbps, 40);
+
   await stream.disconnectStream();
   assert.equal(state.phase.value, 'idle');
+});
+
+test('fetchWebRtcConfig works without AbortSignal.any/timeout and forwards external abort', async (t) => {
+  const { fetchWebRtcConfig } = await import('../../src_assets/common/assets/web/play/webrtc_session.js');
+  const prevAny = AbortSignal.any;
+  const prevTimeout = AbortSignal.timeout;
+  AbortSignal.any = undefined;
+  AbortSignal.timeout = undefined;
+  t.after(() => {
+    AbortSignal.any = prevAny;
+    AbortSignal.timeout = prevTimeout;
+  });
+
+  let capturedSignal;
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    capturedSignal = init.signal;
+    return new Promise((_, reject) => capturedSignal.addEventListener('abort', () => reject(capturedSignal.reason)));
+  });
+
+  const controller = new AbortController();
+  const req = fetchWebRtcConfig(controller.signal);
+  assert.equal(capturedSignal.aborted, false);
+  controller.abort(new Error('cancelled'));
+  assert.equal(capturedSignal.aborted, true);
+  await assert.rejects(req, /cancelled/);
 });
 
 test('waitForIceGathering settles early on usable candidates without waiting full timeout', async () => {

@@ -68,7 +68,7 @@
         >
           <template #header-end>
             <label class="play-toggle-inline">
-              <input type="checkbox" :checked="form.enableAbr" @change="emit('toggle-live-abr', $event.target.checked)" />
+              <input type="checkbox" :checked="form.enableAbr" @change="onAbrCheckboxChange" />
               <span>ABR</span>
             </label>
           </template>
@@ -789,6 +789,13 @@ const emit = defineEmits([
   'disconnect',
   'disconnect-all',
 ]);
+
+function onAbrCheckboxChange(event) {
+  const next = Boolean(event.target.checked);
+  // Keep DOM state synced to confirmed host state until the ABR acknowledgement arrives.
+  event.target.checked = Boolean(props.form.enableAbr);
+  emit('toggle-live-abr', next);
+}
 
 const drawerRef = ref(null);
 const activeTab = ref(TABS.some((t) => t.id === props.initialTab) ? props.initialTab : 'media');

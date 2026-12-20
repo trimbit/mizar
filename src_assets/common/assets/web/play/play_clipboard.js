@@ -389,8 +389,8 @@ export class PlayClipboardController {
     let sent;
     if (payload.kind === 'png') {
       pngSig = payload.sig || (payload.base64 ? pngSignature(payload.base64) : await pngBlobSignature(payload.blob));
-      if (!pngSig) return false;
-      if (!force && pngSig === this.lastClipboardPngSig) return true;
+      if (!pngSig) return { ok: false, sent: false };
+      if (!force && pngSig === this.lastClipboardPngSig) return { ok: true, sent: false };
       if (payload.blob && session.sendClipboardPngBlob) {
         sent = await session.sendClipboardPngBlob(payload.blob);
       } else {
@@ -399,17 +399,17 @@ export class PlayClipboardController {
       }
     } else {
       text = payload.text;
-      if (!text) return false;
-      if (!force && text === this.lastClipboardText) return true;
+      if (!text) return { ok: false, sent: false };
+      if (!force && text === this.lastClipboardText) return { ok: true, sent: false };
       sent = await session.sendClipboardText(text);
     }
 
-    if (!sent || session.closed) return false;
+    if (!sent || session.closed) return { ok: false, sent: false };
     this.lastClipboardText = text;
     this.lastClipboardPngSig = pngSig;
     this.pendingRemoteClipboardText = null;
     this.pendingRemoteClipboardPngBlob = null;
-    return true;
+    return { ok: true, sent: true };
   }
 
   async syncAndTriggerRemotePaste(payload, combo, token) {
@@ -419,14 +419,14 @@ export class PlayClipboardController {
     if (doc && !doc.hasFocus()) return;
 
     if (payload) {
-      const synced = await this._sendLocalPayload(session, payload).catch(() => false);
+      const synced = await this._sendLocalPayload(session, payload).catch(() => ({ ok: false, sent: false }));
       if (token !== this.pasteToken) return;
-      if (!synced) {
+      if (!synced.ok) {
         this._onToast('Clipboard sync failed');
         return;
       }
-      // Legacy hosts do not acknowledge pasteboard writes.
-      if (!session.clipboardAck) {
+      // Legacy hosts do not acknowledge pasteboard writes; only settle when new content was sent.
+      if (synced.sent && !session.clipboardAck) {
         const delay = payload.kind === 'png' ? this._syncSettleDelayPngMs : this._syncSettleDelayTextMs;
         if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
       }
@@ -506,9 +506,9 @@ export class PlayClipboardController {
       return;
     }
 
-    const synced = await this._sendLocalPayload(session, payload, { force: explicit }).catch(() => false);
+    const synced = await this._sendLocalPayload(session, payload, { force: explicit }).catch(() => ({ ok: false, sent: false }));
     if (explicit && !session.closed) {
-      if (!synced) this._onToast('Clipboard sync failed');
+      if (!synced.ok) this._onToast('Clipboard sync failed');
       else this._onToast(payload.kind === 'png' ? 'Clipboard image synced' : 'Clipboard text synced');
     }
   }

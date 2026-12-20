@@ -99,6 +99,7 @@ export function useStreamSession({
   });
 
   const liveBitrateMbps = ref(20);
+  let confirmedBitrateMbps = 20;
   const liveScale = ref(1.0);
   const scaleUpdating = ref(false);
   const abrPulse = ref(false);
@@ -488,8 +489,10 @@ export function useStreamSession({
       }),
       onBitrateChanged: guard((msg) => {
         if (msg?.bitrateKbps > 0) {
-          liveBitrateMbps.value = Math.max(1, Math.round(msg.bitrateKbps / 1000));
-          if (msg.ok && !msg.reason) showHudToast(`Bitrate: ${liveBitrateMbps.value} Mbps`);
+          const nextMbps = Math.max(1, Math.round(msg.bitrateKbps / 1000));
+          confirmedBitrateMbps = nextMbps;
+          liveBitrateMbps.value = nextMbps;
+          if (msg.ok && !msg.reason) showHudToast(`Bitrate: ${nextMbps} Mbps`);
           if (msg.reason) {
             abrPulse.value = true;
             clearTimeout(abrPulseTimer);
@@ -622,6 +625,7 @@ export function useStreamSession({
       });
       connectOptions.clipboardBlob = serverConfig.clipboardBlobSupported;
       connectOptions.clipboardAck = serverConfig.clipboardAck;
+      confirmedBitrateMbps = bitrateMbps;
       liveBitrateMbps.value = bitrateMbps;
       const result = await newSession.connect(connectOptions, videoRef.value);
 
@@ -938,7 +942,7 @@ export function useStreamSession({
     if (activeSession.value?.setBitrate(mbps * 1000)) {
       form.bitrateMbps = mbps;
     } else {
-      liveBitrateMbps.value = form.bitrateMbps;
+      liveBitrateMbps.value = confirmedBitrateMbps;
     }
   }
 

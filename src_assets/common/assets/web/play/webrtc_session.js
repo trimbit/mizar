@@ -427,31 +427,63 @@ const CONFIG_TIMEOUT_MS = 10000;
 const OFFER_TIMEOUT_MS = 30000;
 const STOP_TIMEOUT_MS = 5000;
 
-export async function fetchWebRtcConfig(signal) {
-  const timeout = AbortSignal.timeout(CONFIG_TIMEOUT_MS);
-  const res = await fetch('/api/webrtc/config', {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    method: 'GET',
-    credentials: 'same-origin',
-    headers: { Accept: 'application/json' },
-  });
-  if (!res.ok) {
-    throw new Error(`Config request failed (${res.status})`);
+function createRequestTimeoutSignal(timeoutMs, externalSignal = null) {
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort(externalSignal.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      onExternalAbort();
+      return { signal: controller.signal, cleanup() {} };
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
-  return res.json();
+  const timer = setTimeout(() => {
+    const err = new Error(`Request timed out after ${timeoutMs}ms`);
+    err.name = 'TimeoutError';
+    controller.abort(err);
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup() {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    },
+  };
+}
+
+export async function fetchWebRtcConfig(signal) {
+  const req = createRequestTimeoutSignal(CONFIG_TIMEOUT_MS, signal);
+  try {
+    const res = await fetch('/api/webrtc/config', {
+      signal: req.signal,
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      throw new Error(`Config request failed (${res.status})`);
+    }
+    return res.json();
+  } finally {
+    req.cleanup();
+  }
 }
 
 export async function disconnectAllHostSessions() {
   const headers = { Accept: 'application/json' };
-  const signal = AbortSignal.timeout(CONFIG_TIMEOUT_MS);
-  let res = await postJson('/api/webrtc/disconnect-all', {}, { headers, signal });
-  if (res.status === 404) {
-    res = await postJson('/api/apps/close', {}, { headers, signal });
+  const req = createRequestTimeoutSignal(CONFIG_TIMEOUT_MS);
+  try {
+    let res = await postJson('/api/webrtc/disconnect-all', {}, { headers, signal: req.signal });
+    if (res.status === 404) {
+      res = await postJson('/api/apps/close', {}, { headers, signal: req.signal });
+    }
+    if (!res.ok) {
+      throw new Error(`Disconnect all failed (${res.status})`);
+    }
+    return res.json().catch(() => ({ status: true }));
+  } finally {
+    req.cleanup();
   }
-  if (!res.ok) {
-    throw new Error(`Disconnect all failed (${res.status})`);
-  }
-  return res.json().catch(() => ({ status: true }));
 }
 
 export class WebRtcStreamSession {
@@ -575,10 +607,13 @@ export class WebRtcStreamSession {
       } catch (_) {}
       return;
     }
+    const req = createRequestTimeoutSignal(STOP_TIMEOUT_MS);
     try {
-      await postJson('/api/webrtc/stop', { sessionId }, { signal: AbortSignal.timeout(STOP_TIMEOUT_MS) });
+      await postJson('/api/webrtc/stop', { sessionId }, { signal: req.signal });
     } catch (_) {
       // Best-effort teardown notification
+    } finally {
+      req.cleanup();
     }
   }
 
@@ -814,10 +849,16 @@ export class WebRtcStreamSession {
     });
 
     // Keep reading a late answer after cancellation so we can stop its host session.
-    const res = await postJson('/api/webrtc/offer', payload, {
-      signal: AbortSignal.timeout(OFFER_TIMEOUT_MS),
-      headers: { Accept: 'application/json' },
-    });
+    const offerReq = createRequestTimeoutSignal(OFFER_TIMEOUT_MS);
+    let res;
+    try {
+      res = await postJson('/api/webrtc/offer', payload, {
+        signal: offerReq.signal,
+        headers: { Accept: 'application/json' },
+      });
+    } finally {
+      offerReq.cleanup();
+    }
 
     if (!res.ok) {
       let detail = `Signaling failed (${res.status})`;

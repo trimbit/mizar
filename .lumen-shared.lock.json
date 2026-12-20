@@ -147,7 +147,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayConnectForm.vue",
       "win_path": "src_assets/common/play/src/PlayConnectForm.vue",
-      "sha256": "efaa857cf93e8910fd0f4c9b59cf77a5a3912391de4166e76a46f6c6c601715e"
+      "sha256": "0f9972e05194ae2b0cd1808a11059a071a47a6aa596f3e788f1f125d407ff86e"
     },
     {
       "group": "web_play",
@@ -182,7 +182,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayQuickSettingsDrawer.vue",
       "win_path": "src_assets/common/play/src/PlayQuickSettingsDrawer.vue",
-      "sha256": "a958437dab27a8253158798f101d40f557ea1ead71355b3ae35489f8f8d83adb"
+      "sha256": "1b950cd5ac23265dddd8d17cdbe74f51ba90baeb345f81a117ab37e10e00c7ea"
     },
     {
       "group": "web_play",
@@ -273,7 +273,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/play_clipboard.js",
       "win_path": "src_assets/common/play/src/play_clipboard.js",
-      "sha256": "db70451cb6aa32c1ee9c7e7ecc2a33bbcdce279421e913db81f37d64e630d45c"
+      "sha256": "f882cd9224ea4132d62f9f6efa9949089029ca5e90f8bf5d8af6742dead9d69c"
     },
     {
       "group": "web_play",
@@ -329,7 +329,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/use_stream_session.js",
       "win_path": "src_assets/common/play/src/use_stream_session.js",
-      "sha256": "8a5b3946565c660fd1c5cc2fbd971f7f2c08aaa6e87ae2ff8d104d25800fe91c"
+      "sha256": "218321f65941fa459393213dd16844fa97de50bc693a4f91da9517f290c22c2d"
     },
     {
       "group": "web_play",
@@ -343,7 +343,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/webrtc_session.js",
       "win_path": "src_assets/common/play/src/webrtc_session.js",
-      "sha256": "92fe2e25b34d0b063cc957985570f67f6dbee2930575cd47dcfc1ecd280696c5"
+      "sha256": "5a872bbb62019959fcee840534479cdd86f55579d875bfb2c55a448c4b5b2486"
     },
     {
       "group": "web_tests",
@@ -448,8 +448,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_play_clipboard.mjs",
       "win_path": "tests/web/test_play_clipboard.mjs",
-      "mac_sha256": "cdf99bc5ca5b84c1f6308be9e857fca5c4679c9a6e08619b445bf13be9b151ee",
-      "win_sha256": "6eb1287c55c74d84168b1194ed7184726bc565b04a3c94bca1610c2a88f03519",
+      "mac_sha256": "64662ddc628c6789b4f45be50e828f66ef05fff6e27153137f4a75703cc225ea",
+      "win_sha256": "2f8e5fbc2a87089e00aac2040f78217a55f603f74b30ac45d9a601d4cba73f6e",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -490,8 +490,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_runtime_regressions.mjs",
       "win_path": "tests/web/test_runtime_regressions.mjs",
-      "mac_sha256": "907663e16a3127eafd89a9d5081a0e4ab953ee5c71b77cdd1eb1df9b7aa8609b",
-      "win_sha256": "d7e4ac8c32d82d233c9be6157026d59b7bb73e3c61854056c8768d5be503a524",
+      "mac_sha256": "6d9118f52f50b2f4035280919cef1fafdb2df5680e96cb2ba0d1d14c5a88e06e",
+      "win_sha256": "853892039b092dd66699bf7bc35460323a968fd60b5c9569f5ef071c8d16baab",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -505,8 +505,8 @@
       "mac_path": "src_assets/common/assets/web/public/assets/locale/en.json",
       "win_path": "src_assets/common/play/src/locale/en.json",
       "json_key": "play",
-      "play_sha256": "bb1ddde80551f383cb97320fe432fdf15f0a8741611ac1916324fea300a00018",
-      "key_count": 564
+      "play_sha256": "1db88667d7f445b33c5f76e307895126b5852d304d2c1bac6e17ebd9460127a4",
+      "key_count": 565
     },
     {
       "group": "web_locales",
@@ -514,8 +514,8 @@
       "mac_path": "src_assets/common/assets/web/public/assets/locale/zh.json",
       "win_path": "src_assets/common/play/src/locale/zh.json",
       "json_key": "play",
-      "play_sha256": "524f488a74b9ff4ce57a9284ffc18457725c5f9422cd0d6f41f8d2735b521b5d",
-      "key_count": 564
+      "play_sha256": "39b25656b659c699d6442bd179f19196c5c61a1c1e902d70e0ebc4a50483290c",
+      "key_count": 565
     }
   ],
   "win_protected_paths": [

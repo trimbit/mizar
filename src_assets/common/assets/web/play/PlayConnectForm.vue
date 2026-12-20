@@ -115,13 +115,16 @@
                 <select
                   id="play-app"
                   class="form-select"
-                  :value="selectedAppId(apps, form.appid)"
+                  :value="effectiveSelectedAppId"
                   @change="form.appid = Number($event.target.value)"
                   :disabled="loadingConfig || connecting || apps.length === 0"
                   required
                 >
                   <option v-if="apps.length === 0" :value="0" disabled>
                     {{ loadingConfig ? $t('play.loading_apps') : $t('play.no_apps') }}
+                  </option>
+                  <option v-else-if="isSelectedAppMissing" :value="effectiveSelectedAppId" disabled>
+                    {{ $t('play.missing_app_option') }}
                   </option>
                   <option v-for="app in apps" :key="app.id ?? app.index" :value="app.id ?? app.index">
                     {{ app.name }}
@@ -141,7 +144,7 @@
                 <button
                   type="submit"
                   class="btn btn-primary btn-lg w-100 d-flex align-items-center justify-content-center gap-2"
-                  :disabled="connecting || disconnectingAll || loadingConfig || apps.length === 0"
+                  :disabled="connecting || disconnectingAll || loadingConfig || apps.length === 0 || isSelectedAppMissing"
                 >
                   <span v-if="connecting" class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
                   <Play v-else :size="18" />
@@ -834,7 +837,7 @@
             <button
               type="submit"
               class="btn btn-primary d-inline-flex align-items-center gap-2 px-4"
-              :disabled="connecting || disconnectingAll || loadingConfig || apps.length === 0"
+              :disabled="connecting || disconnectingAll || loadingConfig || apps.length === 0 || isSelectedAppMissing"
             >
               <span v-if="connecting" class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
               <Play v-else :size="16" />
@@ -905,6 +908,10 @@ const emit = defineEmits([
 ]);
 
 const backupFileInputRef = ref(null);
+const effectiveSelectedAppId = computed(() => selectedAppId(props.apps, props.form.appid));
+const isSelectedAppMissing = computed(
+  () => props.apps.length > 0 && !props.apps.some((app) => (app.id ?? app.index) === effectiveSelectedAppId.value)
+);
 const savingPreset = ref(false);
 const presetNameDraft = ref('');
 const presetNameInputRef = ref(null);

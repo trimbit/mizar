@@ -476,6 +476,7 @@
     "fullscreen": "Toggle Fullscreen",
     "loading_apps": "Loading applications...",
     "match_window": "Match Window",
+    "missing_app_option": "Previous app removed — select an app",
     "no_apps": "No applications available",
     "pointer_lock": "Toggle Pointer Lock",
     "refresh_config": "Refresh host configuration",

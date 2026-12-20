@@ -496,3 +496,32 @@ test('host pasteboard acknowledgement controls paste, retries and disconnect', a
   assert.equal(session._clipboardPending.size, 0);
   assert.deepEqual(notices, ['Clipboard sync failed']);
 });
+
+test('legacy hosts skip settle delay when clipboard content is already cached', async () => {
+  const session = new WebRtcStreamSession();
+  session.clipboardAck = false;
+  let sendCount = 0;
+  let pastes = 0;
+  session.sendControlJson = () => { sendCount++; return true; };
+  const ctrl = new PlayClipboardController({
+    isStreaming: () => true,
+    isEnabled: () => true,
+    getSession: () => session,
+    getInputHandler: () => ({ releaseKeyboardInputs() {}, sendKeyCombo() { pastes++; } }),
+    syncSettleDelayTextMs: 60,
+  });
+
+  const firstStart = Date.now();
+  await ctrl.syncAndTriggerRemotePaste({ kind: 'text', text: 'cached text' }, {}, ctrl.pasteToken);
+  const firstElapsed = Date.now() - firstStart;
+  assert.equal(sendCount, 1);
+  assert.equal(pastes, 1);
+  assert.ok(firstElapsed >= 45, `expected settle delay on fresh send, got ${firstElapsed}ms`);
+
+  const secondStart = Date.now();
+  await ctrl.syncAndTriggerRemotePaste({ kind: 'text', text: 'cached text' }, {}, ctrl.pasteToken);
+  const secondElapsed = Date.now() - secondStart;
+  assert.equal(sendCount, 1);
+  assert.equal(pastes, 2);
+  assert.ok(secondElapsed < 30, `expected cache hit to skip settle delay, got ${secondElapsed}ms`);
+});

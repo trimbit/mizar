@@ -476,6 +476,7 @@
     "fullscreen": "切换全屏",
     "loading_apps": "正在加载应用列表...",
     "match_window": "自适应窗口",
+    "missing_app_option": "原应用已删除，请重新选择",
     "no_apps": "暂无可用应用",
     "pointer_lock": "切换指针锁定",
     "refresh_config": "刷新主机配置",
