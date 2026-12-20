@@ -1,0 +1,307 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { Hash, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next';
+import ConfirmModal from '../components/ConfirmModal.vue';
+import { api, type PairedClient } from '../lib/api';
+import { validatePin } from '../lib/validators';
+
+const emit = defineEmits<{
+  (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
+}>();
+
+const { t } = useI18n();
+const pin = ref('');
+const clientName = ref('');
+const pairing = ref(false);
+const pairError = ref('');
+const clients = ref<Array<PairedClient & { scaleChoice: string; customScale: string }>>([]);
+const loading = ref(true);
+
+const unpairTarget = ref<PairedClient | null>(null);
+const confirmUnpairAll = ref(false);
+const busyAction = ref(false);
+
+const SCALE_PRESETS = ['0', '1.0', '1.25', '1.5', '1.75', '2.0'];
+
+function deriveScaleChoice(raw?: number): { scaleChoice: string; customScale: string } {
+  const num = Number(raw || 0);
+  if (!num) return { scaleChoice: '0', customScale: '1.5' };
+  const exact = SCALE_PRESETS.find((p) => Number(p) === num);
+  if (exact) return { scaleChoice: exact, customScale: String(num) };
+  return { scaleChoice: 'custom', customScale: String(num) };
+}
+
+async function loadClients() {
+  loading.value = true;
+  try {
+    const list = await api.getClients();
+    clients.value = list
+      .slice()
+      .sort((a, b) => String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase()))
+      .map((c) => ({ ...c, ...deriveScaleChoice(c.scale) }));
+  } catch (err) {
+    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+  } finally {
+    loading.value = false;
+  }
+}
+
+function onPinInput(event: Event) {
+  const target = event.target as HTMLInputElement;
+  pin.value = target.value.replace(/\D/g, '').slice(0, 4);
+}
+
+async function submitPin() {
+  pairError.value = '';
+  const check = validatePin(pin.value);
+  if (!check.valid) {
+    pairError.value = t('devices.pinInvalid');
+    return;
+  }
+  pairing.value = true;
+  try {
+    const res = await api.pairPin(check.pin, clientName.value.trim());
+    if (res?.status === true) {
+      pin.value = '';
+      clientName.value = '';
+      emit('toast', { tone: 'ok', message: t('devices.pairSuccess') });
+      await loadClients();
+    } else {
+      pairError.value = res?.error || t('devices.pairFailed');
+    }
+  } catch (err) {
+    pairError.value = err instanceof Error ? err.message : t('devices.pairFailed');
+  } finally {
+    pairing.value = false;
+  }
+}
+
+async function saveScale(client: PairedClient & { scaleChoice: string; customScale: string }, rawValue: number) {
+  let scale = Number(rawValue) || 0;
+  if (scale !== 0) {
+    scale = Math.min(2.0, Math.max(1.0, scale));
+  }
+  try {
+    const res = await api.setClientScale(client.uuid, scale);
+    if (res?.status) {
+      emit('toast', { tone: 'ok', message: t('devices.scaleSaved', { name: client.name || client.uuid }) });
+      await loadClients();
+    } else {
+      emit('toast', { tone: 'danger', message: res?.message || t('devices.scaleFailed') });
+    }
+  } catch (err) {
+    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('devices.scaleFailed') });
+  }
+}
+
+function onScaleSelect(client: PairedClient & { scaleChoice: string; customScale: string }) {
+  if (client.scaleChoice === 'custom') return;
+  saveScale(client, parseFloat(client.scaleChoice));
+}
+
+async function confirmUnpairSingle() {
+  if (!unpairTarget.value) return;
+  busyAction.value = true;
+  try {
+    await api.unpairClient(unpairTarget.value.uuid);
+    emit('toast', { tone: 'ok', message: t('devices.unpairedToast') });
+    unpairTarget.value = null;
+    await loadClients();
+  } catch (err) {
+    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+  } finally {
+    busyAction.value = false;
+  }
+}
+
+async function runUnpairAll() {
+  busyAction.value = true;
+  try {
+    await api.unpairAllClients();
+    emit('toast', { tone: 'ok', message: t('devices.unpairedAllToast') });
+    confirmUnpairAll.value = false;
+    await loadClients();
+  } catch (err) {
+    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+  } finally {
+    busyAction.value = false;
+  }
+}
+
+onMounted(() => {
+  loadClients();
+});
+</script>
+
+<template>
+  <div class="mz-stack">
+    <!-- PIN Pairing -->
+    <section class="mz-card">
+      <div class="mz-card-head">
+        <div>
+          <h2 class="mz-card-title">
+            <Hash :size="16" style="color: var(--mz-accent);" />
+            {{ t('devices.pairTitle') }}
+          </h2>
+          <p class="mz-card-sub">{{ t('devices.pairSub') }}</p>
+        </div>
+      </div>
+
+      <form class="mz-pin-form" @submit.prevent="submitPin">
+        <div class="mz-field" style="width: 170px; max-width: 100%;">
+          <label class="mz-label" for="pair-pin">{{ t('devices.pinLabel') }}</label>
+          <input
+            id="pair-pin"
+            :value="pin"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="4"
+            class="mz-input mono tabular mz-pin-input"
+            :placeholder="t('devices.pinPlaceholder')"
+            required
+            @input="onPinInput"
+          />
+        </div>
+
+        <div class="mz-field" style="flex: 1; min-width: 220px;">
+          <label class="mz-label" for="pair-name">{{ t('devices.nameLabel') }}</label>
+          <input
+            id="pair-name"
+            v-model="clientName"
+            class="mz-input"
+            :placeholder="t('devices.namePlaceholder')"
+            required
+          />
+        </div>
+
+        <button type="submit" class="mz-btn mz-btn-primary" style="align-self: flex-end; height: 39px;" :disabled="pairing">
+          {{ pairing ? t('devices.pairing') : t('devices.pairSubmit') }}
+        </button>
+      </form>
+
+      <div v-if="pairError" class="mz-alert danger" style="margin-top: 12px;" role="alert">{{ pairError }}</div>
+    </section>
+
+    <!-- Paired Clients -->
+    <section class="mz-card">
+      <div class="mz-card-head">
+        <div>
+          <h2 class="mz-card-title">
+            <Smartphone :size="16" style="color: var(--mz-accent);" />
+            {{ t('devices.pairedTitle') }}
+          </h2>
+          <p class="mz-card-sub">{{ t('devices.pairedSub') }}</p>
+        </div>
+
+        <div class="mz-row">
+          <button type="button" class="mz-btn mz-btn-sm" @click="loadClients">
+            <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
+            {{ t('common.refresh') }}
+          </button>
+          <button
+            v-if="clients.length > 0"
+            type="button"
+            class="mz-btn mz-btn-danger mz-btn-sm"
+            @click="confirmUnpairAll = true"
+          >
+            <Trash2 :size="14" />
+            {{ t('devices.unpairAll') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="clients.length === 0 && !loading" class="mz-empty">
+        <Smartphone :size="28" />
+        <span>{{ t('devices.empty') }}</span>
+      </div>
+
+      <div v-else class="mz-stack-sm">
+        <div v-for="client in clients" :key="client.uuid" class="mz-list-item">
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-weight: 620; font-size: 14px;">{{ client.name || client.uuid }}</div>
+            <div class="mono" style="font-size: 11.5px; color: var(--mz-text-muted); word-break: break-all; margin-top: 2px;">
+              {{ client.uuid }}
+            </div>
+          </div>
+
+          <div class="mz-row" style="gap: 8px;">
+            <label class="mz-hint" style="white-space: nowrap;">{{ t('devices.scaleLabel') }}</label>
+            <select
+              v-model="client.scaleChoice"
+              class="mz-select tabular"
+              style="width: 148px; padding: 6px 9px;"
+              @change="onScaleSelect(client)"
+            >
+              <option value="0">{{ t('devices.scaleAuto') }}</option>
+              <option value="1.0">1.0×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="1.75">1.75×</option>
+              <option value="2.0">2.0×</option>
+              <option value="custom">{{ t('devices.scaleCustom') }}</option>
+            </select>
+            <template v-if="client.scaleChoice === 'custom'">
+              <input
+                v-model="client.customScale"
+                type="number"
+                min="1"
+                max="2"
+                step="0.05"
+                class="mz-input tabular"
+                style="width: 82px; padding: 6px 8px;"
+              />
+              <button type="button" class="mz-btn mz-btn-sm" @click="saveScale(client, parseFloat(client.customScale))">
+                {{ t('common.save') }}
+              </button>
+            </template>
+
+            <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="unpairTarget = client">
+              <Trash2 :size="14" />
+              {{ t('devices.unpair') }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <ConfirmModal
+      :open="Boolean(unpairTarget)"
+      :title="t('devices.unpairConfirmTitle')"
+      :body="t('devices.unpairConfirmBody', { name: unpairTarget?.name || unpairTarget?.uuid || '' })"
+      :confirm-label="t('devices.unpair')"
+      :busy="busyAction"
+      danger
+      @confirm="confirmUnpairSingle"
+      @cancel="unpairTarget = null"
+    />
+
+    <ConfirmModal
+      :open="confirmUnpairAll"
+      :title="t('devices.unpairAllConfirmTitle')"
+      :body="t('devices.unpairAllConfirmBody')"
+      :confirm-label="t('devices.unpairAll')"
+      :busy="busyAction"
+      danger
+      @confirm="runUnpairAll"
+      @cancel="confirmUnpairAll = false"
+    />
+  </div>
+</template>
+
+<style scoped>
+.mz-pin-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.mz-pin-input {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: 0.28em;
+  text-align: center;
+  padding: 6px 10px;
+}
+</style>

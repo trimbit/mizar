@@ -1,0 +1,323 @@
+export interface AuthStatus {
+  authenticated: boolean;
+  authMethod: 'none' | 'cookie' | 'local-token' | 'basic';
+  credentialsConfigured: boolean;
+  isLoopback: boolean;
+}
+
+export interface ActiveSession {
+  id: string;
+  type: string;
+  clientName: string;
+  appName?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
+  startedAt?: string | number;
+}
+
+export interface HostEndpoint {
+  name: string;
+  kind: string;
+  address: string;
+  adminUrl: string;
+  playUrl: string;
+  isPrimary?: boolean;
+}
+
+export interface ServerStatus {
+  product: string;
+  version: string;
+  hostName: string;
+  platform: string;
+  webPort: number;
+  httpsPort?: number;
+  rtspPort?: number;
+  state: string;
+  credentialsConfigured: boolean;
+  uptimeSeconds: number;
+  hostManaged: boolean;
+  activeSessions: ActiveSession[];
+  pairedClientCount: number;
+  appCount: number;
+  endpoints: HostEndpoint[];
+}
+
+export interface DoctorCheck {
+  id: string;
+  category: string;
+  status: 'pass' | 'warn' | 'fail';
+  title: string;
+  detail: string;
+  remediation?: string;
+}
+
+export interface DoctorReport {
+  ok: boolean;
+  generatedAt: string;
+  checks: DoctorCheck[];
+}
+
+export interface AppPrepCmd {
+  do: string;
+  undo: string;
+  elevated?: boolean;
+}
+
+export interface StreamApp {
+  name: string;
+  output?: string;
+  cmd?: string;
+  'working-dir'?: string;
+  'image-path'?: string;
+  'exclude-global-prep-cmd'?: boolean;
+  elevated?: boolean;
+  'auto-detach'?: boolean;
+  'wait-all'?: boolean;
+  'exit-timeout'?: number;
+  'prep-cmd'?: AppPrepCmd[];
+  detached?: string[];
+  index?: number;
+}
+
+export interface PairedClient {
+  uuid: string;
+  name: string;
+  scale?: number;
+  isCustomScale?: boolean;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+async function requestJson<T>(url: string, options: RequestInit = {}): Promise<{ data: T; headers: Headers }> {
+  const headers = new Headers(options.headers || {});
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...options,
+    headers,
+  });
+
+  const text = await res.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch (_) {
+      parsed = text;
+    }
+  }
+
+  if (!res.ok) {
+    const errMsg =
+      parsed && typeof parsed === 'object' && 'error' in parsed && parsed.error
+        ? String((parsed as { error: unknown }).error)
+        : res.statusText || `HTTP ${res.status}`;
+    throw new ApiError(errMsg, res.status);
+  }
+
+  return { data: parsed as T, headers: res.headers };
+}
+
+export const api = {
+  async getAuthStatus(): Promise<AuthStatus> {
+    const { data } = await requestJson<AuthStatus>('/api/auth/status');
+    return data;
+  },
+  async getConfigLocale(): Promise<{ locale?: string }> {
+    const { data } = await requestJson<{ locale?: string }>('/api/configLocale');
+    return data;
+  },
+  async login(username: string, password: string, rememberMe = true): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password, rememberMe }),
+    });
+    return data;
+  },
+  async logout(): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/logout', { method: 'POST' });
+    return data;
+  },
+  async savePassword(payload: {
+    currentUsername: string;
+    currentPassword: string;
+    newUsername: string;
+    newPassword: string;
+    confirmNewPassword: string;
+  }): Promise<{ status: boolean; error?: string }> {
+    const { data } = await requestJson<{ status: boolean; error?: string }>('/api/password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return data;
+  },
+  async getStatus(): Promise<ServerStatus> {
+    const { data } = await requestJson<ServerStatus>('/api/status');
+    return data;
+  },
+  async disconnectAllSessions(): Promise<{ status: boolean; disconnected?: number }> {
+    const { data } = await requestJson<{ status: boolean; disconnected?: number }>('/api/sessions/disconnect-all', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return data;
+  },
+  async getDoctor(): Promise<DoctorReport> {
+    const { data } = await requestJson<DoctorReport>('/api/doctor');
+    return data;
+  },
+  async getDiagnostics(): Promise<Record<string, unknown>> {
+    const { data } = await requestJson<Record<string, unknown>>('/api/diagnostics');
+    return data;
+  },
+  async getLogs(tail = 300): Promise<{ lines: string[]; logPath: string } | string> {
+    const res = await fetch(`/api/logs?format=json&tail=${encodeURIComponent(String(tail))}`, {
+      credentials: 'same-origin',
+    });
+    if (!res.ok) {
+      throw new ApiError(res.statusText || `HTTP ${res.status}`, res.status);
+    }
+    const ct = res.headers.get('content-type') || '';
+    const text = await res.text();
+    if (ct.includes('application/json')) {
+      try {
+        return JSON.parse(text) as { lines: string[]; logPath: string };
+      } catch (_) {
+        return text;
+      }
+    }
+    try {
+      const maybe = JSON.parse(text);
+      if (maybe && typeof maybe === 'object' && 'lines' in maybe) {
+        return maybe as { lines: string[]; logPath: string };
+      }
+    } catch (_) {
+      // Plain text log fallback.
+    }
+    return text;
+  },
+  async getConfig(): Promise<Record<string, unknown>> {
+    const { data } = await requestJson<Record<string, unknown>>('/api/config');
+    return data;
+  },
+  async saveConfig(payload: Record<string, unknown>): Promise<{ status: boolean; error?: string }> {
+    const { data } = await requestJson<{ status: boolean; error?: string }>('/api/config', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return data;
+  },
+  async getApps(): Promise<{ apps: StreamApp[]; etag: string | null }> {
+    const { data, headers } = await requestJson<{ apps: StreamApp[] }>('/api/apps');
+    return {
+      apps: Array.isArray(data?.apps) ? data.apps : [],
+      etag: headers.get('ETag'),
+    };
+  },
+  async saveApp(app: StreamApp, etag: string | null): Promise<{ status: boolean; error?: string }> {
+    const headers: Record<string, string> = {};
+    if (etag) headers['If-Match'] = etag;
+    const { data } = await requestJson<{ status: boolean; error?: string }>('/api/apps', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(app),
+    });
+    return data;
+  },
+  async deleteApp(index: number, etag: string | null): Promise<{ status: boolean; error?: string }> {
+    const headers: Record<string, string> = {};
+    if (etag) headers['If-Match'] = etag;
+    const { data } = await requestJson<{ status: boolean; error?: string }>(`/api/apps/${index}`, {
+      method: 'DELETE',
+      headers,
+    });
+    return data;
+  },
+  async closeApp(): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/apps/close', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return data;
+  },
+  async uploadCover(payload: { key: string; url?: string; data?: string }): Promise<{ path: string }> {
+    const { data } = await requestJson<{ path: string }>('/api/covers/upload', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return data;
+  },
+  async getClients(): Promise<PairedClient[]> {
+    const { data } = await requestJson<{ status: boolean; named_certs?: PairedClient[] }>('/api/clients/list');
+    return Array.isArray(data?.named_certs) ? data.named_certs : [];
+  },
+  async pairPin(pin: string, name: string): Promise<{ status: boolean; error?: string }> {
+    const { data } = await requestJson<{ status: boolean; error?: string }>('/api/pin', {
+      method: 'POST',
+      body: JSON.stringify({ pin, name }),
+    });
+    return data;
+  },
+  async setClientScale(uuid: string, scale: number): Promise<{ status: boolean; message?: string }> {
+    const { data } = await requestJson<{ status: boolean; message?: string }>('/api/clients/scale', {
+      method: 'POST',
+      body: JSON.stringify({ uuid, scale }),
+    });
+    return data;
+  },
+  async unpairClient(uuid: string): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/clients/unpair', {
+      method: 'POST',
+      body: JSON.stringify({ uuid }),
+    });
+    return data;
+  },
+  async unpairAllClients(): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/clients/unpair-all', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return data;
+  },
+  async resetDisplayPersistence(): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/reset-display-device-persistence', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return data;
+  },
+  async restart(): Promise<void> {
+    try {
+      await fetch('/api/restart', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+    } catch (_) {
+      // Server may terminate before replying.
+    }
+  },
+  async shutdown(): Promise<void> {
+    try {
+      await fetch('/api/shutdown', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+    } catch (_) {
+      // Server may terminate before replying.
+    }
+  },
+};

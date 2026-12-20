@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 44" fill="none">
+  <defs>
+    <linearGradient id="mzl-bg" x1="2" y1="2" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F1738" />
+      <stop offset="55%" stop-color="#1A3670" />
+      <stop offset="100%" stop-color="#145C8F" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="40" height="40" rx="10" fill="url(#mzl-bg)" />
+  <path d="M32 27.5A10 10 0 0 1 15 27" stroke="#B8EBFF" stroke-opacity="0.4" stroke-width="1.2" stroke-linecap="round" />
+  <path d="M19.5 11L21.9 18.6L29.5 21L21.9 23.4L19.5 31L17.1 23.4L9.5 21L17.1 18.6Z" fill="#F5FCFF" />
+  <path d="M30.5 10.5L31.6 13.9L35 15L31.6 16.1L30.5 19.5L29.4 16.1L26 15L29.4 13.9Z" fill="#ADEFFF" />
+  <text x="52" y="29" fill="#0F172A" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, sans-serif" font-size="22" font-weight="600" letter-spacing="-0.03em">Mizar</text>
+</svg>

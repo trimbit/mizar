@@ -1,35 +1,35 @@
 {
-  "name": "Lumen Web Play",
-  "short_name": "Lumen Play",
-  "description": "Low-latency WebRTC remote desktop and game streaming client for Lumen",
+  "name": "Mizar",
+  "short_name": "Mizar",
+  "description": "Low-latency remote desktop and streaming console for macOS",
   "start_url": "/play",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#000000",
-  "theme_color": "#0f172a",
+  "background_color": "#0b101b",
+  "theme_color": "#0f1738",
   "icons": [
     {
-      "src": "/images/sunshine-playing.svg",
+      "src": "/images/mizar-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/images/sunshine-playing.png",
-      "sizes": "238x247",
+      "src": "/images/mizar-icon-192.png",
+      "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/images/sunshine-playing-45.png",
-      "sizes": "45x45",
+      "src": "/images/mizar-icon-512.png",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/images/logo-sunshine-45.png",
-      "sizes": "45x45",
+      "src": "/images/mizar-icon-64.png",
+      "sizes": "64x64",
       "type": "image/png"
     }
   ]

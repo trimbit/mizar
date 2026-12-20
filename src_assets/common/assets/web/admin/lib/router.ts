@@ -1,0 +1,67 @@
+export const ADMIN_ROUTES = [
+  'overview',
+  'devices',
+  'apps',
+  'settings',
+  'diagnostics',
+  'logs',
+  'setup',
+  'login',
+] as const;
+
+export type AdminRouteName = (typeof ADMIN_ROUTES)[number];
+
+export const ROUTE_PATHS: Record<AdminRouteName, string> = {
+  overview: '/',
+  devices: '/devices',
+  apps: '/apps',
+  settings: '/settings',
+  diagnostics: '/diagnostics',
+  logs: '/logs',
+  setup: '/setup',
+  login: '/login',
+};
+
+const PATH_ALIASES: Record<string, AdminRouteName> = {
+  '/': 'overview',
+  '/index.html': 'overview',
+  '/overview': 'overview',
+  '/devices': 'devices',
+  '/pin': 'devices',
+  '/clients': 'devices',
+  '/apps': 'apps',
+  '/featured': 'apps',
+  '/settings': 'settings',
+  '/config': 'settings',
+  '/password': 'settings',
+  '/diagnostics': 'diagnostics',
+  '/doctor': 'diagnostics',
+  '/troubleshooting': 'diagnostics',
+  '/logs': 'logs',
+  '/setup': 'setup',
+  '/welcome': 'setup',
+  '/login': 'login',
+};
+
+export function normalizeAdminPath(rawPath: string): string {
+  const withoutHash = String(rawPath || '/').split('#')[0];
+  const withoutQuery = withoutHash.split('?')[0];
+  let clean = withoutQuery.trim() || '/';
+  if (!clean.startsWith('/')) clean = '/' + clean;
+  if (clean.length > 1 && clean.endsWith('/')) {
+    clean = clean.slice(0, -1);
+  }
+  return clean.toLowerCase();
+}
+
+export function matchRoute(rawPath: string): AdminRouteName {
+  const clean = normalizeAdminPath(rawPath);
+  if (Object.prototype.hasOwnProperty.call(PATH_ALIASES, clean)) {
+    return PATH_ALIASES[clean];
+  }
+  return 'overview';
+}
+
+export function routeToPath(name: AdminRouteName): string {
+  return ROUTE_PATHS[name] || '/';
+}

@@ -1,0 +1,86 @@
+/* Minimal compatibility layer for /play shell & Navbar */
+[v-cloak] {
+  display: none;
+}
+
+:root,
+[data-theme="light"] {
+  --mizar-play-nav-bg: rgba(248, 250, 252, 0.9);
+  --mizar-play-nav-border: rgba(15, 23, 42, 0.08);
+  --mizar-play-nav-fg: #0f172a;
+  --mizar-play-nav-muted: #475569;
+  --mizar-play-nav-hover: rgba(15, 23, 42, 0.06);
+  --mizar-play-nav-active: #1d6fe2;
+}
+
+[data-theme="dark"],
+[data-bs-theme="dark"] {
+  --mizar-play-nav-bg: rgba(11, 16, 27, 0.88);
+  --mizar-play-nav-border: rgba(255, 255, 255, 0.09);
+  --mizar-play-nav-fg: #f1f5f9;
+  --mizar-play-nav-muted: #94a3b8;
+  --mizar-play-nav-hover: rgba(255, 255, 255, 0.08);
+  --mizar-play-nav-active: #4da8ff;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.navbar-mizar {
+  background: var(--mizar-play-nav-bg);
+  border-bottom: 1px solid var(--mizar-play-nav-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  padding: 0.45rem 1rem;
+  min-height: 54px;
+}
+
+.navbar-mizar .navbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--mizar-play-nav-fg);
+  font-weight: 600;
+  font-size: 0.98rem;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+  margin-right: 1rem;
+}
+
+.navbar-mizar .nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--mizar-play-nav-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  padding: 0.4rem 0.65rem;
+  border-radius: 8px;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.navbar-mizar .nav-link:hover,
+.navbar-mizar .nav-link:focus-visible {
+  color: var(--mizar-play-nav-fg);
+  background: var(--mizar-play-nav-hover);
+}
+
+.navbar-mizar .nav-link.active {
+  color: var(--mizar-play-nav-active);
+  background: rgba(77, 168, 255, 0.12);
+}
+
+.navbar-mizar .navbar-toggler {
+  border-color: var(--mizar-play-nav-border);
+  padding: 0.3rem 0.55rem;
+}
+
+.navbar-mizar .navbar-toggler-icon {
+  --bs-navbar-toggler-icon-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba(148,163,184,0.95)' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
+}
+
+.icon {
+  flex-shrink: 0;
+}
