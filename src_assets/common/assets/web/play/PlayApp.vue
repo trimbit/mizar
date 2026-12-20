@@ -1148,7 +1148,10 @@ function sendHostAction(action) {
 }
 
 function syncClipboardToHost(explicit = false) {
-  return clipboardController.syncToHost(explicit);
+  if (explicit) {
+    return clipboardController.syncBidirectional(true);
+  }
+  return clipboardController.syncToHost(false);
 }
 
 // Custom buttons bridge
@@ -1209,6 +1212,12 @@ function handleCustomClientAction(payload) {
       break;
     case 'clipboard_sync':
       syncClipboardToHost(true);
+      break;
+    case 'clipboard_copy':
+      clipboardController.triggerVirtualCopy();
+      break;
+    case 'clipboard_paste':
+      clipboardController.triggerVirtualPaste();
       break;
     case 'reset_zoom':
       resetViewportZoom();

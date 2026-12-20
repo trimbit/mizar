@@ -513,6 +513,71 @@ export class PlayClipboardController {
     }
   }
 
+  async syncBidirectional(explicit = true) {
+    if (!this._isStreaming() || !this._getSession() || !this._isEnabled()) return;
+    if (this.hasPendingRemoteClipboard()) {
+      const hadText = Boolean(this.pendingRemoteClipboardText);
+      await this.flushPendingRemoteClipboard();
+      if (!this.hasPendingRemoteClipboard()) {
+        if (explicit) {
+          this._onToast(hadText ? 'Remote clipboard copied locally' : 'Remote image copied locally');
+        }
+        return;
+      }
+    }
+    await this.syncToHost(explicit);
+  }
+
+  async triggerVirtualPaste() {
+    const session = this._getSession();
+    if (!this._isStreaming() || !session) return;
+    const combo = getHostClipboardCombo('paste', this._getHostPlatform() || 'macos');
+    this.cancelPendingPaste();
+    const token = ++this.pasteToken;
+
+    if (!this._isEnabled()) {
+      this.sendRemotePasteCombo(combo);
+      return;
+    }
+
+    if (this.hasPendingRemoteClipboard()) {
+      await this.flushPendingRemoteClipboard();
+      if (token !== this.pasteToken || !this._isStreaming()) return;
+      if (this.hasPendingRemoteClipboard()) {
+        // Remote clipboard has not synced down locally yet; avoid clobbering host with stale local text.
+        this.sendRemotePasteCombo(combo);
+        return;
+      }
+    }
+
+    let payload = null;
+    try {
+      payload = await this.readLocalPayload(true);
+    } catch (_) {
+      payload = null;
+    }
+    if (token !== this.pasteToken || !this._isStreaming()) return;
+
+    if (payload) {
+      await this.syncAndTriggerRemotePaste(payload, combo, token);
+      return;
+    }
+    this.sendRemotePasteCombo(combo);
+  }
+
+  async triggerVirtualCopy() {
+    const session = this._getSession();
+    const inputHandler = this._getInputHandler();
+    if (!this._isStreaming() || !session || !inputHandler) return;
+
+    if (this.hasPendingRemoteClipboard()) {
+      await this.flushPendingRemoteClipboard();
+    }
+    const combo = getHostClipboardCombo('copy', this._getHostPlatform() || 'macos');
+    inputHandler.releaseKeyboardInputs();
+    inputHandler.sendKeyCombo(combo.modifierVks, combo.keyVk, combo.modifiersMask);
+  }
+
   onWindowPaste(e) {
     if (!this.shouldGuardStageEvent(e.target)) return;
     e.preventDefault();

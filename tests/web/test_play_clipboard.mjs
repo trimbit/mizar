@@ -496,3 +496,107 @@ test('host pasteboard acknowledgement controls paste, retries and disconnect', a
   assert.equal(session._clipboardPending.size, 0);
   assert.deepEqual(notices, ['Clipboard sync failed']);
 });
+
+test('PlayClipboardController supports virtual smart paste, virtual copy, and bidirectional sync', async () => {
+  const sentTexts = [];
+  const writtenLocal = [];
+  const sentCombos = [];
+  const toasts = [];
+  let hostPlatform = 'macos';
+  let localText = 'local-snippet';
+  let allowLocalRead = true;
+  let allowLocalWrite = true;
+  let syncEnabled = true;
+
+  const ctrl = new PlayClipboardController({
+    isStreaming: () => true,
+    isEnabled: () => syncEnabled,
+    getHostPlatform: () => hostPlatform,
+    getSession: () => ({
+      clipboardAck: true,
+      sendClipboardText: async (text) => {
+        sentTexts.push(text);
+        return true;
+      },
+    }),
+    getInputHandler: () => ({
+      releaseKeyboardInputs() {},
+      sendKeyCombo(modifierVks, keyVk, modifiersMask) {
+        sentCombos.push({ modifierVks, keyVk, modifiersMask });
+      },
+    }),
+    navigatorObj: {
+      clipboard: {
+        readText: async () => {
+          if (!allowLocalRead) throw new Error('denied');
+          return localText;
+        },
+        writeText: async (text) => {
+          if (!allowLocalWrite) throw new Error('blocked');
+          writtenLocal.push(text);
+          localText = text;
+        },
+      },
+    },
+    documentObj: { hasFocus: () => true, activeElement: { tagName: 'BUTTON' } },
+    onToast: (msg) => toasts.push(msg),
+    syncSettleDelayTextMs: 0,
+  });
+
+  // 1. Virtual smart paste syncs local clipboard then sends macOS Cmd+V
+  await ctrl.triggerVirtualPaste();
+  assert.deepEqual(sentTexts, ['local-snippet']);
+  assert.equal(sentCombos.length, 1);
+  assert.deepEqual(sentCombos[0].modifierVks, [0x5b]);
+  assert.equal(sentCombos[0].keyVk, 0x56);
+
+  // 2. When local clipboard read fails, virtual smart paste still sends host paste combo (Windows Ctrl+V)
+  hostPlatform = 'windows';
+  allowLocalRead = false;
+  await ctrl.triggerVirtualPaste();
+  assert.equal(sentTexts.length, 1);
+  assert.equal(sentCombos.length, 2);
+  assert.deepEqual(sentCombos[1].modifierVks, [0xa2]);
+  assert.equal(sentCombos[1].keyVk, 0x56);
+
+  // 3. Pending remote clipboard: bidirectional sync flushes remote -> local first without clobbering host
+  allowLocalRead = true;
+  allowLocalWrite = false;
+  await ctrl.handleIncomingText('remote-fresh');
+  assert.equal(ctrl.hasPendingRemoteClipboard(), true);
+
+  // If local write still fails, virtual paste must NOT push stale local text to host
+  localText = 'stale-local';
+  await ctrl.triggerVirtualPaste();
+  assert.equal(sentTexts.length, 1);
+  assert.equal(sentCombos.length, 3);
+
+  // Once browser allows write inside gesture, syncBidirectional writes remote -> local and toasts
+  allowLocalWrite = true;
+  await ctrl.syncBidirectional(true);
+  assert.deepEqual(writtenLocal, ['remote-fresh']);
+  assert.equal(ctrl.hasPendingRemoteClipboard(), false);
+  assert.equal(toasts.at(-1), 'Remote clipboard copied locally');
+
+  // 4. With nothing pending from remote, syncBidirectional pushes local -> host
+  localText = 'pushed-from-local';
+  await ctrl.syncBidirectional(true);
+  assert.deepEqual(sentTexts, ['local-snippet', 'pushed-from-local']);
+  assert.equal(toasts.at(-1), 'Clipboard text synced');
+
+  // 5. Virtual copy flushes pending remote text and sends host copy combo (Ctrl+C on Windows)
+  ctrl.pendingRemoteClipboardText = 'queued-remote';
+  await ctrl.triggerVirtualCopy();
+  assert.equal(ctrl.hasPendingRemoteClipboard(), false);
+  assert.equal(writtenLocal.at(-1), 'queued-remote');
+  assert.equal(sentCombos.at(-1).keyVk, 0x43);
+  assert.deepEqual(sentCombos.at(-1).modifierVks, [0xa2]);
+
+  // 6. When clipboard sync is disabled, virtual paste still sends host paste combo cleanly
+  syncEnabled = false;
+  await ctrl.triggerVirtualPaste();
+  assert.equal(sentCombos.length, 5);
+  assert.equal(sentCombos.at(-1).keyVk, 0x56);
+
+  ctrl.destroy();
+});

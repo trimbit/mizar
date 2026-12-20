@@ -26,9 +26,11 @@
         :key="`${activePaletteGroup}_${idx}`"
         type="button"
         class="cb-pal-chip"
+        :title="tpl.hint ? `${tpl.label} · ${tpl.hint}` : tpl.label"
         @click="emit('add-template', tpl)"
       >
         <span>{{ tpl.label }}</span>
+        <span v-if="tpl.hint" class="cb-pal-hint">{{ tpl.hint }}</span>
         <span v-if="tpl.trigger === 'toggle'" class="cb-pal-tag">锁</span>
         <span v-else-if="tpl.trigger === 'hold'" class="cb-pal-tag">按</span>
         <span v-else-if="tpl.trigger === 'switcher'" class="cb-pal-tag">切</span>
@@ -114,6 +116,12 @@ const currentPaletteItems = computed(() => {
 .cb-pal-chip:hover {
   background: var(--play-accent-soft);
   border-color: var(--play-accent-border);
+}
+
+.cb-pal-hint {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--play-text-muted);
 }
 
 .cb-pal-tag {

@@ -552,7 +552,13 @@ export function autoArrangeButtonsForOrientation(buttons = [], options = {}) {
 export function isEssentialKeyboardButton(btn) {
   if (!btn || typeof btn !== 'object') return false;
   if (btn.keepAboveKeyboard) return true;
-  return btn.type === 'action' && (btn.action === 'soft_keyboard' || btn.action === 'clipboard_sync');
+  return (
+    btn.type === 'action' &&
+    (btn.action === 'soft_keyboard' ||
+      btn.action === 'clipboard_sync' ||
+      btn.action === 'clipboard_copy' ||
+      btn.action === 'clipboard_paste')
+  );
 }
 
 export function classifySoftKeyboardBehavior(
