@@ -3,6 +3,7 @@
  * @brief Definitions for logging related functions.
  */
 // standard includes
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -162,7 +163,20 @@ namespace logging {
     sink->locked_backend()->add_stream(stream);
 #endif
 
-    sink->locked_backend()->add_stream(boost::make_shared<std::ofstream>(log_file));
+    auto log_stream = boost::make_shared<std::ofstream>(log_file);
+    sink->locked_backend()->add_stream(log_stream);
+    {
+      std::error_code perm_ec;
+      std::filesystem::permissions(
+        log_file,
+        std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+        std::filesystem::perm_options::replace,
+        perm_ec
+      );
+      if (perm_ec) {
+        BOOST_LOG(warning) << "Could not restrict log file permissions ["sv << log_file << "]: "sv << perm_ec.message();
+      }
+    }
     sink->set_filter(severity >= min_log_level);
     sink->set_formatter(&formatter);
 

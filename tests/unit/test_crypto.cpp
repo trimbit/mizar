@@ -100,3 +100,27 @@ TEST(CryptoTest, CertificateChainAcceptsPairedAndRejectsUnpairedCert) {
   EXPECT_EQ(certificate_chain.verify(paired_certificate.get()), nullptr);
   EXPECT_NE(certificate_chain.verify(other_certificate.get()), nullptr);
 }
+
+TEST(CryptoTest, CertificateChainRejectsUntrustedCaIssuedCert) {
+  // Regression test for CVE-2026-32253 / GHSA-ph75-mgxh-mv57:
+  // A certificate signed by an unknown CA (different issuer/subject) triggers
+  // X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY and must NOT be accepted.
+  const auto paired_creds = crypto::gen_creds("Sunshine Paired Client", 2048);
+  const auto rogue_ca_creds = crypto::gen_creds("Rogue Untrusted CA", 2048);
+  const auto leaf_creds = crypto::gen_creds("Untrusted Leaf Client", 2048);
+
+  auto rogue_ca_cert = crypto::x509(rogue_ca_creds.x509);
+  auto rogue_ca_key = crypto::pkey(rogue_ca_creds.pkey);
+  auto leaf_cert = crypto::x509(leaf_creds.x509);
+  ASSERT_NE(rogue_ca_cert.get(), nullptr);
+  ASSERT_NE(rogue_ca_key.get(), nullptr);
+  ASSERT_NE(leaf_cert.get(), nullptr);
+
+  ASSERT_EQ(X509_set_issuer_name(leaf_cert.get(), X509_get_subject_name(rogue_ca_cert.get())), 1);
+  ASSERT_GT(X509_sign(leaf_cert.get(), rogue_ca_key.get(), EVP_sha256()), 0);
+
+  crypto::cert_chain_t certificate_chain;
+  certificate_chain.add(crypto::x509(paired_creds.x509));
+
+  EXPECT_NE(certificate_chain.verify(leaf_cert.get()), nullptr);
+}
