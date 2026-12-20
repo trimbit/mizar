@@ -1137,7 +1137,18 @@ namespace stream {
           }
           break;
         case ENET_EVENT_TYPE_CONNECT:
-          BOOST_LOG(info) << "CLIENT CONNECTED"sv;
+          {
+            BOOST_LOG(info) << "CLIENT CONNECTED"sv;
+            // Extend ENet's retry timeout window when ping_timeout exceeds ENet's defaults (5s min / 30s max),
+            // so transient outages do not disconnect the peer earlier than the session's ping_timeout.
+            const auto ping_timeout = static_cast<enet_uint32>(config::stream.ping_timeout.count());
+            enet_peer_timeout(
+              event.peer,
+              0,
+              std::max<enet_uint32>(ENET_PEER_TIMEOUT_MINIMUM, ping_timeout),
+              std::max<enet_uint32>(ENET_PEER_TIMEOUT_MAXIMUM, ping_timeout)
+            );
+          }
           break;
         case ENET_EVENT_TYPE_DISCONNECT:
           BOOST_LOG(info) << "CLIENT DISCONNECTED"sv;

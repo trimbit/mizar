@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <functional>
@@ -289,6 +290,20 @@ namespace platf {
         remaining -= toCopy;
       }
 
+      const auto dropped_bytes = [av_audio_capture takeDroppedBytes];
+      if (dropped_bytes > 0) {
+        pending_dropped_bytes += dropped_bytes;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last_drop_report >= audio_report_interval) {
+          const double dropped_ms = bytes_per_ms > 0.0 ? static_cast<double>(pending_dropped_bytes) / bytes_per_ms : 0.0;
+          BOOST_LOG(warning) << "Audio: lost "sv << static_cast<std::uint64_t>(std::llround(dropped_ms))
+                             << " ms of audio ("sv << pending_dropped_bytes
+                             << " bytes): capture fell behind and the ring buffer filled"sv;
+          pending_dropped_bytes = 0;
+          last_drop_report = now;
+        }
+      }
+
       return capture_e::ok;
     }
 
@@ -320,9 +335,12 @@ namespace platf {
     static constexpr std::chrono::milliseconds audio_wait_timeout {200};
     static constexpr std::chrono::seconds audio_report_interval {10};
 
+    double bytes_per_ms {0.0};
     uint64_t stale_wakeups {};
     uint64_t reported_converter_failures {};
+    uint64_t pending_dropped_bytes {};
     std::chrono::steady_clock::time_point last_audio_report {std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point last_drop_report {};
   };
 
   namespace {
@@ -813,6 +831,7 @@ namespace platf {
         // AudioConverter format conversion, and native host audio mute support.
         auto mic = std::make_unique<av_mic_t>();
         mic->av_audio_capture = [[AVAudio alloc] init];
+        mic->bytes_per_ms = static_cast<double>(sample_rate) * channels * sizeof(float) / 1000.0;
         mic->av_audio_capture.hostAudioEnabled = host_audio_enabled ? YES : NO;
 
         BOOST_LOG(info) << "Using macOS Core Audio system tap for capture (sample_rate="sv << sample_rate
@@ -835,6 +854,7 @@ namespace platf {
 
       auto mic = std::make_unique<av_mic_t>();
       mic->av_audio_capture = [[AVAudio alloc] init];
+      mic->bytes_per_ms = static_cast<double>(sample_rate) * channels * sizeof(float) / 1000.0;
       mic->av_audio_capture.hostAudioEnabled = host_audio_enabled ? YES : NO;
 
       // Try to find the specified audio source

@@ -49,6 +49,17 @@ namespace net {
 
   net_e from_address(const std::string_view &view);
 
+  /**
+   * @brief Populate an ENetAddress from a numeric IP address or hostname and port.
+   * @details Numeric addresses are converted directly so IPv6 wildcards ("::") do not fail
+   * under getaddrinfo(AI_ADDRCONFIG) on hosts without a non-loopback IPv6 address.
+   * @param addr Destination ENetAddress to populate.
+   * @param host Numeric IP address or hostname.
+   * @param port UDP port in host byte order.
+   * @return True on success.
+   */
+  bool set_enet_address(ENetAddress &addr, const std::string &host, std::uint16_t port);
+
   host_t host_create(af_e af, ENetAddress &addr, std::uint16_t port);
 
   /**

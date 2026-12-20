@@ -111,6 +111,12 @@ namespace platf {
     return noErr;
   }
 
+  static void produceOrCountDrop(AVAudio *avAudio, const void *src, UInt32 len) {
+    if (!TPCircularBufferProduceBytes(&avAudio->audioSampleBuffer, src, len)) {
+      avAudio->droppedBytes.fetch_add(len, std::memory_order_relaxed);
+    }
+  }
+
   /**
    * @brief Real-time audio processing function for Core Audio IOProc callbacks.
    * Handles system-wide audio capture with format conversion and buffering using pure C++ for optimal performance.
@@ -175,7 +181,7 @@ namespace platf {
           if (converterStatus == noErr && outputFrameCount > 0) {
             // AudioConverter did all the work: sample rate + channels + optimal frame count
             UInt32 actualOutputBytes = outputFrameCount * clientChannels * sizeof(float);
-            TPCircularBufferProduceBytes(&avAudio->audioSampleBuffer, procData->conversionBuffer, actualOutputBytes);
+            produceOrCountDrop(avAudio, procData->conversionBuffer, actualOutputBytes);
             didWriteData = true;
           } else {
             // Never queue unconverted samples: they carry a different sample rate or channel
@@ -186,7 +192,7 @@ namespace platf {
           }
         } else {
           // No conversion needed - direct passthrough
-          TPCircularBufferProduceBytes(&avAudio->audioSampleBuffer, inputBuffer.mData, inputBuffer.mDataByteSize);
+          produceOrCountDrop(avAudio, inputBuffer.mData, inputBuffer.mDataByteSize);
           didWriteData = true;
         }
       }
@@ -205,7 +211,7 @@ namespace platf {
 
         // Creating actual silence
         memset(procData->conversionBuffer, 0, silenceBytes);
-        TPCircularBufferProduceBytes(&avAudio->audioSampleBuffer, procData->conversionBuffer, silenceBytes);
+        produceOrCountDrop(avAudio, procData->conversionBuffer, silenceBytes);
       } else {
         // Fallback to small stack-allocated buffer for cases without conversion buffer
         float silenceBuffer[512 * 8] = {0};  // Max 512 frames, 8 channels on stack
@@ -213,7 +219,7 @@ namespace platf {
         silenceFrames = std::min(silenceFrames, maxStackFrames);
         UInt32 silenceBytes = silenceFrames * clientChannels * sizeof(float);
 
-        TPCircularBufferProduceBytes(&avAudio->audioSampleBuffer, silenceBuffer, silenceBytes);
+        produceOrCountDrop(avAudio, silenceBuffer, silenceBytes);
       }
     }
 
@@ -392,7 +398,7 @@ namespace platf {
     if (status == noErr && audioBufferList.mNumberBuffers > 0) {
       AudioBuffer audioBuffer = audioBufferList.mBuffers[0];
       if (audioBuffer.mData && audioBuffer.mDataByteSize > 0) {
-        TPCircularBufferProduceBytes(&self->audioSampleBuffer, audioBuffer.mData, audioBuffer.mDataByteSize);
+        platf::produceOrCountDrop(self, audioBuffer.mData, audioBuffer.mDataByteSize);
         platf::audio_data_ready(self->audioSemaphore, self->consumerWaiting);
       }
     }
@@ -541,8 +547,8 @@ namespace platf {
   // Cleanup any existing circular buffer first
   TPCircularBufferCleanup(&self->audioSampleBuffer);
 
-  // Size the buffer to hold 30ms of audio (6 packets of 240 32-bit samples per channel)
-  int ringBufferSize = 6 * 240 * channels * sizeof(float);
+  // Size the buffer for consumer stalls (200 ms @ 48 kHz) rather than a single packet burst
+  int ringBufferSize = platf::audio_ring_frames * channels * sizeof(float);
 
   // Initialize the circular buffer with proper size for the channel count
   TPCircularBufferInit(&self->audioSampleBuffer, ringBufferSize);
@@ -551,8 +557,13 @@ namespace platf {
   self->audioSemaphore = dispatch_semaphore_create(0);
   self->consumerWaiting.store(false);
   self->converterFailures.store(0);
+  self->droppedBytes.store(0, std::memory_order_relaxed);
 
   BOOST_LOG(debug) << "Audio buffer initialized successfully with size: "sv << ringBufferSize << " bytes"sv;
+}
+
+- (uint64_t)takeDroppedBytes {
+  return self->droppedBytes.exchange(0, std::memory_order_relaxed);
 }
 
 - (void)cleanupAudioBuffer {

@@ -19,6 +19,7 @@
 
 // standard includes
 #include <atomic>
+#include <cstdint>
 #include <functional>
 
 // lib includes
@@ -94,6 +95,15 @@ namespace platf {
    * @return Core Audio status code from the IO callback.
    */
   OSStatus systemAudioIOProc(AudioObjectID inDevice, const AudioTimeStamp *_Nullable inNow, const AudioBufferList *_Nullable inInputData, const AudioTimeStamp *_Nullable inInputTime, AudioBufferList *_Nullable outOutputData, const AudioTimeStamp *_Nullable inOutputTime, void *_Nullable inClientData);
+
+  /**
+   * @brief Frames of audio the shared ring buffer holds: 200 ms at 48 kHz.
+   *
+   * The capture thread can run over 100 ms late under load and a write into a full ring loses the whole
+   * buffer, so the ring is sized for consumer stalls rather than a single packet. It adds no latency:
+   * the consumer drains the ring as data arrives.
+   */
+  constexpr UInt32 audio_ring_frames = 9600;
 }  // namespace platf
 
 /**
@@ -135,6 +145,7 @@ typedef struct {
   dispatch_semaphore_t audioSemaphore;  ///< Real-time safe semaphore for signaling audio sample availability
   std::atomic<bool> consumerWaiting;  ///< Parking request set by the audio consumer, consumed by platf::audio_data_ready()
   std::atomic<unsigned int> converterFailures;  ///< Count of IOProc conversions that failed and were replaced with silence
+  std::atomic<std::uint64_t> droppedBytes;  ///< Bytes a capture callback could not write because the ring was full
 @private
   // System-wide audio tap components (Core Audio)
   AudioObjectID tapObjectID;  ///< Core Audio tap object identifier for system audio capture
@@ -198,6 +209,12 @@ typedef struct {
  * @brief Cleans up and deallocates the audio buffer resources.
  */
 - (void)cleanupAudioBuffer;
+
+/**
+ * @brief Read and reset the count of bytes capture callbacks could not write because the ring was full.
+ * @return Bytes lost since the previous call.
+ */
+- (uint64_t)takeDroppedBytes;
 
 /**
  * @brief Cleans up system tap resources in a safe, ordered manner.

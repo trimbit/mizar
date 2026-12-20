@@ -239,10 +239,10 @@ namespace audio {
     // Capture takes place on this thread
     platf::adjust_thread_priority(platf::thread_priority_e::critical);
 
-    // drop_one_oldest rather than the default drop_oldest: this queue holds 30 frames of audio,
-    // and clearing all of it at once is a 150ms hole in the client's audio whenever the encoder
-    // thread falls behind. Dropping one frame at a time keeps the stream continuous.
-    auto samples = std::make_shared<sample_queue_t::element_type>(30, safe::queue_t<std::vector<float>>::overflow_policy_e::drop_one_oldest);
+    // drop_one_oldest rather than the default drop_oldest: hold 50 packets (250ms at 5ms/packet)
+    // so draining a 200ms burst from the macOS capture ring does not immediately overflow the queue,
+    // and dropping one frame at a time keeps the stream continuous if the encoder still falls behind.
+    auto samples = std::make_shared<sample_queue_t::element_type>(50, safe::queue_t<std::vector<float>>::overflow_policy_e::drop_one_oldest);
     std::thread thread {encodeThread, samples, config, channel_data};
 
     auto fg = util::fail_guard([&]() {

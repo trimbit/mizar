@@ -152,3 +152,11 @@ TEST_F(BindAddressTest, HostCreateReturnsNullOnBindFailure) {
   // free_host must also tolerate nullptr defensively.
   net::free_host(nullptr);
 }
+
+TEST_F(BindAddressTest, SetEnetAddressHandlesWildcardIPv4AndIPv6) {
+  ENetAddress addr_v4 {};
+  EXPECT_TRUE(net::set_enet_address(addr_v4, "0.0.0.0", 47999));
+
+  ENetAddress addr_v6 {};
+  EXPECT_TRUE(net::set_enet_address(addr_v6, "::", 47999));
+}

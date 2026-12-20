@@ -359,6 +359,13 @@ namespace platf {
       }
 
       bool was_locked = platf::is_screen_locked();
+      std::size_t expected_mode_w = 0;
+      std::size_t expected_mode_h = 0;
+      if (CGDisplayModeRef initial_mode = CGDisplayCopyDisplayMode(display_id)) {
+        expected_mode_w = CGDisplayModeGetPixelWidth(initial_mode);
+        expected_mode_h = CGDisplayModeGetPixelHeight(initial_mode);
+        CFRelease(initial_mode);
+      }
       std::uint64_t reported_idle_skips {};
       auto next_idle_report = std::chrono::steady_clock::now() + idle_report_interval;
       auto perf_window_start = std::chrono::steady_clock::now();
@@ -369,6 +376,23 @@ namespace platf {
       std::uint64_t prev_perf_paced = 0;
 
       while (dispatch_semaphore_wait(signal, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC)) != 0) {
+        // ScreenCaptureKit keeps running across display mode changes; detect pixel-geometry changes
+        // explicitly so the pipeline rebuilds against the new mode.
+        if (expected_mode_w > 0 && expected_mode_h > 0) {
+          if (CGDisplayModeRef cur_mode = CGDisplayCopyDisplayMode(display_id)) {
+            const std::size_t cur_w = CGDisplayModeGetPixelWidth(cur_mode);
+            const std::size_t cur_h = CGDisplayModeGetPixelHeight(cur_mode);
+            CFRelease(cur_mode);
+            if (cur_w != expected_mode_w || cur_h != expected_mode_h) {
+              BOOST_LOG(info) << "macOS display mode changed to "sv << cur_w << 'x' << cur_h
+                              << " (expected "sv << expected_mode_w << 'x' << expected_mode_h
+                              << "); reinitializing capture"sv;
+              [sc_capture stopCapture];
+              return capture_e::reinit;
+            }
+          }
+        }
+
         // If cursor toggle occurred (even while screen is idle), stop capture cleanly so video loop reinitializes
         bool desired_cursor = *cursor;
         {
