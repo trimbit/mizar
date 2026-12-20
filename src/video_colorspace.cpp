@@ -25,7 +25,7 @@ namespace video {
 
     /* See video::config_t declaration for details */
 
-    if (config.dynamicRange > 0 && hdr_display) {
+    if (config.requests_hdr() && hdr_display) {
       if (config.dynamicRange == 2) {
         // Rec. 2020 with ARIB STD-B67 HLG
         colorspace.colorspace = colorspace_e::bt2020hlg;

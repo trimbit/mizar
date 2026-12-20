@@ -180,6 +180,8 @@ TEST(MacosHdrCapture, RequiresEveryGateBeforeEnablingHdr) {
   // The capture is passed to the encoder unconverted, so PQ samples in an 8 bit stream would be
   // encoded and labelled as BT.709. An 8 bit client therefore gets an SDR capture.
   EXPECT_FALSE(platf::macos_hdr::hdr_capture_enabled({.range = canonical, .maximum_potential_edr = capable, .platform_supports_hdr = true, .session_requests_10bit = false}));
+  // 10-bit SDR session must never activate HDR capture even on an HDR-capable display.
+  EXPECT_FALSE(platf::macos_hdr::hdr_capture_enabled({.range = canonical, .maximum_potential_edr = capable, .platform_supports_hdr = true, .session_requests_10bit = true, .session_requests_hdr = false}));
 }
 
 /**
@@ -527,11 +529,22 @@ TEST(MacosHdrColorspace, MapsPqHlgFullRangeAndDolbyVisionGuard) {
 
   // 10-bit SDR when display is not HDR.
   cfg.dynamicRange = 1;
+  cfg.allowHdr = true;
   cfg.dynamicHdrFormat = video::dynamic_hdr_format_e::none;
   const auto sdr10 = video::colorspace_from_client_config(cfg, false);
   EXPECT_FALSE(video::colorspace_is_hdr(sdr10));
   EXPECT_EQ(10u, sdr10.bit_depth);
   EXPECT_TRUE(sdr10.full_range);
+
+  // 10-bit SDR explicitly requested (allowHdr=false) must stay SDR even when the display is HDR-capable.
+  cfg.encoderCscMode = 0x5;  // BT.2020 SDR + Full Range
+  cfg.dynamicRange = 1;
+  cfg.allowHdr = false;
+  const auto sdr10_on_hdr_display = video::colorspace_from_client_config(cfg, true);
+  EXPECT_EQ(video::colorspace_e::bt2020sdr, sdr10_on_hdr_display.colorspace);
+  EXPECT_FALSE(video::colorspace_is_hdr(sdr10_on_hdr_display));
+  EXPECT_EQ(10u, sdr10_on_hdr_display.bit_depth);
+  EXPECT_TRUE(sdr10_on_hdr_display.full_range);
 }
 
 TEST(MacosHdrColorspace, MapsAllEightCoreVideoBiPlanarPixelFormats) {

@@ -28,14 +28,14 @@
       "mode": "exact",
       "mac_path": "src/webrtc/webrtc_protocol.h",
       "win_path": "src/webrtc/webrtc_protocol.h",
-      "sha256": "0a0d74d8ae70f54860d2e8020cb7dbe6d04951a8cb8ad3f07a62da8df553ec83"
+      "sha256": "fb96bbea14f98f406cfbee2d083c1f4c80b87e6bc5aca52c490d74bef406739c"
     },
     {
       "group": "cpp",
       "mode": "exact",
       "mac_path": "src/webrtc/webrtc_protocol.cpp",
       "win_path": "src/webrtc/webrtc_protocol.cpp",
-      "sha256": "b66021c13d2beae9a2af6a1b9a0272e9224a543d16d888f7ecccd9be6ff46c91"
+      "sha256": "4732ee8618de25c9658944536b9a3f1d28d09ee859f6b078d152197b62e8dec6"
     },
     {
       "group": "cpp",

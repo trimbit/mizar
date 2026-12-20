@@ -268,6 +268,11 @@ namespace platf::macos_hdr {
      * @brief Whether the client negotiated a 10 bit dynamic range for this session.
      */
     bool session_requests_10bit;
+
+    /**
+     * @brief Whether the client actually requested HDR transfer (false for 10-bit SDR sessions).
+     */
+    bool session_requests_hdr {true};
   };
 
   /**
@@ -276,15 +281,19 @@ namespace platf::macos_hdr {
    * The operator has to ask for an HDR capture range. The platform has to be able to deliver one,
    * because ScreenCaptureKit's `captureDynamicRange` only exists on Apple Silicon from macOS 15. The
    * screen has to be capable of it, because an HDR capture of a screen that cannot show one is the
-   * picture macOS already tone mapped to SDR. And the session has to have negotiated 10 bits, because
-   * the capture hands its pixel buffer to the encoder without conversion: PQ samples in an 8 bit stream
+   * picture macOS already tone mapped to SDR. And the session has to have requested HDR with 10 bits,
+   * because 10-bit SDR sessions must remain on the SDR capture path and PQ samples in an 8 bit stream
    * would be encoded and labelled as BT.709.
    *
    * @param request The configuration, screen and session state the decision is made from.
    * @return True when an HDR picture should be requested from ScreenCaptureKit and reported upstream.
    */
   inline bool hdr_capture_enabled(const hdr_capture_request_t &request) {
-    return request.range != capture_dynamic_range_e::sdr && request.platform_supports_hdr && display_can_hdr(request.maximum_potential_edr) && request.session_requests_10bit;
+    return request.range != capture_dynamic_range_e::sdr &&
+           request.platform_supports_hdr &&
+           display_can_hdr(request.maximum_potential_edr) &&
+           request.session_requests_10bit &&
+           request.session_requests_hdr;
   }
 
   /**

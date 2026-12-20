@@ -635,7 +635,8 @@ namespace platf {
       .range = requested_range,
       .maximum_potential_edr = disp->maximum_potential_edr,
       .platform_supports_hdr = platform_supports_hdr,
-      .session_requests_10bit = config.dynamicRange > 0,
+      .session_requests_10bit = config.requests_10bit(),
+      .session_requests_hdr = config.requests_hdr(),
     });
 
     if (disp->hdr_capture) {
@@ -651,8 +652,8 @@ namespace platf {
       BOOST_LOG(info) << "Capturing "sv << macos_hdr::to_string(requested_range)
                       << (is_hlg ? " HLG"sv : " PQ"sv) << " HDR from display "sv << selected_display_id
                       << ", screen headroom "sv << disp->maximum_potential_edr << "x"sv;
-    } else if (requested_range != macos_hdr::capture_dynamic_range_e::sdr && config.dynamicRange > 0) {
-      BOOST_LOG(warning) << "capture_dynamic_range_macos = "sv << macos_hdr::to_string(requested_range) << " but capturing SDR: screen headroom "sv << disp->maximum_potential_edr << "x, this machine can capture HDR: "sv << (platform_supports_hdr ? "yes"sv : "no"sv) << ", the client negotiated 10 bit: "sv << (config.dynamicRange > 0 ? "yes"sv : "no"sv);
+    } else if (requested_range != macos_hdr::capture_dynamic_range_e::sdr && config.requests_hdr()) {
+      BOOST_LOG(warning) << "capture_dynamic_range_macos = "sv << macos_hdr::to_string(requested_range) << " but capturing SDR: screen headroom "sv << disp->maximum_potential_edr << "x, this machine can capture HDR: "sv << (platform_supports_hdr ? "yes"sv : "no"sv) << ", the client negotiated 10 bit HDR: "sv << (config.requests_hdr() ? "yes"sv : "no"sv);
     }
 
     // SCStreamConfiguration width/height are the stream target. The

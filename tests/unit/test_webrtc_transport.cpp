@@ -1948,6 +1948,60 @@ TEST(WebRtcTransportTest, NegotiateVideoProfileSupports10Bit444DisplayP3AndHdrWi
   EXPECT_EQ(avcs.transfer_function, AVCOL_TRC_IEC61966_2_1);
   EXPECT_EQ(avcs.matrix, AVCOL_SPC_BT709);
   EXPECT_EQ(avcs.range, AVCOL_RANGE_JPEG);
+
+  // 6) Host without HDR capability downgrades PQ requests to SDR so RTP transfer never mismatches capture.
+  const webrtc::host_video_capabilities_t sdr_only_caps {
+    .supports_10bit = true,
+    .supports_yuv444 = true,
+    .supports_10bit_yuv444 = true,
+    .supports_hdr = false,
+  };
+  const auto hdr_blocked_bt709 = webrtc::negotiate_video_profile(
+    chrome_offer,
+    webrtc::video_profile_request_t {
+      .codec = webrtc::video_codec_e::hevc,
+      .bit_depth = 8,
+      .chroma = "420",
+      .color_space = "bt709",
+      .hdr_mode = "pq",
+      .full_range = false,
+    },
+    sdr_only_caps
+  );
+  EXPECT_EQ(hdr_blocked_bt709.bit_depth, 8);
+  EXPECT_EQ(hdr_blocked_bt709.color_space, "bt709");
+  EXPECT_EQ(hdr_blocked_bt709.hdr_mode, "sdr");
+  EXPECT_EQ(hdr_blocked_bt709.dynamic_range, 0);
+  EXPECT_EQ(hdr_blocked_bt709.rtp_color_space, (webrtc::rtp_color_space_t {1, 1, 1, false}));
+
+  const auto hdr_blocked_bt2020_10 = webrtc::negotiate_video_profile(
+    chrome_offer,
+    webrtc::video_profile_request_t {
+      .codec = webrtc::video_codec_e::hevc,
+      .bit_depth = 10,
+      .chroma = "420",
+      .color_space = "bt2020",
+      .hdr_mode = "pq",
+      .full_range = true,
+    },
+    sdr_only_caps
+  );
+  EXPECT_EQ(hdr_blocked_bt2020_10.bit_depth, 10);
+  EXPECT_EQ(hdr_blocked_bt2020_10.color_space, "bt2020");
+  EXPECT_EQ(hdr_blocked_bt2020_10.hdr_mode, "sdr");
+  EXPECT_EQ(hdr_blocked_bt2020_10.dynamic_range, 1);
+  EXPECT_EQ(hdr_blocked_bt2020_10.rtp_color_space, (webrtc::rtp_color_space_t {9, 14, 9, true}));
+
+  // 7) 10-bit BT.2020 SDR (allowHdr=false) remains SDR even if the display reports HDR capability.
+  video::config_t bt2020_sdr10 {};
+  bt2020_sdr10.encoderCscMode = hdr_blocked_bt2020_10.encoder_csc_mode;
+  bt2020_sdr10.dynamicRange = hdr_blocked_bt2020_10.dynamic_range;
+  bt2020_sdr10.allowHdr = false;
+  const auto bt2020_sdr10_cs = video::colorspace_from_client_config(bt2020_sdr10, true);
+  EXPECT_EQ(bt2020_sdr10_cs.colorspace, video::colorspace_e::bt2020sdr);
+  EXPECT_FALSE(video::colorspace_is_hdr(bt2020_sdr10_cs));
+  EXPECT_EQ(bt2020_sdr10_cs.bit_depth, 10u);
+  EXPECT_TRUE(bt2020_sdr10_cs.full_range);
 }
 #endif
 

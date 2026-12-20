@@ -1268,6 +1268,7 @@ namespace rtsp_stream {
       config.monitor.encoderCscMode = (int) util::from_view(args.at("x-nv-video[0].encoderCscMode"sv));
       config.monitor.videoFormat = (int) util::from_view(args.at("x-nv-vqos[0].bitStreamFormat"sv));
       config.monitor.dynamicRange = (int) util::from_view(args.at("x-nv-video[0].dynamicRangeMode"sv));
+      config.monitor.allowHdr = session.enable_hdr;
       config.monitor.chromaSamplingType = (int) util::from_view(args.at("x-ss-video[0].chromaSamplingType"sv));
       config.monitor.enableIntraRefresh = (int) util::from_view(args.at("x-ss-video[0].intraRefresh"sv));
       config.monitor.clientMaxBrightness = session.client_max_brightness;
@@ -1391,14 +1392,14 @@ namespace rtsp_stream {
       dynamic_hdr_req,
       hdr::dynamic_hdr_host_gates_t {
         .video_format = config.monitor.videoFormat,
-        .dynamic_range_mode = config.monitor.dynamicRange,
+        .dynamic_range_mode = config.monitor.requests_hdr() ? config.monitor.dynamicRange : 0,
         .chroma_sampling_type = config.monitor.chromaSamplingType,
         .host_hdr_enabled = host_hdr_enabled,
       }
     );
     config.monitor.dynamicHdrFormat = dynamic_hdr_sel.format;
 
-    if (config.monitor.dynamicRange > 0) {
+    if (config.monitor.requests_hdr()) {
       const auto fallback_str = hdr::to_string(dynamic_hdr_sel.fallback_reason);
       BOOST_LOG(info) << "Dynamic HDR negotiation: dynamicRange="sv << config.monitor.dynamicRange
                       << ", format="sv << hdr::to_string(dynamic_hdr_sel.format)

@@ -136,6 +136,7 @@ namespace webrtc {
     bool supports_10bit = false;
     bool supports_yuv444 = false;
     bool supports_10bit_yuv444 = false;
+    bool supports_hdr = true;
   };
 
   struct negotiated_video_profile_t {

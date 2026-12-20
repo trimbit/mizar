@@ -519,6 +519,7 @@ namespace stream {
     std::atomic<int> current_total_bitrate_kbps {0};
     std::atomic<int> current_video_bitrate_kbps {0};
     double virtual_display_scale {1.0};
+    bool enable_hdr {false};
     bool keep_alive_without_app {false};
     bool control_registered {false};
     std::atomic<std::uint32_t> packets_sent_since_loss_stats {0};
@@ -3958,6 +3959,7 @@ namespace stream {
       session->keep_alive_without_app = (launch_session.appid == 0);
 
       session->config = config;
+      session->enable_hdr = launch_session.enable_hdr && config.monitor.requests_hdr();
       session->virtual_display_scale = config::virtual_display_scale_for_client(
         launch_session.unique_id,
         launch_session.client_uuid,
@@ -4290,24 +4292,13 @@ namespace stream {
         return true;
       }
 
-#ifdef __APPLE__
-      const auto requested_range = platf::macos_hdr::dynamic_range_from_view(config::video.vt.capture_dynamic_range_macos);
-      const bool enable_hdr = platf::macos_hdr::virtual_display_should_enable_hdr({
-        .range = requested_range,
-        .platform_supports_hdr = platf::macos_platform_supports_hdr_capture(),
-        .session_requests_hdr = session.config.monitor.dynamicRange > 0,
-      });
-#else
-      const bool enable_hdr = session.config.monitor.dynamicRange > 0;
-#endif
-
       const bool vd_ok = display_device::resize_virtual_display(
         config::video,
         width,
         height,
         session.config.monitor.framerate,
         effective_scale,
-        enable_hdr
+        session.enable_hdr
       );
       if (!vd_ok) {
         width_io = session.config.monitor.width;

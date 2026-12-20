@@ -569,7 +569,7 @@ namespace webrtc {
     const bool want_444 = (req_chroma == "444" || req_chroma == "yuv444");
     const bool want_hdr_pq = (req_hdr == "pq" || req_hdr == "hdr10");
     const bool want_hdr_hlg = (req_hdr == "hlg");
-    const bool want_hdr = want_hdr_pq || want_hdr_hlg;
+    const bool want_hdr = (want_hdr_pq || want_hdr_hlg) && host_caps.supports_hdr;
     const bool want_bt2020 = (req_cs == "bt2020" || req_cs == "rec2020");
     const bool want_p3 = (req_cs == "p3" || req_cs == "display-p3" || req_cs == "display_p3");
     const bool want_10bit = (req.bit_depth >= 10) || want_hdr || want_bt2020;

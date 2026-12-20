@@ -67,8 +67,9 @@ namespace video {
 
     int videoFormat;  // 0 - H.264, 1 - HEVC, 2 - AV1
 
-    /* Encoding dynamic range / transfer mode: 0 - 8-bit SDR, 1 - 10-bit PQ HDR, 2 - 10-bit HLG HDR
-       HDR encoding activates when dynamicRange > 0 and the display being captured is operating in HDR mode */
+    /* Encoding dynamic range / bit depth: 0 - 8-bit SDR, 1 - 10-bit (PQ if HDR), 2 - 10-bit (HLG if HDR)
+       HDR encoding activates only when dynamicRange > 0, allowHdr is true, and the captured display is in HDR mode.
+       When allowHdr is false and dynamicRange > 0, the stream encodes 10-bit SDR without activating HDR capture/transfer. */
     int dynamicRange;
 
     int chromaSamplingType;  // 0 - 4:2:0, 1 - 4:4:4
@@ -87,6 +88,19 @@ namespace video {
     std::uint16_t clientMaxBrightness {0};
     std::uint16_t clientMinBrightness {0};
     std::uint16_t clientMaxAverageBrightness {0};
+
+    // Kept at the end of config_t so legacy positional aggregate initializers stay aligned.
+    // Defaults to true so Moonlight/test configs with dynamicRange > 0 remain HDR-eligible unless
+    // explicitly marked SDR-only (e.g. WebRTC 10-bit SDR or Moonlight hdrMode=0 + 10-bit).
+    bool allowHdr {true};
+
+    bool requests_10bit() const {
+      return dynamicRange > 0;
+    }
+
+    bool requests_hdr() const {
+      return dynamicRange > 0 && allowHdr;
+    }
   };
 
   platf::mem_type_e map_base_dev_type(AVHWDeviceType type);

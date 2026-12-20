@@ -44,6 +44,9 @@ extern char **environ;
 #include "logging.h"
 #include "network.h"
 #include "platform/common.h"
+#ifdef __APPLE__
+  #include "platform/macos/hdr_capture.h"
+#endif
 #include "rtsp.h"
 #include "stream.h"
 #include "uuid.h"
@@ -2968,10 +2971,19 @@ namespace webrtc {
     caps.hevc_enabled = (video::active_hevc_mode >= 2);
     caps.av1_enabled = (video::active_av1_mode >= 2);
 
+    bool host_can_hdr = true;
+#ifdef __APPLE__
+    host_can_hdr =
+      platf::macos_hdr::dynamic_range_from_view(config::video.vt.capture_dynamic_range_macos) !=
+        platf::macos_hdr::capture_dynamic_range_e::sdr &&
+      platf::macos_platform_supports_hdr_capture();
+#endif
+
     // H.264 (index 0): baseline codec always enabled.
     caps.h264.supports_10bit = video::last_encoder_probe_supported_dynamic_range_for_codec[0];
     caps.h264.supports_yuv444 = video::last_encoder_probe_supported_yuv444_for_codec[0];
     caps.h264.supports_10bit_yuv444 = video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[0];
+    caps.h264.supports_hdr = false;
 
     // HEVC (index 1): active_hevc_mode encoding from video.cpp:
     // 0/1=disabled, 2=SDR, 3=+HDR 4:2:0, 4=+HDR 4:4:4, 5=+HDR 4:2:0 & 4:4:4.
@@ -2983,6 +2995,7 @@ namespace webrtc {
       caps.hevc.supports_10bit_yuv444 =
         (video::active_hevc_mode == 4 || video::active_hevc_mode == 5) &&
         video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[1];
+      caps.hevc.supports_hdr = caps.hevc.supports_10bit && host_can_hdr;
     }
 
     // AV1 (index 2): same active_av1_mode encoding.
@@ -2994,6 +3007,7 @@ namespace webrtc {
       caps.av1.supports_10bit_yuv444 =
         (video::active_av1_mode == 4 || video::active_av1_mode == 5) &&
         video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[2];
+      caps.av1.supports_hdr = caps.av1.supports_10bit && host_can_hdr;
     }
 
     return caps;
@@ -3370,6 +3384,7 @@ namespace webrtc {
       (selected_codec == video_codec_e::av1) ? 2 :
       (selected_codec == video_codec_e::hevc ? 1 : 0);
     stream_cfg.monitor.dynamicRange = negotiated_profile.dynamic_range;
+    stream_cfg.monitor.allowHdr = (negotiated_profile.hdr_mode != "sdr");
     stream_cfg.monitor.chromaSamplingType = negotiated_profile.chroma_sampling_type;
     stream_cfg.monitor.enableIntraRefresh = 0;
 
