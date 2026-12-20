@@ -399,6 +399,31 @@ test('sanitizeButton and JSON export/import preserve optional dual-orientation l
     layouts: { portrait: null, landscape: {} },
   });
   assert.equal(badLayoutsBtn.layouts, undefined);
+
+  // syncOrientationSize aligns both layout entries' width/height and survives export/import
+  const syncedBtn = sanitizeButton({
+    id: 'synced',
+    label: 'D',
+    type: 'key',
+    vk: 0x44,
+    xPct: 10,
+    yPct: 75,
+    width: 60,
+    height: 46,
+    syncOrientationSize: true,
+    layouts: {
+      landscape: { xPct: 10, yPct: 75, width: 50, height: 38 },
+      portrait: { xPct: 15, yPct: 82, width: 54, height: 40 },
+    },
+  });
+  assert.equal(syncedBtn.syncOrientationSize, true);
+  assert.deepEqual(syncedBtn.layouts.landscape, { xPct: 10, yPct: 75, width: 60, height: 46 });
+  assert.deepEqual(syncedBtn.layouts.portrait, { xPct: 15, yPct: 82, width: 60, height: 46 });
+
+  const reimported = parseImportedProfileJson(exportProfileJson({ name: 'Synced', buttons: [syncedBtn] }));
+  assert.equal(reimported.buttons[0].syncOrientationSize, true);
+  assert.equal(reimported.buttons[0].layouts.landscape.width, 60);
+  assert.equal(reimported.buttons[0].layouts.portrait.width, 60);
 });
 
 test('all 6 built-in mobile presets define zero-overlap explicit portrait and landscape layouts', () => {

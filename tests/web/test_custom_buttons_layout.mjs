@@ -46,6 +46,7 @@ import {
   resolveDockVisualEdge,
   resolveFabPositionForOrientation,
   resolveNonOverlappingLayout,
+  setButtonSyncOrientationSize,
   supportsTriggerMode,
 } from '../../src_assets/common/assets/web/play/custom_buttons_layout.js';
 
@@ -395,6 +396,90 @@ test('getViewportOrientation and orientation layout mutation isolate portrait an
     height: 40,
     hasExplicitLayout: true,
   });
+});
+
+test('setButtonSyncOrientationSize keeps width/height identical across orientations while positions stay independent', () => {
+  const btn = {
+    id: 'sync1',
+    xPct: 9,
+    yPct: 76,
+    width: 50,
+    height: 42,
+    layouts: {
+      landscape: { xPct: 9, yPct: 76, width: 50, height: 42 },
+      portrait: { xPct: 12, yPct: 79, width: 56, height: 46 },
+    },
+  };
+
+  // Enable while editing landscape -> immediately syncs both orientations to landscape size (50x42)
+  setButtonSyncOrientationSize(btn, 'landscape', true);
+  assert.equal(btn.syncOrientationSize, true);
+  assert.deepEqual(resolveButtonGeometryForOrientation(btn, 'landscape'), {
+    xPct: 9,
+    yPct: 76,
+    width: 50,
+    height: 42,
+    hasExplicitLayout: true,
+  });
+  assert.deepEqual(resolveButtonGeometryForOrientation(btn, 'portrait'), {
+    xPct: 12,
+    yPct: 79,
+    width: 50,
+    height: 42,
+    hasExplicitLayout: true,
+  });
+
+  // Resizing in portrait propagates width/height to landscape without changing landscape position
+  applyOrientationLayoutToButton(btn, 'portrait', { width: 64, height: 48 });
+  assert.deepEqual(resolveButtonGeometryForOrientation(btn, 'portrait'), {
+    xPct: 12,
+    yPct: 79,
+    width: 64,
+    height: 48,
+    hasExplicitLayout: true,
+  });
+  assert.deepEqual(resolveButtonGeometryForOrientation(btn, 'landscape'), {
+    xPct: 9,
+    yPct: 76,
+    width: 64,
+    height: 48,
+    hasExplicitLayout: true,
+  });
+
+  // Moving in portrait keeps landscape coordinates untouched
+  applyOrientationLayoutToButton(btn, 'portrait', { xPct: 22, yPct: 82 });
+  assert.equal(resolveButtonGeometryForOrientation(btn, 'portrait').xPct, 22);
+  assert.equal(resolveButtonGeometryForOrientation(btn, 'landscape').xPct, 9);
+
+  // Disabling restores independent sizing for subsequent edits
+  setButtonSyncOrientationSize(btn, 'portrait', false);
+  assert.equal(btn.syncOrientationSize, false);
+  applyOrientationLayoutToButton(btn, 'portrait', { width: 70, height: 50 });
+  assert.equal(resolveButtonGeometryForOrientation(btn, 'portrait').width, 70);
+  assert.equal(resolveButtonGeometryForOrientation(btn, 'landscape').width, 64);
+});
+
+test('resolveNonOverlappingLayout preserves exact width/height for syncOrientationSize buttons when packing', () => {
+  // Pack 12 buttons on a narrow portrait viewport where non-synced buttons may compact-scale
+  const buttons = Array.from({ length: 12 }, (_, i) => ({
+    id: `b${i}`,
+    xPct: 50,
+    yPct: 80,
+    width: 60,
+    height: 44,
+    syncOrientationSize: i === 0,
+  }));
+
+  const resolved = resolveNonOverlappingLayout(buttons, {
+    viewportW: 360,
+    viewportH: 640,
+    orientation: 'portrait',
+    forceArrange: true,
+  });
+  const synced = resolved.find((item) => item.id === 'b0');
+  assert.ok(synced);
+  assert.equal(synced.width, 60);
+  assert.equal(synced.height, 44);
 });
 
 test('FAB orientation resolution, mutation, and Safe Area inset styles work across orientations', () => {

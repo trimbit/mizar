@@ -358,6 +358,7 @@
           :opened-via-quick-right-hold="openedViaQuickRightHold"
           @update:tab="emit('update:inspectorTab', $event)"
           @update-geometry="emit('update-geometry', $event)"
+          @set-sync-orientation-size="emit('set-sync-orientation-size', $event)"
           @assign-dock="emit('assign-selected-dock', $event)"
           @toggle-lock="emit('toggle-selected-lock')"
           @duplicate="emit('duplicate-selected')"
@@ -540,6 +541,7 @@ const emit = defineEmits([
   'set-batch-lock',
   'clear-selection',
   'update-geometry',
+  'set-sync-orientation-size',
   'cancel-inspector',
   'confirm-inspector',
   'push-undo',

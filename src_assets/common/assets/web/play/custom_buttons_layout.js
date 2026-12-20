@@ -84,6 +84,7 @@ export function resolveButtonGeometryForOrientation(btn, orientation = 'landscap
   const baseW = Math.round(clampNumber(Number(btn?.width ?? 54), BUTTON_SIZE_BOUNDS.minW, BUTTON_SIZE_BOUNDS.maxW));
   const baseH = Math.round(clampNumber(Number(btn?.height ?? 42), BUTTON_SIZE_BOUNDS.minH, BUTTON_SIZE_BOUNDS.maxH));
 
+  const syncSize = Boolean(btn?.syncOrientationSize);
   const explicit = btn?.layouts?.[orient];
   if (explicit && typeof explicit === 'object') {
     const hasCoords = Number.isFinite(Number(explicit.xPct)) && Number.isFinite(Number(explicit.yPct));
@@ -91,20 +92,24 @@ export function resolveButtonGeometryForOrientation(btn, orientation = 'landscap
       return {
         xPct: roundTenth(clampNumber(Number(explicit.xPct), BUTTON_POS_BOUNDS.minX, BUTTON_POS_BOUNDS.maxX)),
         yPct: roundTenth(clampNumber(Number(explicit.yPct), BUTTON_POS_BOUNDS.minY, BUTTON_POS_BOUNDS.maxY)),
-        width: Math.round(
-          clampNumber(
-            Number.isFinite(Number(explicit.width)) ? Number(explicit.width) : baseW,
-            BUTTON_SIZE_BOUNDS.minW,
-            BUTTON_SIZE_BOUNDS.maxW
-          )
-        ),
-        height: Math.round(
-          clampNumber(
-            Number.isFinite(Number(explicit.height)) ? Number(explicit.height) : baseH,
-            BUTTON_SIZE_BOUNDS.minH,
-            BUTTON_SIZE_BOUNDS.maxH
-          )
-        ),
+        width: syncSize
+          ? baseW
+          : Math.round(
+              clampNumber(
+                Number.isFinite(Number(explicit.width)) ? Number(explicit.width) : baseW,
+                BUTTON_SIZE_BOUNDS.minW,
+                BUTTON_SIZE_BOUNDS.maxW
+              )
+            ),
+        height: syncSize
+          ? baseH
+          : Math.round(
+              clampNumber(
+                Number.isFinite(Number(explicit.height)) ? Number(explicit.height) : baseH,
+                BUTTON_SIZE_BOUNDS.minH,
+                BUTTON_SIZE_BOUNDS.maxH
+              )
+            ),
         hasExplicitLayout: true,
       };
     }
@@ -174,11 +179,62 @@ export function applyOrientationLayoutToButton(btn, orientation, patch = {}) {
   };
 
   btn.layouts[orient] = next;
+  if (btn.syncOrientationSize && btn.layouts[other]) {
+    btn.layouts[other] = {
+      ...btn.layouts[other],
+      width: next.width,
+      height: next.height,
+    };
+  }
   btn.xPct = next.xPct;
   btn.yPct = next.yPct;
   btn.width = next.width;
   btn.height = next.height;
   return next;
+}
+
+/**
+ * Toggle whether a button shares the same width & height across portrait and landscape.
+ * Enabling immediately syncs both orientations (and top-level width/height) to the active
+ * orientation's current size while preserving independent portrait/landscape positions.
+ */
+export function setButtonSyncOrientationSize(btn, orientation, enabled, currentGeom = null) {
+  if (!btn || typeof btn !== 'object') return null;
+  const orient = orientation === 'portrait' ? 'portrait' : 'landscape';
+  const nextEnabled = Boolean(enabled);
+  const geom = currentGeom || resolveButtonGeometryForOrientation(btn, orient);
+  const width = Math.round(
+    clampNumber(
+      Number.isFinite(Number(geom?.width)) ? Number(geom.width) : Number(btn.width ?? 54),
+      BUTTON_SIZE_BOUNDS.minW,
+      BUTTON_SIZE_BOUNDS.maxW
+    )
+  );
+  const height = Math.round(
+    clampNumber(
+      Number.isFinite(Number(geom?.height)) ? Number(geom.height) : Number(btn.height ?? 42),
+      BUTTON_SIZE_BOUNDS.minH,
+      BUTTON_SIZE_BOUNDS.maxH
+    )
+  );
+
+  btn.syncOrientationSize = nextEnabled;
+  if (nextEnabled) {
+    btn.width = width;
+    btn.height = height;
+    if (btn.layouts && typeof btn.layouts === 'object' && !Array.isArray(btn.layouts)) {
+      for (const dir of ORIENTATION_OPTIONS) {
+        if (btn.layouts[dir] && typeof btn.layouts[dir] === 'object') {
+          btn.layouts[dir] = {
+            ...btn.layouts[dir],
+            width,
+            height,
+          };
+        }
+      }
+    }
+  }
+  return { syncOrientationSize: nextEnabled, width, height };
 }
 
 export function resolveFabPositionForOrientation(state, orientation = 'landscape') {
@@ -293,8 +349,9 @@ function tryPackPortraitRows(movable, fixedRects, viewportW, viewportH, safeArea
       return a.xPct - b.xPct;
     })
     .map((item) => {
-      const w = scaleDimensionForCompact(item.width, scale, 36);
-      const h = scaleDimensionForCompact(item.height, scale, 32);
+      const effScale = item.syncOrientationSize ? 1 : scale;
+      const w = scaleDimensionForCompact(item.width, effScale, 36);
+      const h = scaleDimensionForCompact(item.height, effScale, 32);
       const isSquare = item.width === item.height;
       const side = isSquare ? Math.max(w, h) : 0;
       return {
@@ -409,8 +466,9 @@ function tryPackLandscapeWings(movable, fixedRects, viewportW, viewportH, safeAr
   const maxBottom = Math.min(viewportH - safeBottom - 8, viewportH * (BUTTON_POS_BOUNDS.maxY / 100));
 
   const scaled = movable.map((item) => {
-    const w = scaleDimensionForCompact(item.width, scale, 36);
-    const h = scaleDimensionForCompact(item.height, scale, 32);
+    const effScale = item.syncOrientationSize ? 1 : scale;
+    const w = scaleDimensionForCompact(item.width, effScale, 36);
+    const h = scaleDimensionForCompact(item.height, effScale, 32);
     const isSquare = item.width === item.height;
     const side = isSquare ? Math.max(w, h) : 0;
     return {
@@ -495,6 +553,7 @@ export function resolveNonOverlappingLayout(
   const resolved = buttons.map((btn) => ({
     id: btn.id,
     ...resolveButtonGeometryForOrientation(btn, orient),
+    syncOrientationSize: Boolean(btn.syncOrientationSize),
     autoAdjusted: false,
   }));
 

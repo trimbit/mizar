@@ -662,12 +662,17 @@ export function sanitizeButton(raw = {}) {
   );
   const baseGeom = { xPct, yPct, width, height };
 
+  const syncOrientationSize = Boolean(src.syncOrientationSize);
   let layouts = null;
   if (isPlainObject(src.layouts)) {
     const cleanLayouts = {};
     for (const orient of ORIENTATION_OPTIONS) {
       const entry = sanitizeButtonLayoutEntry(src.layouts[orient], baseGeom);
-      if (entry) cleanLayouts[orient] = entry;
+      if (entry) {
+        cleanLayouts[orient] = syncOrientationSize
+          ? { ...entry, width, height }
+          : entry;
+      }
     }
     if (Object.keys(cleanLayouts).length > 0) {
       layouts = cleanLayouts;
@@ -709,6 +714,7 @@ export function sanitizeButton(raw = {}) {
         : Math.round(clamp(src.opacity, 0.2, 1.0, 0.85) * 100) / 100,
     fontSize: Math.round(clamp(src.fontSize, 10, 22, 13)),
     locked: Boolean(src.locked),
+    syncOrientationSize,
     dockId: rawDockId,
     placement,
   };

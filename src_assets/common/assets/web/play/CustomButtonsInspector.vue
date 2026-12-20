@@ -393,6 +393,28 @@
         </div>
 
         <div class="cb-ins-row">
+          <span class="cb-ins-label">{{ $t('play.custom_orient_size_mode') }}</span>
+          <div class="cb-seg">
+            <button
+              type="button"
+              class="cb-seg-btn"
+              :class="{ active: !button.syncOrientationSize }"
+              @click="emit('set-sync-orientation-size', false)"
+            >
+              {{ $t('play.custom_orient_size_independent') }}
+            </button>
+            <button
+              type="button"
+              class="cb-seg-btn"
+              :class="{ active: Boolean(button.syncOrientationSize) }"
+              @click="emit('set-sync-orientation-size', true)"
+            >
+              {{ $t('play.custom_orient_size_sync') }}
+            </button>
+          </div>
+        </div>
+
+        <div class="cb-ins-row">
           <span class="cb-ins-label">{{ $t('play.custom_width') }}: <strong>{{ resolvedGeom.width }}</strong></span>
           <input
             type="range"
@@ -642,6 +664,7 @@ const props = defineProps({
 const emit = defineEmits([
   'update:tab',
   'update-geometry',
+  'set-sync-orientation-size',
   'assign-dock',
   'toggle-lock',
   'duplicate',

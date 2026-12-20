@@ -234,6 +234,7 @@
         @set-batch-lock="setBatchLock"
         @clear-selection="clearSelection"
         @update-geometry="updateSelectedGeometry"
+        @set-sync-orientation-size="setSelectedSyncOrientationSize"
         @cancel-inspector="cancelInspector"
         @confirm-inspector="confirmInspector"
         @push-undo="pushProfileUndoSnapshot()"
@@ -373,6 +374,7 @@ import {
   resolveButtonGeometryForOrientation,
   resolveDockVisualEdge,
   resolveNonOverlappingLayout,
+  setButtonSyncOrientationSize,
 } from './custom_buttons_layout.js';
 import { createCustomButtonsRuntime } from './custom_buttons_runtime.js';
 import { useEscapeKey } from './use_escape_stack.js';
@@ -875,6 +877,16 @@ function updateSelectedGeometry(patch) {
   const btn = singleSelectedButton.value;
   if (!btn || !patch) return;
   applyOrientationLayoutToButton(btn, activeOrientation.value, patch);
+}
+
+function setSelectedSyncOrientationSize(enabled) {
+  const btn = singleSelectedButton.value;
+  if (!btn) return;
+  const nextEnabled = Boolean(enabled);
+  if (Boolean(btn.syncOrientationSize) === nextEnabled) return;
+  pushProfileUndoSnapshot();
+  const geom = getButtonGeom(btn);
+  setButtonSyncOrientationSize(btn, activeOrientation.value, nextEnabled, geom);
 }
 
 watch(
