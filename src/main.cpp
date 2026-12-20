@@ -23,6 +23,9 @@
 #include "entry_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
+#ifdef __APPLE__
+  #include "local_control.h"
+#endif
 #include "logging.h"
 #include "main.h"
 #include "nvhttp.h"
@@ -321,13 +324,30 @@ int main(int argc, char *argv[]) {
   std::thread configThread {confighttp::start};
   std::thread rtspThread {rtsp_stream::start};
 
+#ifdef __APPLE__
+  std::unique_ptr<local_control::server_t> local_control_guard;
+  if (const char *ctrl_sock = std::getenv("MIZAR_CONTROL_SOCKET"); ctrl_sock != nullptr && ctrl_sock[0] != '\0') {
+    local_control_guard = local_control::start_default(ctrl_sock, PROJECT_VERSION, shutdown_event);
+  }
+  const bool host_managed = []() {
+    const char *env = std::getenv("MIZAR_HOST_MANAGED");
+    return env != nullptr && std::string_view(env) == "1";
+  }();
+#else
+  const bool host_managed = false;
+#endif
+
   bool tray_started = false;
-  if (tray_is_enabled && config::sunshine.system_tray && !shutdown_event->peek()) {
+  if (tray_is_enabled && config::sunshine.system_tray && !host_managed && !shutdown_event->peek()) {
     BOOST_LOG(info) << "Starting system tray"sv;
     tray_started = (system_tray::init_tray() == 0);
   }
 
   mainThreadLoop(shutdown_event, tray_started);
+
+#ifdef __APPLE__
+  local_control_guard.reset();
+#endif
 
   clipboard::stop();
   clipboard_deinit_guard.disable();

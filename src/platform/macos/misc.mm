@@ -91,7 +91,10 @@ namespace platf {
         !CGPreflightScreenCaptureAccess()) {
       BOOST_LOG(error) << "No screen capture permission!"sv;
       BOOST_LOG(error) << "Please activate it in 'System Preferences' -> 'Privacy' -> 'Screen Recording'"sv;
-      CGRequestScreenCaptureAccess();
+      const char *host_managed = std::getenv("MIZAR_HOST_MANAGED");
+      if (host_managed == nullptr || std::string_view(host_managed) != "1") {
+        CGRequestScreenCaptureAccess();
+      }
       return nullptr;
     }
 #pragma clang diagnostic pop

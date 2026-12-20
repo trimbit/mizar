@@ -78,6 +78,8 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/unicode_input.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/misc.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/vt_encoder.h"
+        "${CMAKE_SOURCE_DIR}/src/local_control.h"
+        "${CMAKE_SOURCE_DIR}/src/local_control.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/publish.cpp"
         ${MACOS_OBJC_SOURCES}
         "${CMAKE_SOURCE_DIR}/third-party/TPCircularBuffer/TPCircularBuffer.c"
