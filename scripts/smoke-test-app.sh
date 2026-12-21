@@ -495,7 +495,11 @@ def run_positive_smoke() -> list[str]:
         assert dup_setup_status in (400, 401), f"Duplicate initial setup must be rejected, got {dup_setup_status}"
 
         # 8. /play session scope isolation & immediate revocation (10)
+        import uuid
+        browser_key = str(uuid.uuid4())
         login_payload = json.dumps({
+            "browserKey": browser_key,
+            "deviceName": "Smoke tablet",
             "username": "smokeadmin",
             "password": "SmokePassword!123",
             "rememberMe": True,
@@ -526,6 +530,14 @@ def run_positive_smoke() -> list[str]:
 
         play_restart_status, _, _ = https_request("POST", web_port, "/api/restart", "{}", headers=play_cookie_headers)
         assert play_restart_status == 403, f"Play session POST /api/restart must be forbidden (403), got {play_restart_status}"
+
+        grants = admin_json("GET", "/api/clients/list")[0]["browserSessions"]
+        assert len(grants) == 1 and grants[0]["name"] == "Smoke tablet"
+        assert grants[0]["network"] == "loopback" and grants[0]["scope"] == "play"
+        assert browser_key not in json.dumps(grants)
+        device_id = grants[0]["deviceId"]
+        assert admin_json("POST", "/api/auth/rename-browser", {"id": device_id, "name": "Desk"})[0]["status"]
+        assert admin_json("GET", "/api/clients/list")[0]["browserSessions"][0]["alias"] == "Desk"
 
         revoke_status, _, _ = https_request("POST", web_port, "/api/auth/revoke-sessions", "{}", headers=good_tok_headers)
         assert revoke_status == 200, f"POST /api/auth/revoke-sessions expected 200, got {revoke_status}"
