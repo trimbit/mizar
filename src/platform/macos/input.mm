@@ -1515,7 +1515,7 @@ const KeyCodeMap kKeyCodesMap[] = {
           QOS_CLASS_USER_INTERACTIVE,
           0
         );
-        state->queue = dispatch_queue_create("com.lumen.macos.touch_input", touch_qos);
+        state->queue = dispatch_queue_create("io.github.trimbit.mizar.touch_input", touch_qos);
         state->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, state->queue);
 
         if (state->timer) {

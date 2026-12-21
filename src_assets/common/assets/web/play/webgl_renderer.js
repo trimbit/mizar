@@ -1,5 +1,5 @@
 /**
- * High-clarity WebGL2 video presenter for Lumen (/play).
+ * High-clarity WebGL2 video presenter for Mizar (/play).
  *
  * Bypasses Windows DWM DirectComposition / VideoProcessorBlt soft video overlays
  * by rendering hardware-decoded <video> frames into an exact physical-pixel

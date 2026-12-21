@@ -31,8 +31,8 @@ namespace web_files {
   inline constexpr std::chrono::minutes UPLOAD_SESSION_TTL { 10 };
   inline constexpr std::chrono::minutes UPLOAD_SESSION_MAX_LIFETIME { 30 };
   inline constexpr std::size_t MAX_LIST_ENTRIES = 4000;
-  inline constexpr std::string_view DEFAULT_SUBDIR = "Downloads/lumen/webplay";
-  inline constexpr std::string_view DEFAULT_SANDBOX_ROOT_SUBDIR = "Downloads/Lumen";
+  inline constexpr std::string_view DEFAULT_SUBDIR = "Downloads/mizar/webplay";
+  inline constexpr std::string_view DEFAULT_SANDBOX_ROOT_SUBDIR = "Downloads/Mizar";
 
   struct api_result_t {
     int http_status = 200;
@@ -93,7 +93,7 @@ namespace web_files {
   );
 
   /**
-   * @brief Resolve the default sandbox root directory (~/Downloads/Lumen by default, or full home when allow_home is true).
+   * @brief Resolve the default sandbox root directory (~/Downloads/Mizar by default, or full home when allow_home is true).
    */
   std::filesystem::path
   default_root_dir(bool allow_home = false);

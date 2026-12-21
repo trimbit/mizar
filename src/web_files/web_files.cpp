@@ -38,7 +38,7 @@ namespace web_files {
   namespace fs = std::filesystem;
 
   namespace {
-    constexpr std::string_view kTempPrefix = ".lumen_upload_";
+    constexpr std::string_view kTempPrefix = ".mizar_upload_";
     constexpr std::string_view kTempSuffix = ".part";
 
     bool
@@ -994,11 +994,11 @@ namespace web_files {
            matches_prefix(segments, { ".cargo", "credentials" }) ||
            matches_prefix(segments, { ".cargo", "credentials.toml" }) ||
            matches_prefix(segments, { ".config" }) ||
-           matches_prefix(segments, { ".local", "share", "lumen" }) ||
+           matches_prefix(segments, { ".local", "share", "mizar" }) ||
+           matches_prefix(segments, { "appdata", "roaming", "mizar" }) ||
+           matches_prefix(segments, { "appdata", "local", "mizar" }) ||
            matches_prefix(segments, { "appdata", "roaming", "sunshine" }) ||
            matches_prefix(segments, { "appdata", "local", "sunshine" }) ||
-           matches_prefix(segments, { "appdata", "roaming", "lumen" }) ||
-           matches_prefix(segments, { "appdata", "local", "lumen" }) ||
            matches_prefix(segments, { "ntuser.dat" }) ||
            matches_prefix(segments, { "ntuser.dat.log1" }) ||
            matches_prefix(segments, { "ntuser.dat.log2" }) ||

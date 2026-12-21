@@ -464,8 +464,8 @@ TEST(WebRtcTransportTest, ResolveIceServersSupportsStaticInlineAndEphemeralSecre
   const auto secret_list = webrtc::resolve_ice_servers(spec, "staticu", "staticp", "coturn-secret", 1700000000);
   ASSERT_EQ(secret_list.size(), 3u);
   EXPECT_TRUE(secret_list[0].username.empty());
-  EXPECT_EQ(secret_list[1].username, "1700003600:lumen");
-  EXPECT_EQ(secret_list[2].username, "1700003600:lumen");
+  EXPECT_EQ(secret_list[1].username, "1700003600:mizar");
+  EXPECT_EQ(secret_list[2].username, "1700003600:mizar");
   EXPECT_EQ(secret_list[1].credential, secret_list[2].credential);
   EXPECT_EQ(secret_list[1].credential.size(), 28u);
 }
@@ -1721,7 +1721,7 @@ TEST(WebRtcTransportTest, Hevc4k120AndColorSpaceSdpAnswerNegotiation) {
       .video_ssrc = 0x11111111u,
       .video_rtx_ssrc = 0x22222222u,
       .cname = "test-v",
-      .msid = "lumen-video-stream",
+      .msid = "mizar-video-stream",
     }
   );
   EXPECT_NE(answer_4k120.find("a=fmtp:100 level-id=156;profile-id=1;tier-flag=0;tx-mode=SRST"), std::string::npos);

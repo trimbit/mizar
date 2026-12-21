@@ -233,7 +233,7 @@ onMounted(() => {
         <div v-for="check in localizedChecks" :key="check.id" class="mz-list-item" style="align-items: flex-start;">
           <div style="min-width: 0; flex: 1;">
             <div class="mz-row" style="gap: 8px; margin-bottom: 3px;">
-              <StatusPill :tone="check.status" dot>{{ t(`status.${check.status}`) }}</StatusPill>
+              <StatusPill :tone="check.status === 'pass' ? 'ok' : check.status" dot>{{ t(`status.${check.status}`) }}</StatusPill>
               <span style="font-weight: 630;">{{ check.title }}</span>
               <span class="mz-pill neutral" style="font-size: 10.75px; padding: 1px 7px;">{{ check.category }}</span>
             </div>

@@ -56,7 +56,7 @@ public enum LocalAuthTokenLoader {
             return envPath
         }
         return URL(fileURLWithPath: homeDirectory)
-            .appendingPathComponent(".config/sunshine/local-auth.token")
+            .appendingPathComponent("Library/Application Support/Mizar/local-auth.token")
             .path
     }
 

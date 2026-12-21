@@ -105,7 +105,7 @@ TEST_F(WebFilesTest, FilenameValidationWindowsReservedAndContentDisposition) {
   EXPECT_FALSE(web_files::is_valid_filename("../escape.pdf"));
   EXPECT_FALSE(web_files::is_valid_filename("sub/file.pdf"));
   EXPECT_FALSE(web_files::is_valid_filename("sub\\file.pdf"));
-  EXPECT_FALSE(web_files::is_valid_filename(".lumen_upload_abc.part"));
+  EXPECT_FALSE(web_files::is_valid_filename(".mizar_upload_abc.part"));
   EXPECT_FALSE(web_files::is_valid_filename(std::string("bad\nname.txt")));
 
   // Windows reserved names, ADS colons, forbidden characters, trailing spaces/dots
@@ -138,7 +138,7 @@ TEST_F(WebFilesTest, ResolvesDefaultRootPrioritizingUserProfile) {
 }
 
 TEST_F(WebFilesTest, ListDirectoryDefaultsAndFiltersSensitiveAndHidden) {
-  const auto default_webplay = root_dir_ / "Downloads" / "lumen" / "webplay";
+  const auto default_webplay = root_dir_ / "Downloads" / "mizar" / "webplay";
   fs::create_directories(default_webplay);
   write_text(default_webplay / "older.pdf", "old");
   const auto older_time = fs::file_time_type::clock::now() - 5min;
@@ -146,14 +146,14 @@ TEST_F(WebFilesTest, ListDirectoryDefaultsAndFiltersSensitiveAndHidden) {
 
   write_text(default_webplay / "newer.docx", "new-content");
   write_text(default_webplay / ".hidden.txt", "secret-dot");
-  write_text(default_webplay / ".lumen_upload_1234.part", "staging");
+  write_text(default_webplay / ".mizar_upload_1234.part", "staging");
 
   web_files::transfer_service_t svc(root_dir_);
   const auto res = svc.list_directory("", false);
   ASSERT_EQ(res.http_status, 200);
   EXPECT_TRUE(res.body["status"].get<bool>());
-  EXPECT_EQ(res.body["relPath"].get<std::string>(), "Downloads/lumen/webplay");
-  EXPECT_EQ(res.body["defaultUploadRelPath"].get<std::string>(), "Downloads/lumen/webplay");
+  EXPECT_EQ(res.body["relPath"].get<std::string>(), "Downloads/mizar/webplay");
+  EXPECT_EQ(res.body["defaultUploadRelPath"].get<std::string>(), "Downloads/mizar/webplay");
   EXPECT_FALSE(res.body["isCustomDefaultDir"].get<bool>());
 
   const auto &entries = res.body["entries"];
@@ -161,7 +161,7 @@ TEST_F(WebFilesTest, ListDirectoryDefaultsAndFiltersSensitiveAndHidden) {
   EXPECT_EQ(entries[0]["name"].get<std::string>(), "newer.docx");
   EXPECT_EQ(entries[1]["name"].get<std::string>(), "older.pdf");
 
-  const auto res_hidden = svc.list_directory("Downloads/lumen/webplay", true);
+  const auto res_hidden = svc.list_directory("Downloads/mizar/webplay", true);
   ASSERT_EQ(res_hidden.http_status, 200);
   EXPECT_EQ(res_hidden.body["entries"].size(), 3u);
 
@@ -175,13 +175,13 @@ TEST_F(WebFilesTest, ListDirectoryDefaultsAndFiltersSensitiveAndHidden) {
 TEST_F(WebFilesTest, AutoCreatesDefaultSubdirAndSupportsCustomDefaultDir) {
   web_files::transfer_service_t svc(root_dir_);
 
-  const auto expected_default = root_dir_ / "Downloads" / "lumen" / "webplay";
+  const auto expected_default = root_dir_ / "Downloads" / "mizar" / "webplay";
   EXPECT_FALSE(fs::exists(expected_default));
 
   const auto list_res = svc.list_directory("", false);
   ASSERT_EQ(list_res.http_status, 200);
   EXPECT_TRUE(fs::is_directory(expected_default));
-  EXPECT_EQ(list_res.body["relPath"].get<std::string>(), "Downloads/lumen/webplay");
+  EXPECT_EQ(list_res.body["relPath"].get<std::string>(), "Downloads/mizar/webplay");
 
   EXPECT_EQ(svc.set_default_dir("../outside").http_status, 403);
   EXPECT_EQ(svc.set_default_dir(outside_dir_.string()).http_status, 403);
@@ -209,7 +209,7 @@ TEST_F(WebFilesTest, AutoCreatesDefaultSubdirAndSupportsCustomDefaultDir) {
 
   const auto reset_res = svc.set_default_dir("");
   ASSERT_EQ(reset_res.http_status, 200);
-  EXPECT_EQ(reset_res.body["defaultUploadRelPath"].get<std::string>(), "Downloads/lumen/webplay");
+  EXPECT_EQ(reset_res.body["defaultUploadRelPath"].get<std::string>(), "Downloads/mizar/webplay");
   EXPECT_FALSE(reset_res.body["isCustomDefaultDir"].get<bool>());
 }
 
@@ -348,7 +348,7 @@ TEST_F(WebFilesTest, EmptyFileSizeLimitAbortExpiryAndConcurrency) {
   const auto ab_init = svc.init_upload("Downloads", "cancelled.docx", 10);
   ASSERT_EQ(ab_init.http_status, 200);
   const auto ab_id = ab_init.body["uploadId"].get<std::string>();
-  const auto ab_part = root_dir_ / "Downloads" / (".lumen_upload_" + ab_id + ".part");
+  const auto ab_part = root_dir_ / "Downloads" / (".mizar_upload_" + ab_id + ".part");
   EXPECT_TRUE(fs::exists(ab_part));
   ASSERT_EQ(svc.abort_upload(ab_id).http_status, 200);
   EXPECT_FALSE(fs::exists(ab_part));
@@ -356,7 +356,7 @@ TEST_F(WebFilesTest, EmptyFileSizeLimitAbortExpiryAndConcurrency) {
   const auto exp_init = svc.init_upload("Downloads", "stale.pdf", 10);
   ASSERT_EQ(exp_init.http_status, 200);
   const auto exp_id = exp_init.body["uploadId"].get<std::string>();
-  const auto exp_part = root_dir_ / "Downloads" / (".lumen_upload_" + exp_id + ".part");
+  const auto exp_part = root_dir_ / "Downloads" / (".mizar_upload_" + exp_id + ".part");
   EXPECT_TRUE(fs::exists(exp_part));
   std::this_thread::sleep_for(30ms);
   EXPECT_EQ(svc.prune_expired(), 1u);
@@ -485,7 +485,7 @@ TEST_F(WebFilesTest, ConcurrencyLimitsChunkLimitsZeroByteHeartbeatAbsoluteTtlAnd
   // cleanup_all removes all active .part files and frees slots
   svc.cleanup_all();
   for (const auto &id : ids) {
-    EXPECT_FALSE(fs::exists(root_dir_ / "Downloads" / (".lumen_upload_" + id + ".part")));
+    EXPECT_FALSE(fs::exists(root_dir_ / "Downloads" / (".mizar_upload_" + id + ".part")));
   }
 
   // Zero-byte write_chunk must NOT refresh last_activity
@@ -514,32 +514,32 @@ TEST_F(WebFilesTest, ConcurrencyLimitsChunkLimitsZeroByteHeartbeatAbsoluteTtlAnd
   EXPECT_EQ(post_abs.http_status, 404);
 
   // Orphaned .part file cleanup deletes untracked .part while preserving active & normal files
-  const auto default_dir = root_dir_ / "Downloads" / "lumen" / "webplay";
+  const auto default_dir = root_dir_ / "Downloads" / "mizar" / "webplay";
   fs::create_directories(default_dir);
-  write_text(default_dir / ".lumen_upload_orphaned_deadbeef.part", "stale");
+  write_text(default_dir / ".mizar_upload_orphaned_deadbeef.part", "stale");
   write_text(default_dir / "keep.txt", "keep");
   const auto active = svc.init_upload("", "active.txt", 4);
   ASSERT_EQ(active.http_status, 200);
   const auto active_id = active.body["uploadId"].get<std::string>();
-  const auto active_part = default_dir / (".lumen_upload_" + active_id + ".part");
+  const auto active_part = default_dir / (".mizar_upload_" + active_id + ".part");
 
   EXPECT_EQ(svc.cleanup_orphaned_part_files(), 1u);
-  EXPECT_FALSE(fs::exists(default_dir / ".lumen_upload_orphaned_deadbeef.part"));
+  EXPECT_FALSE(fs::exists(default_dir / ".mizar_upload_orphaned_deadbeef.part"));
   EXPECT_TRUE(fs::exists(default_dir / "keep.txt"));
   EXPECT_TRUE(fs::exists(active_part));
   svc.cleanup_all();
 }
 
-TEST_F(WebFilesTest, DefaultRootTightenedToDownloadsLumenAndAllowHomeMode) {
+TEST_F(WebFilesTest, DefaultRootTightenedToDownloadsMizarAndAllowHomeMode) {
   const auto restricted_root = web_files::default_root_dir(false);
   const auto home_root = web_files::default_root_dir(true);
-  EXPECT_EQ(restricted_root, fs::weakly_canonical(home_root / "Downloads" / "Lumen"));
+  EXPECT_EQ(restricted_root, fs::weakly_canonical(home_root / "Downloads" / "Mizar"));
 
-  // Sandbox service rooted at a non-existent Downloads/Lumen creates it on demand
-  const auto custom_lumen_root = root_dir_ / "fresh_home" / "Downloads" / "Lumen";
-  EXPECT_FALSE(fs::exists(custom_lumen_root));
+  // Sandbox service rooted at a non-existent Downloads/Mizar creates it on demand
+  const auto custom_mizar_root = root_dir_ / "fresh_home" / "Downloads" / "Mizar";
+  EXPECT_FALSE(fs::exists(custom_mizar_root));
   web_files::transfer_service_t svc(
-    custom_lumen_root,
+    custom_mizar_root,
     web_files::MAX_FILE_SIZE,
     web_files::UPLOAD_SESSION_TTL,
     web_files::UPLOAD_SESSION_MAX_LIFETIME,
@@ -547,7 +547,7 @@ TEST_F(WebFilesTest, DefaultRootTightenedToDownloadsLumenAndAllowHomeMode) {
   );
   const auto listed = svc.list_directory("", false);
   ASSERT_EQ(listed.http_status, 200);
-  EXPECT_TRUE(fs::is_directory(custom_lumen_root));
+  EXPECT_TRUE(fs::is_directory(custom_mizar_root));
   EXPECT_EQ(listed.body["relPath"].get<std::string>(), "");
   EXPECT_EQ(listed.body["defaultUploadRelPath"].get<std::string>(), "");
 
@@ -560,7 +560,7 @@ TEST_F(WebFilesTest, DefaultRootTightenedToDownloadsLumenAndAllowHomeMode) {
   EXPECT_EQ(svc.root_dir(), fs::weakly_canonical(root_dir_));
   const auto switched = svc.list_directory("", false);
   ASSERT_EQ(switched.http_status, 200);
-  EXPECT_EQ(switched.body["relPath"].get<std::string>(), "Downloads/lumen/webplay");
+  EXPECT_EQ(switched.body["relPath"].get<std::string>(), "Downloads/mizar/webplay");
 }
 
 TEST_F(WebFilesTest, BlocksHomeModeLibraryShellDotfilesEnvAndConfigSecrets) {

@@ -255,11 +255,11 @@ TEST(WebRtcProtocolTest, JsonHelpersControlStatsAudioIdentityAndIce) {
   EXPECT_FALSE(webrtc::parse_port_range("80-90").has_value());
   EXPECT_FALSE(webrtc::parse_port_range("48200-48100").has_value());
 
-  const auto creds_600 = webrtc::generate_turn_rest_credentials("topsecret", 1700000000, 600, "lumen");
-  EXPECT_EQ(creds_600.first, "1700000600:lumen");
+  const auto creds_600 = webrtc::generate_turn_rest_credentials("topsecret", 1700000000, 600, "mizar");
+  EXPECT_EQ(creds_600.first, "1700000600:mizar");
   EXPECT_FALSE(creds_600.second.empty());
-  const auto creds_default = webrtc::generate_turn_rest_credentials("topsecret", 1700000000, 3600, "lumen");
-  EXPECT_EQ(creds_default.first, "1700003600:lumen");
+  const auto creds_default = webrtc::generate_turn_rest_credentials("topsecret", 1700000000, 3600, "mizar");
+  EXPECT_EQ(creds_default.first, "1700003600:mizar");
 
   const auto ice = webrtc::resolve_ice_servers(
     "stun:stun.example.com:3478, turn://inlineu:inlinep@turn.example.com:3478?transport=udp",

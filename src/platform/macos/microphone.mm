@@ -5,7 +5,7 @@
  *   - System audio capture via Core Audio System Tap (macOS 14.2+, preferred, with drift compensation & host mute)
  *   - System audio capture via ScreenCaptureKit (macOS 12.3+, fallback)
  *   - BlackHole / physical microphone capture via AVFoundation
- *   - Virtual microphone output via CoreAudio AUHAL (e.g. BlackHole 2ch / Lumen Microphone)
+ *   - Virtual microphone output via CoreAudio AUHAL (e.g. BlackHole 2ch / Mizar Microphone)
  */
 // standard includes
 #include <algorithm>
@@ -216,7 +216,7 @@ namespace platf {
       }
 
       constexpr std::string_view kPreferredNames[] = {
-        "Lumen Microphone"sv,
+        "Mizar Microphone"sv,
         "BlackHole 2ch"sv,
         "BlackHole"sv,
         "Soundflower (2ch)"sv,
@@ -353,7 +353,7 @@ namespace platf {
           QOS_CLASS_USER_INITIATED,
           0
         );
-        queue = dispatch_queue_create("io.github.trimbit.lumen.mic_init", attr);
+        queue = dispatch_queue_create("io.github.trimbit.mizar.mic_init", attr);
       });
       return queue;
     }
@@ -604,7 +604,7 @@ namespace platf {
             BOOST_LOG(error) << "Configured virtual microphone device '"sv << config::audio.virtual_sink
                              << "' not found. Install BlackHole (brew install blackhole-2ch) or update virtual_sink."sv;
           } else {
-            BOOST_LOG(error) << "No virtual microphone loopback device found (e.g. 'BlackHole 2ch' or 'Lumen Microphone'). "
+            BOOST_LOG(error) << "No virtual microphone loopback device found (e.g. 'BlackHole 2ch' or 'Mizar Microphone'). "
                              << "Install BlackHole with: brew install blackhole-2ch"sv;
           }
           return -1;

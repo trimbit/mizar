@@ -303,7 +303,7 @@ namespace webrtc {
     std::string_view secret,
     std::int64_t now_epoch_sec,
     std::int64_t ttl_sec = 3600,
-    std::string_view user_tag = "lumen"
+    std::string_view user_tag = "mizar"
   );
 
   /**

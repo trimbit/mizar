@@ -254,7 +254,7 @@ static void setupShutdownHandlers(void) {
 
   // Prepare stdin command/EOF source; resumed in main() only after initial display creation succeeds
   // so handleInPlaceResize never races with initial setup on keepAlive/keepDesc.
-  ctrl_queue = dispatch_queue_create("com.lumen.vd_helper.ctrl", DISPATCH_QUEUE_SERIAL);
+  ctrl_queue = dispatch_queue_create("io.github.trimbit.mizar.vd_helper.ctrl", DISPATCH_QUEUE_SERIAL);
   static char cmd_buf[512];
   static size_t cmd_len = 0;
   static BOOL cmd_overflow = NO;

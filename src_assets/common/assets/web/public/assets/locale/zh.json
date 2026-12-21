@@ -111,7 +111,7 @@
     "amd_vbaq_desc": "人类的视觉系统通常对高度纹理化区域中的瑕疵不太敏感。在VBAQ模式下，像素方差被用来指示空间纹理的复杂性，这使得编码器可以将更多的比特分配给更平滑的区域。启用这个特性可以在某些内容上提升主观视觉质量。",
     "apply_note": "点击“应用”重启 Sunshine 并应用更改。这将终止任何正在运行的会话。",
     "audio_sink": "音频输出设备",
-    "audio_sink_desc_macos": "手动指定需要抓取的音频设备。Lumen 在 macOS 上通过 ScreenCaptureKit / Core Audio 原生捕获系统音频，无需安装 Soundflower 或 BlackHole。建议留空以自动捕获系统音频，如需指定特定 Core Audio 设备再填写设备名称。",
+    "audio_sink_desc_macos": "手动指定需要抓取的音频设备。Mizar 在 macOS 上通过 ScreenCaptureKit / Core Audio 原生捕获系统音频，无需安装 Soundflower 或 BlackHole。建议留空以自动捕获系统音频，如需指定特定 Core Audio 设备再填写设备名称。",
     "audio_sink_placeholder_macos": "BlackHole 2ch",
     "av1_mode": "AV1 支持",
     "av1_mode_0": "Sunshine 将基于编码器能力通告对 AV1 的支持（推荐）",
@@ -168,7 +168,7 @@
     "webrtc_port_range": "WebRTC ICE UDP 端口范围",
     "webrtc_port_range_desc": "可选的固定 WebRTC 媒体/ICE UDP 端口段（例如 48100-48120），便于路由器精确端口映射。留空则使用系统随机端口。",
     "web_file_transfer_dir": "网页文件传输默认目录",
-    "web_file_transfer_dir_desc": "网页端 /play 文件传输的默认保存与打开目录（限定在当前用户主目录内，支持 ~/ 写法，不存在时自动创建）。留空则默认使用 ~/Downloads/lumen/webplay。",
+    "web_file_transfer_dir_desc": "网页端 /play 文件传输的默认保存与打开目录（限定在当前用户主目录内，支持 ~/ 写法，不存在时自动创建）。留空则默认使用 ~/Downloads/mizar/webplay。",
     "ds5_inputtino_randomize_mac": "随机化虚拟控制器 MAC",
     "ds5_inputtino_randomize_mac_desc": "控制器注册时使用随机的 MAC 而不是基于控制器内部索引的MAC 来避免在客户端交换时混合不同控制器的配置设置。",
     "encoder": "强制指定编码器",
@@ -358,16 +358,16 @@
     "web_pkey_desc": "可选的 PEM 私钥，需与 Web UI / WebRTC TLS 证书匹配。"
   },
   "index": {
-    "description": "Lumen 是供 Moonlight 与网页浏览器使用的自建游戏串流服务。",
+    "description": "Mizar 是供 Moonlight 与网页浏览器使用的自建游戏串流服务。",
     "download": "下载",
-    "installed_version_not_stable": "您正在运行 Lumen 的预发布版本。您可能会遇到 Bug 或其他问题，欢迎向我们反馈。感谢您帮助将 Lumen 变得更好！",
+    "installed_version_not_stable": "您正在运行 Mizar 的预发布版本。您可能会遇到 Bug 或其他问题，欢迎向我们反馈。感谢您帮助将 Mizar 变得更好！",
     "loading_latest": "正在检测最新版本...",
     "new_pre_release": "有新的预发布版本可用！",
     "new_stable": "新的稳定版本已发布！",
-    "startup_errors": "<b>请注意！</b>Lumen 在启动过程中检测到这些错误。我们<b>强烈建议</b>您在串流之前修复这些错误。",
-    "version_dirty": "感谢您的帮助，让 Lumen 变得更好！",
-    "version_latest": "您正在运行最新版本的 Lumen",
-    "welcome": "你好，Lumen！"
+    "startup_errors": "<b>请注意！</b>Mizar 在启动过程中检测到这些错误。我们<b>强烈建议</b>您在串流之前修复这些错误。",
+    "version_dirty": "感谢您的帮助，让 Mizar 变得更好！",
+    "version_latest": "您正在运行最新版本的 Mizar",
+    "welcome": "你好，Mizar！"
   },
   "navbar": {
     "applications": "应用程序",
@@ -403,13 +403,13 @@
   "resource_card": {
     "github_discussions": "GitHub 讨论区",
     "github_issues": "GitHub 问题反馈",
-    "github_repo": "Lumen GitHub 仓库",
+    "github_repo": "Mizar GitHub 仓库",
     "legal": "法律声明",
-    "legal_attribution": "Lumen 基于 Sunshine (LizardByte) 分支构建，采用 GNU 通用公共许可证 v3.0 (GPL-3.0-only) 授权发布，不提供任何担保。",
+    "legal_attribution": "Mizar 基于 Sunshine (LizardByte) 分支构建，采用 GNU 通用公共许可证 v3.0 (GPL-3.0-only) 授权发布，不提供任何担保。",
     "legal_desc": "继续使用本软件即表示您同意以下文档中的条款和条件。",
     "license": "许可协议",
     "resources": "参考资源",
-    "resources_desc": "Lumen 相关资源！",
+    "resources_desc": "Mizar 相关资源！",
     "third_party_notice": "第三方通知"
   },
   "troubleshooting": {
@@ -833,7 +833,7 @@
     "ft_default_dir_label": "默认保存与打开目录",
     "ft_reset_default_dir": "恢复默认",
     "ft_save_default_dir": "保存",
-    "ft_default_dir_hint": "限定在主目录内，留空恢复为 ~/Downloads/lumen/webplay（不存在时自动创建）",
+    "ft_default_dir_hint": "限定在主目录内，留空恢复为 ~/Downloads/mizar/webplay（不存在时自动创建）",
     "ft_set_as_default": "将当前目录设为默认保存目录",
     "ft_set_default_short": "设为默认",
     "ft_default_dir_saved": "默认目录已设为：{dir}",
@@ -1032,7 +1032,7 @@
   },
   "login": {
     "title": "登录",
-    "subtitle": "Lumen 网页管理端",
+    "subtitle": "Mizar 网页管理端",
     "remember_me": "保持登录（30 天）",
     "sign_in": "登录",
     "signing_in": "正在登录...",

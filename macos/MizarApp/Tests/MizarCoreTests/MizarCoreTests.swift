@@ -218,7 +218,7 @@ final class MizarCoreTests: XCTestCase {
         XCTAssertFalse(LoopbackSecurity.isAllowedAdminNavigation(URL(string: "https://example.com/settings")!, expectedPort: 47990))
         XCTAssertFalse(LoopbackSecurity.isAllowedAdminNavigation(URL(string: "https://127.0.0.1:47990/play")!, expectedPort: 47990))
 
-        XCTAssertNotNil(LoopbackSecurity.validatedExternalURL("https://github.com/trimbit/lumen"))
+        XCTAssertNotNil(LoopbackSecurity.validatedExternalURL("https://github.com/trimbit/mizar"))
         XCTAssertNil(LoopbackSecurity.validatedExternalURL("javascript:alert(1)"))
         XCTAssertNil(LoopbackSecurity.validatedExternalURL("file:///etc/passwd"))
     }
@@ -338,7 +338,7 @@ final class MizarCoreTests: XCTestCase {
                 environment: [:],
                 homeDirectory: "/Users/alice"
             ),
-            "/Users/alice/.config/sunshine/local-auth.token"
+            "/Users/alice/Library/Application Support/Mizar/local-auth.token"
         )
     }
 
@@ -352,12 +352,12 @@ final class MizarCoreTests: XCTestCase {
     }
 
     func testDiagnosticsSanitizerMasksHomeAndSecrets() {
-        let raw = "Opening /Users/alice/.config/sunshine/sunshine.conf token=supersecret123 password: mypass"
+        let raw = "Opening /Users/alice/Library/Application Support/Mizar/mizar.conf token=supersecret123 password: mypass"
         let clean = DiagnosticsExporter.sanitize(raw, homeDirectory: "/Users/alice")
         XCTAssertFalse(clean.contains("/Users/alice"))
         XCTAssertFalse(clean.contains("supersecret123"))
         XCTAssertFalse(clean.contains("mypass"))
-        XCTAssertTrue(clean.contains("~/.config/sunshine/sunshine.conf"))
+        XCTAssertTrue(clean.contains("~/Library/Application Support/Mizar/mizar.conf"))
         XCTAssertTrue(clean.contains("<REDACTED>"))
     }
 }

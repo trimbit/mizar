@@ -109,7 +109,7 @@ namespace platf {
       homedir = getpwuid(geteuid())->pw_dir;
     }
 
-    return fs::path {homedir} / ".config/sunshine"sv;
+    return fs::path {homedir} / "Library" / "Application Support" / "Mizar";
   }
 
   using ifaddr_t = util::safe_ptr<ifaddrs, freeifaddrs>;
@@ -366,7 +366,7 @@ namespace platf {
     //    after a short wake window so assertions never leak in powerd.
     IOPMAssertionID wake_id = kIOPMNullAssertionID;
     const IOReturn res = IOPMAssertionDeclareUserActivity(
-      CFSTR("Lumen Wake Up Display"),
+      CFSTR("Mizar Wake Up Display"),
       kIOPMUserActiveLocal,
       &wake_id
     );
@@ -428,7 +428,7 @@ namespace platf {
       @autoreleasepool {
         id<NSObject> token = [[NSProcessInfo processInfo]
           beginActivityWithOptions:(NSActivityUserInitiated | NSActivityLatencyCritical)
-                            reason:@"Lumen real-time game streaming"];
+                            reason:@"Mizar real-time streaming"];
         if (token != nil) {
   #if !__has_feature(objc_arc)
           [token retain];
@@ -441,7 +441,7 @@ namespace platf {
 
     // 3. Prevent display idle sleep while streaming is active
     if (display_sleep_assertion == kIOPMNullAssertionID) {
-      CFStringRef reason = CFSTR("Lumen game streaming active");
+      CFStringRef reason = CFSTR("Mizar streaming active");
       IOReturn res = IOPMAssertionCreateWithName(
         kIOPMAssertionTypePreventUserIdleDisplaySleep,
         kIOPMAssertionLevelOn,
@@ -457,7 +457,7 @@ namespace platf {
 
     // 4. Prevent system idle sleep while streaming is active
     if (system_sleep_assertion == kIOPMNullAssertionID) {
-      CFStringRef reason = CFSTR("Lumen game streaming active");
+      CFStringRef reason = CFSTR("Mizar streaming active");
       IOReturn res = IOPMAssertionCreateWithName(
         kIOPMAssertionTypePreventUserIdleSystemSleep,
         kIOPMAssertionLevelOn,
@@ -557,110 +557,12 @@ namespace platf {
   }
 
   void restart() {
-    uid_t uid = getuid();
-    const char *home = getenv("HOME");
-    char plist_path[4096];
-    std::string service_name = "homebrew.mxcl.lumen";
-    snprintf(plist_path, sizeof(plist_path), "%s/Library/LaunchAgents/com.lumen.stream.plist", home ? home : "");
-    if (home && access(plist_path, F_OK) == 0) {
-      service_name = "com.lumen.stream";
-    }
-
-    // 由 launchd 完整执行重启，避免提前退出与 KeepAlive 自动拉起发生竞态。
-    // 多线程进程不能在 fork 后运行 system/exit，否则可能卡在继承的锁上。
-    std::string target = "gui/" + std::to_string(uid) + "/" + service_name;
-    char executable[] = "/bin/launchctl";
-    char command[] = "kickstart";
-    char option[] = "-k";
-    char *args[] = {executable, command, option, target.data(), nullptr};
-
-    posix_spawnattr_t attributes;
-    int spawn_error = posix_spawnattr_init(&attributes);
-    if (spawn_error != 0) {
-      BOOST_LOG(error) << "初始化服务重启失败：" << strerror(spawn_error);
-      return;
-    }
-    auto cleanup = util::fail_guard([&attributes]() {
-      posix_spawnattr_destroy(&attributes);
-    });
-
-    // 不向重启进程传递监听端口和虚拟显示器管道等文件描述符。
-    spawn_error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT);
-    pid_t pid;
-    if (spawn_error == 0) {
-      spawn_error = posix_spawn(&pid, executable, nullptr, &attributes, args, *_NSGetEnviron());
-    }
-    if (spawn_error != 0) {
-      BOOST_LOG(error) << "启动服务重启失败：" << strerror(spawn_error);
-      return;
-    }
-
-    // 成功时本进程会被 launchd 替换；失败时保留服务并回收子进程。
-    std::thread([pid, target]() {
-      int status;
-      pid_t result;
-      do {
-        result = waitpid(pid, &status, 0);
-      } while (result < 0 && errno == EINTR);
-      if (result < 0) {
-        BOOST_LOG(error) << "等待服务重启命令失败：" << strerror(errno);
-      } else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        BOOST_LOG(error) << "服务重启失败：" << target << "，退出状态：" << status;
-      }
-    }).detach();
+    // Mizar.app supervises mizar-core directly; exit cleanly so the host shell can relaunch it.
+    BOOST_LOG(info) << "Requesting Mizar engine restart"sv;
+    lifetime::exit_sunshine(0, true);
   }
 
   void quit() {
-    // Do launchctl cleanup synchronously before shutting down without invoking a shell.
-    const char *home = getenv("HOME");
-    char plist_path[4096];
-    std::string service_name = "homebrew.mxcl.lumen";
-    snprintf(plist_path, sizeof(plist_path), "%s/Library/LaunchAgents/com.lumen.stream.plist", home ? home : "");
-    if (home && access(plist_path, F_OK) == 0) {
-      service_name = "com.lumen.stream";
-    }
-
-    std::string target = "gui/" + std::to_string(getuid()) + "/" + service_name;
-    char executable[] = "/bin/launchctl";
-    char command[] = "bootout";
-    char *args[] = {executable, command, target.data(), nullptr};
-
-    posix_spawnattr_t attributes;
-    if (posix_spawnattr_init(&attributes) == 0) {
-      auto attr_cleanup = util::fail_guard([&attributes]() {
-        posix_spawnattr_destroy(&attributes);
-      });
-
-      posix_spawn_file_actions_t file_actions;
-      const bool have_file_actions = (posix_spawn_file_actions_init(&file_actions) == 0);
-      auto fa_cleanup = util::fail_guard([&file_actions, have_file_actions]() {
-        if (have_file_actions) {
-          posix_spawn_file_actions_destroy(&file_actions);
-        }
-      });
-      if (have_file_actions) {
-        posix_spawn_file_actions_addopen(&file_actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-      }
-
-      if (posix_spawnattr_setflags(&attributes, POSIX_SPAWN_CLOEXEC_DEFAULT) == 0) {
-        pid_t pid = 0;
-        if (posix_spawn(
-              &pid,
-              executable,
-              have_file_actions ? &file_actions : nullptr,
-              &attributes,
-              args,
-              *_NSGetEnviron()
-            ) == 0) {
-          int status = 0;
-          pid_t result;
-          do {
-            result = waitpid(pid, &status, 0);
-          } while (result < 0 && errno == EINTR);
-        }
-      }
-    }
-
     lifetime::exit_sunshine(0, true);
   }
 

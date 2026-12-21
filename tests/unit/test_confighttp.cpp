@@ -122,7 +122,7 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
       config::sunshine.password = util::hex(crypto::hash("testpass" + config::sunshine.salt)).to_string();
       http::origin_web_ui_allowed = net::PC;
 
-      test_dir = std::filesystem::temp_directory_path() / "lumen_test_confighttp";
+      test_dir = std::filesystem::temp_directory_path() / "mizar_test_confighttp";
       std::filesystem::create_directories(test_dir);
       config::sunshine.credentials_file = (test_dir / "sunshine_state.json").string();
       confighttp::clear_web_sessions();
@@ -195,7 +195,7 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
     class ScopedSaveAppAppsFile {
     public:
       explicit ScopedSaveAppAppsFile(std::string_view subdir):
-          test_dir(std::filesystem::temp_directory_path() / "lumen_test_confighttp_apps" / subdir) {
+          test_dir(std::filesystem::temp_directory_path() / "mizar_test_confighttp_apps" / subdir) {
         std::filesystem::create_directories(test_dir);
         config::stream.file_apps = (test_dir / "apps.json").string();
       }
@@ -457,7 +457,7 @@ TEST_F(ConfigHttpTest, ConfigMasksTurnSecretsPreservesOnSentinelAndRejectsInject
   // Save secrets via POST /api/config
   {
     json payload {
-      {"sunshine_name", "MyLumen"},
+      {"sunshine_name", "MyMizar"},
       {"webrtc_turn_secret", "top-secret-hmac"},
       {"webrtc_turn_password", "static-turn-pw"},
     };
@@ -472,7 +472,7 @@ TEST_F(ConfigHttpTest, ConfigMasksTurnSecretsPreservesOnSentinelAndRejectsInject
     const auto resp = client->request("GET", "/api/config", "", auth_only);
     ASSERT_EQ(resp->status_code, "200 OK");
     const auto body = json::parse(resp->content.string());
-    EXPECT_EQ(body.at("sunshine_name").get<std::string>(), "MyLumen");
+    EXPECT_EQ(body.at("sunshine_name").get<std::string>(), "MyMizar");
     EXPECT_EQ(body.at("webrtc_turn_secret").get<std::string>(), "********");
     EXPECT_EQ(body.at("webrtc_turn_password").get<std::string>(), "********");
   }
@@ -480,7 +480,7 @@ TEST_F(ConfigHttpTest, ConfigMasksTurnSecretsPreservesOnSentinelAndRejectsInject
   // Re-posting masked sentinel must preserve the real secrets on disk
   {
     json payload {
-      {"sunshine_name", "MyLumen2"},
+      {"sunshine_name", "MyMizar2"},
       {"webrtc_turn_secret", "********"},
       {"webrtc_turn_password", "********"},
     };
@@ -490,7 +490,7 @@ TEST_F(ConfigHttpTest, ConfigMasksTurnSecretsPreservesOnSentinelAndRejectsInject
     std::ifstream ifs(tmp_conf);
     const std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
     const auto parsed = config::parse_config(raw);
-    EXPECT_EQ(parsed.at("sunshine_name"), "MyLumen2");
+    EXPECT_EQ(parsed.at("sunshine_name"), "MyMizar2");
     EXPECT_EQ(parsed.at("webrtc_turn_secret"), "top-secret-hmac");
     EXPECT_EQ(parsed.at("webrtc_turn_password"), "static-turn-pw");
   }
@@ -498,7 +498,7 @@ TEST_F(ConfigHttpTest, ConfigMasksTurnSecretsPreservesOnSentinelAndRejectsInject
   // Omitting secret clears it
   {
     json payload {
-      {"sunshine_name", "MyLumen3"},
+      {"sunshine_name", "MyMizar3"},
     };
     const auto resp = client->request("POST", "/api/config", payload.dump(), headers);
     ASSERT_EQ(resp->status_code, "200 OK");
@@ -530,7 +530,7 @@ TEST_F(ConfigHttpTest, ConfigMasksTurnSecretsPreservesOnSentinelAndRejectsInject
     std::ifstream ifs(tmp_conf);
     const std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
     const auto parsed = config::parse_config(raw);
-    EXPECT_EQ(parsed.at("sunshine_name"), "MyLumen3");
+    EXPECT_EQ(parsed.at("sunshine_name"), "MyMizar3");
     EXPECT_EQ(parsed.find("web_file_transfer_dir"), parsed.end());
   }
 }
@@ -540,7 +540,7 @@ TEST_F(ConfigHttpTest, FileTransferHttpUploadOffsetValidationDownloadAndConfigIn
 
   const std::string same_origin = std::format("https://localhost:{}", port);
   const auto &ft_root = web_files::default_service().root_dir();
-  const auto subdir_rel = std::format("Downloads/lumen_confighttp_test_{}", port);
+  const auto subdir_rel = std::format("Downloads/mizar_confighttp_test_{}", port);
   const auto subdir_full = ft_root / subdir_rel;
   std::filesystem::create_directories(subdir_full);
 
@@ -767,7 +767,7 @@ namespace {
     if (it == headers.end()) {
       return {};
     }
-    constexpr std::string_view prefix = "lumen_session=";
+    constexpr std::string_view prefix = "mizar_session=";
     const auto pos = it->second.find(prefix);
     if (pos == std::string::npos) {
       return {};
@@ -861,7 +861,7 @@ TEST_F(ConfigHttpTest, SessionLoginPersistsAcrossReloadAndSupportsLogout) {
   // Authenticated cookie works on API and /login redirects safely without open redirects.
   {
     SimpleWeb::CaseInsensitiveMultimap headers {
-      {"Cookie", "lumen_session=" + session_token},
+      {"Cookie", "mizar_session=" + session_token},
     };
     const auto api_resp = client->request("GET", "/api/config", "", headers);
     EXPECT_EQ(api_resp->status_code, "200 OK");
@@ -883,7 +883,7 @@ TEST_F(ConfigHttpTest, SessionLoginPersistsAcrossReloadAndSupportsLogout) {
   confighttp::reload_web_sessions();
   {
     SimpleWeb::CaseInsensitiveMultimap headers {
-      {"Cookie", "lumen_session=" + session_token},
+      {"Cookie", "mizar_session=" + session_token},
     };
     const auto api_resp = client->request("GET", "/api/config", "", headers);
     EXPECT_EQ(api_resp->status_code, "200 OK");
@@ -892,7 +892,7 @@ TEST_F(ConfigHttpTest, SessionLoginPersistsAcrossReloadAndSupportsLogout) {
   // Logout revokes the session server-side and clears the cookie.
   {
     SimpleWeb::CaseInsensitiveMultimap headers {
-      {"Cookie", "lumen_session=" + session_token},
+      {"Cookie", "mizar_session=" + session_token},
       {"Origin", same_origin},
       {"Sec-Fetch-Site", "same-origin"},
     };
@@ -906,7 +906,7 @@ TEST_F(ConfigHttpTest, SessionLoginPersistsAcrossReloadAndSupportsLogout) {
   // Reusing the revoked cookie is rejected.
   {
     SimpleWeb::CaseInsensitiveMultimap headers {
-      {"Cookie", "lumen_session=" + session_token},
+      {"Cookie", "mizar_session=" + session_token},
     };
     const auto api_resp = client->request("GET", "/api/config", "", headers);
     EXPECT_EQ(api_resp->status_code, "401 Unauthorized");
@@ -940,7 +940,7 @@ TEST_F(ConfigHttpTest, PasswordChangeInvalidatesSessionsAndWriteEndpointsEnforce
   {
     SimpleWeb::CaseInsensitiveMultimap headers {
       {"Content-Type", "application/json"},
-      {"Cookie", "lumen_session=" + session_token},
+      {"Cookie", "mizar_session=" + session_token},
       {"Origin", "https://evil.example:47990"},
     };
     const auto resp = client->request("POST", "/api/config", json {{"max_bitrate", "0"}}.dump(), headers);
@@ -951,7 +951,7 @@ TEST_F(ConfigHttpTest, PasswordChangeInvalidatesSessionsAndWriteEndpointsEnforce
   {
     SimpleWeb::CaseInsensitiveMultimap headers {
       {"Content-Type", "application/json"},
-      {"Cookie", "lumen_session=" + session_token},
+      {"Cookie", "mizar_session=" + session_token},
       {"Origin", same_origin},
       {"Sec-Fetch-Site", "same-origin"},
     };
@@ -977,7 +977,7 @@ TEST_F(ConfigHttpTest, PasswordChangeInvalidatesSessionsAndWriteEndpointsEnforce
   // Old session cookie is no longer valid after password rotation.
   {
     SimpleWeb::CaseInsensitiveMultimap headers {
-      {"Cookie", "lumen_session=" + session_token},
+      {"Cookie", "mizar_session=" + session_token},
     };
     const auto resp = client->request("GET", "/api/config", "", headers);
     EXPECT_EQ(resp->status_code, "401 Unauthorized");
@@ -1003,7 +1003,7 @@ TEST_F(ConfigHttpTest, PasswordChangeInvalidatesSessionsAndWriteEndpointsEnforce
     const std::string new_token = extract_session_cookie_value(resp->header);
     ASSERT_EQ(new_token.size(), 64U);
 
-    SimpleWeb::CaseInsensitiveMultimap auth_headers {{"Cookie", "lumen_session=" + new_token}};
+    SimpleWeb::CaseInsensitiveMultimap auth_headers {{"Cookie", "mizar_session=" + new_token}};
     const auto api_resp = client->request("GET", "/api/config", "", auth_headers);
     EXPECT_EQ(api_resp->status_code, "200 OK");
   }
@@ -1294,7 +1294,7 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     std::ofstream log_out(tmp_log);
     log_out << "[2026-12-20 18:00:00.000]: Info: line 1\n"
             << "[2026-12-20 18:00:01.000]: Info: X-Mizar-Local-Token: " << token << "\n"
-            << "[2026-12-20 18:00:02.000]: Info: Cookie: lumen_session=deadbeef\n"
+            << "[2026-12-20 18:00:02.000]: Info: Cookie: mizar_session=deadbeef\n"
             << "[2026-12-20 18:00:03.000]: Info: line 4\n";
   }
 

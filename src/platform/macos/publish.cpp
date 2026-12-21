@@ -96,7 +96,7 @@ namespace platf::publish {
       return nullptr;
     }
 
-    dispatch_queue_t queue = dispatch_queue_create("io.github.trimbit.lumen.publish.mdns", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_t queue = dispatch_queue_create("io.github.trimbit.mizar.publish.mdns", DISPATCH_QUEUE_SERIAL);
     if (!queue) {
       DNSServiceRefDeallocate(serviceRef);
       BOOST_LOG(error) << "Failed to create dispatch queue for DNS service."sv;

@@ -212,7 +212,7 @@ int main(int argc, char *argv[]) {
   }
 
   // Prevent running multiple server instances concurrently (e.g. background service vs manual launch)
-  auto lock_path = platf::appdata() / "sunshine.lock";
+  auto lock_path = platf::appdata() / "mizar.lock";
   // 单实例锁只属于服务进程，不能被外部应用或辅助进程继承。
   int lock_fd = open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
   if (lock_fd >= 0) {

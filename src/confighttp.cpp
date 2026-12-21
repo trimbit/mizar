@@ -270,7 +270,7 @@ namespace confighttp {
   web_files::transfer_service_t &web_files_service();
 
   namespace {
-    constexpr std::string_view SESSION_COOKIE_NAME = "lumen_session";
+    constexpr std::string_view SESSION_COOKIE_NAME = "mizar_session";
     constexpr std::int64_t PERSISTENT_SESSION_TTL_SECONDS = 30LL * 24LL * 60LL * 60LL;  // 30 days
     constexpr std::int64_t EPHEMERAL_SESSION_TTL_SECONDS = 24LL * 60LL * 60LL;  // 24 hours
     constexpr std::size_t MAX_WEB_SESSIONS = 32;
@@ -3446,8 +3446,8 @@ namespace confighttp {
         std::regex::ECMAScript | std::regex::icase
       );
       out = std::regex_replace(out, kHeaderSecretRe, "$1: [REDACTED]");
-      static const std::regex kSessionCookieRe(R"(lumen_session=[^;\s]+)");
-      out = std::regex_replace(out, kSessionCookieRe, "lumen_session=[REDACTED]");
+      static const std::regex kSessionCookieRe(R"(mizar_session=[^;\s]+)");
+      out = std::regex_replace(out, kSessionCookieRe, "mizar_session=[REDACTED]");
       return out;
     }
 

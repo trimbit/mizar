@@ -327,8 +327,8 @@ namespace webrtc {
     int fps = 60;
     std::uint32_t video_ssrc = 1;
     std::uint32_t video_rtx_ssrc = 2;
-    std::string cname = "lumen-v";
-    std::string msid = "lumen-video-stream";
+    std::string cname = "mizar-v";
+    std::string msid = "mizar-video-stream";
     int payload_type_override = -1;
     int rtx_payload_type_override = -1;
     std::string offer_fmtp_override;

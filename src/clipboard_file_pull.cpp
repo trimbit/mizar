@@ -616,9 +616,9 @@ namespace clipboard_file_pull {
       base = "/tmp";
     }
 #ifndef _WIN32
-    return base / ("lumen-clipboard-" + std::to_string(static_cast<unsigned long>(::geteuid())));
+    return base / ("mizar-clipboard-" + std::to_string(static_cast<unsigned long>(::geteuid())));
 #else
-    return base / "lumen-clipboard";
+    return base / "mizar-clipboard";
 #endif
   }
 

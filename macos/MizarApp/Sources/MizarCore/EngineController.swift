@@ -66,17 +66,15 @@ public final class EngineController: ObservableObject {
         }
 
         if let execDir = Bundle.main.executableURL?.deletingLastPathComponent() {
-            for candidate in ["mizar-core", "lumen", "sunshine"] {
-                let url = execDir.appendingPathComponent(candidate)
-                if fm.isExecutableFile(atPath: url.path) {
-                    return url
-                }
+            let url = execDir.appendingPathComponent("mizar-core")
+            if fm.isExecutableFile(atPath: url.path) {
+                return url
             }
         }
 
         // Development fallback when launched via `swift run` inside macos/MizarApp
         let cwd = URL(fileURLWithPath: fm.currentDirectoryPath)
-        for rel in ["build/lumen", "../../build/lumen"] {
+        for rel in ["build/mizar-core", "../../build/mizar-core"] {
             let url = cwd.appendingPathComponent(rel).standardizedFileURL
             if fm.isExecutableFile(atPath: url.path) {
                 return url

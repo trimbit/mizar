@@ -136,14 +136,10 @@ TEST_F(ProcessPNGTest, CheckValidPNG_NonExistentFile) {
 }
 
 TEST_F(ProcessPNGTest, CheckValidPNG_RealFile) {
-  // Test with the actual sunshine.png from the project root
-
-  // Only run this test if the file exists
-  if (const fs::path sunshine_png = fs::path(SUNSHINE_SOURCE_DIR) / "sunshine.png"; fs::exists(sunshine_png)) {
-    EXPECT_TRUE(proc::check_valid_png(sunshine_png));
-  } else {
-    GTEST_SKIP() << "sunshine.png not found in project root";
-  }
+  // Test with the actual Mizar icon PNG from the repository assets
+  const fs::path icon_png = fs::path(SUNSHINE_SOURCE_DIR) / "src_assets/common/assets/web/public/images/mizar-icon-512.png";
+  ASSERT_TRUE(fs::exists(icon_png)) << "mizar-icon-512.png not found";
+  EXPECT_TRUE(proc::check_valid_png(icon_png));
 }
 
 TEST_F(ProcessPNGTest, CheckValidPNG_JPEGFile) {

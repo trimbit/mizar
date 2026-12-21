@@ -64,7 +64,7 @@ namespace system_tray {
     .menu =
       (struct tray_menu[]) {
         // todo - use boost/locale to translate menu strings
-        {.text = "Open Lumen", .cb = tray_open_ui_cb},
+        {.text = "Open Mizar", .cb = tray_open_ui_cb},
         {.text = "-"},
         {.text = "Restart", .cb = tray_restart_cb},
         {.text = "Quit", .cb = tray_quit_cb},
@@ -80,7 +80,7 @@ namespace system_tray {
       return 1;
     }
 
-    // Match bundled Lumen.app's LSUIElement=true when running unbundled CLI binaries so AppKit
+    // Match bundled Mizar.app's LSUIElement=true when running unbundled CLI binaries so AppKit
     // stays an accessory background agent instead of stealing focus or triggering App Nap quirks.
     platf::configure_accessory_app();
 

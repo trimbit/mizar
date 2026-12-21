@@ -10,7 +10,7 @@
 struct SunshineEnvironment: testing::Environment {
   void SetUp() override {
     mail::man = std::make_shared<safe::mail_raw_t>();
-    const auto log_path = std::filesystem::temp_directory_path() / "test_sunshine.log";
+    const auto log_path = std::filesystem::temp_directory_path() / "test_mizar.log";
     deinit_log = logging::init(0, log_path.string());
   }
 
