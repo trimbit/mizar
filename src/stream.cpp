@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <format>
+#include <deque>
 #include <fstream>
 #include <future>
 #include <list>
@@ -3774,6 +3775,22 @@ namespace stream {
   }
 
   namespace session {
+    namespace {
+      std::mutex events_mutex;
+      std::deque<lifecycle_event_t> events;
+      std::uint64_t sequence = 0;
+
+      void record_event(const std::string &id, const char *kind) {
+        std::lock_guard lock {events_mutex};
+        events.push_back({++sequence, id, kind});
+        if (events.size() > 32) events.pop_front();
+      }
+    }  // namespace
+
+    std::vector<lifecycle_event_t> recent_events() {
+      std::lock_guard lock {events_mutex};
+      return {events.begin(), events.end()};
+    }
     std::atomic_uint running_sessions;
 
     state_e state(session_t &session) {
@@ -3788,6 +3805,7 @@ namespace stream {
       }
 
       session.end_reason.store(reason);
+      record_event(session.admin_id, session_history::reason_name(reason));
       session.stopped_after_ms.store(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - session.started_at).count());
       session.shutdown_event->raise(true);
@@ -4000,6 +4018,7 @@ namespace stream {
         session.pingTimeout = std::chrono::steady_clock::now() + config::stream.ping_timeout;
         session.broadcast_ref->control_server._sessions->push_back(&session);
         session.control_registered = true;
+        record_event(session.admin_id, "started");
         session.state.store(state_e::RUNNING, std::memory_order_release);
         BOOST_LOG(info) << "[stream] session=" << session.admin_id << " started via "
                         << (session.webrtc ? "WebRTC" : "Moonlight") << " "

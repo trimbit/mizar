@@ -140,3 +140,24 @@
 "Missing boolean 'enabled'" = "缺少 enabled 布尔值";
 "Invalid external URL" = "无效的外部链接";
 "Unsupported method" = "不支持的方法";
+
+"Pairing requested" = "等待配对";
+"More" = "更多";
+"Notifications" = "通知";
+"QR Code" = "二维码";
+"Copy web address" = "复制网页串流地址";
+"Moonlight · %@ (%@)" = "Moonlight · %@（%@）";
+"No network address available" = "暂无可用网络地址";
+"Disconnect all streams" = "断开全部串流";
+"Pairing requests and new devices" = "配对请求与新增设备";
+"Stream start and end" = "串流开始与结束";
+"Unexpected disconnections" = "异常断开";
+"Core recovery" = "引擎崩溃后恢复";
+"Allow Mizar in System Settings → Notifications." = "请在“系统设置 → 通知”中允许 Mizar 发送通知。";
+"Pairing requested. Enter the PIN from the menu bar." = "收到配对请求，请在菜单栏输入 PIN。";
+"Paired with %@" = "已与 %@ 配对";
+"Streaming to %@" = "已开始向 %@ 串流";
+"Stream ended for %@" = "%@ 的串流已结束";
+"Stream interrupted for %@" = "%@ 的串流异常中断";
+"Streaming core recovered after an unexpected exit." = "串流引擎已从异常退出中恢复。";
+"Show all devices" = "查看全部设备";

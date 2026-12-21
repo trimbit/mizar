@@ -357,6 +357,27 @@ final class EngineLifecycleTests: XCTestCase {
 
     // MARK: - Task 03: Consecutive Crash Rate-Limiting & Stale Delayed Restart Cancellation
 
+    func testRecoveryNoticeOnlyAfterAutomaticRestartReachesReady() async {
+        let policy = RestartBackoffPolicy(maxRapidRestarts: 3, resetWindowSeconds: 60, baseDelaySeconds: 0.04)
+        let (engine, transport, launched) = makeHarness(backoffPolicy: policy)
+        var notices = [HostNotice]()
+        engine.onHostNotice = { notices.append($0) }
+        transport.statusHandler = {
+            guard let proc = launched().last else { throw ControlSocketError.connectFailed(ECONNREFUSED) }
+            return self.makeStatus(proc: proc)
+        }
+        engine.start()
+        await assertEventually { engine.lifecycle == .running }
+        XCTAssertTrue(notices.isEmpty)
+        launched().last?.simulateExit(code: 1)
+        await assertEventually { engine.lifecycle == .running && engine.currentGeneration == 2 }
+        XCTAssertEqual(notices, [.recovered])
+        launched().last?.simulateExit(code: CoreExitCode.restartRequested)
+        await assertEventually { engine.lifecycle == .running && engine.currentGeneration == 3 }
+        XCTAssertEqual(notices, [.recovered])
+        engine.stop()
+    }
+
     func testConsecutiveCrashRateLimitingAndCancelledDelayedRestart() async {
         let fastBackoff = RestartBackoffPolicy(maxRapidRestarts: 3, resetWindowSeconds: 60, baseDelaySeconds: 0.04)
         let (engine, transport, getLaunched) = makeHarness(backoffPolicy: fastBackoff)

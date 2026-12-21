@@ -779,11 +779,13 @@ namespace local_control {
 
       const auto running_sessions = stream::session::list_running_sessions();
       nlohmann::json sessions_json = nlohmann::json::array();
-      std::size_t session_index = 0;
+      nlohmann::json events = nlohmann::json::array();
+      for (const auto &event : stream::session::recent_events()) {
+        events.push_back({{"sequence", event.sequence}, {"sessionId", event.session_id}, {"kind", event.kind}});
+      }
       for (const auto &s : running_sessions) {
-        ++session_index;
         sessions_json.push_back({
-          {"id", s.transport + "-" + std::to_string(session_index)},
+          {"id", s.id},
           {"clientName", s.client_name},
           {"address", s.client_address},
           {"appName", running_app_name},
@@ -832,6 +834,8 @@ namespace local_control {
         {"activeSessions", stream::total_active_session_count()},
         {"runningAppId", running_app_id},
         {"sessions", std::move(sessions_json)},
+        {"streamEvents", std::move(events)},
+        {"pairingPending", nvhttp::pairing_pending()},
         {"pairedClients", std::move(paired_clients)},
       };
     };

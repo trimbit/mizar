@@ -252,6 +252,12 @@ public struct PairedClientInfo: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct StreamEvent: Codable, Equatable, Sendable {
+    public let sequence: UInt64
+    public let sessionId: String
+    public let kind: String
+}
+
 public struct EngineStatusPayload: Codable, Equatable, Sendable {
     public let instanceId: String
     public let pid: Int32
@@ -270,6 +276,8 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
     public let runningAppId: Int
     public let sessions: [ActiveSessionInfo]
     public let pairedClients: [PairedClientInfo]
+    public let pairingPending: Bool
+    public let streamEvents: [StreamEvent]
 
     public init(
         instanceId: String = "test-instance",
@@ -288,7 +296,9 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         activeSessions: Int = 0,
         runningAppId: Int = 0,
         sessions: [ActiveSessionInfo] = [],
-        pairedClients: [PairedClientInfo] = []
+        pairedClients: [PairedClientInfo] = [],
+        pairingPending: Bool = false,
+        streamEvents: [StreamEvent] = []
     ) {
         self.instanceId = instanceId
         self.pid = pid
@@ -307,6 +317,8 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         self.runningAppId = runningAppId
         self.sessions = sessions
         self.pairedClients = pairedClients
+        self.pairingPending = pairingPending
+        self.streamEvents = streamEvents
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -327,6 +339,8 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         case runningAppId
         case sessions
         case pairedClients
+        case pairingPending
+        case streamEvents
     }
 
     public init(from decoder: Decoder) throws {
@@ -369,6 +383,8 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         self.runningAppId = try c.decode(Int.self, forKey: .runningAppId)
         self.sessions = try c.decode([ActiveSessionInfo].self, forKey: .sessions)
         self.pairedClients = try c.decode([PairedClientInfo].self, forKey: .pairedClients)
+        self.pairingPending = try c.decodeIfPresent(Bool.self, forKey: .pairingPending) ?? false
+        self.streamEvents = try c.decodeIfPresent([StreamEvent].self, forKey: .streamEvents) ?? []
     }
 }
 

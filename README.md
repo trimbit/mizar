@@ -64,6 +64,12 @@ make deploy
 
 ---
 
+## Menu bar
+
+The menu bar shows core state, current devices and the recommended Moonlight address. Click the address to copy it. Pending pairing requests highlight the PIN action. The QR code is available when remote web access is configured. Use **More** for other addresses, permissions, launch at login and core controls.
+
+Notifications are off by default. Under **More → Notifications**, enable pairing, stream start and end, unexpected disconnections or recovery after a crash separately. macOS requests notification permission when you first opt in. Notifications may display a device name. Interruptions are reported for confirmed timeouts, failed WebRTC connections or invalid control data.
+
 ## Host Console
 
 Open **Mizar Console** from the menu bar. Use the sidebar to manage the host or launch Web Play. The top-right menu contains language, appearance and sign-out controls.

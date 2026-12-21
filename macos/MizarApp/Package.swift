@@ -27,7 +27,8 @@ let package = Package(
             dependencies: ["MizarCore"],
             path: "Sources/Mizar",
             linkerSettings: [
-                .linkedFramework("WebKit")
+                .linkedFramework("WebKit"),
+                .linkedFramework("UserNotifications")
             ]
         ),
         .testTarget(

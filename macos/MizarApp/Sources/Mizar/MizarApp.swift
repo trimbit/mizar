@@ -197,6 +197,7 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
 struct MizarApp: App {
     @NSApplicationDelegateAdaptor(MizarAppDelegate.self) private var appDelegate
     @StateObject private var engine = EngineController()
+    @StateObject private var notifications = HostNotifications()
     @Environment(\.openWindow) private var openWindow
     @AppStorage("mizar.suppressAutoOnboarding") private var suppressAutoOnboarding = false
     @State private var didBoot = false
@@ -205,6 +206,7 @@ struct MizarApp: App {
         MenuBarExtra {
             MenuBarView(
                 engine: engine,
+                notifications: notifications,
                 openOnboarding: { openManagedWindow(MizarWindowID.onboarding) },
                 openConsole: { openManagedWindow(MizarWindowID.console) },
                 openQRCode: { openManagedWindow(MizarWindowID.qrCode) },
@@ -216,7 +218,8 @@ struct MizarApp: App {
         } label: {
             MenuBarStatusIcon(
                 lifecycle: engine.lifecycle,
-                permissionsReady: engine.permissions.coreReady
+                permissionsReady: engine.permissions.coreReady,
+                pairingPending: engine.status?.pairingPending == true
             )
             .onAppear {
                 bootstrapIfNeeded()
@@ -296,6 +299,9 @@ struct MizarApp: App {
             engine.stopSynchronouslyForAppExit()
         }
 
+        engine.onHostNotice = { [weak notifications] notice in
+            notifications?.deliver(notice)
+        }
         engine.start()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -332,24 +338,13 @@ struct MizarApp: App {
 private struct MenuBarStatusIcon: View {
     let lifecycle: EngineLifecycleState
     let permissionsReady: Bool
+    let pairingPending: Bool
 
     var body: some View {
-        let symbolName: String = {
-            if !permissionsReady {
-                return "exclamationmark.triangle"
-            }
-            switch lifecycle {
-            case .streaming:
-                return "sparkles"
-            case .degraded, .unresponsive, .error:
-                return "exclamationmark.triangle"
-            case .running, .starting, .stopped:
-                return "sparkle"
-            }
-        }()
-
+        let symbolName = lifecycle.menuSymbol(permissionsReady: permissionsReady, pairingPending: pairingPending)
         Image(systemName: symbolName)
             .symbolRenderingMode(.hierarchical)
-            .accessibilityLabel("Mizar")
+            .accessibilityLabel("Mizar · \(lifecycle.label)")
+            .help(pairingPending ? MizarStrings.text("Pairing requested") : lifecycle.label)
     }
 }

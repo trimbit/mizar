@@ -4,6 +4,7 @@ import SwiftUI
 
 struct MenuBarView: View {
     @ObservedObject var engine: EngineController
+    @ObservedObject var notifications: HostNotifications
     let openOnboarding: () -> Void
     let openConsole: () -> Void
     let openQRCode: () -> Void
@@ -12,62 +13,83 @@ struct MenuBarView: View {
     @State private var copiedEndpointID: String?
     @State private var isDisconnecting = false
     @State private var actionFeedback: String?
+    @State private var confirmDisconnect = false
+
+    private var pairingPending: Bool {
+        engine.lifecycle.isActive && engine.status?.pairingPending == true
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             headerSection
 
+            if !engine.permissions.coreReady {
+                menuRow(title: MizarStrings.text("Permission Setup"), icon: "exclamationmark.triangle", action: openOnboarding)
+            }
             if let err = engine.lastError {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundStyle(.red)
-                    Text(err)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                Text(err)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .help(err)
             }
-
-            Button {
-                openConsole()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "macwindow")
-                    Text(MizarStrings.text("Open Mizar Console"))
-                        .fontWeight(.semibold)
-                    Spacer()
-                    Text("⌘,")
-                        .font(.caption.monospaced())
-                        .opacity(0.8)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 2)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-
             if let sessions = engine.status?.sessions, !sessions.isEmpty {
                 activeSessionsCard(sessions)
             }
 
-            quickActionsSection
+            if let endpoint = engine.primaryEndpoint {
+                copyAddressRow(
+                    id: endpoint.id,
+                    label: MizarStrings.text("Moonlight · %@ (%@)", endpoint.address, endpoint.kind.label),
+                    url: endpoint.address
+                )
+            } else {
+                Label(MizarStrings.text("No network address available"), systemImage: "network.slash")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
+            HStack(spacing: 8) {
+                Button(action: openPairing) {
+                    Label(MizarStrings.text(pairingPending ? "Pairing requested" : "Pair with PIN"),
+                          systemImage: pairingPending ? "person.badge.plus" : "number")
+                        .frame(maxWidth: .infinity)
+                }
+                .foregroundStyle(pairingPending ? Color.accentColor : Color.primary)
+                .disabled(!engine.lifecycle.isActive)
+                Button(action: openQRCode) {
+                    Label(MizarStrings.text("QR Code"), systemImage: "qrcode")
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(!engine.canShareRemoteLinks)
+                .help(engine.canShareRemoteLinks ? MizarStrings.text("Show QR Code for /play") :
+                      MizarStrings.text("No web address is available. Check your remote account, access settings, and network."))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            if let feedback = notifications.problem ?? actionFeedback {
+                Text(feedback).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            }
             Divider()
-
-            permissionsSection
-
-            Divider()
-
-            footerSection
+            HStack(spacing: 8) {
+                Button(action: openConsole) {
+                    Label(MizarStrings.text("Open Mizar Console"), systemImage: "macwindow")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(",", modifiers: .command)
+                moreMenu
+            }
+            .controlSize(.large)
         }
         .padding(14)
         .frame(width: 344)
         .onAppear {
+            engine.refreshLocalEnvironment()
             engine.pollNow()
         }
+        .onChange(of: engine.status?.sessions.map(\.id)) { _, _ in confirmDisconnect = false }
+        .onDisappear { confirmDisconnect = false }
     }
 
     private var headerSection: some View {
@@ -104,15 +126,6 @@ struct MenuBarView: View {
                     .font(.subheadline)
                     .foregroundStyle(.primary)
 
-                if let ep = engine.primaryEndpoint {
-                    Text(verbatim: "\(ep.kind.label) · \(ep.address):\(engine.webPort)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(verbatim: "127.0.0.1:\(engine.webPort)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
             }
         }
     }
@@ -153,8 +166,8 @@ struct MenuBarView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(role: .destructive) {
-                    disconnectAll()
+                Button {
+                    confirmDisconnect = true
                 } label: {
                     Text(isDisconnecting ? MizarStrings.text("Disconnecting…") : MizarStrings.text("Disconnect"))
                         .font(.caption.weight(.medium))
@@ -164,7 +177,18 @@ struct MenuBarView: View {
                 .disabled(isDisconnecting)
             }
 
-            ForEach(sessions) { session in
+            if confirmDisconnect {
+                HStack {
+                    Button(MizarStrings.text("Cancel")) { confirmDisconnect = false }
+                    Spacer()
+                    Button(MizarStrings.text("Disconnect all streams"), role: .destructive) {
+                        confirmDisconnect = false
+                        disconnectAll()
+                    }
+                }
+                .controlSize(.small)
+            }
+            ForEach(sessions.prefix(3)) { session in
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
@@ -186,44 +210,79 @@ struct MenuBarView: View {
                     }
                 }
             }
+            if sessions.count > 3 {
+                Button(MizarStrings.text("Show all devices"), action: openConsole)
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
         }
         .padding(10)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private var quickActionsSection: some View {
-        VStack(spacing: 4) {
+    private var moreMenu: some View {
+        Menu {
             if engine.canShareRemoteLinks {
-                ForEach(engine.endpoints.prefix(2)) { ep in
-                    copyAddressRow(
-                        id: ep.id,
-                        label: MizarStrings.text("Copy %@ (%@)", "\(ep.kind.label)", "\(ep.address)"),
-                        url: ep.playURL(port: engine.webPort)
-                    )
+                Button(MizarStrings.text("Open /play in Browser")) {
+                    if let url = URL(string: engine.primaryPlayURL) { NSWorkspace.shared.open(url) }
                 }
-                menuRow(title: MizarStrings.text("Show QR Code for /play"), icon: "qrcode") {
-                    openQRCode()
-                }
-                menuRow(title: MizarStrings.text("Open /play in Browser"), icon: "play.rectangle") {
-                    if let url = URL(string: engine.primaryPlayURL) {
-                        NSWorkspace.shared.open(url)
+                Menu(MizarStrings.text("Copy web address")) {
+                    ForEach(engine.endpoints) { endpoint in
+                        Button("\(endpoint.kind.label) · \(endpoint.address)") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(endpoint.playURL(port: engine.webPort), forType: .string)
+                        }
                     }
                 }
+                Divider()
+            }
+            Menu(MizarStrings.text("Notifications")) {
+                ForEach(HostNoticeCategory.allCases, id: \.self) { category in
+                    Toggle(notificationTitle(category), isOn: Binding(
+                        get: { notifications.enabled.contains(category) },
+                        set: { notifications.set(category, enabled: $0) }
+                    ))
+                    .disabled(notifications.requesting)
+                }
+            }
+            Menu(MizarStrings.text("System Permissions")) {
+                Button(MizarStrings.text("Permission Setup"), action: openOnboarding)
+                Button(MizarStrings.text("Screen & System Audio Recording")) {
+                    PermissionManager.requestScreenRecording()
+                }
+                Button(MizarStrings.text("Accessibility (Remote Input)")) {
+                    PermissionManager.requestAccessibility()
+                }
+            }
+            Toggle(MizarStrings.text("Open at Login"), isOn: Binding(
+                get: { engine.loginItemEnabled },
+                set: { engine.toggleLoginItem($0) }
+            ))
+            if LoginItemManager.statusKey == "requiresApproval" {
+                Text(MizarStrings.text("Approval required"))
+            }
+            Divider()
+            if engine.lifecycle.isActive {
+                Button(MizarStrings.text("Restart Core")) { engine.restart() }
             } else {
-                Text(MizarStrings.text("No web address is available. Check your remote account, access settings, and network."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Button(MizarStrings.text("Start Streaming Core")) { engine.start() }
             }
-            menuRow(title: MizarStrings.text("Pair New Device (Moonlight PIN)"), icon: "plus.circle") {
-                openPairing()
-            }
-            if let feedback = actionFeedback {
-                Text(feedback)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 2)
-            }
+            Button(MizarStrings.text("Quit Mizar")) { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        } label: {
+            Image(systemName: "ellipsis.circle").accessibilityLabel(MizarStrings.text("More"))
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(MizarStrings.text("More"))
+    }
+
+    private func notificationTitle(_ category: HostNoticeCategory) -> String {
+        switch category {
+        case .pairing: return MizarStrings.text("Pairing requests and new devices")
+        case .streaming: return MizarStrings.text("Stream start and end")
+        case .interruption: return MizarStrings.text("Unexpected disconnections")
+        case .recovery: return MizarStrings.text("Core recovery")
         }
     }
 
@@ -241,96 +300,6 @@ struct MenuBarView: View {
                     copiedEndpointID = nil
                 }
             }
-        }
-    }
-
-    private var permissionsSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(MizarStrings.text("System Permissions"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if !engine.permissions.coreReady {
-                    Button(MizarStrings.text("Permission Setup")) {
-                        openOnboarding()
-                    }
-                    .font(.caption)
-                    .buttonStyle(.link)
-                }
-            }
-
-            permissionRow(
-                title: MizarStrings.text("Screen & System Audio Recording"),
-                granted: engine.permissions.screenRecording,
-                action: { PermissionManager.requestScreenRecording() }
-            )
-            permissionRow(
-                title: MizarStrings.text("Accessibility (Remote Input)"),
-                granted: engine.permissions.accessibility,
-                action: { PermissionManager.requestAccessibility() }
-            )
-        }
-    }
-
-    private func permissionRow(title: String, granted: Bool, action: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(granted ? .green : .orange)
-                .font(.system(size: 13))
-            Text(title)
-                .font(.subheadline)
-            Spacer()
-            if !granted {
-                Button(MizarStrings.text("Grant Access"), action: action)
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
-            }
-        }
-    }
-
-    private var footerSection: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Toggle(isOn: Binding(
-                    get: { engine.loginItemEnabled },
-                    set: { engine.toggleLoginItem($0) }
-                )) {
-                    Label(MizarStrings.text("Open at Login"), systemImage: "power")
-                        .font(.subheadline)
-                }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-
-                if LoginItemManager.statusKey == "requiresApproval" {
-                    Text(MizarStrings.text("Approval required"))
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                }
-            }
-
-            Divider()
-
-            HStack(spacing: 8) {
-                Spacer()
-
-                if engine.lifecycle.isActive {
-                    Button(MizarStrings.text("Restart Core")) {
-                        engine.restart()
-                    }
-                } else {
-                    Button(MizarStrings.text("Start Streaming Core")) {
-                        engine.start()
-                    }
-                }
-
-                Button(MizarStrings.text("Quit Mizar")) {
-                    NSApp.terminate(nil)
-                }
-                .keyboardShortcut("q", modifiers: .command)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
         }
     }
 

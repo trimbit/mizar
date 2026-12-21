@@ -33,6 +33,9 @@ public final class EngineController: ObservableObject {
     public private(set) var currentLocalAuthToken: String?
 
     public let hostEvents = PassthroughSubject<MizarHostEvent, Never>()
+    public var onHostNotice: ((HostNotice) -> Void)?
+    private var activity = HostActivity()
+    private var awaitingRecovery = false
 
     private var process: ManagedCoreProcess?
     private let healthPoller = EngineHealthPoller()
@@ -195,7 +198,12 @@ public final class EngineController: ObservableObject {
     }
 
     public func start() {
+        start(automaticRecovery: false)
+    }
+
+    private func start(automaticRecovery: Bool) {
         guard process == nil, !isShuttingDown else { return }
+        awaitingRecovery = automaticRecovery
 
         cancelPendingRestartTask()
 
@@ -583,6 +591,11 @@ public final class EngineController: ObservableObject {
                 ? .streaming(payload.activeSessions)
                 : .running
             setLifecycle(newLifecycle)
+            if awaitingRecovery {
+                awaitingRecovery = false
+                onHostNotice?(.recovered)
+            }
+            for notice in activity.consume(payload) { onHostNotice?(notice) }
 
             // Slow polling slightly once engine & token are ready to keep CPU usage minimal.
             if healthPoller.interval < healthPolicy.steadyPollInterval {
@@ -819,7 +832,7 @@ public final class EngineController: ObservableObject {
                           self.currentGeneration == scheduledGen else {
                         return
                     }
-                    self.start()
+                    self.start(automaticRecovery: true)
                 }
             }
             delayedRestartWorkItem = workItem

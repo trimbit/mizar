@@ -140,3 +140,24 @@
 "Missing boolean 'enabled'" = "Missing boolean 'enabled'";
 "Invalid external URL" = "Invalid external URL";
 "Unsupported method" = "Unsupported method";
+
+"Pairing requested" = "Pairing requested";
+"More" = "More";
+"Notifications" = "Notifications";
+"QR Code" = "QR Code";
+"Copy web address" = "Copy web address";
+"Moonlight · %@ (%@)" = "Moonlight · %@ (%@)";
+"No network address available" = "No network address available";
+"Disconnect all streams" = "Disconnect all streams";
+"Pairing requests and new devices" = "Pairing requests and new devices";
+"Stream start and end" = "Stream start and end";
+"Unexpected disconnections" = "Unexpected disconnections";
+"Core recovery" = "Core recovery";
+"Allow Mizar in System Settings → Notifications." = "Allow Mizar in System Settings → Notifications.";
+"Pairing requested. Enter the PIN from the menu bar." = "Pairing requested. Enter the PIN from the menu bar.";
+"Paired with %@" = "Paired with %@";
+"Streaming to %@" = "Streaming to %@";
+"Stream ended for %@" = "Stream ended for %@";
+"Stream interrupted for %@" = "Stream interrupted for %@";
+"Streaming core recovered after an unexpected exit." = "Streaming core recovered after an unexpected exit.";
+"Show all devices" = "Show all devices";

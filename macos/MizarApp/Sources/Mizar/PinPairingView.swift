@@ -5,14 +5,15 @@ struct PinPairingView: View {
     @ObservedObject var engine: EngineController
     @Environment(\.dismiss) private var dismiss
 
+    @FocusState private var pinFocused: Bool
     @State private var pin = ""
     @State private var deviceName = ""
     @State private var submitting = false
     @State private var errorMessage: String?
     @State private var pairedSuccess = false
 
-    private var sanitizedPin: String {
-        String(pin.filter(\.isNumber).prefix(4))
+    private func digits(_ value: String) -> String {
+        String(value.filter { $0.isASCII && $0.isNumber }.prefix(4))
     }
 
     var body: some View {
@@ -29,8 +30,11 @@ struct PinPairingView: View {
                 TextField(MizarStrings.text("Four-digit PIN"), text: $pin)
                     .textFieldStyle(.roundedBorder)
                     .font(.title3.monospacedDigit())
+                    .focused($pinFocused)
+                    .disabled(submitting)
+                    .onSubmit { submitPin() }
                     .onChange(of: pin) { _, newValue in
-                        let filtered = String(newValue.filter(\.isNumber).prefix(4))
+                        let filtered = digits(newValue)
                         if filtered != newValue {
                             pin = filtered
                         }
@@ -59,14 +63,18 @@ struct PinPairingView: View {
                     submitPin()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(submitting || sanitizedPin.count != 4)
+                .keyboardShortcut(.defaultAction)
+                .disabled(submitting || digits(pin).count != 4)
             }
         }
         .padding(20)
         .frame(width: 360)
+        .onAppear { pinFocused = true }
     }
 
     private func submitPin() {
+        let sanitizedPin = digits(pin)
+        guard !submitting, sanitizedPin.count == 4 else { return }
         submitting = true
         errorMessage = nil
         pairedSuccess = false
@@ -79,6 +87,7 @@ struct PinPairingView: View {
                 pin = ""
             } catch {
                 errorMessage = error.localizedDescription
+                pinFocused = true
             }
         }
     }

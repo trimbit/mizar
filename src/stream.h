@@ -117,6 +117,16 @@ namespace stream {
       std::uint32_t launch_session_id = 0;
     };
 
+    // In-memory event sequence lets the local shell observe short sessions
+    // between polls, including when persistent history has been turned off.
+    struct lifecycle_event_t {
+      std::uint64_t sequence;
+      std::string session_id;
+      std::string kind;
+    };
+
+    std::vector<lifecycle_event_t> recent_events();
+
     struct running_session_summary_t {
       std::string id;
       std::string device_id;

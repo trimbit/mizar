@@ -39,6 +39,8 @@ final class MizarCoreTests: XCTestCase {
             "screenCaptureAllowed": true,
             "activeSessions": 1,
             "runningAppId": 1,
+            "pairingPending": true,
+            "streamEvents": [{ "sequence": 8, "sessionId": "webrtc-1", "kind": "started" }],
             "sessions": [
               {
                 "id": "webrtc-1",
@@ -70,6 +72,8 @@ final class MizarCoreTests: XCTestCase {
         XCTAssertTrue(status.remoteAccessEnabled)
         XCTAssertTrue(status.localAuthTokenReady)
         XCTAssertEqual(status.localAuthTokenPath, "/tmp/mizar-test/local-auth.token")
+        XCTAssertTrue(status.pairingPending)
+        XCTAssertEqual(status.streamEvents, [StreamEvent(sequence: 8, sessionId: "webrtc-1", kind: "started")])
         XCTAssertEqual(status.sessions.count, 1)
         XCTAssertEqual(status.sessions.first?.id, "webrtc-1")
         XCTAssertEqual(status.sessions.first?.transportLabel, "Web /Play")
