@@ -2027,13 +2027,21 @@ function onApplyImport({ parsed, importName, importStrategy }) {
     const single = parsed.profiles[0];
     const finalName = String(importName || '').trim().slice(0, 40) || single.name;
     if (importStrategy === 'replace' && activeProfile.value) {
-      activeProfile.value.name = finalName;
+      const replaced = sanitizeProfile({
+        ...single,
+        name: finalName,
+        id: activeProfile.value.id,
+        builtin: false,
+      });
+      activeProfile.value.name = replaced.name;
       activeProfile.value.builtin = false;
-      activeProfile.value.buttons.splice(
-        0,
-        activeProfile.value.buttons.length,
-        ...single.buttons.map((b) => sanitizeButton({ ...b, id: createButtonId() }))
-      );
+      activeProfile.value.device = replaced.device;
+      activeProfile.value.platform = replaced.platform;
+      if (!Array.isArray(activeProfile.value.docks)) {
+        activeProfile.value.docks = [];
+      }
+      activeProfile.value.docks.splice(0, activeProfile.value.docks.length, ...replaced.docks);
+      activeProfile.value.buttons.splice(0, activeProfile.value.buttons.length, ...replaced.buttons);
     } else {
       const added = sanitizeProfile({ ...single, name: finalName, id: createProfileId(), builtin: false });
       props.state.profiles.push(added);

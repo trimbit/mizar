@@ -2067,23 +2067,48 @@ export function parseImportedProfilesJson(jsonText) {
   }
 
   const boundedCandidates = candidates.slice(0, MAX_PROFILES_COUNT);
-  const profiles = boundedCandidates.map((candidate, idx) =>
-    sanitizeProfile({
+  const profiles = boundedCandidates.map((candidate, idx) => {
+    const dockIdMap = new Map();
+    const docks = Array.isArray(candidate.docks)
+      ? candidate.docks
+          .filter(isPlainObject)
+          .slice(0, MAX_DOCKS_PER_PROFILE)
+          .map((d) => {
+            const origId = typeof d.id === 'string' ? d.id.trim() : '';
+            const newId = createDockId();
+            if (origId && !dockIdMap.has(origId)) {
+              dockIdMap.set(origId, newId);
+            }
+            return {
+              ...d,
+              id: newId,
+            };
+          })
+      : [];
+
+    return sanitizeProfile({
       id: createProfileId(),
       name:
         typeof candidate.name === 'string' && candidate.name.trim()
           ? candidate.name.trim()
           : `Imported Layout${boundedCandidates.length > 1 ? ` ${idx + 1}` : ''}`,
+      device: candidate.device,
+      platform: candidate.platform,
       builtin: false,
+      docks,
       buttons: candidate.buttons
         .filter(isPlainObject)
         .slice(0, MAX_BUTTONS_PER_PROFILE)
-        .map((b) => ({
-          ...b,
-          id: createButtonId(),
-        })),
-    })
-  );
+        .map((b) => {
+          const origDockId = typeof b.dockId === 'string' ? b.dockId.trim() : '';
+          return {
+            ...b,
+            id: createButtonId(),
+            dockId: origDockId ? (dockIdMap.get(origDockId) ?? origDockId) : b.dockId,
+          };
+        }),
+    });
+  });
 
   return {
     profiles,

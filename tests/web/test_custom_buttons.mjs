@@ -150,6 +150,37 @@ test('export and import single profile / bundle round-trip cleanly', () => {
   assert.equal(parsedBundle.globalOpacity, 0.65);
   assert.equal(parsedBundle.profiles.length, def.profiles.length);
 
+  // Side docks and drawer button bindings must survive export/import round-trip with remapped dock IDs
+  const dockedProfile = {
+    id: 'p-docked',
+    name: 'Docked Mobile',
+    docks: [
+      { id: 'dock-a', label: 'Window', xPct: 98, yPct: 32, autoCollapse: true },
+      { id: 'dock-b', label: 'Clip', xPct: 98, yPct: 50, autoCollapse: false },
+    ],
+    buttons: [
+      { id: 'b1', label: 'Esc', type: 'key', vk: 0x1b, dockId: 'dock-a', placement: 'drawer' },
+      { id: 'b2', label: 'Copy', type: 'action', action: 'clipboard_copy', dockId: 'dock-b', placement: 'drawer' },
+      { id: 'b3', label: 'KB', type: 'action', action: 'soft_keyboard', dockId: null, placement: 'pinned' },
+    ],
+  };
+  const exportedDocked = exportProfileJson(dockedProfile);
+  const importedDocked = parseImportedProfileJson(exportedDocked);
+  assert.equal(importedDocked.docks.length, 2);
+  assert.equal(importedDocked.docks[0].label, 'Window');
+  assert.equal(importedDocked.docks[0].yPct, 32);
+  assert.equal(importedDocked.docks[0].autoCollapse, true);
+  assert.equal(importedDocked.docks[1].label, 'Clip');
+  assert.equal(importedDocked.docks[1].autoCollapse, false);
+  assert.notEqual(importedDocked.docks[0].id, 'dock-a');
+  assert.notEqual(importedDocked.docks[1].id, 'dock-b');
+  assert.equal(importedDocked.buttons[0].placement, 'drawer');
+  assert.equal(importedDocked.buttons[0].dockId, importedDocked.docks[0].id);
+  assert.equal(importedDocked.buttons[1].placement, 'drawer');
+  assert.equal(importedDocked.buttons[1].dockId, importedDocked.docks[1].id);
+  assert.equal(importedDocked.buttons[2].placement, 'pinned');
+  assert.equal(importedDocked.buttons[2].dockId, null);
+
   // Legacy Lumen schemas must be rejected cleanly (no dual-format parsing)
   assert.throws(
     () =>
