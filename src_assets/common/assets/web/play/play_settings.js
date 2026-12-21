@@ -1149,6 +1149,7 @@ export function createInitialStats() {
     nackCount: 0,
     pliCount: 0,
     freezeCount: 0,
+    idleFreezeCount: 0,
     videoWidth: 0,
     videoHeight: 0,
     renderWidth: 0,
@@ -1172,6 +1173,7 @@ export function resetStats(stats, { keepIceRoute = true } = {}) {
   stats.nackCount = 0;
   stats.pliCount = 0;
   stats.freezeCount = 0;
+  stats.idleFreezeCount = 0;
   stats.videoWidth = 0;
   stats.videoHeight = 0;
   stats.renderWidth = 0;
@@ -1197,6 +1199,7 @@ export function applySessionStats(stats, sample) {
   stats.nackCount = sample.nackCount || 0;
   stats.pliCount = sample.pliCount || 0;
   stats.freezeCount = sample.freezeCount || 0;
+  stats.idleFreezeCount = sample.idleFreezeCount || 0;
   stats.videoWidth = sample.videoWidth || 0;
   stats.videoHeight = sample.videoHeight || 0;
   stats.renderWidth = sample.renderWidth || 0;

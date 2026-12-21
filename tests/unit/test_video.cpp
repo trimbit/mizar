@@ -882,3 +882,40 @@ TEST(DuplicateFramePacerTest, FpsCapBitrateScalingCapsHighBitratesAndRestoresWhe
   EXPECT_EQ(video::compute_fps_cap_bitrate_kbps(5000, 1.0, 144.0), 50);
   EXPECT_EQ(video::compute_fps_cap_bitrate_kbps(2000, 10.0, 60.0), 333);
 }
+
+TEST(DuplicateFramePacerTest, LowRatePacingTracksIdleStagesAndFpsCap) {
+  using namespace std::chrono;
+  const auto pacing = video::compute_min_fps_pacing(0.0, 120);
+  video::duplicate_frame_pacer_t pacer {pacing};
+
+  const auto t0 = steady_clock::time_point {};
+  pacer.on_frame_encoded(t0, true, true);
+  EXPECT_FALSE(pacer.is_low_rate_pacing(t0 + milliseconds(500)));
+  EXPECT_FALSE(pacer.is_low_rate_pacing(t0 + milliseconds(1999)));
+
+  // Stage 1 idle (2s -> 5 FPS / 200ms) and stage 2 deep idle (10s -> 0.25 FPS / 4000ms)
+  EXPECT_TRUE(pacer.is_low_rate_pacing(t0 + milliseconds(2000)));
+  EXPECT_TRUE(pacer.is_low_rate_pacing(t0 + milliseconds(10000)));
+
+  // Active burst wakes back to active pacing (<100ms)
+  const auto t_wake = t0 + milliseconds(10500);
+  pacer.on_frame_encoded(t_wake, true, true);
+  pacer.on_frame_encoded(t_wake + milliseconds(20), true, true);
+  pacer.on_frame_encoded(t_wake + milliseconds(40), true, true);
+  EXPECT_FALSE(pacer.is_low_rate_pacing(t_wake + milliseconds(50)));
+
+  // FPS cap <= 10 FPS (>=100ms) marks low-rate pacing; 30 FPS cap does not
+  pacer.set_fps_cap(30.0);
+  EXPECT_FALSE(pacer.is_low_rate_pacing(t_wake + milliseconds(60)));
+  pacer.set_fps_cap(5.0);
+  EXPECT_TRUE(pacer.is_low_rate_pacing(t_wake + milliseconds(60)));
+  pacer.set_fps_cap(0.0);
+  pacer.reset_after_fps_cap_cleared(t_wake + milliseconds(100));
+  EXPECT_FALSE(pacer.is_low_rate_pacing(t_wake + milliseconds(120)));
+
+  // Explicit high minimum_fps_target (>=15 FPS) never enters >=100ms idle pacing
+  const auto fast_pacing = video::compute_min_fps_pacing(15.0, 120);
+  video::duplicate_frame_pacer_t fast_pacer {fast_pacing};
+  fast_pacer.on_frame_encoded(t0, true, true);
+  EXPECT_FALSE(fast_pacer.is_low_rate_pacing(t0 + milliseconds(15000)));
+}

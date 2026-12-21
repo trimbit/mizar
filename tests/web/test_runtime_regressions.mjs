@@ -10,6 +10,7 @@ import {
   CLIENT_ID_STORAGE_KEY,
   WebRtcStreamSession,
   buildOfferPayload,
+  classifyFreezeDelta,
   getOrCreateClientId,
   jitterTargetForMode,
   normalizeHostDisplays,
@@ -1843,4 +1844,143 @@ test('Shared computeVideoContentRect drives cover/fill render dimensions in WebR
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;
   }
+});
+
+test('classifyFreezeDelta and WebRtcStreamSession separate idle-paced freezes from real freezes', async () => {
+  // 1. Pure classifier checks
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 5, firstFrameReady: true, senderIdlePaced: true }),
+    { realDelta: 0, idleDelta: 5 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 3, firstFrameReady: true, senderIdlePaced: false }),
+    { realDelta: 3, idleDelta: 0 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: true, senderIdlePaced: true, packetsLostDelta: 1 }),
+    { realDelta: 2, idleDelta: 0 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: true, senderIdlePaced: true, jitterBufferMs: 50 }),
+    { realDelta: 2, idleDelta: 0 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: false, senderIdlePaced: false }),
+    { realDelta: 0, idleDelta: 0 }
+  );
+
+  // 2. End-to-end WebRtcStreamSession._pollStats with video_pacing transitions
+  let reported = null;
+  const sess = new WebRtcStreamSession({
+    onStats: (s) => {
+      reported = s;
+    },
+  });
+  sess._firstFrameReady = true;
+  sess.videoEl = {
+    paused: false,
+    videoWidth: 2560,
+    videoHeight: 1236,
+    getBoundingClientRect: () => ({ width: 1280, height: 618 }),
+  };
+  sess._cachedVideoRect = { width: 1280, height: 618 };
+
+  let inbound = {
+    type: 'inbound-rtp',
+    kind: 'video',
+    timestamp: 1000,
+    framesDecoded: 100,
+    totalDecodeTime: 0.04,
+    jitterBufferDelay: 0.02,
+    jitterBufferEmittedCount: 100,
+    packetsReceived: 1000,
+    packetsLost: 0,
+    bytesReceived: 500_000,
+    framesDropped: 0,
+    nackCount: 0,
+    pliCount: 0,
+    freezeCount: 0,
+    framesPerSecond: 60,
+  };
+  sess.pc = {
+    getStats: async () => new Map([['v', { ...inbound }]]),
+  };
+
+  // Baseline poll
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 0);
+  assert.equal(reported.idleFreezeCount, 0);
+
+  // Sender enters idle pacing -> browser freezeCount jumps +4 with clean transport -> idleFreezeCount only
+  sess._handleControlMessage(JSON.stringify({ type: 'video_pacing', idle: true }));
+  inbound = {
+    ...inbound,
+    timestamp: 2000,
+    framesDecoded: 105,
+    totalDecodeTime: 0.042,
+    jitterBufferDelay: 0.021,
+    jitterBufferEmittedCount: 105,
+    packetsReceived: 1020,
+    bytesReceived: 510_000,
+    freezeCount: 4,
+    framesPerSecond: 5,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 0);
+  assert.equal(reported.idleFreezeCount, 4);
+
+  // Wake-up edge: sender exits idle pacing right before wake-up frame causes +1 browser freeze
+  sess._handleControlMessage(JSON.stringify({ type: 'video_pacing', idle: false }));
+  inbound = {
+    ...inbound,
+    timestamp: 3000,
+    framesDecoded: 165,
+    totalDecodeTime: 0.066,
+    jitterBufferDelay: 0.033,
+    jitterBufferEmittedCount: 165,
+    packetsReceived: 1500,
+    bytesReceived: 900_000,
+    freezeCount: 5,
+    framesPerSecond: 60,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 0);
+  assert.equal(reported.idleFreezeCount, 5);
+
+  // After grace expires in active streaming, a freeze IS counted as real
+  sess._lastSenderIdleAtMs = performance.now() - 1000;
+  inbound = {
+    ...inbound,
+    timestamp: 4000,
+    framesDecoded: 200,
+    totalDecodeTime: 0.08,
+    jitterBufferDelay: 0.04,
+    jitterBufferEmittedCount: 200,
+    packetsReceived: 1800,
+    bytesReceived: 1_200_000,
+    freezeCount: 7,
+    framesPerSecond: 35,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 2);
+  assert.equal(reported.idleFreezeCount, 5);
+
+  // Even during sender idle pacing, packet loss / PLI still counts as real freeze
+  sess._handleControlMessage(JSON.stringify({ type: 'video_pacing', idle: true }));
+  inbound = {
+    ...inbound,
+    timestamp: 5000,
+    framesDecoded: 205,
+    totalDecodeTime: 0.082,
+    jitterBufferDelay: 0.041,
+    jitterBufferEmittedCount: 205,
+    packetsReceived: 1820,
+    packetsLost: 3,
+    bytesReceived: 1_210_000,
+    freezeCount: 8,
+    framesPerSecond: 5,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 3);
+  assert.equal(reported.idleFreezeCount, 5);
 });

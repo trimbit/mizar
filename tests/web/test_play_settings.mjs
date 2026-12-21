@@ -310,6 +310,7 @@ test('stats helpers, HUD clamping, viewport gesture, and keyboard lift math beha
     nackCount: 2,
     pliCount: 1,
     freezeCount: 0,
+    idleFreezeCount: 12,
     videoWidth: 1920,
     videoHeight: 1080,
     renderWidth: 1920,
@@ -320,10 +321,12 @@ test('stats helpers, HUD clamping, viewport gesture, and keyboard lift math beha
     iceProtocol: 'udp',
   });
   assert.equal(stats.fps, 59.9);
+  assert.equal(stats.idleFreezeCount, 12);
   assert.equal(stats.iceRoute, 'direct');
 
   resetStats(stats);
   assert.equal(stats.fps, 0);
+  assert.equal(stats.idleFreezeCount, 0);
   assert.equal(stats.videoWidth, 0);
   assert.equal(stats.iceRoute, 'direct');
 

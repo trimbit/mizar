@@ -685,7 +685,7 @@ TEST(WebRtcTransportTest, InspectOfferSdpLeavesOpusPtNegativeWhenMissing) {
 TEST(WebRtcTransportTest, ParseControlStatsJsonToleratesNullAndWrongTypes) {
   const std::string payload =
     R"({"type":"stats","rttMs":null,"lossPct":"bad","jitterMs":1.5,"decodeMs":null,)"
-    R"("jitterBufferMs":4.2,"framesDropped":null,"freezeCount":"3","fps":60.0,)"
+    R"("jitterBufferMs":4.2,"framesDropped":null,"freezeCount":"3","idleFreezeCount":"9","fps":60.0,)"
     R"("bitrateMbps":12.5,"videoWidth":1920,"videoHeight":"1080","renderWidth":1920,)"
     R"("renderHeight":1080,"dpr":null,"iceRoute":123})";
 
@@ -698,6 +698,7 @@ TEST(WebRtcTransportTest, ParseControlStatsJsonToleratesNullAndWrongTypes) {
   EXPECT_DOUBLE_EQ(parsed->jitter_buffer_ms, 4.2);
   EXPECT_EQ(parsed->frames_dropped, 0);
   EXPECT_EQ(parsed->freeze_count, 0);
+  EXPECT_EQ(parsed->idle_freeze_count, 0);
   EXPECT_DOUBLE_EQ(parsed->fps, 60.0);
   EXPECT_DOUBLE_EQ(parsed->rx_mbps, 12.5);
   EXPECT_EQ(parsed->video_width, 1920);
@@ -706,6 +707,13 @@ TEST(WebRtcTransportTest, ParseControlStatsJsonToleratesNullAndWrongTypes) {
   EXPECT_EQ(parsed->render_height, 1080);
   EXPECT_DOUBLE_EQ(parsed->dpr, 1.0);
   EXPECT_TRUE(parsed->ice_route.empty());
+
+  const auto parsed_valid = webrtc::parse_control_stats_json(
+    R"({"type":"stats","freezeCount":2,"idleFreezeCount":94})"
+  );
+  ASSERT_TRUE(parsed_valid.has_value());
+  EXPECT_EQ(parsed_valid->freeze_count, 2);
+  EXPECT_EQ(parsed_valid->idle_freeze_count, 94);
 
   EXPECT_FALSE(webrtc::parse_control_stats_json("{broken").has_value());
   EXPECT_FALSE(webrtc::parse_control_stats_json("[1,2,3]").has_value());

@@ -638,6 +638,11 @@ namespace video {
       return _bitstream_micro_idle;
     }
 
+    /**
+     * @brief True when intentional idle or FPS-cap pacing permits >=100ms frame intervals.
+     */
+    [[nodiscard]] bool is_low_rate_pacing(std::chrono::steady_clock::time_point now) const noexcept;
+
   private:
     std::chrono::duration<double, std::milli> current_stage_timeout(std::chrono::steady_clock::time_point now) const;
     std::chrono::duration<double, std::milli> micro_throttle_interval(
