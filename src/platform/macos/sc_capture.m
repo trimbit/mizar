@@ -605,35 +605,40 @@ API_AVAILABLE(macos(12.3))
 }
 
 - (BOOL)updateShowsCursor:(BOOL)showsCursor {
+    SCStream *activeStream = nil;
+    SCStreamConfiguration *configToApply = nil;
     @synchronized(self) {
         os_unfair_lock_lock(&_stateLock);
         _showsCursor = showsCursor;
         os_unfair_lock_unlock(&_stateLock);
 
-        if (!self.stream) {
-            return YES;
+        if (self.stopping || !self.stream) {
+            return !self.stopping;
         }
         if (!_activeConfig) {
             return NO;
         }
 
         _activeConfig.showsCursor = showsCursor;
-        dispatch_semaphore_t updateSem = dispatch_semaphore_create(0);
-        __block BOOL updated = NO;
-
-        [self.stream updateConfiguration:_activeConfig completionHandler:^(NSError *error) {
-            if (error) {
-                NSLog(@"[SCCapture] Live updateConfiguration(showsCursor=%d) failed: %@",
-                      showsCursor ? 1 : 0, error.localizedDescription);
-            } else {
-                updated = YES;
-            }
-            dispatch_semaphore_signal(updateSem);
-        }];
-
-        const long waitRes = dispatch_semaphore_wait(updateSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
-        return (waitRes == 0 && updated);
+        activeStream = self.stream;
+        configToApply = _activeConfig;
     }
+
+    dispatch_semaphore_t updateSem = dispatch_semaphore_create(0);
+    __block BOOL updated = NO;
+
+    [activeStream updateConfiguration:configToApply completionHandler:^(NSError *error) {
+        if (error) {
+            NSLog(@"[SCCapture] Live updateConfiguration(showsCursor=%d) failed: %@",
+                  showsCursor ? 1 : 0, error.localizedDescription);
+        } else {
+            updated = YES;
+        }
+        dispatch_semaphore_signal(updateSem);
+    }];
+
+    const long waitRes = dispatch_semaphore_wait(updateSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+    return (waitRes == 0 && updated);
 }
 
 #pragma mark - SCStreamDelegate

@@ -29,6 +29,7 @@ import {
   encodeMultiControllerPacket,
   mapBrowserGamepadState,
 } from './moonlight_input.js';
+import { stepVirtualCursorNormalized } from './cursor_controller.js';
 import { isEditableElement } from './play_clipboard.js';
 import { TRACKPAD_SENS_MAX, TRACKPAD_SENS_MIN } from './play_settings.js';
 import { computeVideoContentRect } from './webgl_renderer.js';
@@ -106,6 +107,7 @@ export class StreamInputHandler {
     onTouchAnchor,
     onTouchFeedback,
     onViewportGesture,
+    onVirtualCursorMove,
     getViewportScale,
     options = {},
   }) {
@@ -121,6 +123,7 @@ export class StreamInputHandler {
     this.onTouchAnchor = onTouchAnchor || null;
     this.onTouchFeedback = onTouchFeedback || null;
     this.onViewportGesture = onViewportGesture || null;
+    this.onVirtualCursorMove = onVirtualCursorMove || null;
     this.getViewportScale = getViewportScale || (() => 1);
     this.options = {
       mouseMode: options.mouseMode || 'desktop', // 'desktop' | 'gaming'
@@ -132,7 +135,11 @@ export class StreamInputHandler {
       enableGamepad: options.enableGamepad !== false,
       swapGamepadButtons: Boolean(options.swapGamepadButtons),
       fitMode: options.fitMode === 'cover' || options.fitMode === 'fill' ? options.fitMode : 'contain',
+      virtualTrackpadCursor: Boolean(options.virtualTrackpadCursor),
     };
+
+    // Normalized [0, 1] x [0, 1] client-side virtual cursor used in touch trackpad + local cursor mode
+    this.virtualCursor = { normX: 0.5, normY: 0.5, synced: false };
 
     this.attached = false;
     this.pointerLocked = false;
@@ -206,6 +213,42 @@ export class StreamInputHandler {
     if (patch.fitMode === 'contain' || patch.fitMode === 'cover' || patch.fitMode === 'fill') {
       this.options.fitMode = patch.fitMode;
     }
+    if (typeof patch.virtualTrackpadCursor === 'boolean') {
+      const wasEnabled = this.options.virtualTrackpadCursor;
+      this.options.virtualTrackpadCursor = patch.virtualTrackpadCursor;
+      if (patch.virtualTrackpadCursor && !wasEnabled) {
+        this.virtualCursor.synced = false;
+        this._emitVirtualCursorMove();
+      }
+    }
+  }
+
+  _emitVirtualCursorMove() {
+    if (!this.onVirtualCursorMove || !this.videoEl) return null;
+    const content = getVideoContentRect(this.videoEl, this.options.fitMode);
+    if (content.width <= 0 || content.height <= 0) return null;
+    const payload = {
+      normX: this.virtualCursor.normX,
+      normY: this.virtualCursor.normY,
+      screenX: content.left + this.virtualCursor.normX * content.width,
+      screenY: content.top + this.virtualCursor.normY * content.height,
+    };
+    this.onVirtualCursorMove(payload);
+    return payload;
+  }
+
+  syncVirtualCursorToHost() {
+    if (!this.videoEl) return false;
+    const content = getVideoContentRect(this.videoEl, this.options.fitMode);
+    const refW = this.videoEl.videoWidth || this.session.negotiated?.width || Math.round(content.width);
+    const refH = this.videoEl.videoHeight || this.session.negotiated?.height || Math.round(content.height);
+    if (refW <= 0 || refH <= 0 || content.width <= 0 || content.height <= 0) return false;
+    const x = Math.round(this.virtualCursor.normX * refW);
+    const y = Math.round(this.virtualCursor.normY * refH);
+    this.virtualCursor.synced = true;
+    this.session.sendMotionBinary(encodeAbsMouseMovePacket(x, y, refW, refH));
+    this._emitVirtualCursorMove();
+    return true;
   }
 
   sendText(text) {
@@ -622,6 +665,9 @@ export class StreamInputHandler {
 
     const normX = Math.max(0, Math.min(1, (clientX - content.left) / content.width));
     const normY = Math.max(0, Math.min(1, (clientY - content.top) / content.height));
+    this.virtualCursor.normX = normX;
+    this.virtualCursor.normY = normY;
+    this.virtualCursor.synced = true;
     const x = Math.round(normX * refW);
     const y = Math.round(normY * refH);
     this.session.sendMotionBinary(encodeAbsMouseMovePacket(x, y, refW, refH));
@@ -921,6 +967,41 @@ export class StreamInputHandler {
 
   _flushTrackpadMove(dxScaled, dyScaled, { markDragMoved = false } = {}) {
     const ts = this.touch;
+    if (this.options.virtualTrackpadCursor && this.videoEl) {
+      const content = getVideoContentRect(this.videoEl, this.options.fitMode);
+      const refW = this.videoEl.videoWidth || this.session.negotiated?.width || Math.round(content.width);
+      const refH = this.videoEl.videoHeight || this.session.negotiated?.height || Math.round(content.height);
+      if (content.width > 0 && content.height > 0 && refW > 0 && refH > 0) {
+        const next = stepVirtualCursorNormalized({
+          normX: this.virtualCursor.normX,
+          normY: this.virtualCursor.normY,
+          dxCss: dxScaled,
+          dyCss: dyScaled,
+          contentWidth: content.width,
+          contentHeight: content.height,
+        });
+        const moved = next.normX !== this.virtualCursor.normX || next.normY !== this.virtualCursor.normY;
+        if (moved || !this.virtualCursor.synced) {
+          this.virtualCursor.normX = next.normX;
+          this.virtualCursor.normY = next.normY;
+          this.virtualCursor.synced = true;
+          if (moved && markDragMoved && ts.trackpadDragging) {
+            ts.trackpadDragMoved = true;
+          }
+          const x = Math.round(next.normX * refW);
+          const y = Math.round(next.normY * refH);
+          this.session.sendMotionBinary(encodeAbsMouseMovePacket(x, y, refW, refH));
+          this.onVirtualCursorMove?.({
+            normX: next.normX,
+            normY: next.normY,
+            screenX: content.left + next.normX * content.width,
+            screenY: content.top + next.normY * content.height,
+          });
+        }
+        return;
+      }
+    }
+
     ts.trackpadMoveRemX += dxScaled;
     ts.trackpadMoveRemY += dyScaled;
     const dx = Math.trunc(ts.trackpadMoveRemX);
@@ -950,6 +1031,9 @@ export class StreamInputHandler {
         try {
           navigator.vibrate(15);
         } catch (_) {}
+      }
+      if (expectedMode === 'trackpad' && this.options.virtualTrackpadCursor && !this.virtualCursor.synced) {
+        this.syncVirtualCursorToHost();
       }
       this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.RIGHT, true));
       this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.RIGHT, false));
@@ -1174,6 +1258,9 @@ export class StreamInputHandler {
           ts.trackpadDragMoved = false;
           ts.stageLeftHeld = true;
           this.pressedMouseButtons.add(MOUSE_BUTTON.LEFT);
+          if (this.options.virtualTrackpadCursor && !this.virtualCursor.synced) {
+            this.syncVirtualCursorToHost();
+          }
           this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, true));
         } else {
           if (this.pendingTapTimer) {
@@ -1305,6 +1392,9 @@ export class StreamInputHandler {
         ts.threeFingerDragging = true;
         ts.stageLeftHeld = true;
         this.pressedMouseButtons.add(MOUSE_BUTTON.LEFT);
+        if (this.options.virtualTrackpadCursor && !this.virtualCursor.synced) {
+          this.syncVirtualCursorToHost();
+        }
         this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, true));
       }
       const sens = this.options.trackpadSensitivity || 1.5;
@@ -1347,6 +1437,9 @@ export class StreamInputHandler {
           this.pendingTapTimer = setTimeout(() => {
             this.pendingTapTimer = null;
             this.pendingTapPos = null;
+            if (this.options.virtualTrackpadCursor && !this.virtualCursor.synced) {
+              this.syncVirtualCursorToHost();
+            }
             this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, true));
             this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, false));
           }, 220);
@@ -1358,6 +1451,9 @@ export class StreamInputHandler {
         now - ts.twoFingerStartTime <= 280
       ) {
         // Two-finger tap -> Right click
+        if (this.options.touchMode === 'trackpad' && this.options.virtualTrackpadCursor && !this.virtualCursor.synced) {
+          this.syncVirtualCursorToHost();
+        }
         this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.RIGHT, true));
         this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.RIGHT, false));
       } else if (

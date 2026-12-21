@@ -393,7 +393,20 @@ namespace platf {
           }
         }
 
-        // If cursor toggle occurred (even while screen is idle), stop capture cleanly so video loop reinitializes
+        // Check session shutdown before applying any live cursor/mode transitions so teardown
+        // (e.g. restoring host cursor=on during disconnect) never triggers an unnecessary
+        // ScreenCaptureKit reconfiguration or capture reinitialization.
+        std::shared_ptr<img_t> probe_img;
+        if (![guard pullImage:&probe_img]) {
+          [sc_capture stopCapture];
+          return capture_e::ok;
+        }
+
+        // Handle live cursor toggle. On macOS ScreenCaptureKit (especially virtual displays),
+        // disabling the cursor live (YES -> NO) via updateConfiguration: succeeds cleanly,
+        // whereas re-enabling it (NO -> YES) on a running stream causes SCStream to terminate
+        // asynchronously via stream:didStopWithError: ~10-20ms later. Cleanly reinitialize
+        // immediately on NO -> YES to avoid spurious stream-stop warnings and the 500ms retry stall.
         bool desired_cursor = *cursor;
         {
           std::lock_guard lg {display_cursor_mutex};
@@ -401,8 +414,13 @@ namespace platf {
         }
         if (sc_capture.showsCursor != desired_cursor) {
           *cursor = desired_cursor;
-          if (![sc_capture updateShowsCursor:desired_cursor ? YES : NO]) {
-            BOOST_LOG(warning) << "ScreenCaptureKit live cursor toggle failed; reinitializing capture"sv;
+          if (desired_cursor) {
+            BOOST_LOG(info) << "ScreenCaptureKit: reinitializing capture to enable host cursor"sv;
+            [sc_capture stopCapture];
+            return capture_e::reinit;
+          }
+          if (![sc_capture updateShowsCursor:NO]) {
+            BOOST_LOG(warning) << "ScreenCaptureKit live cursor hide failed; reinitializing capture"sv;
             [sc_capture stopCapture];
             return capture_e::reinit;
           }
@@ -462,12 +480,6 @@ namespace platf {
             BOOST_LOG(debug) << "Video: skipped "sv << (skipped - reported_idle_skips) << " idle sample buffers, "sv << skipped << " total"sv;
             reported_idle_skips = skipped;
           }
-        }
-
-        std::shared_ptr<img_t> probe_img;
-        if (![guard pullImage:&probe_img]) {
-          [sc_capture stopCapture];
-          return capture_e::ok;
         }
 
         bool currently_locked = platf::is_screen_locked();

@@ -438,7 +438,7 @@
               type="button"
               class="play-chip"
               :class="{ active: effectiveCursorMode === 'local' }"
-              :title="localCursorSupported ? '' : $t('play.cursor_local_touch_hint')"
+              :title="localCursorSupported || form.touchMode === 'trackpad' ? '' : $t('play.cursor_local_touch_hint')"
               @click="emit('select-cursor-mode', 'local')"
             >
               <MousePointer2 :size="12" class="me-1" />{{ $t('play.cursor_local_short') }}

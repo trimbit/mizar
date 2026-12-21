@@ -680,10 +680,10 @@
                 class="form-select"
                 v-model="form.cursorMode"
                 :disabled="connecting || form.mouseMode === 'gaming'"
-                :title="localCursorSupported ? '' : $t('play.cursor_local_touch_hint')"
+                :title="localCursorSupported || form.touchMode === 'trackpad' ? '' : $t('play.cursor_local_touch_hint')"
               >
                 <option value="remote">{{ $t('play.cursor_remote') }}</option>
-                <option value="local">{{ localCursorSupported ? $t('play.cursor_local') : $t('play.cursor_local_touch') }}</option>
+                <option value="local">{{ localCursorSupported || form.touchMode === 'trackpad' ? $t('play.cursor_local') : $t('play.cursor_local_touch') }}</option>
               </select>
             </div>
 

@@ -67,7 +67,7 @@
           'play-viewport-active': isViewportTransformActive,
         }"
         :style="viewportStyle"
-        @transitionend="onViewportTransitionEnd"
+        @transitionend="handleViewportTransitionEnd"
       >
         <video
           ref="videoRef"
@@ -109,6 +109,41 @@
 
     <!-- Single top-level overlay stacking root above hardware <video> (.play-viewport z-index: 0) -->
     <div class="play-overlay-root" :class="{ 'play-overlay-root-safari': isSafariBrowser }">
+      <!-- Client-rendered local cursor overlay for touch/iOS trackpad mode -->
+      <div
+        v-if="showVirtualTouchCursor"
+        class="play-virtual-cursor"
+        :style="virtualCursorStyle"
+        aria-hidden="true"
+      >
+        <img
+          v-if="localCursorShape?.dataUrl"
+          :src="localCursorShape.dataUrl"
+          :width="localCursorShape.width"
+          :height="localCursorShape.height"
+          class="play-virtual-cursor-img"
+          alt=""
+          draggable="false"
+        />
+        <svg
+          v-else
+          class="play-virtual-cursor-fallback"
+          width="20"
+          height="24"
+          viewBox="0 0 20 24"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            d="M2 2L2 19.5L6.6 15.1L10.1 22L12.9 20.6L9.4 13.8L16.2 13.8L2 2Z"
+            fill="#111111"
+            stroke="#FFFFFF"
+            stroke-width="1.6"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </div>
+
       <!-- Subtle fingertip feedback ripples for iOS native touch mode -->
       <div v-if="isStreaming && touchRipples.length > 0" class="play-touch-ripples" aria-hidden="true">
         <span
@@ -870,6 +905,10 @@ const {
   localCursorSupported,
   effectiveCursorMode,
   stageCursorStyle,
+  localCursorShape,
+  virtualCursorPos,
+  useVirtualTouchCursor,
+  syncVirtualCursorScreenPos,
   isFullscreen,
   isPointerLocked,
   webglActive,
@@ -911,6 +950,33 @@ const {
   onNetworkOnline,
   onNetworkOffline,
 } = streamCtx;
+
+const showVirtualTouchCursor = computed(
+  () =>
+    isStreaming.value &&
+    !customButtonsEditing.value &&
+    useVirtualTouchCursor.value &&
+    virtualCursorPos.visible &&
+    localCursorShape.value?.visible !== false
+);
+
+const virtualCursorStyle = computed(() => {
+  const shape = localCursorShape.value;
+  const hotX = shape?.dataUrl ? shape.hotX : 2;
+  const hotY = shape?.dataUrl ? shape.hotY : 2;
+  const x = Math.round(virtualCursorPos.screenX - hotX);
+  const y = Math.round(virtualCursorPos.screenY - hotY);
+  return {
+    transform: `translate3d(${x}px, ${y}px, 0)`,
+  };
+});
+
+function handleViewportTransitionEnd(e) {
+  onViewportTransitionEnd(e);
+  if (useVirtualTouchCursor.value) {
+    syncVirtualCursorScreenPos();
+  }
+}
 
 // Debounced localStorage persistence so high-frequency pointermove drags / slider scrubs
 // never trigger 60-120Hz synchronous JSON.stringify + disk writes on the main thread.
@@ -1470,6 +1536,25 @@ onBeforeUnmount(() => {
   opacity: 0;
   font-size: 16px;
   pointer-events: none;
+}
+
+.play-virtual-cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+  will-change: transform;
+  transform-origin: 0 0;
+}
+
+.play-virtual-cursor-img,
+.play-virtual-cursor-fallback {
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
 }
 
 .play-touch-ripples {

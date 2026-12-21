@@ -73,12 +73,81 @@ export function resolveEffectiveCursorMode({ mode, mouseMode, pointerLocked }) {
   return normalizeCursorMode(mode);
 }
 
-export function buildCssCursorValue(shape) {
+/**
+ * Whether the client should render a DOM virtual cursor overlay (used on touch / iOS devices
+ * where CSS cursors are unavailable while operating in relative trackpad mode with local cursor).
+ */
+export function shouldUseVirtualTouchCursor({
+  capabilitiesLocalCursor = true,
+  effectiveCursorMode,
+  localCursorSupported,
+  touchMode,
+}) {
+  return Boolean(
+    capabilitiesLocalCursor &&
+      effectiveCursorMode === CURSOR_MODE_LOCAL &&
+      !localCursorSupported &&
+      touchMode === 'trackpad'
+  );
+}
+
+/**
+ * Whether the host should stream macOS cursor shape PNGs to the client.
+ * Enabled for desktop CSS local cursor as well as mobile/touch virtual trackpad cursor.
+ */
+export function shouldSyncCursorShape({
+  capabilitiesLocalCursor = true,
+  effectiveCursorMode,
+  localCursorSupported,
+  touchMode,
+}) {
+  return Boolean(
+    capabilitiesLocalCursor &&
+      effectiveCursorMode === CURSOR_MODE_LOCAL &&
+      (localCursorSupported || touchMode === 'trackpad')
+  );
+}
+
+/**
+ * Advance a normalized [0, 1] x [0, 1] virtual cursor by CSS pixel deltas on the video rect.
+ * Moving by dxCss/contentWidth & dyCss/contentHeight gives isotropic 1:1 CSS pixel motion
+ * on screen regardless of aspect ratio or zoom level, clamped inside the stream bounds.
+ */
+export function stepVirtualCursorNormalized({
+  normX = 0.5,
+  normY = 0.5,
+  dxCss = 0,
+  dyCss = 0,
+  contentWidth = 0,
+  contentHeight = 0,
+}) {
+  const baseX = Number.isFinite(normX) ? Math.max(0, Math.min(1, normX)) : 0.5;
+  const baseY = Number.isFinite(normY) ? Math.max(0, Math.min(1, normY)) : 0.5;
+  if (!Number.isFinite(contentWidth) || !Number.isFinite(contentHeight) || contentWidth <= 0 || contentHeight <= 0) {
+    return { normX: baseX, normY: baseY };
+  }
+  const dx = Number.isFinite(dxCss) ? dxCss / contentWidth : 0;
+  const dy = Number.isFinite(dyCss) ? dyCss / contentHeight : 0;
+  return {
+    normX: Math.max(0, Math.min(1, baseX + dx)),
+    normY: Math.max(0, Math.min(1, baseY + dy)),
+  };
+}
+
+export function parseCursorShape(shape) {
   if (!shape || typeof shape !== 'object') {
-    return 'auto';
+    return null;
   }
   if (shape.visible === false) {
-    return 'none';
+    return {
+      visible: false,
+      cssValue: 'none',
+      dataUrl: null,
+      width: 0,
+      height: 0,
+      hotX: 0,
+      hotY: 0,
+    };
   }
   const pngBase64 = typeof shape.pngBase64 === 'string' ? shape.pngBase64.trim() : '';
   const width = Number(shape.width);
@@ -93,25 +162,39 @@ export function buildCssCursorValue(shape) {
     width > MAX_CSS_CURSOR_DIM ||
     height > MAX_CSS_CURSOR_DIM
   ) {
-    return 'auto';
+    return null;
   }
   const rawHotX = Number(shape.hotX);
   const rawHotY = Number(shape.hotY);
   const hotX = Number.isFinite(rawHotX) ? Math.max(0, Math.min(Math.round(rawHotX), Math.floor(width) - 1)) : 0;
   const hotY = Number.isFinite(rawHotY) ? Math.max(0, Math.min(Math.round(rawHotY), Math.floor(height) - 1)) : 0;
-  return `url("data:image/png;base64,${pngBase64}") ${hotX} ${hotY}, auto`;
+  const dataUrl = `data:image/png;base64,${pngBase64}`;
+  return {
+    visible: true,
+    cssValue: `url("${dataUrl}") ${hotX} ${hotY}, auto`,
+    dataUrl,
+    width: Math.round(width),
+    height: Math.round(height),
+    hotX,
+    hotY,
+  };
+}
+
+export function buildCssCursorValue(shape) {
+  const parsed = parseCursorShape(shape);
+  return parsed ? parsed.cssValue : 'auto';
 }
 
 export function createCursorShapeCache(maxEntries = 64) {
   const limit = Math.max(1, Number(maxEntries) || 64);
   const entries = new Map();
 
-  function remember(hash, cssValue) {
+  function remember(hash, entry) {
     if (!hash) return;
     if (entries.has(hash)) {
       entries.delete(hash);
     }
-    entries.set(hash, cssValue);
+    entries.set(hash, entry);
     while (entries.size > limit) {
       const oldestKey = entries.keys().next().value;
       entries.delete(oldestKey);
@@ -124,23 +207,33 @@ export function createCursorShapeCache(maxEntries = 64) {
         return null;
       }
       if (msg.visible === false) {
-        return { visible: false, hash: null, cssValue: 'none' };
+        return {
+          visible: false,
+          hash: null,
+          cssValue: 'none',
+          dataUrl: null,
+          width: 0,
+          height: 0,
+          hotX: 0,
+          hotY: 0,
+        };
       }
       const hash = typeof msg.hash === 'string' && msg.hash.length > 0 ? msg.hash : null;
       if (typeof msg.pngBase64 === 'string' && msg.pngBase64.length > 0) {
-        const cssValue = buildCssCursorValue(msg);
-        if (cssValue === 'auto') {
+        const parsed = parseCursorShape(msg);
+        if (!parsed || !parsed.visible) {
           return null;
         }
+        const entry = { ...parsed, hash };
         if (hash) {
-          remember(hash, cssValue);
+          remember(hash, entry);
         }
-        return { visible: true, hash, cssValue };
+        return entry;
       }
       if (hash && entries.has(hash)) {
-        const cssValue = entries.get(hash);
-        remember(hash, cssValue);
-        return { visible: true, hash, cssValue };
+        const entry = entries.get(hash);
+        remember(hash, entry);
+        return { ...entry, hash };
       }
       return null;
     },

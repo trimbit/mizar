@@ -7,9 +7,14 @@ import {
   buildCssCursorValue,
   createCursorShapeCache,
   normalizeCursorMode,
+  parseCursorShape,
   resolveEffectiveCursorMode,
+  shouldSyncCursorShape,
+  shouldUseVirtualTouchCursor,
+  stepVirtualCursorNormalized,
   supportsLocalCursorMode,
 } from '../../src_assets/common/assets/web/play/cursor_controller.js';
+import { StreamInputHandler } from '../../src_assets/common/assets/web/play/input_handler.js';
 
 const SAMPLE_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
@@ -181,9 +186,197 @@ test('createCursorShapeCache caches hashes with LRU eviction and handles hidden 
     visible: false,
     hash: null,
     cssValue: 'none',
+    dataUrl: null,
+    width: 0,
+    height: 0,
+    hotX: 0,
+    hotY: 0,
   });
 
   cache.clear();
   assert.equal(cache.size(), 0);
   assert.equal(cache.applyMessage({ visible: true, hash: 'h1' }), null);
+});
+
+test('shouldUseVirtualTouchCursor and shouldSyncCursorShape enable mobile trackpad local cursor', () => {
+  // Mobile/iOS in local + trackpad mode -> render client virtual cursor AND sync macOS cursor shape
+  assert.equal(
+    shouldUseVirtualTouchCursor({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: false,
+      touchMode: 'trackpad',
+    }),
+    true,
+  );
+  assert.equal(
+    shouldSyncCursorShape({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: false,
+      touchMode: 'trackpad',
+    }),
+    true,
+  );
+
+  // Mobile/iOS in local + ios/direct mode -> keep remote cursor hidden without virtual cursor overlay
+  assert.equal(
+    shouldUseVirtualTouchCursor({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: false,
+      touchMode: 'ios',
+    }),
+    false,
+  );
+  assert.equal(
+    shouldSyncCursorShape({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: false,
+      touchMode: 'direct',
+    }),
+    false,
+  );
+
+  // Desktop browser uses native CSS cursor, never virtual touch cursor overlay
+  assert.equal(
+    shouldUseVirtualTouchCursor({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: true,
+      touchMode: 'trackpad',
+    }),
+    false,
+  );
+  assert.equal(
+    shouldSyncCursorShape({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: true,
+      touchMode: 'direct',
+    }),
+    true,
+  );
+
+  // Remote mode disables both
+  assert.equal(
+    shouldUseVirtualTouchCursor({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_REMOTE,
+      localCursorSupported: false,
+      touchMode: 'trackpad',
+    }),
+    false,
+  );
+  assert.equal(
+    shouldSyncCursorShape({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_REMOTE,
+      localCursorSupported: false,
+      touchMode: 'trackpad',
+    }),
+    false,
+  );
+});
+
+test('parseCursorShape exposes dimensions, hotspot, and dataUrl for DOM cursor overlay', () => {
+  const parsed = parseCursorShape({
+    visible: true,
+    width: 24,
+    height: 32,
+    hotX: 5,
+    hotY: 7,
+    pngBase64: SAMPLE_PNG_B64,
+  });
+  assert.deepEqual(parsed, {
+    visible: true,
+    cssValue: `url("data:image/png;base64,${SAMPLE_PNG_B64}") 5 7, auto`,
+    dataUrl: `data:image/png;base64,${SAMPLE_PNG_B64}`,
+    width: 24,
+    height: 32,
+    hotX: 5,
+    hotY: 7,
+  });
+  assert.equal(parseCursorShape({ visible: true, width: 0, height: 16, pngBase64: SAMPLE_PNG_B64 }), null);
+});
+
+test('stepVirtualCursorNormalized moves isotropically in CSS pixels and clamps to [0, 1]', () => {
+  const next = stepVirtualCursorNormalized({
+    normX: 0.5,
+    normY: 0.5,
+    dxCss: 100,
+    dyCss: -200,
+    contentWidth: 400,
+    contentHeight: 800,
+  });
+  assert.equal(next.normX, 0.75);
+  assert.equal(next.normY, 0.25);
+
+  const clamped = stepVirtualCursorNormalized({
+    normX: 0.9,
+    normY: 0.1,
+    dxCss: 500,
+    dyCss: -500,
+    contentWidth: 400,
+    contentHeight: 800,
+  });
+  assert.deepEqual(clamped, { normX: 1, normY: 0 });
+});
+
+test('StreamInputHandler virtualTrackpadCursor moves local cursor and sends absolute mouse packets', () => {
+  const motionPackets = [];
+  const controlPackets = [];
+  const cursorMoves = [];
+
+  const videoEl = {
+    videoWidth: 1400,
+    videoHeight: 2800,
+    style: { objectFit: 'contain' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 350, height: 700 }),
+  };
+
+  const handler = new StreamInputHandler({
+    targetEl: { addEventListener() {}, removeEventListener() {} },
+    videoEl,
+    session: {
+      negotiated: { width: 1400, height: 2800 },
+      sendMotionBinary: (pkt) => motionPackets.push(pkt),
+      sendControlBinary: (pkt) => controlPackets.push(pkt),
+    },
+    onVirtualCursorMove: (pos) => cursorMoves.push(pos),
+    options: {
+      touchMode: 'trackpad',
+      trackpadSensitivity: 1.0,
+      virtualTrackpadCursor: true,
+    },
+  });
+
+  // Single-finger trackpad swipe of (+35px, +70px) from center (0.5, 0.5) -> (0.6, 0.6)
+  const makeTouch = (x, y) => ({ identifier: 1, clientX: x, clientY: y, target: {} });
+  handler._handleTouchStart({
+    target: {},
+    touches: [makeTouch(100, 200)],
+    preventDefault() {},
+  });
+  handler._handleTouchMove({
+    target: {},
+    touches: [makeTouch(135, 270)],
+    preventDefault() {},
+  });
+
+  assert.equal(cursorMoves.length, 1);
+  assert.ok(Math.abs(cursorMoves[0].normX - 0.6) < 1e-6);
+  assert.ok(Math.abs(cursorMoves[0].normY - 0.6) < 1e-6);
+  assert.ok(Math.abs(cursorMoves[0].screenX - 210) < 1e-6);
+  assert.ok(Math.abs(cursorMoves[0].screenY - 420) < 1e-6);
+
+  // Absolute mouse move packet (magic 0x00000005, x=840, y=1680, refW=1400, refH=2800)
+  assert.equal(motionPackets.length, 1);
+  const dv = new DataView(motionPackets[0].buffer, motionPackets[0].byteOffset, motionPackets[0].byteLength);
+  assert.equal(dv.getUint32(4, true), 0x00000005);
+  assert.equal(dv.getInt16(8, false), 840);
+  assert.equal(dv.getInt16(10, false), 1680);
+  assert.equal(dv.getInt16(14, false), 1400);
+  assert.equal(dv.getInt16(16, false), 2800);
 });

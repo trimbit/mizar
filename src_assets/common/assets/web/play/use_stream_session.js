@@ -5,9 +5,11 @@ import {
   createCursorShapeCache,
   normalizeCursorMode,
   resolveEffectiveCursorMode,
+  shouldSyncCursorShape,
+  shouldUseVirtualTouchCursor,
   supportsLocalCursorMode,
 } from './cursor_controller.js';
-import { StreamInputHandler } from './input_handler.js';
+import { StreamInputHandler, getVideoContentRect } from './input_handler.js';
 import {
   BITRATE_MAX_MBPS,
   BITRATE_MIN_MBPS,
@@ -107,6 +109,14 @@ export function useStreamSession({
   const hasActiveMic = ref(false);
   const hostCursorEnabled = ref(true);
   const localCursorCss = ref('auto');
+  const localCursorShape = ref(null);
+  const virtualCursorPos = reactive({
+    normX: 0.5,
+    normY: 0.5,
+    screenX: 0,
+    screenY: 0,
+    visible: false,
+  });
   const cursorShapeCache = createCursorShapeCache(64);
   const localCursorSupported = supportsLocalCursorMode();
   const isFullscreen = ref(false);
@@ -144,6 +154,39 @@ export function useStreamSession({
       ? { '--play-synced-cursor': localCursorCss.value }
       : {}
   );
+
+  const useVirtualTouchCursor = computed(() =>
+    shouldUseVirtualTouchCursor({
+      capabilitiesLocalCursor: serverConfig.capabilities.localCursor,
+      effectiveCursorMode: effectiveCursorMode.value,
+      localCursorSupported,
+      touchMode: form.touchMode,
+    })
+  );
+
+  const cursorShapeSyncEnabled = computed(() =>
+    shouldSyncCursorShape({
+      capabilitiesLocalCursor: serverConfig.capabilities.localCursor,
+      effectiveCursorMode: effectiveCursorMode.value,
+      localCursorSupported,
+      touchMode: form.touchMode,
+    })
+  );
+
+  function syncVirtualCursorScreenPos() {
+    if (!useVirtualTouchCursor.value || !isStreaming.value || !videoRef.value) {
+      virtualCursorPos.visible = false;
+      return;
+    }
+    const content = getVideoContentRect(videoRef.value, viewportCtx.effectiveVideoFitMode.value);
+    if (content.width <= 0 || content.height <= 0) {
+      virtualCursorPos.visible = false;
+      return;
+    }
+    virtualCursorPos.screenX = content.left + virtualCursorPos.normX * content.width;
+    virtualCursorPos.screenY = content.top + virtualCursorPos.normY * content.height;
+    virtualCursorPos.visible = true;
+  }
 
   const shouldUseWebGlCanvas = computed(
     () => form.rendererMode === 'webgl' && !shouldBypassWebGlForVideoProfile(negotiated.value)
@@ -542,12 +585,16 @@ export function useStreamSession({
         if (label === 'control') {
           cursorShapeCache.clear();
           localCursorCss.value = 'auto';
+          localCursorShape.value = null;
           activeBackgroundFpsCap = 0;
           if (serverConfig.capabilities.localCursor) {
-            newSession.setCursorMode(
-              effectiveCursorMode.value,
-              effectiveCursorMode.value === CURSOR_MODE_LOCAL && localCursorSupported
-            );
+            newSession.setCursorMode(effectiveCursorMode.value, cursorShapeSyncEnabled.value);
+          }
+          if (useVirtualTouchCursor.value) {
+            nextTick(() => {
+              syncVirtualCursorScreenPos();
+              inputHandler?.syncVirtualCursorToHost?.();
+            });
           }
           syncBackgroundFpsCap({ immediate: true });
           newSession.setStatsPollingMode({
@@ -570,6 +617,7 @@ export function useStreamSession({
         if (msg?.mode === CURSOR_MODE_REMOTE) {
           cursorShapeCache.clear();
           localCursorCss.value = 'auto';
+          localCursorShape.value = null;
         }
       }),
       onCursorShape: guard((msg) => {
@@ -577,6 +625,7 @@ export function useStreamSession({
         const applied = cursorShapeCache.applyMessage(msg);
         if (applied) {
           localCursorCss.value = applied.cssValue;
+          localCursorShape.value = applied;
         }
       }),
       onAutoplayMuted: guard(() => {
@@ -711,6 +760,13 @@ export function useStreamSession({
         onTouchAnchor: (pt) => viewportCtx.setTouchAnchor(pt),
         onTouchFeedback: (fb) => viewportCtx.pushTouchRipple(fb),
         onViewportGesture: (g) => viewportCtx.handleViewportGesture(g),
+        onVirtualCursorMove: (pos) => {
+          virtualCursorPos.normX = pos.normX;
+          virtualCursorPos.normY = pos.normY;
+          virtualCursorPos.screenX = pos.screenX;
+          virtualCursorPos.screenY = pos.screenY;
+          virtualCursorPos.visible = true;
+        },
         getViewportScale: () => viewportCtx.viewport.scale,
         options: {
           mouseMode: form.mouseMode,
@@ -722,9 +778,15 @@ export function useStreamSession({
           enableGamepad: form.enableGamepad,
           swapGamepadButtons: form.swapGamepadButtons,
           fitMode: viewportCtx.effectiveVideoFitMode.value,
+          virtualTrackpadCursor: useVirtualTouchCursor.value,
         },
       });
       inputHandler.attach();
+      if (useVirtualTouchCursor.value) {
+        nextTick(() => {
+          syncVirtualCursorScreenPos();
+        });
+      }
 
       if (!isReconnect && form.displayMode === 'fullscreen' && !document.fullscreenElement) {
         toggleFullscreen();
@@ -810,6 +872,8 @@ export function useStreamSession({
     customOverlayRef.value?.releaseAllVirtualInputs();
     cursorShapeCache.clear();
     localCursorCss.value = 'auto';
+    localCursorShape.value = null;
+    virtualCursorPos.visible = false;
     adaptiveResState.scaled = false;
     adaptiveResState.width = 0;
     adaptiveResState.height = 0;
@@ -1031,7 +1095,7 @@ export function useStreamSession({
       showHudToast(t('play.cursor_gaming_locked_hint'));
       return;
     }
-    if (next === CURSOR_MODE_LOCAL && !localCursorSupported) {
+    if (next === CURSOR_MODE_LOCAL && !localCursorSupported && form.touchMode !== 'trackpad') {
       showHudToast(t('play.cursor_local_touch_hint'));
       return;
     }
@@ -1211,6 +1275,7 @@ export function useStreamSession({
       form.trackpadSensitivity,
       form.swapGamepadButtons,
       viewportCtx.effectiveVideoFitMode.value,
+      useVirtualTouchCursor.value,
     ],
     () => {
       if (inputHandler) {
@@ -1223,6 +1288,7 @@ export function useStreamSession({
           trackpadSensitivity: form.trackpadSensitivity,
           swapGamepadButtons: form.swapGamepadButtons,
           fitMode: viewportCtx.effectiveVideoFitMode.value,
+          virtualTrackpadCursor: useVirtualTouchCursor.value,
         });
       }
     }
@@ -1235,15 +1301,44 @@ export function useStreamSession({
     }
   );
 
-  watch(effectiveCursorMode, (next) => {
-    if (next !== CURSOR_MODE_LOCAL) {
+  watch([effectiveCursorMode, cursorShapeSyncEnabled], ([nextMode, nextSync]) => {
+    if (nextMode !== CURSOR_MODE_LOCAL || !nextSync) {
       cursorShapeCache.clear();
       localCursorCss.value = 'auto';
+      localCursorShape.value = null;
     }
     if (isStreaming.value && activeSession.value && serverConfig.capabilities.localCursor) {
-      activeSession.value.setCursorMode(next, next === CURSOR_MODE_LOCAL && localCursorSupported);
+      activeSession.value.setCursorMode(nextMode, nextSync);
     }
   });
+
+  watch(
+    () => [
+      useVirtualTouchCursor.value,
+      isStreaming.value,
+      viewportCtx.viewport?.scale,
+      viewportCtx.viewport?.panX,
+      viewportCtx.viewport?.panY,
+      viewportCtx.keyboardLiftY?.value,
+      viewportCtx.windowSize?.width,
+      viewportCtx.windowSize?.height,
+      viewportCtx.effectiveVideoFitMode?.value,
+      stats.videoWidth,
+      stats.videoHeight,
+    ],
+    ([active, streaming]) => {
+      if (!active || !streaming) {
+        virtualCursorPos.visible = false;
+        return;
+      }
+      nextTick(() => {
+        syncVirtualCursorScreenPos();
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => syncVirtualCursorScreenPos());
+        }
+      });
+    }
+  );
 
   function disposeSession() {
     reconnectController.destroy();
@@ -1277,6 +1372,10 @@ export function useStreamSession({
     localCursorSupported,
     effectiveCursorMode,
     stageCursorStyle,
+    localCursorShape,
+    virtualCursorPos,
+    useVirtualTouchCursor,
+    syncVirtualCursorScreenPos,
     isFullscreen,
     isPointerLocked,
     webglActive,
