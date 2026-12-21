@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Full Product Rebrand to Mizar**: Migrated runtime data directory to `~/Library/Application Support/Mizar/` (`mizar.conf`, `mizar_state.json`, `mizar.lock`, `mizar.log`), file transfer default directory to `~/Downloads/Mizar`, session cookie to `mizar_session`, and core binary to `mizar-core`.
 - **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
 
+### Fixed
+- The host shell reports missing bundled assets and configuration failures separately from a normal shutdown, without repeated restarts.
+- Saving the clipboard switch now starts or stops the macOS worker and discards pending output on disable. File transfer requests use a consistent permission and directory policy.
+- Remote access indicators and sharing actions now reflect the active listener and access policy. Streaming-only sessions no longer show administrator upload-directory controls.
+
 ## [0.2.1] - 2026-12-14
 
 ### Added

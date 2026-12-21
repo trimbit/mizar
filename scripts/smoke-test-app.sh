@@ -59,6 +59,7 @@ ditto "$APP_PATH" "$BROKEN_APP"
 rm -rf "$BROKEN_APP/Contents/Resources/assets"
 
 python3 - "$SMOKE_ROOT" "$STANDALONE_APP" "$BROKEN_APP" <<'PY'
+import concurrent.futures
 import http.client
 import json
 import os
@@ -171,6 +172,7 @@ def write_isolated_conf(home_dir: Path, base_port: int) -> Path:
         f"port = {base_port}\n"
         "upnp = disabled\n"
         "system_tray = disabled\n"
+        "clipboard_sync = disabled\n"
         "address_family = ipv4\n"
         "min_log_level = info\n",
         encoding="utf-8",
@@ -384,6 +386,46 @@ def run_positive_smoke() -> list[str]:
         auth_after = json.loads(body_after.decode("utf-8"))
         assert auth_after.get("credentialsConfigured") is True
         assert auth_after.get("remoteAccessEnabled") is True
+        assert auth_after["remoteAccessAllowed"] and auth_after["networkListening"]
+        assert query_control_socket(sock_path, {"cmd": "status"})["data"]["remoteAccessEnabled"]
+
+        # Exercise the actual worker, not just the persisted preference.
+        def capabilities():
+            status, _, body = https_get(web_port, "/api/webrtc/config", headers=good_tok_headers)
+            assert status == 200
+            data = json.loads(body)
+            caps = data["capabilities"]
+            assert caps["clipboard"] == data["clipboardEnabled"]
+            assert caps["fileTransfer"] == data["fileTransferEnabled"]
+            return caps
+
+        def observe_policy():
+            for _ in range(8):
+                capabilities()
+                status, _, _ = https_get(web_port, "/api/files/list", headers=good_tok_headers)
+                assert status in (200, 403), f"Unexpected file service result during toggle: {status}"
+
+        assert not capabilities()["clipboard"]
+        assert capabilities()["canConfigureUploadDir"]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            observer = pool.submit(observe_policy)
+            for enabled in (True, False, True, False):
+                changes = {
+                    "port": str(base_port), "upnp": "disabled", "system_tray": "disabled",
+                    "clipboard_sync": "enabled" if enabled else "disabled",
+                    "web_file_transfer": "enabled" if enabled else "disabled",
+                }
+                status, _, _ = https_request("POST", web_port, "/api/config", json.dumps(changes), good_tok_headers)
+                assert status == 200
+                caps = capabilities()
+                assert caps["clipboard"] is enabled and caps["fileTransfer"] is enabled
+                assert proc.poll() is None, "Toggling features must not restart the core"
+                expected = 200 if enabled else 403
+                assert https_get(web_port, "/api/files/list", headers=good_tok_headers)[0] == expected
+            observer.result(timeout=30)
+        print("[smoke]   OK: clipboard and file transfer toggled under concurrent reads without restarting.")
+        changes["web_file_transfer"] = "enabled"
+        assert https_request("POST", web_port, "/api/config", json.dumps(changes), good_tok_headers)[0] == 200
 
         dup_setup_status, _, _ = https_request("POST", web_port, "/api/password", setup_payload, headers=good_tok_headers)
         assert dup_setup_status in (400, 401), f"Duplicate initial setup must be rejected, got {dup_setup_status}"
@@ -411,7 +453,8 @@ def run_positive_smoke() -> list[str]:
         assert play_auth.get("sessionScope") == "play", f"Unexpected play auth status: {play_auth}"
         assert play_auth.get("canAdmin") is False and play_auth.get("canStream") is True
 
-        webrtc_cfg_status, _, _ = https_get(web_port, "/api/webrtc/config", headers=play_cookie_headers)
+        webrtc_cfg_status, _, play_cfg = https_get(web_port, "/api/webrtc/config", headers=play_cookie_headers)
+        assert not json.loads(play_cfg)["capabilities"]["canConfigureUploadDir"]
         assert webrtc_cfg_status == 200, f"Play session GET /api/webrtc/config expected 200, got {webrtc_cfg_status}"
 
         admin_cfg_status, _, _ = https_get(web_port, "/api/config", headers=play_cookie_headers)

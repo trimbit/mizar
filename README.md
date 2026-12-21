@@ -39,6 +39,10 @@ Connect from [Moonlight](https://moonlight-stream.org/) clients (including VoidL
    ```
 3. Open **Mizar** from `/Applications` and follow the built-in onboarding to grant **Screen & System Audio Recording** and **Accessibility** permissions.
 
+Remote browser access requires configured credentials, a policy permitting remote connections and an HTTPS listener on a non-loopback address. The indicator reports host readiness. Check connectivity separately from the client.
+
+Save the clipboard and Web file transfer switches to apply them immediately. If a session started without clipboard support, reconnect to negotiate it. Only administrators can change the default upload directory. Changes to the listening address or network access policy require a core restart.
+
 ### Option 2: Build from Source
 Prerequisites: Xcode Command Line Tools (`xcode-select --install`) and Homebrew dependencies:
 ```bash
