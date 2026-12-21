@@ -281,8 +281,10 @@ namespace confighttp {
 
   namespace {
     constexpr std::string_view SESSION_COOKIE_NAME = "mizar_session";
-    constexpr std::int64_t PERSISTENT_SESSION_TTL_SECONDS = 30LL * 24LL * 60LL * 60LL;  // 30 days
-    constexpr std::int64_t EPHEMERAL_SESSION_TTL_SECONDS = 24LL * 60LL * 60LL;  // 24 hours
+    // Browser storage has a finite lifetime. Refresh it on authenticated page loads.
+    // The host grant itself has no time limit.
+    constexpr std::int64_t COOKIE_MAX_AGE_SECONDS = 400LL * 24 * 60 * 60;
+    constexpr int WEB_SESSION_STORE_VERSION = 3;
     constexpr std::size_t MAX_WEB_SESSIONS = 32;
     constexpr int LOGIN_RATE_LIMIT_WINDOW_SECONDS = 60;
     constexpr std::size_t LOGIN_RATE_LIMIT_MAX_FAILURES = 10;
@@ -386,11 +388,9 @@ namespace confighttp {
       return extract_cookie(request->header, cookie_name);
     }
 
-    std::string make_session_set_cookie(const std::string &token, bool persistent) {
+    std::string make_session_set_cookie(const std::string &token) {
       std::string cookie = std::string(SESSION_COOKIE_NAME) + "=" + token + "; Path=/; HttpOnly; Secure; SameSite=Lax";
-      if (persistent) {
-        cookie += "; Max-Age=" + std::to_string(PERSISTENT_SESSION_TTL_SECONDS);
-      }
+      cookie += "; Max-Age=" + std::to_string(COOKIE_MAX_AGE_SECONDS);
       return cookie;
     }
 
@@ -525,8 +525,6 @@ namespace confighttp {
       std::string username;
       std::string creds_fingerprint;
       std::int64_t created_at = 0;
-      std::int64_t expires_at = 0;
-      bool persistent = true;
       session_scope_e scope = session_scope_e::admin;
       browser_client::agent_t agent;
       std::string public_id = uuid_util::uuid_t::generate().string();
@@ -539,7 +537,7 @@ namespace confighttp {
 
     class web_session_store_t {
     public:
-      std::string create_session(const std::string &username, bool persistent, session_scope_e scope,
+      std::string create_session(const std::string &username, session_scope_e scope,
                                  const browser_client::agent_t &agent, const std::string &address,
                                  const std::string &key, const std::string &name) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -547,7 +545,7 @@ namespace confighttp {
 
         const std::int64_t now = unix_now_seconds();
         const std::string fingerprint = current_creds_fingerprint();
-        prune_locked(now, fingerprint);
+        prune_locked(fingerprint);
 
         std::array<std::uint8_t, 32> raw_bytes {};
         std::string raw_token;
@@ -557,15 +555,12 @@ namespace confighttp {
           raw_token = crypto::rand_alphabet(64, "0123456789abcdef"sv);
         }
         const std::string token_hash = util::hex(crypto::hash(raw_token)).to_string();
-        const std::int64_t ttl = persistent ? PERSISTENT_SESSION_TTL_SECONDS : EPHEMERAL_SESSION_TTL_SECONDS;
 
         sessions_.push_back(web_session_entry_t {
           token_hash,
           username,
           fingerprint,
           now,
-          now + ttl,
-          persistent,
           scope,
           agent,
         });
@@ -598,15 +593,14 @@ namespace confighttp {
         ensure_loaded_locked();
 
         const std::int64_t now = unix_now_seconds();
-        const bool pruned = prune_locked(now, fingerprint);
+        const bool pruned = prune_locked(fingerprint);
         std::optional<session_scope_e> matched_scope;
 
         bool updated = false;
         for (auto &entry : sessions_) {
           if (constant_time_equals(entry.token_hash, token_hash) &&
               boost::iequals(entry.username, creds.username) &&
-              constant_time_equals(entry.creds_fingerprint, fingerprint) &&
-              entry.expires_at > now) {
+              constant_time_equals(entry.creds_fingerprint, fingerprint)) {
             matched_scope = entry.scope;
             const auto key = headers.find("x-mizar-browser-id");
             if (entry.device_id.empty() && key != headers.end() && browser_client::valid_key(key->second)) {
@@ -633,7 +627,7 @@ namespace confighttp {
         const auto hash = util::hex(crypto::hash(current_token)).to_string();
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
-        if (prune_locked(unix_now_seconds(), current_creds_fingerprint())) {
+        if (prune_locked(current_creds_fingerprint())) {
           persist_locked();
         }
         nlohmann::json rows = nlohmann::json::array();
@@ -654,7 +648,6 @@ namespace confighttp {
             {"lastActiveAt", entry.last_active * 1000},
             {"scope", to_string(entry.scope)},
             {"createdAt", entry.created_at * 1000},
-            {"expiresAt", entry.expires_at * 1000},
             {"current", !current_token.empty() && constant_time_equals(entry.token_hash, hash)},
           });
         }
@@ -688,7 +681,7 @@ namespace confighttp {
       grant_update_e rename_device(const std::string &id, const std::string &name) {
         std::lock_guard lock(mutex_);
         ensure_loaded_locked();
-        prune_locked(unix_now_seconds(), current_creds_fingerprint());
+        prune_locked(current_creds_fingerprint());
         const auto it = std::ranges::find_if(sessions_, [&](const auto &entry) { return device_id(entry) == id; });
         if (it == sessions_.end()) return grant_update_e::missing;
         auto previous = devices_;
@@ -703,7 +696,7 @@ namespace confighttp {
       grant_update_e revoke_others(std::string_view token, bool local, std::size_t &count) {
         std::lock_guard lock(mutex_);
         ensure_loaded_locked();
-        prune_locked(unix_now_seconds(), current_creds_fingerprint());
+        prune_locked(current_creds_fingerprint());
         const auto hash = util::hex(crypto::hash(token)).to_string();
         const auto keep = [&](const auto &entry) {
           return !token.empty() && constant_time_equals(entry.token_hash, hash);
@@ -803,11 +796,11 @@ namespace confighttp {
         return devices_.back();
       }
 
-      bool prune_locked(std::int64_t now, const std::string &fingerprint) {
+      bool prune_locked(const std::string &fingerprint) {
         const auto old_size = sessions_.size();
         sessions_.erase(
           std::remove_if(sessions_.begin(), sessions_.end(), [&](const web_session_entry_t &entry) {
-            if (entry.token_hash.size() != 64 || entry.expires_at <= now) {
+            if (entry.token_hash.size() != 64) {
               return true;
             }
             if (!fingerprint.empty() && !constant_time_equals(entry.creds_fingerprint, fingerprint)) {
@@ -862,8 +855,17 @@ namespace confighttp {
               }
             }
           }
+          const int version = doc.value("version", 1);
+          if (version < 1 || version > WEB_SESSION_STORE_VERSION) return;
+          const bool migrate = version < WEB_SESSION_STORE_VERSION;
+          const auto now = unix_now_seconds();
           for (const auto &item : doc["sessions"]) {
             if (!item.is_object()) {
+              continue;
+            }
+            // Old stores require a valid future expiration. Never resurrect an expired grant.
+            if (migrate && (!item.contains("expires_at") || !item["expires_at"].is_number_integer() ||
+                            item["expires_at"].get<std::int64_t>() <= now || !item.value("persistent", true))) {
               continue;
             }
             web_session_entry_t entry;
@@ -871,8 +873,6 @@ namespace confighttp {
             entry.username = item.value("username", std::string {});
             entry.creds_fingerprint = item.value("creds_fingerprint", std::string {});
             entry.created_at = item.value("created_at", std::int64_t {0});
-            entry.expires_at = item.value("expires_at", std::int64_t {0});
-            entry.persistent = item.value("persistent", true);
             entry.agent.browser = item.value("browser", std::string {});
             entry.agent.major = item.value("browser_version", std::string {});
             entry.agent.platform = item.value("platform", std::string {});
@@ -889,9 +889,8 @@ namespace confighttp {
               sessions_.push_back(std::move(entry));
             }
           }
-          const std::int64_t now = unix_now_seconds();
           const std::string fingerprint = current_creds_fingerprint();
-          if (prune_locked(now, fingerprint)) {
+          if (prune_locked(fingerprint) || migrate) {
             persist_locked();
           }
         } catch (const std::exception &e) {
@@ -910,16 +909,11 @@ namespace confighttp {
 
           nlohmann::json sessions_json = nlohmann::json::array();
           for (const auto &entry : sessions_) {
-            if (!entry.persistent) {
-              continue;
-            }
             sessions_json.push_back({
               {"token_hash", entry.token_hash},
               {"username", entry.username},
               {"creds_fingerprint", entry.creds_fingerprint},
               {"created_at", entry.created_at},
-              {"expires_at", entry.expires_at},
-              {"persistent", entry.persistent},
               {"public_id", entry.public_id},
               {"device_id", entry.device_id},
               {"browser", entry.agent.browser},
@@ -935,12 +929,12 @@ namespace confighttp {
           nlohmann::json devices = nlohmann::json::array();
           for (const auto &device : devices_) {
             if (!device.key.empty() || !device.alias.empty() ||
-                std::ranges::any_of(sessions_, [&](const auto &s) { return s.persistent && device_id(s) == device.id; })) {
+                std::ranges::any_of(sessions_, [&](const auto &s) { return device_id(s) == device.id; })) {
               devices.push_back({{"key", device.key}, {"id", device.id}, {"name", device.name}, {"alias", device.alias}});
             }
           }
           const nlohmann::json doc {
-            {"version", 2},
+            {"version", WEB_SESSION_STORE_VERSION},
             {"sessions", std::move(sessions_json)},
             {"devices", std::move(devices)},
           };
@@ -2374,7 +2368,7 @@ namespace confighttp {
   }
 
   /**
-   * @brief Authenticate via JSON body and issue a persistent or session cookie.
+   * @brief Authenticate via JSON body and issue a persistent cookie for a revocable grant.
    */
   void postLogin(resp_https_t response, req_https_t request) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
@@ -2397,7 +2391,6 @@ namespace confighttp {
       }
       const std::string username = body.value("username", std::string {});
       const std::string password = body.value("password", std::string {});
-      const bool remember_me = body.value("rememberMe", true);
       const std::string raw_scope = body.value("scope", std::string("admin"));
       const auto parsed_scope = parse_session_scope(raw_scope);
       if (!parsed_scope) {
@@ -2435,9 +2428,9 @@ namespace confighttp {
         return bad_request(response, request, "Invalid browser details");
       }
       const std::string token = web_session_store().create_session(
-        verified_username, remember_me, *parsed_scope, browser_agent(request->header), address, key, name);
+        verified_username, *parsed_scope, browser_agent(request->header), address, key, name);
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login succeeded (scope="sv << to_string(*parsed_scope)
-                      << ", rememberMe="sv << (remember_me ? "true"sv : "false"sv) << ")"sv;
+                      << ")"sv;
 
       nlohmann::json ok {
         {"status", true},
@@ -2446,7 +2439,7 @@ namespace confighttp {
       SimpleWeb::CaseInsensitiveMultimap headers {
         {"Content-Type", "application/json"},
         {"Cache-Control", "no-store"},
-        {"Set-Cookie", make_session_set_cookie(token, remember_me)},
+        {"Set-Cookie", make_session_set_cookie(token)},
         {"X-Frame-Options", "DENY"},
         {"Content-Security-Policy", "frame-ancestors 'none';"},
       };
@@ -2495,7 +2488,7 @@ namespace confighttp {
     const auto result = web_session_store().rename_device(body.at("id").get<std::string>(), name);
     if (result == grant_update_e::write_failed) return grant_write_failed(response);
     if (result == grant_update_e::missing) {
-      return not_found(response, request, "Browser session expired");
+      return not_found(response, request, "Browser session not found");
     }
     send_response(response, {{"status", true}});
   }
@@ -2520,7 +2513,7 @@ namespace confighttp {
     const auto result = web_session_store().revoke_by_id(id);
     if (result == grant_update_e::write_failed) return grant_write_failed(response);
     if (result == grant_update_e::missing) {
-      return not_found(response, request, "Browser session expired");
+      return not_found(response, request, "Browser session not found");
     }
     response->write(SimpleWeb::StatusCode::success_ok, R"({"status":true})", make_json_security_headers());
   }
@@ -4444,7 +4437,13 @@ namespace confighttp {
       {"remoteAccessEnabled", remote.enabled},
       {"isLoopback", auth.is_loopback},
     };
-    response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
+    auto headers = make_json_security_headers();
+    if (authenticated && auth.method == auth_method_e::cookie) {
+      if (const auto token = extract_cookie(request, SESSION_COOKIE_NAME)) {
+        headers.emplace("Set-Cookie", make_session_set_cookie(*token));
+      }
+    }
+    response->write(SimpleWeb::StatusCode::success_ok, out.dump(), headers);
   }
 
   void getStatus(resp_https_t response, req_https_t request) {

@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n';
 import { Lock, MonitorSmartphone, Moon, Sun } from 'lucide-vue-next';
 import MizarLogo from '../components/MizarLogo.vue';
 import StatusPill from '../components/StatusPill.vue';
-import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError } from '../lib/api';
 import { resolveLoginContext } from '../lib/onboarding';
 import { currentTheme, selectTheme } from '../../theme';
@@ -27,7 +26,6 @@ const isPlayLogin = computed(() => loginCtx.value.scope === 'play');
 const username = ref('');
 const password = ref('');
 const deviceName = ref('');
-const rememberMe = ref(true);
 const busy = ref(false);
 const error = ref('');
 
@@ -36,7 +34,7 @@ async function submit() {
   busy.value = true;
   try {
     const scope = loginCtx.value.scope;
-    await api.login(username.value.trim(), password.value, rememberMe.value, scope, deviceName.value);
+    await api.login(username.value.trim(), password.value, scope, deviceName.value);
     if (loginCtx.value.nextPath) {
       window.location.assign(loginCtx.value.nextPath);
       return;
@@ -104,11 +102,6 @@ async function submit() {
           <label class="mz-label" for="login-device">{{ t('webClients.optional') }}</label>
           <input id="login-device" v-model="deviceName" class="mz-input" maxlength="48" autocomplete="off" :placeholder="t('webClients.auto')" />
         </div>
-        <div class="mz-row-between" style="padding: 2px 0;">
-          <span style="font-size: 13px; color: var(--mz-text-secondary);">{{ t('auth.rememberMe') }}</span>
-          <ToggleSwitch v-model="rememberMe" :label="t('auth.rememberMe')" />
-        </div>
-
         <button type="submit" class="mz-btn mz-btn-primary" style="width: 100%; padding: 10px 14px;" :disabled="busy">
           <Lock :size="15" />
           {{ busy ? t('auth.signingIn') : isPlayLogin ? t('auth.playSignIn') : t('auth.signIn') }}

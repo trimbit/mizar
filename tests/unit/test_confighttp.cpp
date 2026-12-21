@@ -935,6 +935,11 @@ TEST_F(ConfigHttpTest, LegacyBrowserGrantRetainsItsAliasAfterIdentification) {
   for (auto field : {"public_id", "device_id", "browser", "browser_version", "platform", "kind", "address", "last_active"}) {
     old["sessions"][0].erase(field);
   }
+  old["sessions"][0]["expires_at"] = old["sessions"][0]["created_at"].get<std::int64_t>() + 3600;
+  old["sessions"][0]["persistent"] = true;
+  auto expired = old["sessions"][0];
+  expired["expires_at"] = 1;
+  old["sessions"].push_back(expired);
   std::ofstream(path) << old;
   confighttp::reload_web_sessions();
   headers.emplace("Cookie", "mizar_session=" + token);
@@ -942,10 +947,20 @@ TEST_F(ConfigHttpTest, LegacyBrowserGrantRetainsItsAliasAfterIdentification) {
     return json::parse(client->request("GET", "/api/clients/list", "", headers)->content.string()).at("browserSessions").at(0);
   };
   const auto id = list().at("deviceId");
+  const auto migrated = json::parse(std::ifstream(path));
+  EXPECT_EQ(migrated.at("version"), 3);
+  ASSERT_EQ(migrated.at("sessions").size(), 1u);
+  EXPECT_FALSE(migrated.at("sessions")[0].contains("expires_at"));
+  EXPECT_FALSE(list().contains("expiresAt"));
   ASSERT_EQ(client->request("POST", "/api/auth/rename-browser", json{{"id", id}, {"name", "Desk"}}.dump(), headers)->status_code, "200 OK");
   confighttp::reload_web_sessions();
   headers.emplace("X-Mizar-Browser-ID", key);
-  ASSERT_EQ(client->request("GET", "/api/auth/status", "", headers)->status_code, "200 OK");
+  const auto refreshed = client->request("GET", "/api/auth/status", "", headers);
+  ASSERT_EQ(refreshed->status_code, "200 OK");
+  const auto cookie = refreshed->header.find("set-cookie");
+  ASSERT_NE(cookie, refreshed->header.end());
+  EXPECT_NE(cookie->second.find("Max-Age=34560000"), std::string::npos);
+  EXPECT_TRUE(extract_session_cookie_value(refreshed->header) == token);
   confighttp::reload_web_sessions();
   const auto identified = list();
   EXPECT_EQ(identified.at("deviceId"), id);
@@ -1091,7 +1106,7 @@ TEST_F(ConfigHttpTest, SessionLoginPersistsAcrossReloadAndSupportsLogout) {
     EXPECT_NE(set_cookie->second.find("HttpOnly"), std::string::npos);
     EXPECT_NE(set_cookie->second.find("Secure"), std::string::npos);
     EXPECT_NE(set_cookie->second.find("SameSite=Lax"), std::string::npos);
-    EXPECT_NE(set_cookie->second.find("Max-Age=2592000"), std::string::npos);
+    EXPECT_NE(set_cookie->second.find("Max-Age=34560000"), std::string::npos);
     session_token = extract_session_cookie_value(resp->header);
     ASSERT_EQ(session_token.size(), 64U);
   }
@@ -1246,7 +1261,9 @@ TEST_F(ConfigHttpTest, PasswordChangeInvalidatesSessionsAndWriteEndpointsEnforce
     ASSERT_EQ(resp->status_code, "200 OK");
     const auto set_cookie = resp->header.find("set-cookie");
     ASSERT_NE(set_cookie, resp->header.end());
-    EXPECT_EQ(set_cookie->second.find("Max-Age="), std::string::npos);
+    // Old clients may still send rememberMe=false. All successful logins persist.
+    EXPECT_NE(set_cookie->second.find("Max-Age=34560000"), std::string::npos);
+    confighttp::reload_web_sessions();
     const std::string new_token = extract_session_cookie_value(resp->header);
     ASSERT_EQ(new_token.size(), 64U);
 

@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Globe, Monitor, Pencil, Smartphone, Tablet, Unplug } from 'lucide-vue-next';
 import { api, type BrowserSession, type ServerStatus } from '../lib/api';
-import { groupBrowsers, timeLeft } from '../lib/browserClients';
+import { groupBrowsers } from '../lib/browserClients';
 import ConfirmModal from './ConfirmModal.vue';
 
 const props = defineProps<{
@@ -29,10 +29,6 @@ const description = (s: BrowserSession) => [
   s.kind && t('webClients.' + s.kind), s.platform, [s.browser, s.browserVersion].filter(Boolean).join(' '),
 ].filter(Boolean).join(' · ');
 const name = (s: BrowserSession) => s.alias || s.name || s.browser || t('devices.browser');
-function remaining(grant: BrowserSession) {
-  const { unit, count } = timeLeft(grant.expiresAt, now.value);
-  return t('webClients.' + unit, { count });
-}
 const editing = ref('');
 const draft = ref('');
 const busy = ref(false);
@@ -153,12 +149,12 @@ async function apply() {
         </div>
         <div v-if="!streams(id).length" class="mz-hint">{{ recent(id) }}</div>
         <details>
-          <summary>{{ t('webClients.grants', { count: grants.length }) }}<template v-if="grants.length === 1"> · {{ t('devices.' + latest.scope) }} · {{ remaining(latest) }}</template></summary>
+          <summary>{{ t('webClients.grants', { count: grants.length }) }}<template v-if="grants.length === 1"> · {{ t('devices.' + latest.scope) }}</template></summary>
           <div v-if="latest.alias && latest.name" class="mz-hint">{{ t('webClients.named', { name: latest.name }) }}</div>
           <div v-for="grant in grants" :key="grant.id" class="line between grant">
             <div>
-              <strong>{{ t('devices.' + grant.scope) }}</strong> · {{ remaining(grant) }}
-              <div class="mz-hint">{{ t('devices.signedIn', { time: date(grant.createdAt) }) }} · {{ t('devices.expires', { time: date(grant.expiresAt) }) }}</div>
+              <strong>{{ t('devices.' + grant.scope) }}</strong>
+              <div class="mz-hint">{{ t('devices.signedIn', { time: date(grant.createdAt) }) }}</div>
               <div v-if="grants.length > 1" class="mz-hint">{{ grant.address }} <template v-if="grant.lastActiveAt">· {{ t('webClients.last', { time: date(grant.lastActiveAt) }) }}</template></div>
             </div>
             <span v-if="grant.current" class="mz-pill info">{{ t('devices.current') }}</span>

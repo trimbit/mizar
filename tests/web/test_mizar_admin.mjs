@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { makeBackup, readBackup, presets, selectedPreset } from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
 import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
-import { groupBrowsers, timeLeft } from '../../src_assets/common/assets/web/admin/lib/browserClients.ts';
+import { groupBrowsers } from '../../src_assets/common/assets/web/admin/lib/browserClients.ts';
 import { api, ApiError, browserKey } from '../../src_assets/common/assets/web/admin/lib/api.ts';
 
 import {
@@ -757,9 +757,6 @@ test('browser groups use public device IDs, preserve each grant and keep legacy 
   assert.equal(groups[0].current, true);
   assert.deepEqual(groups[0].grants.map(g => g.id), ['3', '1']);
   assert.equal(sessions[0].id, '1');
-  assert.deepEqual(timeLeft(700, 700), { unit: 'expired', count: 0 });
-  assert.deepEqual(timeLeft(701, 700), { unit: 'minutes', count: 1 });
-  assert.deepEqual(timeLeft(86400000, 0), { unit: 'days', count: 1 });
 });
 
 test('login and auth status share a random display key while actions target public IDs only', async (t) => {
@@ -771,13 +768,13 @@ test('login and auth status share a random display key while actions target publ
   const key = browserKey();
   assert.match(key, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i);
   await api.getAuthStatus();
-  await api.login('', '', true, 'play', ' Tablet ');
+  await api.login('', '', 'play', ' Tablet ');
   await api.renameBrowser('device', 'Desk');
   await api.revokeBrowser('grant');
   assert.equal(await api.revokeOthers(), 2);
   assert.deepEqual(calls, [
     ['/api/auth/status', key],
-    ['/api/login', { username: '', password: '', rememberMe: true, scope: 'play', deviceName: 'Tablet', browserKey: key }],
+    ['/api/login', { username: '', password: '', scope: 'play', deviceName: 'Tablet', browserKey: key }],
     ['/api/auth/rename-browser', { id: 'device', name: 'Desk' }],
     ['/api/auth/revoke-session', { id: 'grant' }],
     ['/api/auth/revoke-others', {}],

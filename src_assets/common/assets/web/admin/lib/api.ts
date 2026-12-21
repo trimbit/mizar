@@ -175,7 +175,6 @@ export interface BrowserSession {
   scope: 'play' | 'admin';
   current: boolean;
   createdAt: number;
-  expiresAt: number;
 }
 
 export interface DeviceProfile {
@@ -250,13 +249,12 @@ export const api = {
   async login(
     username: string,
     password: string,
-    rememberMe = true,
     scope: 'admin' | 'play' = 'admin',
     deviceName = '',
   ): Promise<{ status: boolean; scope?: 'admin' | 'play' }> {
     const { data } = await requestJson<{ status: boolean; scope?: 'admin' | 'play' }>('/api/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password, rememberMe, scope, deviceName: deviceName.trim(), browserKey: browserKey() }),
+      body: JSON.stringify({ username, password, scope, deviceName: deviceName.trim(), browserKey: browserKey() }),
     });
     return data;
   },
