@@ -3716,7 +3716,7 @@ namespace confighttp {
         wan_unencrypted ? "warn" : "pass",
         "Stream encryption",
         std::format("lan_encryption_mode={}, wan_encryption_mode={}", config::stream.lan_encryption_mode, config::stream.wan_encryption_mode),
-        wan_unencrypted ? "Set wan_encryption_mode to opportunistic or mandatory for safer remote streaming." : ""
+        wan_unencrypted ? "Set wan_encryption_mode to opportunistic or mandatory for safer remote streaming. Not needed if your remote connection already uses an encrypted tunnel (e.g., Tailscale, WireGuard, or VPN)." : ""
       ));
 
       const fs::path config_dir = !config::sunshine.config_file.empty() && fs::path(config::sunshine.config_file).has_parent_path() ?

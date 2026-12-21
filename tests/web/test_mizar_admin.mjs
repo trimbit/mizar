@@ -419,6 +419,7 @@ test('doctorLocale localizes all 16 checks and categories cleanly for zh and en'
   assert.equal(encryptionZh.title, '串流加密');
   assert.equal(encryptionZh.detail, '局域网加密：关闭 (0)，公网加密：关闭 (0)');
   assert.ok(encryptionZh.remediation.includes('广域网加密模式'));
+  assert.ok(encryptionZh.remediation.includes('加密通道'));
 
   const runtimeZh = localizeDoctorCheck(sampleChecks[15], 'zh');
   assert.equal(runtimeZh.detail, 'Mizar 0.23.0，已运行 2分钟 5秒，已配对 2 台设备，当前 1 个活跃会话。');

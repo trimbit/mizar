@@ -251,7 +251,7 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
         detail = `局域网加密：${mapEncryptionModeZh(match[1])}，公网加密：${mapEncryptionModeZh(match[2])}`;
       }
       if (rawRemediation) {
-        remediation = '建议在设置中将「广域网加密模式」设为「按需加密」或「强制加密」，以提升远程串流安全性。';
+        remediation = '建议在设置中将「广域网加密模式」设为「按需加密」或「强制加密」，以提升远程串流安全性；如果远程连接已走加密通道（如 Tailscale、WireGuard 或 VPN），则无需重复开启。';
       }
       break;
     }
