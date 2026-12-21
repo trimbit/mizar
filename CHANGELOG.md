@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Native menus, permission prompts and engine states follow the macOS app language in English and Simplified Chinese.
+- `make dmg` creates local DMG and ZIP packages with SHA-256 checksums. The packaging script verifies both copies of the app and the Applications link in the mounted image.
 - **Native macOS Host Shell (`Mizar.app`)**: SwiftUI/WKWebView desktop application (`io.github.trimbit.mizar`) supervising `mizar-core` and `vd_helper` with menu bar controls, onboarding, Login Item (`SMAppService`), local Unix socket IPC, and sanitized diagnostic export.
 - **Vue 3 + TypeScript Admin SPA**: Replaced legacy admin UI with a unified Mizar console (Overview, Devices, Apps, Settings, Diagnostics, Logs) with Chinese/English localization and strict `vue-tsc` typechecking.
 - **Metal MPS Lanczos Fractional HiDPI Downscaler**: Resolves virtual display backing size from `vd_helper` and performs hardware Lanczos downscaling for crisp fractional HiDPI capture.
@@ -20,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
 
 ### Fixed
+- The transfer drawer displays the actual server paths. Default uploads go directly to `~/Downloads/Mizar` in sandbox mode and to `~/Downloads/Mizar/webplay` when Home access is enabled.
+- Native and browser diagnostics redact sensitive headers, quoted values, embedded credentials and local authentication tokens. Native JSON exports also filter nested fields before saving.
 - The host shell reports missing bundled assets and configuration failures separately from a normal shutdown, without repeated restarts.
 - Saving the clipboard switch now starts or stops the macOS worker and discards pending output on disable. File transfer requests use a consistent permission and directory policy.
 - Remote access indicators and sharing actions now reflect the active listener and access policy. Streaming-only sessions no longer show administrator upload-directory controls.
