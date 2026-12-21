@@ -1,6 +1,9 @@
 export interface AuthStatus {
   authenticated: boolean;
   authMethod: 'none' | 'cookie' | 'local-token' | 'basic';
+  sessionScope?: 'none' | 'admin' | 'play';
+  canAdmin?: boolean;
+  canStream?: boolean;
   credentialsConfigured: boolean;
   remoteAccessEnabled?: boolean;
   isLoopback: boolean;
@@ -139,15 +142,24 @@ export const api = {
     const { data } = await requestJson<{ locale?: string }>('/api/configLocale');
     return data;
   },
-  async login(username: string, password: string, rememberMe = true): Promise<{ status: boolean }> {
-    const { data } = await requestJson<{ status: boolean }>('/api/login', {
+  async login(
+    username: string,
+    password: string,
+    rememberMe = true,
+    scope: 'admin' | 'play' = 'admin',
+  ): Promise<{ status: boolean; scope?: 'admin' | 'play' }> {
+    const { data } = await requestJson<{ status: boolean; scope?: 'admin' | 'play' }>('/api/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password, rememberMe }),
+      body: JSON.stringify({ username, password, rememberMe, scope }),
     });
     return data;
   },
   async logout(): Promise<{ status: boolean }> {
     const { data } = await requestJson<{ status: boolean }>('/api/logout', { method: 'POST' });
+    return data;
+  },
+  async revokeAllSessions(): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/auth/revoke-sessions', { method: 'POST' });
     return data;
   },
   async savePassword(payload: {

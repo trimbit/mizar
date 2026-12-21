@@ -238,6 +238,7 @@ onBeforeUnmount(() => {
   <LoginView
     v-else-if="gate.view === 'login'"
     :locale="currentLocale"
+    :play-session-only="gate.playSessionOnly"
     @toggle-locale="toggleLocale"
     @authenticated="checkAuth"
   />

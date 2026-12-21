@@ -61,6 +61,7 @@ const pwForm = ref({
   confirmNewPassword: '',
 });
 const pwBusy = ref(false);
+const revokeBusy = ref(false);
 
 const activePreset = computed(() => detectActivePreset(draft.value));
 const pendingChanges = computed(() => {
@@ -220,6 +221,23 @@ async function updatePassword() {
     emit('toast', { tone: 'danger', message: err instanceof ApiError ? err.message : t('common.unknownError') });
   } finally {
     pwBusy.value = false;
+  }
+}
+
+async function revokeAllBrowserSessions() {
+  revokeBusy.value = true;
+  try {
+    const res = await api.revokeAllSessions();
+    if (res?.status) {
+      emit('toast', { tone: 'ok', message: t('settings.password.revokedToast') });
+      emit('credentials-updated');
+    } else {
+      emit('toast', { tone: 'danger', message: t('common.unknownError') });
+    }
+  } catch (err) {
+    emit('toast', { tone: 'danger', message: err instanceof ApiError ? err.message : t('common.unknownError') });
+  } finally {
+    revokeBusy.value = false;
   }
 }
 
@@ -468,6 +486,13 @@ onMounted(() => {
       <div class="mz-form-row">
         <div class="mz-form-row-meta"><div class="mz-label">{{ t('settings.fields.clipboardSync') }}</div></div>
         <ToggleSwitch :model-value="isEnabled('clipboard_sync')" @update:model-value="setEnabled('clipboard_sync', $event)" />
+      </div>
+      <div class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('settings.fields.webFileTransfer') }}</div>
+          <div class="mz-hint">{{ t('settings.fields.webFileTransferDesc') }}</div>
+        </div>
+        <ToggleSwitch :model-value="isEnabled('web_file_transfer')" @update:model-value="setEnabled('web_file_transfer', $event)" />
       </div>
     </section>
 
@@ -744,7 +769,17 @@ onMounted(() => {
             <input v-model="pwForm.confirmNewPassword" type="password" class="mz-input" autocomplete="new-password" required />
           </div>
         </div>
-        <div class="mz-row" style="justify-content: flex-end;">
+        <div class="mz-row-between" style="gap: 10px; flex-wrap: wrap;">
+          <button
+            v-if="credentialsConfigured"
+            type="button"
+            class="mz-btn mz-btn-danger"
+            :disabled="revokeBusy || pwBusy"
+            @click="revokeAllBrowserSessions"
+          >
+            {{ t('settings.password.revokeAllBtn') }}
+          </button>
+          <span v-else />
           <button type="submit" class="mz-btn mz-btn-primary" :disabled="pwBusy">
             {{ credentialsConfigured ? t('settings.password.updateBtn') : t('settings.password.enableBtn') }}
           </button>

@@ -239,6 +239,7 @@ namespace config {
     platf::appdata().string() + "/mizar.log",  // log file
     false,  // notify_pre_releases
     true,  // system_tray
+    true,  // web_file_transfer
     false,  // web_files_allow_home
     {},  // prep commands
   };
@@ -1170,6 +1171,7 @@ namespace config {
 
     bool_f(vars, "notify_pre_releases", sunshine.notify_pre_releases);
     bool_f(vars, "system_tray", sunshine.system_tray);
+    bool_f(vars, "web_file_transfer", sunshine.web_file_transfer);
     bool_f(vars, "web_files_allow_home", sunshine.web_files_allow_home);
 
     int port = sunshine.port;

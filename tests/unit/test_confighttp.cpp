@@ -1863,6 +1863,259 @@ TEST_F(ConfigHttpTest, InitialAdminSetupConcurrentRaceAllowsExactlyOneWinner) {
 #endif
 }
 
+TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmediately) {
+  using json = nlohmann::json;
+
+  const std::string same_origin = std::format("https://localhost:{}", port);
+  SimpleWeb::CaseInsensitiveMultimap json_headers {
+    {"Content-Type", "application/json"},
+    {"Origin", same_origin},
+    {"Sec-Fetch-Site", "same-origin"},
+  };
+
+  // Unknown session scope is rejected with 400.
+  {
+    const auto resp = client->request(
+      "POST",
+      "/api/login",
+      json {{"username", "testuser"}, {"password", "testpass"}, {"scope", "superuser"}}.dump(),
+      json_headers
+    );
+    EXPECT_EQ(resp->status_code, "400 Bad Request");
+  }
+
+  // Acquire a streaming-only /play session cookie.
+  std::string play_token;
+  {
+    const auto resp = client->request(
+      "POST",
+      "/api/login",
+      json {{"username", "testuser"}, {"password", "testpass"}, {"rememberMe", true}, {"scope", "play"}}.dump(),
+      json_headers
+    );
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto body = json::parse(resp->content.string());
+    EXPECT_TRUE(body.at("status").get<bool>());
+    EXPECT_EQ(body.at("scope").get<std::string>(), "play");
+    play_token = extract_session_cookie_value(resp->header);
+    ASSERT_EQ(play_token.size(), 64u);
+  }
+
+  SimpleWeb::CaseInsensitiveMultimap play_headers {
+    {"Content-Type", "application/json"},
+    {"Cookie", "mizar_session=" + play_token},
+    {"Origin", same_origin},
+    {"Sec-Fetch-Site", "same-origin"},
+  };
+
+  // Auth status accurately reports play scope with canAdmin=false and canStream=true.
+  {
+    const auto resp = client->request("GET", "/api/auth/status", "", play_headers);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto body = json::parse(resp->content.string());
+    EXPECT_TRUE(body.at("authenticated").get<bool>());
+    EXPECT_EQ(body.at("sessionScope").get<std::string>(), "play");
+    EXPECT_FALSE(body.at("canAdmin").get<bool>());
+    EXPECT_TRUE(body.at("canStream").get<bool>());
+  }
+
+  // Play session can access /play streaming endpoints and sandboxed file listing.
+  {
+    EXPECT_EQ(client->request("GET", "/api/webrtc/config", "", play_headers)->status_code, "200 OK");
+    EXPECT_EQ(client->request("GET", "/api/files/list", "", play_headers)->status_code, "200 OK");
+  }
+
+  // Play session MUST be strictly forbidden (403) from all admin config, pairing, app, password, diagnostics, and lifecycle endpoints.
+  {
+    for (const char *admin_get : {"/api/config", "/api/status", "/api/doctor", "/api/diagnostics", "/api/logs", "/api/clients/list", "/api/apps"}) {
+      EXPECT_EQ(client->request("GET", admin_get, "", play_headers)->status_code, "403 Forbidden") << "GET " << admin_get;
+    }
+
+    const std::string empty_json = "{}";
+    for (const char *admin_post : {
+           "/api/config",
+           "/api/pin",
+           "/api/clients/unpair",
+           "/api/clients/unpair-all",
+           "/api/clients/scale",
+           "/api/apps",
+           "/api/apps/close",
+           "/api/files/config",
+           "/api/password",
+           "/api/restart",
+           "/api/shutdown",
+           "/api/sessions/disconnect-all",
+           "/api/reset-display-device-persistence",
+           "/api/auth/revoke-sessions",
+         }) {
+      EXPECT_EQ(client->request("POST", admin_post, empty_json, play_headers)->status_code, "403 Forbidden") << "POST " << admin_post;
+    }
+    EXPECT_EQ(client->request("DELETE", "/api/apps/0", "", play_headers)->status_code, "403 Forbidden");
+  }
+
+  // Play session scope persists across session store reload from disk.
+  confighttp::reload_web_sessions();
+  EXPECT_EQ(client->request("GET", "/api/webrtc/config", "", play_headers)->status_code, "200 OK");
+  EXPECT_EQ(client->request("GET", "/api/config", "", play_headers)->status_code, "403 Forbidden");
+
+  // Acquire an admin session cookie and immediately revoke ALL browser sessions via /api/auth/revoke-sessions.
+  std::string admin_token;
+  {
+    const auto resp = client->request(
+      "POST",
+      "/api/login",
+      json {{"username", "testuser"}, {"password", "testpass"}, {"rememberMe", true}, {"scope", "admin"}}.dump(),
+      json_headers
+    );
+    ASSERT_EQ(resp->status_code, "200 OK");
+    admin_token = extract_session_cookie_value(resp->header);
+    ASSERT_EQ(admin_token.size(), 64u);
+  }
+  SimpleWeb::CaseInsensitiveMultimap admin_headers {
+    {"Content-Type", "application/json"},
+    {"Cookie", "mizar_session=" + admin_token},
+    {"Origin", same_origin},
+    {"Sec-Fetch-Site", "same-origin"},
+  };
+  EXPECT_EQ(client->request("GET", "/api/config", "", admin_headers)->status_code, "200 OK");
+
+  {
+    const auto revoke_resp = client->request("POST", "/api/auth/revoke-sessions", "{}", admin_headers);
+    ASSERT_EQ(revoke_resp->status_code, "200 OK");
+    EXPECT_NE(revoke_resp->header.find("set-cookie"), revoke_resp->header.end());
+  }
+
+  // Both play and admin cookies are immediately rejected with 401 after revocation.
+  EXPECT_EQ(client->request("GET", "/api/webrtc/config", "", play_headers)->status_code, "401 Unauthorized");
+  EXPECT_EQ(client->request("GET", "/api/config", "", admin_headers)->status_code, "401 Unauthorized");
+}
+
+TEST_F(ConfigHttpTest, ClipboardAndFileTransferSwitchesEnforceImmediatelyAndBlockTraversal) {
+  using json = nlohmann::json;
+
+  const std::string saved_config_file = config::sunshine.config_file;
+  const bool saved_clipboard_sync = config::input.clipboard_sync;
+  const bool saved_web_file_transfer = config::sunshine.web_file_transfer;
+  const bool saved_allow_home = config::sunshine.web_files_allow_home;
+  const auto tmp_conf = test_dir / "security_switches_test.conf";
+  config::sunshine.config_file = tmp_conf.string();
+  config::input.clipboard_sync = true;
+  config::sunshine.web_file_transfer = true;
+  config::sunshine.web_files_allow_home = false;
+
+  const auto token_file = test_dir / "switches-local-auth.token";
+  ::setenv("MIZAR_LOCAL_TOKEN_FILE", token_file.c_str(), 1);
+  ASSERT_TRUE(confighttp::local_auth_token::initialize());
+
+  auto restore_state = util::fail_guard([&]() {
+    config::sunshine.config_file = saved_config_file;
+    config::input.clipboard_sync = saved_clipboard_sync;
+    config::sunshine.web_file_transfer = saved_web_file_transfer;
+    config::sunshine.web_files_allow_home = saved_allow_home;
+    confighttp::local_auth_token::cleanup();
+    ::unsetenv("MIZAR_LOCAL_TOKEN_FILE");
+  });
+
+  const std::string same_origin = std::format("https://localhost:{}", port);
+  SimpleWeb::CaseInsensitiveMultimap admin_headers {
+    {"Content-Type", "application/json"},
+    {"Authorization", create_auth_header("testuser", "testpass")},
+    {"Origin", same_origin},
+    {"Sec-Fetch-Site", "same-origin"},
+  };
+
+  // 1. Disabling clipboard_sync and web_file_transfer via POST /api/config takes effect immediately in-memory.
+  {
+    const auto resp = client->request(
+      "POST",
+      "/api/config",
+      json {{"clipboard_sync", "disabled"}, {"web_file_transfer", "disabled"}}.dump(),
+      admin_headers
+    );
+    ASSERT_EQ(resp->status_code, "200 OK");
+    EXPECT_FALSE(config::input.clipboard_sync);
+    EXPECT_FALSE(config::sunshine.web_file_transfer);
+  }
+
+  // /api/webrtc/config accurately advertises both features disabled.
+  {
+    const auto resp = client->request("GET", "/api/webrtc/config", "", admin_headers);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto body = json::parse(resp->content.string());
+    EXPECT_FALSE(body.at("clipboardEnabled").get<bool>());
+    EXPECT_FALSE(body.at("fileTransferEnabled").get<bool>());
+    EXPECT_FALSE(body.at("capabilities").at("clipboard").get<bool>());
+    EXPECT_FALSE(body.at("capabilities").at("fileTransfer").get<bool>());
+  }
+
+  // Clipboard endpoints immediately return 403 clipboard_sync_disabled.
+  {
+    SimpleWeb::CaseInsensitiveMultimap png_headers = admin_headers;
+    png_headers.erase("Content-Type");
+    png_headers.emplace("Content-Type", "image/png");
+    const auto post_resp = client->request("POST", "/api/webrtc/clipboard/blob", "fake-png", png_headers);
+    EXPECT_EQ(post_resp->status_code, "403 Forbidden");
+    EXPECT_EQ(json::parse(post_resp->content.string()).at("error").get<std::string>(), "clipboard_sync_disabled");
+
+    const auto get_resp = client->request("GET", "/api/webrtc/clipboard/blob/nonexistent-id", "", admin_headers);
+    EXPECT_EQ(get_resp->status_code, "403 Forbidden");
+    EXPECT_EQ(json::parse(get_resp->content.string()).at("error").get<std::string>(), "clipboard_sync_disabled");
+  }
+
+  // ALL /api/files/* endpoints immediately return 403 file_transfer_disabled.
+  {
+    const auto list_resp = client->request("GET", "/api/files/list", "", admin_headers);
+    EXPECT_EQ(list_resp->status_code, "403 Forbidden");
+    EXPECT_EQ(json::parse(list_resp->content.string()).at("error").get<std::string>(), "file_transfer_disabled");
+
+    const auto dl_resp = client->request("GET", "/api/files/download?path=test.txt", "", admin_headers);
+    EXPECT_EQ(dl_resp->status_code, "403 Forbidden");
+
+    const auto init_resp = client->request(
+      "POST",
+      "/api/files/upload/init",
+      json {{"dir", ""}, {"filename", "a.txt"}, {"size", 4}}.dump(),
+      admin_headers
+    );
+    EXPECT_EQ(init_resp->status_code, "403 Forbidden");
+
+    SimpleWeb::CaseInsensitiveMultimap bin_headers = admin_headers;
+    bin_headers.erase("Content-Type");
+    bin_headers.emplace("Content-Type", "application/octet-stream");
+    EXPECT_EQ(client->request("POST", "/api/files/upload/chunk?uploadId=u1&offset=0", "data", bin_headers)->status_code, "403 Forbidden");
+    EXPECT_EQ(client->request("POST", "/api/files/upload/finish", json {{"uploadId", "u1"}}.dump(), admin_headers)->status_code, "403 Forbidden");
+    EXPECT_EQ(client->request("POST", "/api/files/upload/abort", json {{"uploadId", "u1"}}.dump(), admin_headers)->status_code, "403 Forbidden");
+    EXPECT_EQ(client->request("POST", "/api/files/config", json {{"defaultDir", ""}}.dump(), admin_headers)->status_code, "403 Forbidden");
+  }
+
+  // 2. Re-enabling web_file_transfer restores sandboxed listing while strictly rejecting path traversal outside sandbox.
+  {
+    const auto resp = client->request(
+      "POST",
+      "/api/config",
+      json {{"web_file_transfer", "enabled"}}.dump(),
+      admin_headers
+    );
+    ASSERT_EQ(resp->status_code, "200 OK");
+    EXPECT_TRUE(config::sunshine.web_file_transfer);
+
+    EXPECT_EQ(client->request("GET", "/api/files/list", "", admin_headers)->status_code, "200 OK");
+
+    const auto trav_list = client->request("GET", "/api/files/list?path=..%2F..%2Fetc", "", admin_headers);
+    EXPECT_TRUE(trav_list->status_code == "400 Bad Request" || trav_list->status_code == "403 Forbidden")
+      << "status=" << trav_list->status_code;
+
+    const auto trav_dl = client->request("GET", "/api/files/download?path=..%2F..%2Fetc%2Fpasswd", "", admin_headers);
+    EXPECT_TRUE(trav_dl->status_code == "400 Bad Request" || trav_dl->status_code == "403 Forbidden")
+      << "status=" << trav_dl->status_code;
+
+    // Attempting to access local-auth.token or escape via absolute path is rejected.
+    const auto abs_dl = client->request("GET", "/api/files/download?path=" + http::url_escape(token_file.string()), "", admin_headers);
+    EXPECT_TRUE(abs_dl->status_code == "400 Bad Request" || abs_dl->status_code == "403 Forbidden")
+      << "status=" << abs_dl->status_code;
+  }
+}
+
 TEST(AssetsDirResolutionTest, BundledExecutableAlwaysUsesBundleResourcesWithoutFallback) {
   EXPECT_EQ(
     platf::assets_dir_for_executable("/Applications/Mizar.app/Contents/MacOS/mizar-core"),

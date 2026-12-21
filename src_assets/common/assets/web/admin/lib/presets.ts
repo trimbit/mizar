@@ -125,6 +125,7 @@ export const CONFIG_DEFAULTS: Record<string, string> = {
   high_resolution_scrolling: 'enabled',
   native_pen_touch: 'enabled',
   clipboard_sync: 'enabled',
+  web_file_transfer: 'enabled',
   upnp: 'disabled',
   address_family: 'ipv4',
   bind_address: '',

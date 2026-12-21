@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Lock, MonitorSmartphone, Moon, Sun } from 'lucide-vue-next';
 import MizarLogo from '../components/MizarLogo.vue';
+import StatusPill from '../components/StatusPill.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError } from '../lib/api';
+import { resolveLoginContext } from '../lib/onboarding';
 import { currentTheme, selectTheme } from '../../theme';
 
-defineProps<{
+const props = defineProps<{
   locale: 'zh' | 'en';
+  playSessionOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -17,6 +20,10 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const loginCtx = computed(() =>
+  resolveLoginContext(typeof window !== 'undefined' ? window.location.search : ''),
+);
+const isPlayLogin = computed(() => loginCtx.value.scope === 'play');
 const username = ref('');
 const password = ref('');
 const rememberMe = ref(true);
@@ -27,7 +34,12 @@ async function submit() {
   error.value = '';
   busy.value = true;
   try {
-    await api.login(username.value.trim(), password.value, rememberMe.value);
+    const scope = loginCtx.value.scope;
+    await api.login(username.value.trim(), password.value, rememberMe.value, scope);
+    if (loginCtx.value.nextPath) {
+      window.location.assign(loginCtx.value.nextPath);
+      return;
+    }
     emit('authenticated');
   } catch (err) {
     if (err instanceof ApiError) {
@@ -60,15 +72,21 @@ async function submit() {
     <div class="mz-auth-card">
       <div style="display: flex; flex-direction: column; align-items: center; text-align: center; margin-bottom: 24px;">
         <MizarLogo :size="48" />
+        <StatusPill v-if="isPlayLogin" tone="info" dot style="margin-top: 12px;">
+          {{ t('auth.playScopeBadge') }}
+        </StatusPill>
         <h1 style="margin: 14px 0 4px; font-size: 22px; font-weight: 680; letter-spacing: -0.025em;">
-          {{ t('auth.loginTitle') }}
+          {{ isPlayLogin ? t('auth.playLoginTitle') : t('auth.loginTitle') }}
         </h1>
-        <p style="margin: 0; font-size: 13.5px; color: var(--mz-text-muted);">
-          {{ t('auth.loginSubtitle') }}
+        <p style="margin: 0; font-size: 13.5px; color: var(--mz-text-muted); line-height: 1.5;">
+          {{ isPlayLogin ? t('auth.playLoginSubtitle') : t('auth.loginSubtitle') }}
         </p>
       </div>
 
       <form class="mz-stack" style="gap: 14px;" @submit.prevent="submit">
+        <div v-if="props.playSessionOnly && !isPlayLogin" class="mz-alert warn" role="status">
+          {{ t('auth.playScopeAdminNotice') }}
+        </div>
         <div v-if="error" class="mz-alert danger" role="alert">{{ error }}</div>
 
         <div class="mz-field">
@@ -88,7 +106,7 @@ async function submit() {
 
         <button type="submit" class="mz-btn mz-btn-primary" style="width: 100%; padding: 10px 14px;" :disabled="busy">
           <Lock :size="15" />
-          {{ busy ? t('auth.signingIn') : t('auth.signIn') }}
+          {{ busy ? t('auth.signingIn') : isPlayLogin ? t('auth.playSignIn') : t('auth.signIn') }}
         </button>
       </form>
     </div>

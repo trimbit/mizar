@@ -10,6 +10,8 @@ import {
   readRemoteSetupDeferred,
   REMOTE_SETUP_DEFERRED_KEY,
   resolveAdminGate,
+  resolveLoginContext,
+  sanitizeNextPath,
   setRemoteSetupDeferred,
 } from '../../src_assets/common/assets/web/admin/lib/onboarding.ts';
 import {
@@ -550,4 +552,37 @@ test('onboarding gate decouples local-token console, deferred remote setup, and 
 
   setRemoteSetupDeferred(false, fakeStorage);
   assert.equal(readRemoteSetupDeferred(fakeStorage), false);
+});
+
+test('play-scoped session isolation and login scope resolution reject open redirects and admin entry', () => {
+  assert.deepEqual(resolveLoginContext('?next=%2Fplay'), { scope: 'play', nextPath: '/play' });
+  assert.deepEqual(resolveLoginContext('?next=%2Fplay%3Fapp%3DDesktop'), {
+    scope: 'play',
+    nextPath: '/play?app=Desktop',
+  });
+  assert.deepEqual(resolveLoginContext(''), { scope: 'admin', nextPath: null });
+  assert.deepEqual(resolveLoginContext('?next=%2Fsettings'), { scope: 'admin', nextPath: '/settings' });
+  assert.equal(sanitizeNextPath('//evil.example/play'), null);
+  assert.equal(sanitizeNextPath('https://evil.example/play'), null);
+  assert.equal(sanitizeNextPath('/login?next=/play'), null);
+
+  // Browser holding a /play streaming-only session cookie cannot enter Admin Console.
+  const playOnlyGate = resolveAdminGate({
+    auth: {
+      authenticated: true,
+      authMethod: 'cookie',
+      sessionScope: 'play',
+      canAdmin: false,
+      canStream: true,
+      credentialsConfigured: true,
+      remoteAccessEnabled: true,
+      isLoopback: false,
+    },
+    isNative: false,
+    currentRoute: 'settings',
+    remoteSetupDeferred: false,
+  });
+  assert.equal(playOnlyGate.view, 'login');
+  assert.equal(playOnlyGate.redirectRoute, 'login');
+  assert.equal(playOnlyGate.playSessionOnly, true);
 });

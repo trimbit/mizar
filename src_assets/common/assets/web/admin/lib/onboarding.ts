@@ -10,6 +10,34 @@ export interface AdminGateResolution {
   redirectRoute: AdminRouteName | null;
   remoteAccessReady: boolean;
   canConfigureLocal: boolean;
+  playSessionOnly: boolean;
+}
+
+export interface LoginContext {
+  scope: 'admin' | 'play';
+  nextPath: string | null;
+}
+
+export function sanitizeNextPath(raw: string | null | undefined): string | null {
+  const value = String(raw ?? '').trim();
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\r') || value.includes('\n')) {
+    return null;
+  }
+  const pathOnly = value.split('?')[0];
+  if (pathOnly === '/login' || pathOnly === '/login/' || pathOnly === '/welcome' || pathOnly === '/welcome/') {
+    return null;
+  }
+  return value;
+}
+
+export function resolveLoginContext(search: string): LoginContext {
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const nextPath = sanitizeNextPath(params.get('next'));
+  const isPlay = Boolean(nextPath && (nextPath === '/play' || nextPath.startsWith('/play?')));
+  return {
+    scope: isPlay ? 'play' : 'admin',
+    nextPath,
+  };
 }
 
 export function readRemoteSetupDeferred(
@@ -48,12 +76,16 @@ export function resolveAdminGate(input: {
       redirectRoute: isNative ? null : currentRoute === 'login' ? null : 'login',
       remoteAccessReady: false,
       canConfigureLocal: false,
+      playSessionOnly: false,
     };
   }
 
   const credentialsConfigured = Boolean(auth.credentialsConfigured);
   const remoteAccessReady = Boolean(credentialsConfigured && (auth.remoteAccessEnabled ?? credentialsConfigured));
   const canConfigureLocal = Boolean(auth.authenticated && auth.authMethod === 'local-token');
+  const playSessionOnly = Boolean(
+    auth.authenticated && (auth.canAdmin === false || auth.sessionScope === 'play'),
+  );
 
   if (!credentialsConfigured) {
     if (!canConfigureLocal) {
@@ -62,6 +94,7 @@ export function resolveAdminGate(input: {
         redirectRoute: currentRoute === 'setup' ? null : 'setup',
         remoteAccessReady: false,
         canConfigureLocal: false,
+        playSessionOnly: false,
       };
     }
 
@@ -71,6 +104,7 @@ export function resolveAdminGate(input: {
         redirectRoute: currentRoute === 'setup' ? null : 'setup',
         remoteAccessReady: false,
         canConfigureLocal: true,
+        playSessionOnly: false,
       };
     }
 
@@ -80,6 +114,7 @@ export function resolveAdminGate(input: {
         redirectRoute: null,
         remoteAccessReady: false,
         canConfigureLocal: true,
+        playSessionOnly: false,
       };
     }
 
@@ -88,15 +123,17 @@ export function resolveAdminGate(input: {
       redirectRoute: currentRoute === 'login' ? 'overview' : null,
       remoteAccessReady: false,
       canConfigureLocal: true,
+      playSessionOnly: false,
     };
   }
 
-  if (!auth.authenticated) {
+  if (!auth.authenticated || playSessionOnly) {
     return {
       view: 'login',
       redirectRoute: currentRoute === 'login' ? null : 'login',
       remoteAccessReady,
       canConfigureLocal: false,
+      playSessionOnly,
     };
   }
 
@@ -105,5 +142,6 @@ export function resolveAdminGate(input: {
     redirectRoute: currentRoute === 'login' || currentRoute === 'setup' ? 'overview' : null,
     remoteAccessReady,
     canConfigureLocal,
+    playSessionOnly: false,
   };
 }

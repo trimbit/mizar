@@ -459,6 +459,31 @@ namespace confighttp {
       return "/login?next=" + url_encode_query_value(safe_next);
     }
 
+    enum class session_scope_e {
+      admin,
+      play,
+    };
+
+    std::string_view to_string(session_scope_e scope) {
+      switch (scope) {
+        case session_scope_e::admin:
+          return "admin"sv;
+        case session_scope_e::play:
+          return "play"sv;
+      }
+      return "admin"sv;
+    }
+
+    std::optional<session_scope_e> parse_session_scope(std::string_view raw) {
+      if (raw.empty() || boost::iequals(raw, "admin"sv)) {
+        return session_scope_e::admin;
+      }
+      if (boost::iequals(raw, "play"sv)) {
+        return session_scope_e::play;
+      }
+      return std::nullopt;
+    }
+
     struct web_session_entry_t {
       std::string token_hash;
       std::string username;
@@ -466,11 +491,12 @@ namespace confighttp {
       std::int64_t created_at = 0;
       std::int64_t expires_at = 0;
       bool persistent = true;
+      session_scope_e scope = session_scope_e::admin;
     };
 
     class web_session_store_t {
     public:
-      std::string create_session(const std::string &username, bool persistent) {
+      std::string create_session(const std::string &username, bool persistent, session_scope_e scope = session_scope_e::admin) {
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
 
@@ -495,6 +521,7 @@ namespace confighttp {
           now,
           now + ttl,
           persistent,
+          scope,
         });
 
         while (sessions_.size() > MAX_WEB_SESSIONS) {
@@ -505,14 +532,14 @@ namespace confighttp {
         return raw_token;
       }
 
-      bool validate_session(std::string_view raw_token) {
+      std::optional<session_scope_e> validate_session(std::string_view raw_token) {
         if (raw_token.size() != 64) {
-          return false;
+          return std::nullopt;
         }
         const auto creds = http::get_user_creds();
         const std::string fingerprint = current_creds_fingerprint(creds);
         if (fingerprint.empty()) {
-          return false;
+          return std::nullopt;
         }
         const std::string token_hash = util::hex(crypto::hash(raw_token)).to_string();
 
@@ -521,14 +548,14 @@ namespace confighttp {
 
         const std::int64_t now = unix_now_seconds();
         const bool pruned = prune_locked(now, fingerprint);
-        bool valid = false;
+        std::optional<session_scope_e> matched_scope;
 
         for (const auto &entry : sessions_) {
           if (constant_time_equals(entry.token_hash, token_hash) &&
               boost::iequals(entry.username, creds.username) &&
               constant_time_equals(entry.creds_fingerprint, fingerprint) &&
               entry.expires_at > now) {
-            valid = true;
+            matched_scope = entry.scope;
             break;
           }
         }
@@ -536,7 +563,7 @@ namespace confighttp {
         if (pruned) {
           persist_locked();
         }
-        return valid;
+        return matched_scope;
       }
 
       void revoke_session(std::string_view raw_token) {
@@ -629,6 +656,8 @@ namespace confighttp {
             entry.created_at = item.value("created_at", std::int64_t {0});
             entry.expires_at = item.value("expires_at", std::int64_t {0});
             entry.persistent = item.value("persistent", true);
+            const auto parsed_scope = parse_session_scope(item.value("scope", std::string("admin")));
+            entry.scope = parsed_scope.value_or(session_scope_e::admin);
             if (entry.token_hash.size() == 64 && !entry.username.empty() && !entry.creds_fingerprint.empty()) {
               sessions_.push_back(std::move(entry));
             }
@@ -666,6 +695,7 @@ namespace confighttp {
               {"created_at", entry.created_at},
               {"expires_at", entry.expires_at},
               {"persistent", entry.persistent},
+              {"scope", to_string(entry.scope)},
             });
           }
 
@@ -982,6 +1012,7 @@ namespace confighttp {
     struct auth_inspection_t {
       auth_check_result_e result = auth_check_result_e::unauthorized;
       auth_method_e method = auth_method_e::none;
+      session_scope_e scope = session_scope_e::admin;
       bool credentials_configured = false;
       bool is_loopback = false;
       bool has_local_token_header = false;
@@ -1043,9 +1074,10 @@ namespace confighttp {
       }
 
       if (const auto session_token = extract_cookie(headers, SESSION_COOKIE_NAME)) {
-        if (web_session_store().validate_session(*session_token)) {
+        if (const auto scope = web_session_store().validate_session(*session_token)) {
           info.result = auth_check_result_e::ok;
           info.method = auth_method_e::cookie;
+          info.scope = *scope;
           return info;
         }
       }
@@ -1078,14 +1110,35 @@ namespace confighttp {
     return inspect_request_auth(request, address).result == auth_check_result_e::ok;
   }
 
+  void send_forbidden_scope(resp_https_t response, req_https_t request) {
+    auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    BOOST_LOG(info) << "Web UI: ["sv << address << "] -- forbidden for streaming-only session"sv;
+
+    constexpr SimpleWeb::StatusCode code = SimpleWeb::StatusCode::client_error_forbidden;
+    nlohmann::json tree {
+      {"status_code", code},
+      {"status", false},
+      {"error", "Streaming session cannot access administrative endpoints"},
+    };
+    SimpleWeb::CaseInsensitiveMultimap headers {
+      {"Content-Type", "application/json"},
+      {"Cache-Control", "no-store"},
+      {"X-Content-Type-Options", "nosniff"},
+      {"X-Frame-Options", "DENY"},
+      {"Content-Security-Policy", "frame-ancestors 'none';"},
+    };
+    response->write(code, tree.dump(), headers);
+  }
+
   /**
    * @brief Authenticate the user.
    * @param response The HTTP response object.
    * @param request The HTTP request object.
    * @param allow_login_redirect Redirect browser navigation requests to /login instead of returning 401.
-   * @return True if the user is authenticated, false otherwise.
+   * @param require_admin Require administrative session scope (reject /play streaming-only sessions).
+   * @return True if the user is authenticated and authorized for the route scope, false otherwise.
    */
-  bool authenticate(resp_https_t response, req_https_t request, bool allow_login_redirect = false) {
+  bool authenticate(resp_https_t response, req_https_t request, bool allow_login_redirect = false, bool require_admin = true) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
     auto ip_type = net::from_address(address);
 
@@ -1117,6 +1170,16 @@ namespace confighttp {
       }
       const bool include_basic = !auth.has_local_token_header && (has_authorization_header || !is_browser_fetch(request));
       send_unauthorized(response, request, include_basic);
+      return false;
+    }
+
+    if (require_admin && auth.scope != session_scope_e::admin) {
+      if (allow_login_redirect && is_browser_navigation(request)) {
+        const std::string login_url = build_login_redirect_location(request);
+        send_redirect(response, request, login_url.c_str());
+      } else {
+        send_forbidden_scope(response, request);
+      }
       return false;
     }
 
@@ -1244,6 +1307,7 @@ namespace confighttp {
 
   enum class route_auth_e {
     origin_only,
+    play_api,
     session_api,
     session_page,
   };
@@ -1262,13 +1326,18 @@ namespace confighttp {
   auto with_route_guard(route_policy_t policy, Handler &&handler) {
     return [policy, fn = std::forward<Handler>(handler)](resp_https_t response, req_https_t request) {
       switch (policy.auth) {
+        case route_auth_e::play_api:
+          if (!authenticate(response, request, false, false)) {
+            return;
+          }
+          break;
         case route_auth_e::session_api:
-          if (!authenticate(response, request, false)) {
+          if (!authenticate(response, request, false, true)) {
             return;
           }
           break;
         case route_auth_e::session_page:
-          if (!authenticate(response, request, true)) {
+          if (!authenticate(response, request, true, true)) {
             return;
           }
           break;
@@ -1380,7 +1449,7 @@ namespace confighttp {
   }
 
   void getPlayPage(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request, true)) {
+    if (!authenticate(response, request, true, false)) {
       return;
     }
 
@@ -1389,7 +1458,7 @@ namespace confighttp {
   }
 
   void redirectPlayTrailingSlash(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request, true)) {
+    if (!authenticate(response, request, true, false)) {
       return;
     }
 
@@ -1477,7 +1546,7 @@ namespace confighttp {
   }
 
   void getWebRtcConfig(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
+    if (!authenticate(response, request, false, false)) {
       return;
     }
     if (!check_same_origin(response, request)) {
@@ -1601,7 +1670,7 @@ namespace confighttp {
       {"clipboardBlob", clipboard_enabled},
       {"clipboardAck", clipboard_enabled},
       {"clipboardFiles", clipboard_enabled},
-      {"fileTransfer", true},
+      {"fileTransfer", config::sunshine.web_file_transfer},
       {"disconnectAll", true},
       {"displayP3", true},
       {"tenBit", {
@@ -1642,6 +1711,7 @@ namespace confighttp {
       {"activeResolution", std::move(active_resolution)},
       {"micEnabled", mic_enabled},
       {"clipboardEnabled", clipboard_enabled},
+      {"fileTransferEnabled", config::sunshine.web_file_transfer},
       {"defaultPacketsize", webrtc::kDefaultPacketsize},
       {"iceServers", std::move(ice_servers_json)},
       {"hasTurnRelay", has_turn_relay},
@@ -1701,7 +1771,7 @@ namespace confighttp {
       offer_req.codec = body.value("codec", std::string("auto"));
       offer_req.appid = body.value("appid", 0);
       offer_req.enable_mic = body.value("enableMic", false);
-      offer_req.enable_clipboard = body.value("enableClipboard", true);
+      offer_req.enable_clipboard = config::input.clipboard_sync && body.value("enableClipboard", true);
       offer_req.host_audio = body.value("hostAudio", false);
       offer_req.audio_bitrate_kbps = body.value("audioBitrateKbps", 64);
       offer_req.audio_packet_duration_ms = body.value("audioPacketDurationMs", 20);
@@ -1884,7 +1954,7 @@ namespace confighttp {
   }
 
   void getWebRtcClipboardBlob(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
+    if (!authenticate(response, request, false, false)) {
       return;
     }
     if (!check_same_origin(response, request)) {
@@ -1926,7 +1996,7 @@ namespace confighttp {
   }
 
   void getWebRtcClipboardFileDownload(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
+    if (!authenticate(response, request, false, false)) {
       return;
     }
     if (!check_same_origin(response, request)) {
@@ -2045,11 +2115,20 @@ namespace confighttp {
 
     print_req(request);
     const auto query = request->parse_query_string();
-    if (!http::get_user_creds().username.empty() && is_request_authenticated(request)) {
+    std::string address;
+    try {
+      address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    } catch (...) {
+    }
+    const auto auth = inspect_request_auth(request, address);
+    if (auth.credentials_configured && auth.result == auth_check_result_e::ok) {
       if (const auto it = query.find("next"); it != query.end()) {
         const std::string next = sanitize_next_path(it->second);
-        send_redirect(response, request, next.c_str());
-        return;
+        const bool is_play_target = (next == "/play" || next.starts_with("/play?"));
+        if (auth.scope == session_scope_e::admin || is_play_target) {
+          send_redirect(response, request, next.c_str());
+          return;
+        }
       }
     }
 
@@ -2081,6 +2160,12 @@ namespace confighttp {
       const std::string username = body.value("username", std::string {});
       const std::string password = body.value("password", std::string {});
       const bool remember_me = body.value("rememberMe", true);
+      const std::string raw_scope = body.value("scope", std::string("admin"));
+      const auto parsed_scope = parse_session_scope(raw_scope);
+      if (!parsed_scope) {
+        bad_request(response, request, "Invalid session scope");
+        return;
+      }
 
       std::string verified_username;
       if (!verify_user_credentials(username, password, &verified_username)) {
@@ -2101,11 +2186,13 @@ namespace confighttp {
       }
 
       login_rate_limiter().record_success(address);
-      const std::string token = web_session_store().create_session(verified_username, remember_me);
-      BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login succeeded (rememberMe="sv << (remember_me ? "true"sv : "false"sv) << ")"sv;
+      const std::string token = web_session_store().create_session(verified_username, remember_me, *parsed_scope);
+      BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login succeeded (scope="sv << to_string(*parsed_scope)
+                      << ", rememberMe="sv << (remember_me ? "true"sv : "false"sv) << ")"sv;
 
       nlohmann::json ok {
         {"status", true},
+        {"scope", to_string(*parsed_scope)},
       };
       SimpleWeb::CaseInsensitiveMultimap headers {
         {"Content-Type", "application/json"},
@@ -2139,6 +2226,19 @@ namespace confighttp {
       {"X-Frame-Options", "DENY"},
       {"Content-Security-Policy", "frame-ancestors 'none';"},
     };
+    response->write(SimpleWeb::StatusCode::success_ok, ok.dump(), headers);
+  }
+
+  void postRevokeAllSessions(resp_https_t response, req_https_t request) {
+    print_req(request);
+    web_session_store().clear_all();
+    nlohmann::json ok {
+      {"status", true},
+    };
+    SimpleWeb::CaseInsensitiveMultimap headers = make_json_security_headers();
+    if (extract_cookie(request, SESSION_COOKIE_NAME).has_value()) {
+      headers.emplace("Set-Cookie", make_clear_session_set_cookie());
+    }
     response->write(SimpleWeb::StatusCode::success_ok, ok.dump(), headers);
   }
 
@@ -3059,6 +3159,37 @@ namespace confighttp {
         }
 
         file_handler::write_file_atomic(config::sunshine.config_file, config_stream.str());
+        auto parse_runtime_bool = [](const nlohmann::json &val, bool fallback) -> bool {
+          if (val.is_boolean()) {
+            return val.get<bool>();
+          }
+          if (val.is_number_integer()) {
+            return val.get<std::int64_t>() != 0;
+          }
+          if (val.is_string()) {
+            const std::string s = boost::algorithm::to_lower_copy(boost::algorithm::trim_copy(val.get<std::string>()));
+            if (s == "enabled" || s == "true" || s == "1" || s == "yes" || s == "on") {
+              return true;
+            }
+            if (s == "disabled" || s == "false" || s == "0" || s == "no" || s == "off") {
+              return false;
+            }
+          }
+          return fallback;
+        };
+        if (auto it = input_tree.find("clipboard_sync"); it != input_tree.end() && !it->is_null()) {
+          config::input.clipboard_sync = parse_runtime_bool(*it, config::input.clipboard_sync);
+        }
+        if (auto it = input_tree.find("web_file_transfer"); it != input_tree.end() && !it->is_null()) {
+          const bool prev_ft = config::sunshine.web_file_transfer;
+          config::sunshine.web_file_transfer = parse_runtime_bool(*it, prev_ft);
+          if (prev_ft && !config::sunshine.web_file_transfer) {
+            web_files_service().cleanup_all();
+          }
+        }
+        if (auto it = input_tree.find("web_files_allow_home"); it != input_tree.end() && !it->is_null()) {
+          config::sunshine.web_files_allow_home = parse_runtime_bool(*it, config::sunshine.web_files_allow_home);
+        }
         if (update_dir) {
           web_files_service().restore_configured_default_dir(effective_ft_dir);
           config::stream.web_file_transfer_dir = effective_ft_dir;
@@ -3096,7 +3227,7 @@ namespace confighttp {
    * @api_examples{/api/covers/9999 | GET| null}
    */
   void getCover(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request)) {
+    if (!authenticate(response, request, false, false)) {
       return;
     }
 
@@ -3874,6 +4005,9 @@ namespace confighttp {
     nlohmann::json out {
       {"authenticated", authenticated},
       {"authMethod", authenticated ? to_string(auth.method) : "none"sv},
+      {"sessionScope", authenticated ? to_string(auth.scope) : "none"sv},
+      {"canAdmin", authenticated && auth.scope == session_scope_e::admin},
+      {"canStream", authenticated},
       {"credentialsConfigured", auth.credentials_configured},
       {"remoteAccessEnabled", auth.credentials_configured},
       {"isLoopback", auth.is_loopback},
@@ -4284,9 +4418,11 @@ namespace confighttp {
   }
 
   std::vector<std::filesystem::path> host_web_files_blocked_paths() {
-    return {
+    std::vector<std::filesystem::path> blocked {
       web_files::path_from_utf8(config::sunshine.credentials_file),
       session_store_path(),
+      local_auth_token::token_path(),
+      web_files::path_from_utf8(local_auth_token::current_path()),
       web_files::path_from_utf8(config::sunshine.config_file),
       web_files::path_from_utf8(config::nvhttp.file_state),
       web_files::path_from_utf8(config::nvhttp.pkey),
@@ -4294,6 +4430,19 @@ namespace confighttp {
       web_files::path_from_utf8(config::nvhttp.web_pkey),
       web_files::path_from_utf8(config::nvhttp.web_cert),
     };
+    return blocked;
+  }
+
+  bool require_file_transfer_enabled(resp_https_t &response) {
+    if (config::sunshine.web_file_transfer) {
+      return true;
+    }
+    nlohmann::json err {
+      {"status", false},
+      {"error", "file_transfer_disabled"},
+    };
+    response->write(SimpleWeb::StatusCode::client_error_forbidden, err.dump(), make_json_security_headers());
+    return false;
   }
 
   std::mutex g_web_files_init_mutex;
@@ -4350,6 +4499,9 @@ namespace confighttp {
   }
 
   void setFileTransferConfig(resp_https_t response, req_https_t request) {
+    if (!require_file_transfer_enabled(response)) {
+      return;
+    }
     try {
       std::stringstream ss;
       ss << request->content.rdbuf();
@@ -4394,6 +4546,9 @@ namespace confighttp {
   }
 
   void listFiles(resp_https_t response, req_https_t request) {
+    if (!require_file_transfer_enabled(response)) {
+      return;
+    }
     try {
       const auto query = request->parse_query_string();
       std::string raw_path;
@@ -4411,6 +4566,9 @@ namespace confighttp {
   }
 
   void downloadFile(resp_https_t response, req_https_t request) {
+    if (!require_file_transfer_enabled(response)) {
+      return;
+    }
     const auto query = request->parse_query_string();
     std::string raw_path;
     if (auto it = query.find("path"); it != query.end()) {
@@ -4550,6 +4708,9 @@ namespace confighttp {
   }
 
   void initFileUpload(resp_https_t response, req_https_t request) {
+    if (!require_file_transfer_enabled(response)) {
+      return;
+    }
     try {
       std::stringstream ss;
       ss << request->content.rdbuf();
@@ -4569,6 +4730,9 @@ namespace confighttp {
   }
 
   void uploadFileChunk(resp_https_t response, req_https_t request) {
+    if (!require_file_transfer_enabled(response)) {
+      return;
+    }
     const auto query = request->parse_query_string();
     auto id_it = query.find("uploadId");
     auto offset_it = query.find("offset");
@@ -4628,6 +4792,9 @@ namespace confighttp {
   }
 
   void finishFileUpload(resp_https_t response, req_https_t request) {
+    if (!require_file_transfer_enabled(response)) {
+      return;
+    }
     try {
       std::stringstream ss;
       ss << request->content.rdbuf();
@@ -4640,6 +4807,9 @@ namespace confighttp {
   }
 
   void abortFileUpload(resp_https_t response, req_https_t request) {
+    if (!require_file_transfer_enabled(response)) {
+      return;
+    }
     try {
       std::stringstream ss;
       ss << request->content.rdbuf();
@@ -4698,11 +4868,15 @@ namespace confighttp {
     const route_policy_t kLargeJsonMutate {route_auth_e::session_api, true, "application/json"sv, kLargeJsonCap};
     const route_policy_t kCoverMutate {route_auth_e::session_api, true, "application/json"sv, kCoverUploadCap};
     const route_policy_t kEmptyBodyMutate {route_auth_e::session_api, true, {}, kSmallJsonCap};
-    const route_policy_t kSameOriginGet {route_auth_e::session_api, true, {}, 0};
-    const route_policy_t kBinaryChunkMutate {route_auth_e::session_api, true, "application/octet-stream"sv, web_files::MAX_CHUNK_SIZE};
-    const route_policy_t kClipboardBlobMutate {route_auth_e::session_api, true, {}, 0};
+    const route_policy_t kPlaySmallJsonMutate {route_auth_e::play_api, true, "application/json"sv, kSmallJsonCap};
+    const route_policy_t kPlayLargeJsonMutate {route_auth_e::play_api, true, "application/json"sv, kLargeJsonCap};
+    const route_policy_t kPlayEmptyBodyMutate {route_auth_e::play_api, true, {}, kSmallJsonCap};
+    const route_policy_t kPlaySameOriginGet {route_auth_e::play_api, true, {}, 0};
+    const route_policy_t kPlayBinaryChunkMutate {route_auth_e::play_api, true, "application/octet-stream"sv, web_files::MAX_CHUNK_SIZE};
+    const route_policy_t kPlayClipboardBlobMutate {route_auth_e::play_api, true, {}, 0};
 
     server.resource["^/api/auth/status$"]["GET"] = getAuthStatus;
+    server.resource["^/api/auth/revoke-sessions$"]["POST"] = with_route_guard(kEmptyBodyMutate, postRevokeAllSessions);
     server.resource["^/api/status$"]["GET"] = getStatus;
     server.resource["^/api/doctor$"]["GET"] = getDoctor;
     server.resource["^/api/diagnostics$"]["GET"] = getDiagnostics;
@@ -4729,20 +4903,20 @@ namespace confighttp {
     server.resource["^/api/covers/upload$"]["POST"] = with_route_guard(kCoverMutate, uploadCover);
     server.resource["^/api/covers/([0-9]+)$"]["GET"] = getCover;
     server.resource["^/api/webrtc/config$"]["GET"] = getWebRtcConfig;
-    server.resource["^/api/webrtc/offer$"]["POST"] = with_route_guard(kLargeJsonMutate, postWebRtcOffer);
-    server.resource["^/api/webrtc/stop$"]["POST"] = with_route_guard(kEmptyBodyMutate, postWebRtcStop);
-    server.resource["^/api/webrtc/disconnect-all$"]["POST"] = with_route_guard(kSmallJsonMutate, postWebRtcDisconnectAll);
-    server.resource["^/api/webrtc/clipboard/blob$"]["POST"] = with_route_guard(kClipboardBlobMutate, postWebRtcClipboardBlob);
+    server.resource["^/api/webrtc/offer$"]["POST"] = with_route_guard(kPlayLargeJsonMutate, postWebRtcOffer);
+    server.resource["^/api/webrtc/stop$"]["POST"] = with_route_guard(kPlayEmptyBodyMutate, postWebRtcStop);
+    server.resource["^/api/webrtc/disconnect-all$"]["POST"] = with_route_guard(kPlaySmallJsonMutate, postWebRtcDisconnectAll);
+    server.resource["^/api/webrtc/clipboard/blob$"]["POST"] = with_route_guard(kPlayClipboardBlobMutate, postWebRtcClipboardBlob);
     server.resource["^/api/webrtc/clipboard/blob/([A-Za-z0-9_\\-]{1,128})$"]["GET"] = getWebRtcClipboardBlob;
     server.resource["^/api/webrtc/clipboard/file-transfer/([0-9a-f]{64})/([0-9]{1,6})$"]["GET"] = getWebRtcClipboardFileDownload;
     server.resource["^/api/webrtc/clipboard/file-transfer/([0-9a-f]{64})$"]["GET"] = getWebRtcClipboardFileDownload;
     server.resource["^/api/files/config$"]["POST"] = with_route_guard(kSmallJsonMutate, setFileTransferConfig);
-    server.resource["^/api/files/list$"]["GET"] = with_route_guard(kSameOriginGet, listFiles);
-    server.resource["^/api/files/download$"]["GET"] = with_route_guard(kSameOriginGet, downloadFile);
-    server.resource["^/api/files/upload/init$"]["POST"] = with_route_guard(kSmallJsonMutate, initFileUpload);
-    server.resource["^/api/files/upload/chunk$"]["POST"] = with_route_guard(kBinaryChunkMutate, uploadFileChunk);
-    server.resource["^/api/files/upload/finish$"]["POST"] = with_route_guard(kSmallJsonMutate, finishFileUpload);
-    server.resource["^/api/files/upload/abort$"]["POST"] = with_route_guard(kSmallJsonMutate, abortFileUpload);
+    server.resource["^/api/files/list$"]["GET"] = with_route_guard(kPlaySameOriginGet, listFiles);
+    server.resource["^/api/files/download$"]["GET"] = with_route_guard(kPlaySameOriginGet, downloadFile);
+    server.resource["^/api/files/upload/init$"]["POST"] = with_route_guard(kPlaySmallJsonMutate, initFileUpload);
+    server.resource["^/api/files/upload/chunk$"]["POST"] = with_route_guard(kPlayBinaryChunkMutate, uploadFileChunk);
+    server.resource["^/api/files/upload/finish$"]["POST"] = with_route_guard(kPlaySmallJsonMutate, finishFileUpload);
+    server.resource["^/api/files/upload/abort$"]["POST"] = with_route_guard(kPlaySmallJsonMutate, abortFileUpload);
 
     server.resource["^/images/sunshine.ico$"]["GET"] = getFaviconImage;
     server.resource["^/images/logo-sunshine-45.png$"]["GET"] = getSunshineLogoImage;
