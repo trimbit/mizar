@@ -424,6 +424,7 @@ namespace platf {
             [sc_capture stopCapture];
             return capture_e::reinit;
           }
+          BOOST_LOG(info) << "ScreenCaptureKit: hid host cursor live"sv;
         }
 
         const auto poll_now = std::chrono::steady_clock::now();

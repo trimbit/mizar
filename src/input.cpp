@@ -302,7 +302,8 @@ namespace input {
             display_cursor = next_cursor;
           }
           config::save_show_cursor(next_cursor);
-          mail::man->event<bool>(mail::switch_cursor)->raise(next_cursor);
+          BOOST_LOG(info) << "Shortcut Ctrl+Alt+Shift+N toggled host cursor="sv
+                          << (next_cursor ? "on"sv : "off"sv);
           return 1;
         }
     }

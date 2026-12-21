@@ -939,7 +939,6 @@ namespace video {
     });
 
     auto switch_display_event = mail::man->event<int>(mail::switch_display);
-    auto switch_cursor_event = mail::man->event<bool>(mail::switch_cursor);
     auto reinit_capture_event = mail::man->event<resize_t>(mail::reinit_capture);
 
     auto clear_active_display = util::fail_guard([]() {
@@ -1105,13 +1104,13 @@ namespace video {
     platf::adjust_thread_priority(platf::thread_priority_e::critical);
 
     bool capture_cursor = true;
-    {
-      std::lock_guard lg {display_cursor_mutex};
-      capture_cursor = display_cursor;
-    }
 
     while (capture_ctx_queue->running()) {
       artificial_reinit = false;
+      {
+        std::lock_guard lg {display_cursor_mutex};
+        capture_cursor = display_cursor;
+      }
 
       auto push_captured_image_callback = [&](std::shared_ptr<platf::img_t> &&img, bool frame_captured) -> bool {
         KITTY_WHILE_LOOP(auto capture_ctx = std::begin(capture_ctxs), capture_ctx != std::end(capture_ctxs), {
@@ -1137,17 +1136,6 @@ namespace video {
         }
 
         if (switch_display_event->peek()) {
-          artificial_reinit = true;
-          return false;
-        }
-
-        if (switch_cursor_event->peek()) {
-          // Consume the event and trigger reinit to restart capture with new cursor setting
-          (void) switch_cursor_event->pop();
-          {
-            std::lock_guard lg {display_cursor_mutex};
-            capture_cursor = display_cursor;
-          }
           artificial_reinit = true;
           return false;
         }

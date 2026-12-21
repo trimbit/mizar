@@ -133,7 +133,7 @@ namespace webrtc {
   };
 
   /**
-   * @brief Apply a session's host cursor preference and broadcast cursor visibility change if needed.
+   * @brief Apply a session's host cursor preference to `display_cursor`.
    */
   bool apply_session_host_cursor_pref(std::string_view session_id, session_cursor_pref_e pref);
 

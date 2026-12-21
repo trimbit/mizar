@@ -185,16 +185,11 @@ namespace webrtc {
 
   bool apply_session_host_cursor_pref(std::string_view session_id, session_cursor_pref_e pref) {
     bool effective = true;
-    bool changed = false;
     {
       std::lock_guard lg {display_cursor_mutex};
       const bool prev = display_cursor;
       effective = g_host_cursor_override.set_session_pref(session_id, pref, prev);
       display_cursor = effective;
-      changed = (effective != prev);
-    }
-    if (changed) {
-      mail::man->event<bool>(mail::switch_cursor)->raise(effective);
     }
     return effective;
   }
@@ -214,7 +209,6 @@ namespace webrtc {
     if (changed && restored.has_value()) {
       BOOST_LOG(info) << "WebRTC ["sv << session_id << "]: restored host cursor="sv
                       << (*restored ? "on"sv : "off"sv);
-      mail::man->event<bool>(mail::switch_cursor)->raise(*restored);
     }
   }
 }  // namespace webrtc
