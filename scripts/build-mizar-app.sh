@@ -10,7 +10,11 @@ APP_OUT="$BUILD_DIR/Mizar.app"
 MIZAR_PKG="$REPO_DIR/macos/MizarApp"
 BUNDLE_ID="${MIZAR_BUNDLE_ID:-io.github.trimbit.mizar}"
 APP_VERSION="${MIZAR_APP_VERSION:-0.3.0}"
-SIGN_IDENTITY="${MIZAR_SIGNING_IDENTITY:--}"
+SIGN_IDENTITY="${MIZAR_SIGNING_IDENTITY:-}"
+SIGN_IDENTITY_EXPLICIT=false
+if [ -n "$SIGN_IDENTITY" ]; then
+    SIGN_IDENTITY_EXPLICIT=true
+fi
 SKIP_CORE=false
 NO_WEB=false
 
@@ -26,7 +30,7 @@ Options:
   --no-web                Build C++ core without rebuilding the Web UI
   --bundle-id <id>        Override CFBundleIdentifier (default: io.github.trimbit.mizar)
   --version <ver>         Override CFBundleShortVersionString (default: 0.3.0)
-  --sign-identity <id>    Codesign identity (default: ad-hoc "-")
+  --sign-identity <id>    Codesign identity (default: auto "Mizar Local Development" -> "Lumen Local Development" -> "-")
   -h, --help              Show this help message
 EOF
 }
@@ -43,7 +47,7 @@ while [ "$#" -gt 0 ]; do
             shift; APP_VERSION="$1" ;;
         --sign-identity)
             [ "$#" -ge 2 ] || { echo "error: --sign-identity requires a value" >&2; exit 1; }
-            shift; SIGN_IDENTITY="$1" ;;
+            shift; SIGN_IDENTITY="$1"; SIGN_IDENTITY_EXPLICIT=true ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; echo "error: unknown option: $1" >&2; exit 1 ;;
     esac
@@ -311,11 +315,29 @@ for required in \
 done
 plutil -lint "$STAGE_APP/Contents/Info.plist" >/dev/null
 
+# Resolve persistent local codesign identity for TCC stability across upgrades
+if [ "$SIGN_IDENTITY_EXPLICIT" = false ]; then
+    VALID_IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+    ALL_IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
+    if [[ "$VALID_IDENTITIES" == *'"Mizar Local Development"'* ]]; then
+        SIGN_IDENTITY="Mizar Local Development"
+    elif [[ "$ALL_IDENTITIES" == *'"Mizar Local Development"'* ]]; then
+        SIGN_IDENTITY="Mizar Local Development"
+        echo "[Mizar] note: using 'Mizar Local Development' (not yet marked trusted in Trust Settings)" >&2
+    elif [[ "$VALID_IDENTITIES" == *'"Lumen Local Development"'* ]]; then
+        SIGN_IDENTITY="Lumen Local Development"
+    else
+        SIGN_IDENTITY="-"
+        echo "[Mizar] warning: no persistent local codesign certificate found; falling back to ad-hoc '-' (TCC permissions will reset on rebuild)" >&2
+    fi
+fi
+
 # Sign inside-out for single-bundle TCC inheritance
 SIGN_ARGS=(--force --sign "$SIGN_IDENTITY")
-if [ "$SIGN_IDENTITY" = "-" ]; then
+if [ "$SIGN_IDENTITY" = "-" ] || [[ "$SIGN_IDENTITY" == *"Local Development"* ]]; then
     SIGN_ARGS+=(--timestamp=none)
 fi
+echo "[Mizar] Signing bundle with identity: $SIGN_IDENTITY"
 
 shopt -s nullglob
 for dylib in "$STAGE_APP/Contents/Frameworks/"*.dylib; do
