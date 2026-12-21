@@ -15,6 +15,11 @@ import DiagnosticsView from './views/DiagnosticsView.vue';
 import LogsView from './views/LogsView.vue';
 import { api, type AuthStatus, type HostEndpoint, type ServerStatus } from './lib/api';
 import { mizarBridge } from './lib/mizarBridge';
+import {
+  readRemoteSetupDeferred,
+  resolveAdminGate,
+  setRemoteSetupDeferred,
+} from './lib/onboarding';
 import { matchRoute, routeToPath, type AdminRouteName } from './lib/router';
 import { persistLocale, type SupportedLocale } from './i18n';
 
@@ -23,6 +28,7 @@ const { t, locale } = useI18n();
 const currentRoute = ref<AdminRouteName>(matchRoute(window.location.pathname));
 const auth = ref<AuthStatus | null>(null);
 const authLoading = ref(true);
+const remoteSetupDeferred = ref(readRemoteSetupDeferred());
 const engineState = ref('running');
 const activeSessionCount = ref(0);
 const version = ref('');
@@ -38,6 +44,16 @@ let unsubHostEvent: (() => void) | null = null;
 const isNative = computed(() => mizarBridge.isNative);
 const currentLocale = computed<SupportedLocale>(() => (String(locale.value).startsWith('zh') ? 'zh' : 'en'));
 const canSignOut = computed(() => auth.value?.authMethod === 'cookie');
+const gate = computed(() =>
+  resolveAdminGate({
+    auth: auth.value,
+    isNative: isNative.value,
+    currentRoute: currentRoute.value,
+    remoteSetupDeferred: remoteSetupDeferred.value,
+  }),
+);
+const credentialsConfigured = computed(() => Boolean(auth.value?.credentialsConfigured));
+const remoteAccessEnabled = computed(() => gate.value.remoteAccessReady);
 
 const allEndpoints = computed<HostEndpoint[]>(() => {
   const map = new Map<string, HostEndpoint>();
@@ -133,14 +149,18 @@ async function checkAuth() {
   try {
     const st = await api.getAuthStatus();
     auth.value = st;
-    if (!st.credentialsConfigured && !isNative.value) {
-      navigate('setup', true);
-    } else if (!st.credentialsConfigured && isNative.value && currentRoute.value === 'login') {
-      navigate('setup', true);
-    } else if (!st.authenticated && st.credentialsConfigured) {
-      navigate('login', true);
-    } else if (st.authenticated && (currentRoute.value === 'login' || (currentRoute.value === 'setup' && st.credentialsConfigured))) {
-      navigate('overview', true);
+    if (st.credentialsConfigured && remoteSetupDeferred.value) {
+      remoteSetupDeferred.value = false;
+      setRemoteSetupDeferred(false);
+    }
+    const resolution = resolveAdminGate({
+      auth: st,
+      isNative: isNative.value,
+      currentRoute: currentRoute.value,
+      remoteSetupDeferred: remoteSetupDeferred.value,
+    });
+    if (resolution.redirectRoute) {
+      navigate(resolution.redirectRoute, true);
     }
   } catch (_) {
     // Fallback cleanly to login view if auth status endpoint is temporarily unreachable.
@@ -148,6 +168,19 @@ async function checkAuth() {
   } finally {
     authLoading.value = false;
   }
+}
+
+function onDeferRemoteSetup() {
+  remoteSetupDeferred.value = true;
+  setRemoteSetupDeferred(true);
+  navigate('overview', true);
+  pushToast({ tone: 'info', message: t('auth.setupDeferredToast') });
+}
+
+async function onCredentialsUpdated() {
+  remoteSetupDeferred.value = false;
+  setRemoteSetupDeferred(false);
+  await checkAuth();
 }
 
 async function onSignOut() {
@@ -191,15 +224,19 @@ onBeforeUnmount(() => {
   </div>
 
   <SetupView
-    v-else-if="currentRoute === 'setup' || (auth && !auth.credentialsConfigured && !auth.authenticated)"
+    v-else-if="gate.view === 'setup' || gate.view === 'remote-disabled'"
     :locale="currentLocale"
     :is-native="isNative"
+    :can-configure-local="gate.canConfigureLocal"
+    :credentials-configured="credentialsConfigured"
     @toggle-locale="toggleLocale"
-    @complete="checkAuth"
+    @complete="onCredentialsUpdated"
+    @defer-remote="onDeferRemoteSetup"
+    @refresh-auth="checkAuth"
   />
 
   <LoginView
-    v-else-if="currentRoute === 'login' || (auth && !auth.authenticated)"
+    v-else-if="gate.view === 'login'"
     :locale="currentLocale"
     @toggle-locale="toggleLocale"
     @authenticated="checkAuth"
@@ -223,6 +260,7 @@ onBeforeUnmount(() => {
       v-if="currentRoute === 'overview'"
       :locale="currentLocale"
       :native-endpoints="nativeEndpoints"
+      :remote-access-enabled="remoteAccessEnabled"
       @navigate="navigate($event)"
       @open-play="openPlay"
       @open-qr="openQr"
@@ -232,7 +270,13 @@ onBeforeUnmount(() => {
     />
     <DevicesView v-else-if="currentRoute === 'devices'" @toast="pushToast" />
     <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" @toast="pushToast" />
-    <SettingsView v-else-if="currentRoute === 'settings'" :is-native="isNative" @toast="pushToast" />
+    <SettingsView
+      v-else-if="currentRoute === 'settings'"
+      :is-native="isNative"
+      :credentials-configured="credentialsConfigured"
+      @credentials-updated="onCredentialsUpdated"
+      @toast="pushToast"
+    />
     <DiagnosticsView v-else-if="currentRoute === 'diagnostics'" :is-native="isNative" @toast="pushToast" />
     <LogsView v-else-if="currentRoute === 'logs'" :is-native="isNative" :can-sign-out="canSignOut" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
   </AppShell>

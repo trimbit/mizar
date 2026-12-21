@@ -2,6 +2,7 @@ export interface AuthStatus {
   authenticated: boolean;
   authMethod: 'none' | 'cookie' | 'local-token' | 'basic';
   credentialsConfigured: boolean;
+  remoteAccessEnabled?: boolean;
   isLoopback: boolean;
 }
 
@@ -35,6 +36,7 @@ export interface ServerStatus {
   rtspPort?: number;
   state: string;
   credentialsConfigured: boolean;
+  remoteAccessEnabled?: boolean;
   uptimeSeconds: number;
   hostManaged: boolean;
   activeSessions: ActiveSession[];

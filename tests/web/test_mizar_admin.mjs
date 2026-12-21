@@ -7,6 +7,12 @@ import {
   normalizePermissionsPayload,
 } from '../../src_assets/common/assets/web/admin/lib/mizarBridge.ts';
 import {
+  readRemoteSetupDeferred,
+  REMOTE_SETUP_DEFERRED_KEY,
+  resolveAdminGate,
+  setRemoteSetupDeferred,
+} from '../../src_assets/common/assets/web/admin/lib/onboarding.ts';
+import {
   matchRoute,
   normalizeAdminPath,
   routeToPath,
@@ -433,4 +439,115 @@ test('doctorLocale localizes all 16 checks and categories cleanly for zh and en'
 
   assert.ok(formatDoctorTimestamp('2026-12-21T01:14:00Z', 'zh').includes('2026'));
   assert.equal(formatDoctorTimestamp('invalid-date', 'zh'), 'invalid-date');
+});
+
+test('onboarding gate decouples local-token console, deferred remote setup, and unconfigured remote browsers', () => {
+  const store = new Map();
+  const fakeStorage = {
+    getItem(k) {
+      return store.has(k) ? store.get(k) : null;
+    },
+    setItem(k, v) {
+      store.set(k, String(v));
+    },
+    removeItem(k) {
+      store.delete(k);
+    },
+  };
+
+  assert.equal(readRemoteSetupDeferred(fakeStorage), false);
+  setRemoteSetupDeferred(true, fakeStorage);
+  assert.equal(store.get(REMOTE_SETUP_DEFERRED_KEY), '1');
+  assert.equal(readRemoteSetupDeferred(fakeStorage), true);
+
+  // 1. Fresh native user (local-token authenticated, no remote credentials, not deferred) -> SetupView
+  const freshNative = resolveAdminGate({
+    auth: {
+      authenticated: true,
+      authMethod: 'local-token',
+      credentialsConfigured: false,
+      remoteAccessEnabled: false,
+      isLoopback: true,
+    },
+    isNative: true,
+    currentRoute: 'overview',
+    remoteSetupDeferred: false,
+  });
+  assert.equal(freshNative.view, 'setup');
+  assert.equal(freshNative.redirectRoute, 'setup');
+  assert.equal(freshNative.canConfigureLocal, true);
+  assert.equal(freshNative.remoteAccessReady, false);
+
+  // 2. Native user who chose "Skip remote access for now" -> Console opens directly with remoteAccessReady=false
+  const deferredNative = resolveAdminGate({
+    auth: {
+      authenticated: true,
+      authMethod: 'local-token',
+      credentialsConfigured: false,
+      remoteAccessEnabled: false,
+      isLoopback: true,
+    },
+    isNative: true,
+    currentRoute: 'overview',
+    remoteSetupDeferred: true,
+  });
+  assert.equal(deferredNative.view, 'console');
+  assert.equal(deferredNative.redirectRoute, null);
+  assert.equal(deferredNative.canConfigureLocal, true);
+  assert.equal(deferredNative.remoteAccessReady, false);
+
+  // 3. External/remote browser visiting while remote credentials are unconfigured -> remote-disabled notice (not setup form)
+  const remoteUnconfigured = resolveAdminGate({
+    auth: {
+      authenticated: false,
+      authMethod: 'none',
+      credentialsConfigured: false,
+      remoteAccessEnabled: false,
+      isLoopback: false,
+    },
+    isNative: false,
+    currentRoute: 'overview',
+    remoteSetupDeferred: false,
+  });
+  assert.equal(remoteUnconfigured.view, 'remote-disabled');
+  assert.equal(remoteUnconfigured.redirectRoute, 'setup');
+  assert.equal(remoteUnconfigured.canConfigureLocal, false);
+  assert.equal(remoteUnconfigured.remoteAccessReady, false);
+
+  // 4. Configured host visited from remote browser (not logged in) -> LoginView
+  const remoteConfiguredLoggedOut = resolveAdminGate({
+    auth: {
+      authenticated: false,
+      authMethod: 'none',
+      credentialsConfigured: true,
+      remoteAccessEnabled: true,
+      isLoopback: false,
+    },
+    isNative: false,
+    currentRoute: 'overview',
+    remoteSetupDeferred: false,
+  });
+  assert.equal(remoteConfiguredLoggedOut.view, 'login');
+  assert.equal(remoteConfiguredLoggedOut.redirectRoute, 'login');
+  assert.equal(remoteConfiguredLoggedOut.remoteAccessReady, true);
+
+  // 5. Configured host opened in native WKWebView -> Console directly with remoteAccessReady=true
+  const nativeConfigured = resolveAdminGate({
+    auth: {
+      authenticated: true,
+      authMethod: 'local-token',
+      credentialsConfigured: true,
+      remoteAccessEnabled: true,
+      isLoopback: true,
+    },
+    isNative: true,
+    currentRoute: 'setup',
+    remoteSetupDeferred: false,
+  });
+  assert.equal(nativeConfigured.view, 'console');
+  assert.equal(nativeConfigured.redirectRoute, 'overview');
+  assert.equal(nativeConfigured.remoteAccessReady, true);
+
+  setRemoteSetupDeferred(false, fakeStorage);
+  assert.equal(readRemoteSetupDeferred(fakeStorage), false);
 });

@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ArrowLeft, ArrowRight, CheckCircle2, MonitorSmartphone, Moon, ShieldCheck, Sun } from 'lucide-vue-next';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Lock,
+  MonitorSmartphone,
+  Moon,
+  RefreshCw,
+  ShieldCheck,
+  Sun,
+} from 'lucide-vue-next';
 import MizarLogo from '../components/MizarLogo.vue';
 import StatusPill from '../components/StatusPill.vue';
 import { api, ApiError } from '../lib/api';
@@ -12,10 +22,14 @@ import { currentTheme, selectTheme } from '../../theme';
 const props = defineProps<{
   locale: 'zh' | 'en';
   isNative: boolean;
+  canConfigureLocal: boolean;
+  credentialsConfigured: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'complete'): void;
+  (e: 'defer-remote'): void;
+  (e: 'refresh-auth'): void;
   (e: 'toggle-locale', locale: 'zh' | 'en'): void;
 }>();
 
@@ -27,6 +41,7 @@ const password = ref('');
 const confirmPassword = ref('');
 const error = ref('');
 const busy = ref(false);
+let unsubHostEvent: (() => void) | null = null;
 
 const permissionRows = computed(() => {
   if (!permissions.value) return [];
@@ -84,8 +99,25 @@ async function submitCreds() {
   }
 }
 
+function onWindowFocus() {
+  refreshPermissions();
+}
+
 onMounted(() => {
   refreshPermissions();
+  window.addEventListener('focus', onWindowFocus);
+  if (props.isNative) {
+    unsubHostEvent = mizarBridge.onHostEvent((event) => {
+      if (event?.type === 'permissionsChanged' || event?.type === 'lifecycle') {
+        refreshPermissions();
+      }
+    });
+  }
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('focus', onWindowFocus);
+  if (unsubHostEvent) unsubHostEvent();
 });
 </script>
 
@@ -103,7 +135,37 @@ onMounted(() => {
       </div>
     </div>
 
-    <div class="mz-auth-card wide">
+    <!-- Non-local / remote browser when remote credentials are not configured -->
+    <div v-if="!canConfigureLocal && !credentialsConfigured" class="mz-auth-card wide">
+      <div class="mz-stack" style="align-items: center; text-align: center; padding: 12px 0;">
+        <MizarLogo :size="48" />
+        <StatusPill tone="warn" dot>{{ t('auth.remoteDisabledBadge') }}</StatusPill>
+        <div>
+          <h2 style="margin: 0 0 8px; font-size: 21px; font-weight: 680; letter-spacing: -0.02em;">
+            {{ t('auth.remoteDisabledTitle') }}
+          </h2>
+          <p style="margin: 0; color: var(--mz-text-secondary); font-size: 14px; line-height: 1.6; max-width: 460px;">
+            {{ t('auth.remoteDisabledDesc') }}
+          </p>
+        </div>
+        <div class="mz-card mz-card-tight" style="width: 100%; text-align: left; background: var(--mz-surface-subtle);">
+          <div class="mz-row" style="gap: 8px; margin-bottom: 6px; font-weight: 620; font-size: 13.5px;">
+            <Lock :size="15" style="color: var(--mz-accent);" />
+            {{ t('auth.remoteDisabledHowTitle') }}
+          </div>
+          <p class="mz-hint" style="margin: 0; line-height: 1.55;">
+            {{ t('auth.remoteDisabledHowDesc') }}
+          </p>
+        </div>
+        <button type="button" class="mz-btn mz-btn-primary" @click="emit('refresh-auth')">
+          <RefreshCw :size="15" />
+          {{ t('common.refresh') }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Trusted local console onboarding (WKWebView / loopback local-token) -->
+    <div v-else class="mz-auth-card wide">
       <div class="mz-row-between" style="margin-bottom: 20px;">
         <div class="mz-row" style="gap: 12px;">
           <MizarLogo :size="38" />
@@ -126,6 +188,19 @@ onMounted(() => {
           </h2>
           <p style="margin: 0; color: var(--mz-text-secondary); font-size: 14px; line-height: 1.55;">
             {{ t('auth.setupWelcomeDesc') }}
+          </p>
+        </div>
+
+        <div class="mz-card mz-card-tight" style="background: var(--mz-surface-subtle);">
+          <div class="mz-row-between" style="gap: 8px;">
+            <div class="mz-row" style="gap: 8px; font-weight: 620; font-size: 13.5px;">
+              <Lock :size="15" style="color: var(--mz-ok);" />
+              {{ t('auth.setupLocalReadyTitle') }}
+            </div>
+            <StatusPill tone="ok" dot>{{ t('auth.setupLocalReadyPill') }}</StatusPill>
+          </div>
+          <p class="mz-hint" style="margin: 6px 0 0; line-height: 1.5;">
+            {{ t('auth.setupLocalReadyDesc') }}
           </p>
         </div>
 
@@ -153,7 +228,10 @@ onMounted(() => {
           </div>
         </div>
 
-        <div class="mz-row" style="justify-content: flex-end; margin-top: 6px;">
+        <div class="mz-row-between" style="margin-top: 6px; gap: 10px;">
+          <button type="button" class="mz-btn" @click="emit('defer-remote')">
+            {{ t('auth.skipRemoteBtn') }}
+          </button>
           <button type="button" class="mz-btn mz-btn-primary" @click="step = 'creds'">
             {{ t('auth.next') }}
             <ArrowRight :size="16" />
@@ -163,10 +241,13 @@ onMounted(() => {
 
       <form v-else-if="step === 'creds'" class="mz-stack" @submit.prevent="submitCreds">
         <div>
-          <h2 style="margin: 0 0 6px; font-size: 20px; font-weight: 660; letter-spacing: -0.02em;">
-            {{ t('auth.setupCredsTitle') }}
-          </h2>
-          <p style="margin: 0; color: var(--mz-text-secondary); font-size: 13.5px;">
+          <div class="mz-row-between" style="margin-bottom: 6px;">
+            <h2 style="margin: 0; font-size: 20px; font-weight: 660; letter-spacing: -0.02em;">
+              {{ t('auth.setupCredsTitle') }}
+            </h2>
+            <StatusPill tone="neutral">{{ t('auth.setupOptionalBadge') }}</StatusPill>
+          </div>
+          <p style="margin: 0; color: var(--mz-text-secondary); font-size: 13.5px; line-height: 1.5;">
             {{ t('auth.setupCredsDesc') }}
           </p>
         </div>
@@ -190,15 +271,20 @@ onMounted(() => {
         </div>
         <div class="mz-hint">{{ t('auth.passwordMinHint') }}</div>
 
-        <div class="mz-row-between" style="margin-top: 4px;">
+        <div class="mz-row-between" style="margin-top: 4px; gap: 8px; flex-wrap: wrap;">
           <button type="button" class="mz-btn" :disabled="busy" @click="step = 'welcome'">
             <ArrowLeft :size="16" />
             {{ t('auth.back') }}
           </button>
-          <button type="submit" class="mz-btn mz-btn-primary" :disabled="busy">
-            {{ busy ? t('auth.creating') : t('auth.finishSetup') }}
-            <ArrowRight :size="16" />
-          </button>
+          <div class="mz-row" style="gap: 8px;">
+            <button type="button" class="mz-btn" :disabled="busy" @click="emit('defer-remote')">
+              {{ t('auth.skipRemoteBtn') }}
+            </button>
+            <button type="submit" class="mz-btn mz-btn-primary" :disabled="busy">
+              {{ busy ? t('auth.creating') : t('auth.finishSetup') }}
+              <ArrowRight :size="16" />
+            </button>
+          </div>
         </div>
       </form>
 

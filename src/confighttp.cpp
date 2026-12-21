@@ -3587,9 +3587,11 @@ namespace confighttp {
         "security.credentials",
         "security",
         creds_ok ? "pass" : "warn",
-        "Administrator credentials",
-        creds_ok ? "Web UI administrator credentials are configured." : "No administrator username/password configured yet.",
-        creds_ok ? "" : "Complete initial setup to create an administrator account."
+        "Remote administrator credentials",
+        creds_ok
+          ? "Remote administrator credentials are configured for browser login and /play."
+          : "Local console is protected by local-auth.token; remote browser access is disabled until remote credentials are configured.",
+        creds_ok ? "" : "Configure remote administrator credentials in Settings -> Security to enable LAN or remote browser access."
       ));
 
       const std::string token_file = local_auth_token::current_path();
@@ -3873,6 +3875,7 @@ namespace confighttp {
       {"authenticated", authenticated},
       {"authMethod", authenticated ? to_string(auth.method) : "none"sv},
       {"credentialsConfigured", auth.credentials_configured},
+      {"remoteAccessEnabled", auth.credentials_configured},
       {"isLoopback", auth.is_loopback},
     };
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
@@ -3907,6 +3910,7 @@ namespace confighttp {
       {"rtspPort", static_cast<int>(rtsp_port)},
       {"state", active_sessions.empty() ? "idle" : "streaming"},
       {"credentialsConfigured", !http::get_user_creds().username.empty()},
+      {"remoteAccessEnabled", !http::get_user_creds().username.empty()},
       {"uptimeSeconds", uptime_seconds()},
       {"hostManaged", is_host_managed()},
       {"activeSessions", std::move(active_sessions)},

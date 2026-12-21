@@ -36,9 +36,11 @@ import {
 
 const props = defineProps<{
   isNative: boolean;
+  credentialsConfigured: boolean;
 }>();
 
 const emit = defineEmits<{
+  (e: 'credentials-updated'): void;
   (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
 }>();
 
@@ -181,16 +183,36 @@ async function save(andRestart = false) {
 }
 
 async function updatePassword() {
+  const isInitialRemoteSetup = !props.credentialsConfigured;
+  const targetUser = (pwForm.value.newUsername || (isInitialRemoteSetup ? 'admin' : pwForm.value.currentUsername)).trim();
+  if (isInitialRemoteSetup && !targetUser) {
+    emit('toast', { tone: 'danger', message: t('auth.passwordRequired') });
+    return;
+  }
   if (!pwForm.value.newPassword || pwForm.value.newPassword !== pwForm.value.confirmNewPassword) {
     emit('toast', { tone: 'danger', message: t('auth.passwordMismatch') });
     return;
   }
   pwBusy.value = true;
   try {
-    const res = await api.savePassword(pwForm.value);
+    const res = await api.savePassword(
+      isInitialRemoteSetup
+        ? {
+            currentUsername: '',
+            currentPassword: '',
+            newUsername: targetUser,
+            newPassword: pwForm.value.newPassword,
+            confirmNewPassword: pwForm.value.confirmNewPassword,
+          }
+        : pwForm.value,
+    );
     if (res?.status) {
-      emit('toast', { tone: 'ok', message: t('settings.password.updatedToast') });
+      emit('toast', {
+        tone: 'ok',
+        message: isInitialRemoteSetup ? t('settings.password.enabledToast') : t('settings.password.updatedToast'),
+      });
       pwForm.value = { currentUsername: '', currentPassword: '', newUsername: '', newPassword: '', confirmNewPassword: '' };
+      emit('credentials-updated');
     } else {
       emit('toast', { tone: 'danger', message: res?.error || t('common.unknownError') });
     }
@@ -683,37 +705,49 @@ onMounted(() => {
         <div>
           <h3 class="mz-card-title">
             <KeyRound :size="16" style="color: var(--mz-accent);" />
-            {{ t('settings.securityTitle') }}
+            {{ credentialsConfigured ? t('settings.securityTitle') : t('settings.securitySetupTitle') }}
           </h3>
-          <p class="mz-card-sub">{{ t('settings.securitySub') }}</p>
+          <p class="mz-card-sub">
+            {{ credentialsConfigured ? t('settings.securitySub') : t('settings.securitySetupSub') }}
+          </p>
         </div>
+        <StatusPill :tone="credentialsConfigured ? 'ok' : 'warn'" dot>
+          {{ credentialsConfigured ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
+        </StatusPill>
       </div>
 
       <form class="mz-stack" style="gap: 12px;" @submit.prevent="updatePassword">
         <div class="mz-grid-2">
-          <div class="mz-field">
+          <div v-if="credentialsConfigured" class="mz-field">
             <label class="mz-label">{{ t('settings.password.currentUser') }}</label>
             <input v-model="pwForm.currentUsername" class="mz-input" autocomplete="username" />
           </div>
-          <div class="mz-field">
+          <div v-if="credentialsConfigured" class="mz-field">
             <label class="mz-label">{{ t('settings.password.currentPass') }}</label>
             <input v-model="pwForm.currentPassword" type="password" class="mz-input" autocomplete="current-password" />
           </div>
           <div class="mz-field">
             <label class="mz-label">{{ t('settings.password.newUser') }}</label>
-            <input v-model="pwForm.newUsername" class="mz-input" autocomplete="username" />
+            <input
+              v-model="pwForm.newUsername"
+              class="mz-input"
+              :placeholder="credentialsConfigured ? '' : 'admin'"
+              autocomplete="username"
+            />
           </div>
           <div class="mz-field">
             <label class="mz-label">{{ t('settings.password.newPass') }}</label>
-            <input v-model="pwForm.newPassword" type="password" class="mz-input" autocomplete="new-password" />
+            <input v-model="pwForm.newPassword" type="password" class="mz-input" autocomplete="new-password" required />
           </div>
           <div class="mz-field">
             <label class="mz-label">{{ t('settings.password.confirmPass') }}</label>
-            <input v-model="pwForm.confirmNewPassword" type="password" class="mz-input" autocomplete="new-password" />
+            <input v-model="pwForm.confirmNewPassword" type="password" class="mz-input" autocomplete="new-password" required />
           </div>
         </div>
         <div class="mz-row" style="justify-content: flex-end;">
-          <button type="submit" class="mz-btn" :disabled="pwBusy">{{ t('settings.password.updateBtn') }}</button>
+          <button type="submit" class="mz-btn mz-btn-primary" :disabled="pwBusy">
+            {{ credentialsConfigured ? t('settings.password.updateBtn') : t('settings.password.enableBtn') }}
+          </button>
         </div>
       </form>
     </section>

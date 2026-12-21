@@ -101,12 +101,12 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
 
   switch (check.id) {
     case 'security.credentials':
-      title = '管理员凭据';
+      title = '远程管理员凭据';
       if (check.status === 'pass') {
-        detail = '已配置管理控制台管理员账号与密码。';
+        detail = '已配置远程管理员账号与密码，允许受信任网络浏览器登录与访问 /play。';
       } else {
-        detail = '尚未配置管理员用户名和密码。';
-        if (rawRemediation) remediation = '请完成初始引导，创建管理员账号。';
+        detail = '本机控制台已由 local-auth.token 保护；远程管理员凭据未配置，远程浏览器登录与 /play 保持关闭。';
+        if (rawRemediation) remediation = '如需从局域网或远程浏览器访问，请在“设置 → 远程管理员凭据”中创建账号。';
       }
       break;
 

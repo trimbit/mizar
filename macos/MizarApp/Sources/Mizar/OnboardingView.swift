@@ -30,7 +30,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("授予 Mizar 必需权限")
                         .font(.title3.bold())
-                    Text("授权完成后，其余初始化设置将在控制台内一站式完成。")
+                    Text("本机控制台已自动保护，授权完成后可直接使用；远程浏览器访问可在控制台按需启用。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

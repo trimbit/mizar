@@ -1444,13 +1444,33 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
       EXPECT_EQ(resp->status_code, "200 OK") << "route=" << route;
     }
 
-    // Valid loopback local token remains authenticated even before password setup.
+    // Valid loopback local token remains authenticated even before password setup,
+    // while accurately reporting remoteAccessEnabled=false until remote credentials exist.
     const auto auth_resp = client->request("GET", "/api/auth/status", "", token_hdr);
     ASSERT_EQ(auth_resp->status_code, "200 OK");
     const auto auth_body = json::parse(auth_resp->content.string());
     EXPECT_TRUE(auth_body.at("authenticated").get<bool>());
     EXPECT_EQ(auth_body.at("authMethod").get<std::string>(), "local-token");
     EXPECT_FALSE(auth_body.at("credentialsConfigured").get<bool>());
+    EXPECT_FALSE(auth_body.at("remoteAccessEnabled").get<bool>());
+
+    const auto status_resp = client->request("GET", "/api/status", "", token_hdr);
+    ASSERT_EQ(status_resp->status_code, "200 OK");
+    const auto status_body = json::parse(status_resp->content.string());
+    EXPECT_FALSE(status_body.at("credentialsConfigured").get<bool>());
+    EXPECT_FALSE(status_body.at("remoteAccessEnabled").get<bool>());
+
+    // Unauthenticated login and /play stay closed while remote access is deferred.
+    SimpleWeb::CaseInsensitiveMultimap login_hdr {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+    };
+    EXPECT_EQ(
+      client->request("POST", "/api/login", json {{"username", "admin"}, {"password", "pass"}}.dump(), login_hdr)->status_code,
+      "400 Bad Request"
+    );
+    EXPECT_EQ(client->request("GET", "/play")->status_code, "307 Temporary Redirect");
   }
 
   // Image route rejects path traversal cleanly.

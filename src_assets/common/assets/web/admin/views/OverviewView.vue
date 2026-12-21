@@ -23,6 +23,7 @@ import { formatUptime, sortEndpoints } from '../lib/validators';
 const props = defineProps<{
   locale: 'zh' | 'en';
   nativeEndpoints: HostEndpoint[];
+  remoteAccessEnabled: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -133,6 +134,9 @@ onBeforeUnmount(() => {
             <StatusPill v-if="status" tone="hero">
               {{ status.hostManaged ? t('overview.hostManaged') : t('overview.standaloneMode') }}
             </StatusPill>
+            <StatusPill :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
+              {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
+            </StatusPill>
           </div>
           <h2 class="mz-hero-title">
             {{ status?.hostName || t('brand.name') }}
@@ -201,6 +205,14 @@ onBeforeUnmount(() => {
             </h3>
             <p class="mz-card-sub">{{ t('overview.endpointsSub') }}</p>
           </div>
+        </div>
+
+        <div v-if="!remoteAccessEnabled" class="mz-alert warn" style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+          <span style="font-size: 13px; line-height: 1.45;">{{ t('overview.remoteDisabledNotice') }}</span>
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-primary" @click="emit('navigate', 'settings')">
+            {{ t('overview.enableRemoteBtn') }}
+            <ArrowRight :size="13" />
+          </button>
         </div>
 
         <div v-if="mergedEndpoints.length === 0" class="mz-empty">
