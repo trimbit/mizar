@@ -5,10 +5,6 @@
 // macros
 #if defined SUNSHINE_TRAY && SUNSHINE_TRAY >= 1
 
-  #define TRAY_ICON WEB_DIR "images/logo-sunshine-16.png"
-  #define TRAY_ICON_PLAYING WEB_DIR "images/sunshine-playing-16.png"
-  #define TRAY_ICON_PAUSING WEB_DIR "images/sunshine-pausing-16.png"
-  #define TRAY_ICON_LOCKED WEB_DIR "images/sunshine-locked-16.png"
   #include <dispatch/dispatch.h>
 
   // standard includes
@@ -57,9 +53,29 @@ namespace system_tray {
     platf::quit();
   }
 
+  const char *tray_icon_default() {
+    static const std::string path = (confighttp::web_dir() / "images" / "logo-sunshine-16.png").string();
+    return path.c_str();
+  }
+
+  const char *tray_icon_playing() {
+    static const std::string path = (confighttp::web_dir() / "images" / "sunshine-playing-16.png").string();
+    return path.c_str();
+  }
+
+  const char *tray_icon_pausing() {
+    static const std::string path = (confighttp::web_dir() / "images" / "sunshine-pausing-16.png").string();
+    return path.c_str();
+  }
+
+  const char *tray_icon_locked() {
+    static const std::string path = (confighttp::web_dir() / "images" / "sunshine-locked-16.png").string();
+    return path.c_str();
+  }
+
   // Tray menu
   static struct tray tray = {
-    .icon = TRAY_ICON,
+    .icon = nullptr,
     .tooltip = PROJECT_NAME,
     .menu =
       (struct tray_menu[]) {
@@ -71,7 +87,7 @@ namespace system_tray {
         {.text = nullptr}
       },
     .iconPathCount = 4,
-    .allIconPaths = {TRAY_ICON, TRAY_ICON_LOCKED, TRAY_ICON_PLAYING, TRAY_ICON_PAUSING},
+    .allIconPaths = {nullptr, nullptr, nullptr, nullptr},
   };
 
   int init_tray() {
@@ -79,6 +95,12 @@ namespace system_tray {
       BOOST_LOG(info) << "Skipping system tray creation because shutdown was already requested"sv;
       return 1;
     }
+
+    tray.icon = tray_icon_default();
+    tray.allIconPaths[0] = tray_icon_default();
+    tray.allIconPaths[1] = tray_icon_locked();
+    tray.allIconPaths[2] = tray_icon_playing();
+    tray.allIconPaths[3] = tray_icon_pausing();
 
     // Match bundled Mizar.app's LSUIElement=true when running unbundled CLI binaries so AppKit
     // stays an accessory background agent instead of stealing focus or triggering App Nap quirks.
@@ -145,16 +167,16 @@ namespace system_tray {
     tray.notification_text = nullptr;
     tray.notification_cb = nullptr;
     tray.notification_icon = nullptr;
-    tray.icon = TRAY_ICON_PLAYING;
+    tray.icon = tray_icon_playing();
     tray_update(&tray);
 
     static std::string msg;
     msg = std::format("Streaming started for {}", app_name);
-    tray.icon = TRAY_ICON_PLAYING;
+    tray.icon = tray_icon_playing();
     tray.notification_title = "Stream Started";
     tray.notification_text = msg.c_str();
     tray.tooltip = msg.c_str();
-    tray.notification_icon = TRAY_ICON_PLAYING;
+    tray.notification_icon = tray_icon_playing();
     tray_update(&tray);
   }
 
@@ -168,16 +190,16 @@ namespace system_tray {
     tray.notification_text = nullptr;
     tray.notification_cb = nullptr;
     tray.notification_icon = nullptr;
-    tray.icon = TRAY_ICON_PAUSING;
+    tray.icon = tray_icon_pausing();
     tray_update(&tray);
 
     static std::string msg;
     msg = std::format("Streaming paused for {}", app_name);
-    tray.icon = TRAY_ICON_PAUSING;
+    tray.icon = tray_icon_pausing();
     tray.notification_title = "Stream Paused";
     tray.notification_text = msg.c_str();
     tray.tooltip = msg.c_str();
-    tray.notification_icon = TRAY_ICON_PAUSING;
+    tray.notification_icon = tray_icon_pausing();
     tray_update(&tray);
   }
 
@@ -191,13 +213,13 @@ namespace system_tray {
     tray.notification_text = nullptr;
     tray.notification_cb = nullptr;
     tray.notification_icon = nullptr;
-    tray.icon = TRAY_ICON;
+    tray.icon = tray_icon_default();
     tray_update(&tray);
 
     static std::string msg;
     msg = std::format("Application {} successfully stopped", app_name);
-    tray.icon = TRAY_ICON;
-    tray.notification_icon = TRAY_ICON;
+    tray.icon = tray_icon_default();
+    tray.notification_icon = tray_icon_default();
     tray.notification_title = "Application Stopped";
     tray.notification_text = msg.c_str();
     tray.tooltip = PROJECT_NAME;
@@ -214,12 +236,12 @@ namespace system_tray {
     tray.notification_text = nullptr;
     tray.notification_cb = nullptr;
     tray.notification_icon = nullptr;
-    tray.icon = TRAY_ICON;
+    tray.icon = tray_icon_default();
     tray_update(&tray);
-    tray.icon = TRAY_ICON;
+    tray.icon = tray_icon_default();
     tray.notification_title = "Incoming Pairing Request";
     tray.notification_text = "Click here to complete the pairing process";
-    tray.notification_icon = TRAY_ICON_LOCKED;
+    tray.notification_icon = tray_icon_locked();
     tray.tooltip = PROJECT_NAME;
     tray.notification_cb = []() {
       launch_ui("/pin");

@@ -112,6 +112,34 @@ namespace platf {
     return fs::path {homedir} / "Library" / "Application Support" / "Mizar";
   }
 
+  fs::path assets_dir_for_executable(const fs::path &executable_path) {
+    const auto exe_dir = executable_path.parent_path();
+    if (exe_dir.filename() == "MacOS" && exe_dir.parent_path().filename() == "Contents") {
+      return exe_dir.parent_path() / "Resources" / "assets";
+    }
+    return fs::path {SUNSHINE_ASSETS_DIR};
+  }
+
+  fs::path assets_dir() {
+    static const fs::path resolved = []() -> fs::path {
+      uint32_t size = 0;
+      _NSGetExecutablePath(nullptr, &size);
+      if (size > 0) {
+        std::string buf(size, '\0');
+        if (_NSGetExecutablePath(buf.data(), &size) == 0) {
+          std::error_code ec;
+          auto exe_path = fs::weakly_canonical(fs::path(buf.c_str()), ec);
+          if (ec) {
+            exe_path = fs::path(buf.c_str());
+          }
+          return assets_dir_for_executable(exe_path);
+        }
+      }
+      return fs::path {SUNSHINE_ASSETS_DIR};
+    }();
+    return resolved;
+  }
+
   using ifaddr_t = util::safe_ptr<ifaddrs, freeifaddrs>;
 
   ifaddr_t get_ifaddrs() {

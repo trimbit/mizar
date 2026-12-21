@@ -1308,20 +1308,55 @@ namespace confighttp {
    * @param request The HTTP request object.
    * @todo combine these functions into a single function that accepts the page, i.e "index", "pin", "apps"
    */
+  std::filesystem::path web_dir() {
+    return platf::assets_dir() / "web";
+  }
+
+  namespace {
+    void serve_html_asset(resp_https_t response, std::string_view filename, bool no_store) {
+      const auto asset_path = web_dir() / filename;
+      std::error_code ec;
+      if (!fs::is_regular_file(asset_path, ec) || ec) {
+        BOOST_LOG(error) << "Web UI asset missing: "sv << asset_path;
+        SimpleWeb::CaseInsensitiveMultimap headers;
+        headers.emplace("Content-Type", "text/plain; charset=utf-8");
+        headers.emplace("Cache-Control", "no-store");
+        headers.emplace("X-Frame-Options", "DENY");
+        headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+        response->write(SimpleWeb::StatusCode::server_error_internal_server_error, "Web UI asset missing", headers);
+        return;
+      }
+
+      std::string content = file_handler::read_file(asset_path.c_str());
+      if (content.empty()) {
+        BOOST_LOG(error) << "Web UI asset is empty or unreadable: "sv << asset_path;
+        SimpleWeb::CaseInsensitiveMultimap headers;
+        headers.emplace("Content-Type", "text/plain; charset=utf-8");
+        headers.emplace("Cache-Control", "no-store");
+        headers.emplace("X-Frame-Options", "DENY");
+        headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+        response->write(SimpleWeb::StatusCode::server_error_internal_server_error, "Web UI asset unreadable", headers);
+        return;
+      }
+
+      SimpleWeb::CaseInsensitiveMultimap headers;
+      headers.emplace("Content-Type", "text/html; charset=utf-8");
+      if (no_store) {
+        headers.emplace("Cache-Control", "no-store");
+      }
+      headers.emplace("X-Frame-Options", "DENY");
+      headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+      response->write(content, headers);
+    }
+  }  // namespace
+
   void serve_spa_index(resp_https_t response, req_https_t request) {
     if (!check_origin_web_ui_allowed(response, request)) {
       return;
     }
 
     print_req(request);
-
-    std::string content = file_handler::read_file(WEB_DIR "index.html");
-    SimpleWeb::CaseInsensitiveMultimap headers;
-    headers.emplace("Content-Type", "text/html; charset=utf-8");
-    headers.emplace("Cache-Control", "no-store");
-    headers.emplace("X-Frame-Options", "DENY");
-    headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
-    response->write(content, headers);
+    serve_html_asset(std::move(response), "index.html", true);
   }
 
   void getIndexPage(resp_https_t response, req_https_t request) {
@@ -1334,13 +1369,7 @@ namespace confighttp {
     }
 
     print_req(request);
-
-    std::string content = file_handler::read_file(WEB_DIR "play.html");
-    SimpleWeb::CaseInsensitiveMultimap headers;
-    headers.emplace("Content-Type", "text/html; charset=utf-8");
-    headers.emplace("X-Frame-Options", "DENY");
-    headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
-    response->write(content, headers);
+    serve_html_asset(std::move(response), "play.html", false);
   }
 
   void redirectPlayTrailingSlash(resp_https_t response, req_https_t request) {
@@ -1369,7 +1398,7 @@ namespace confighttp {
 
     print_req(request);
 
-    std::string content = file_handler::read_file(WEB_DIR "manifest.webmanifest");
+    std::string content = file_handler::read_file((web_dir() / "manifest.webmanifest").c_str());
     if (content.empty()) {
       not_found(response, request, "Manifest not found");
       return;
@@ -2008,13 +2037,7 @@ namespace confighttp {
       }
     }
 
-    std::string content = file_handler::read_file(WEB_DIR "index.html");
-    SimpleWeb::CaseInsensitiveMultimap headers;
-    headers.emplace("Content-Type", "text/html; charset=utf-8");
-    headers.emplace("Cache-Control", "no-store");
-    headers.emplace("X-Frame-Options", "DENY");
-    headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
-    response->write(content, headers);
+    serve_html_asset(std::move(response), "index.html", true);
   }
 
   /**
@@ -2132,9 +2155,10 @@ namespace confighttp {
     print_req(request);
 
     std::error_code ec;
-    fs::path webDirPath = fs::weakly_canonical(fs::path(WEB_DIR), ec);
+    const auto baseWebDir = web_dir();
+    fs::path webDirPath = fs::weakly_canonical(baseWebDir, ec);
     if (ec) {
-      webDirPath = fs::path(WEB_DIR);
+      webDirPath = baseWebDir;
       ec.clear();
     }
     fs::path imagesDirPath = fs::weakly_canonical(webDirPath / "images", ec);
@@ -2248,9 +2272,10 @@ namespace confighttp {
     }
     print_req(request);
     std::error_code ec;
-    fs::path webDirPath = fs::weakly_canonical(fs::path(WEB_DIR), ec);
+    const auto baseWebDir = web_dir();
+    fs::path webDirPath = fs::weakly_canonical(baseWebDir, ec);
     if (ec) {
-      webDirPath = fs::path(WEB_DIR);
+      webDirPath = baseWebDir;
       ec.clear();
     }
     fs::path nodeModulesPath = fs::weakly_canonical(webDirPath / "assets", ec);
@@ -4693,6 +4718,18 @@ namespace confighttp {
 
   void start() {
     platf::set_thread_name("confighttp");
+    const auto resolved_web_dir = web_dir();
+    BOOST_LOG(info) << "Web UI assets directory: "sv << resolved_web_dir;
+    {
+      std::error_code ec;
+      for (const char *required : {"index.html", "play.html"}) {
+        const auto required_path = resolved_web_dir / required;
+        if (!fs::is_regular_file(required_path, ec) || ec) {
+          BOOST_LOG(error) << "Required Web UI asset missing at startup: "sv << required_path;
+          ec.clear();
+        }
+      }
+    }
     auto shutdown_event = mail::man->event<bool>(mail::shutdown);
 
     const bool owns_local_token = !local_auth_token::is_initialized();

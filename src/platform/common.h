@@ -650,6 +650,10 @@ namespace platf {
 
   std::filesystem::path appdata();
 
+  std::filesystem::path assets_dir();
+
+  std::filesystem::path assets_dir_for_executable(const std::filesystem::path &executable_path);
+
   std::string get_mac_address(const std::string_view &address);
 
   std::string from_sockaddr(const sockaddr *const);

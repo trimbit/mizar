@@ -15,11 +15,14 @@
 // local includes
 #include "thread_safe.h"
 
-#define WEB_DIR SUNSHINE_ASSETS_DIR "/web/"
-
 namespace confighttp {
   constexpr auto PORT_HTTPS = 1;
   void start();
+
+  /**
+   * @brief Return the resolved Web UI assets directory (`<assets_dir>/web`).
+   */
+  std::filesystem::path web_dir();
 
   /**
    * @brief Return the path where persistent Web UI sessions are stored, or empty when FRESH_STATE is enabled.

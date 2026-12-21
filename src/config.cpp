@@ -1114,7 +1114,7 @@ namespace config {
 
     path_f(vars, "file_apps", stream.file_apps);
     if (!fs::exists(stream.file_apps.c_str())) {
-      fs::copy_file(SUNSHINE_ASSETS_DIR "/apps.json", stream.file_apps);
+      fs::copy_file(platf::assets_dir() / "apps.json", stream.file_apps);
       fs::permissions(
         stream.file_apps,
         fs::perms::owner_read | fs::perms::owner_write,

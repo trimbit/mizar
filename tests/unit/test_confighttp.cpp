@@ -1441,3 +1441,18 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     EXPECT_TRUE(resp->status_code == "400 Bad Request" || resp->status_code == "404 Not Found");
   }
 }
+
+TEST(AssetsDirResolutionTest, BundledExecutableAlwaysUsesBundleResourcesWithoutFallback) {
+  EXPECT_EQ(
+    platf::assets_dir_for_executable("/Applications/Mizar.app/Contents/MacOS/mizar-core"),
+    std::filesystem::path("/Applications/Mizar.app/Contents/Resources/assets")
+  );
+  EXPECT_EQ(
+    platf::assets_dir_for_executable("/nonexistent/Custom.app/Contents/MacOS/mizar-core"),
+    std::filesystem::path("/nonexistent/Custom.app/Contents/Resources/assets")
+  );
+  EXPECT_EQ(
+    platf::assets_dir_for_executable("/tmp/mizar/build/mizar-core"),
+    std::filesystem::path(SUNSHINE_ASSETS_DIR)
+  );
+}
