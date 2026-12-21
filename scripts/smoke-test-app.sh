@@ -317,6 +317,7 @@ def run_positive_smoke() -> list[str]:
         assert apps_status == 200, f"GET /api/apps expected 200, got {apps_status}"
         apps_json = json.loads(apps_body.decode("utf-8"))
         app_names = [a.get("name") for a in apps_json.get("apps", [])]
+        assert len(apps_json["appIds"]) == len(app_names)
         assert "Desktop" in app_names, f"Expected 'Desktop' in /api/apps, got {app_names}"
 
         # 5. Cover resolution from bundled assets (/api/covers/0 -> desktop.png)
@@ -334,6 +335,7 @@ def run_positive_smoke() -> list[str]:
         ipc_data = ipc_status.get("data", {})
         assert ipc_data.get("instanceId") == f"smoke-{home_dir.name}", f"Unexpected IPC instanceId: {ipc_data}"
         assert ipc_data.get("pid") == proc.pid, f"Unexpected IPC pid: {ipc_data}"
+        assert ipc_data["streamEvents"] == [] and not ipc_data["pairingPending"]
         assert ipc_data.get("generation") == 1, f"Unexpected IPC generation: {ipc_data}"
         assert ipc_data.get("readiness") == "ready", f"Unexpected IPC readiness: {ipc_data}"
         assert ipc_data.get("httpReady") is True, f"Unexpected IPC httpReady: {ipc_data}"
@@ -407,7 +409,19 @@ def run_positive_smoke() -> list[str]:
             return json.loads(body), {k.lower(): v for k, v in reply_headers}
 
         devices, _ = admin_json("GET", "/api/clients/list")
-        assert not devices["named_certs"]
+        assert not devices["named_certs"] and isinstance(devices["browserSessions"], list)
+        host, _ = admin_json("GET", "/api/status")
+        assert not host["activeSessions"] and not host["pairingPending"]
+        assert host["hostMetrics"]["memoryBytes"] > 0 and not host["runningAppId"]
+        settings, _ = admin_json("GET", "/api/config")
+        assert settings["schema"]["encoder"]["state"] in ("pending", "ready", "display", "failed")
+        assert "webrtc_turn_secret" not in settings["schema"]["startupValues"]
+        doctor, _ = admin_json("GET", "/api/doctor")
+        web = next(item for item in doctor["network"]["listeners"] if item["service"] == "web")
+        assert web["port"] == web_port and web["state"] == "bound"
+        assert admin_json("GET", "/api/history")[0]["entries"] == []
+        admin_json("POST", "/api/history", {"enabled": False, "retentionDays": 3})
+        assert admin_json("GET", "/api/history")[0] == {"enabled": False, "retentionDays": 3, "entries": []}
         # A fresh instance has no pending pairing and cannot revoke a nonexistent client.
         assert admin_json("POST", "/api/pin", {"pin": "0000", "name": "Smoke"})[0]["status"] is False
         assert admin_json("POST", "/api/clients/unpair", {"uuid": "missing"})[0]["status"] is False
@@ -419,16 +433,20 @@ def run_positive_smoke() -> list[str]:
         original, etag = app_list()
         admin_json("POST", "/api/apps", {"index": -1, "name": "Smoke"}, etag)
         added, etag = app_list()
-        assert sorted(added) == sorted(original + ["Smoke"])
+        assert added == original + ["Smoke"]
+        order = [len(original)] + list(range(len(original)))
+        admin_json("POST", "/api/apps/reorder", {"order": order}, etag)
+        added, etag = app_list()
+        assert added == ["Smoke"] + original
         index = added.index("Smoke")
         admin_json("POST", "/api/apps", {"index": index, "name": "Edited"}, etag)
         edited, etag = app_list()
-        assert sorted(edited) == sorted(original + ["Edited"])
+        assert edited == ["Edited"] + original
         admin_json("DELETE", f"/api/apps/{edited.index('Edited')}", etag=etag)
-        assert sorted(app_list()[0]) == sorted(original)
+        assert app_list()[0] == original
 
         logs, _ = admin_json("GET", "/api/logs?format=json&tail=10")
-        assert isinstance(logs["lines"], list)
+        assert logs["redacted"] is True and isinstance(logs["lines"], list)
         diagnostics, _ = admin_json("GET", "/api/diagnostics")
         assert diagnostics["product"] == "Mizar"
         report = json.dumps(diagnostics)

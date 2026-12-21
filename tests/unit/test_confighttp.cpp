@@ -286,6 +286,32 @@ TEST_F(ConfigHttpTest, SessionHistoryUsesHostClockAndExpiresWithoutTouchingPairi
   EXPECT_EQ(std::filesystem::file_size(history), 7u);
 }
 
+TEST_F(ConfigHttpTest, TestLaunchAndRestartUseOnlyTheSelectedDesktopEntry) {
+  // No command, global preparation, capture or display configuration.
+  ScopedSaveAppAppsFile apps_file("test_desktop");
+  std::ofstream(config::stream.file_apps) << R"({"env":{},"apps":[{"name":"Desktop","exclude-global-prep-cmd":true}]})";
+  proc::refresh(config::stream.file_apps);
+  auto stop = util::fail_guard([]() { proc::proc.terminate(); });
+  auto headers = authenticated_json_headers();
+  const auto list = client->request("GET", "/api/apps", "", headers);
+  const auto tag = list->header.find("ETag");
+  ASSERT_NE(tag, list->header.end());
+  headers.emplace("If-Match", tag->second);
+  const auto id = nlohmann::json::parse(list->content.string()).at("appIds").at(0).get<std::string>();
+  const auto launch = [&](bool restart) {
+    const auto body = nlohmann::json {{"index", 0}, {"id", id}, {"restart", restart}};
+    return client->request("POST", "/api/apps/launch", body.dump(), headers)->status_code;
+  };
+  ASSERT_EQ(launch(false), "200 OK");
+  EXPECT_EQ(std::to_string(proc::proc.running()), id);
+  EXPECT_EQ(launch(false), "409 Conflict");
+  EXPECT_EQ(launch(true), "200 OK");
+  const auto status = nlohmann::json::parse(client->request("GET", "/api/status", "", headers)->content.string());
+  EXPECT_EQ(status.at("runningAppId"), id);
+  EXPECT_EQ(status.at("runningAppName"), "Desktop");
+  EXPECT_TRUE(status.at("activeSessions").empty());
+}
+
 TEST_F(ConfigHttpTest, AppOrderingRequiresCurrentCatalogAndValidPermutation) {
   ScopedSaveAppAppsFile apps_file("app_order");
   std::ofstream(config::stream.file_apps) << R"({"env":{},"apps":[{"name":"A"},{"name":"Z"}]})";
