@@ -14,6 +14,7 @@ import {
 } from 'lucide-vue-next';
 import StatusPill from '../components/StatusPill.vue';
 import { api, type DoctorReport } from '../lib/api';
+import { formatDoctorTimestamp, localizeDoctorCheck } from '../lib/doctorLocale';
 import { mizarBridge, type NormalizedPermissions } from '../lib/mizarBridge';
 
 const props = defineProps<{
@@ -24,7 +25,7 @@ const emit = defineEmits<{
   (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const permissions = ref<NormalizedPermissions | null>(null);
 const doctor = ref<DoctorReport | null>(null);
 const loadingDoctor = ref(true);
@@ -63,6 +64,14 @@ const permCards = computed(() => {
     },
   ];
 });
+
+const localizedChecks = computed(() =>
+  (doctor.value?.checks || []).map((check) => localizeDoctorCheck(check, locale.value)),
+);
+
+const formattedCheckedAt = computed(() =>
+  formatDoctorTimestamp(doctor.value?.generatedAt, locale.value),
+);
 
 const doctorCounts = computed(() => {
   const checks = doctor.value?.checks || [];
@@ -221,7 +230,7 @@ onMounted(() => {
       </div>
 
       <div v-else class="mz-stack-sm">
-        <div v-for="check in doctor?.checks || []" :key="check.id" class="mz-list-item" style="align-items: flex-start;">
+        <div v-for="check in localizedChecks" :key="check.id" class="mz-list-item" style="align-items: flex-start;">
           <div style="min-width: 0; flex: 1;">
             <div class="mz-row" style="gap: 8px; margin-bottom: 3px;">
               <StatusPill :tone="check.status" dot>{{ t(`status.${check.status}`) }}</StatusPill>
@@ -237,7 +246,7 @@ onMounted(() => {
       </div>
 
       <div v-if="doctor?.generatedAt" class="mz-hint" style="margin-top: 12px; text-align: right;">
-        {{ t('diagnostics.lastChecked', { time: doctor.generatedAt }) }}
+        {{ t('diagnostics.lastChecked', { time: formattedCheckedAt }) }}
       </div>
     </section>
   </div>

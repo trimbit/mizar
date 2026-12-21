@@ -365,7 +365,7 @@ export default {
     permMicDesc: '用于可选的语音/麦克风回传。',
     requestBtn: '立即申请',
     openSettingsBtn: '打开系统设置',
-    doctorTitle: '系统自检 (Doctor)',
+    doctorTitle: '系统自检',
     doctorSub: '检测硬件编码器、画面采集、虚拟显示、音频与网络端口配置。',
     runDoctor: '重新检测',
     exportTitle: '导出脱敏诊断包',

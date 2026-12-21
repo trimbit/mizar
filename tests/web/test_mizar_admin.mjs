@@ -30,6 +30,11 @@ import {
   validatePin,
 } from '../../src_assets/common/assets/web/admin/lib/validators.ts';
 import { detectInitialLocale, normalizeLocale } from '../../src_assets/common/assets/web/admin/i18n/index.ts';
+import {
+  formatDoctorTimestamp,
+  localizeDoctorCategory,
+  localizeDoctorCheck,
+} from '../../src_assets/common/assets/web/admin/lib/doctorLocale.ts';
 
 test('bridge detects browser fallback cleanly when __MIZAR__ is absent', async () => {
   assert.equal(isNativeHost({}), false);
@@ -259,4 +264,172 @@ test('validators handle PIN, logs, uptime, endpoints, and locale', () => {
   assert.equal(normalizeLocale('zh-CN'), 'zh');
   assert.equal(normalizeLocale('en_US'), 'en');
   assert.equal(detectInitialLocale('zh'), 'zh');
+});
+
+test('doctorLocale localizes all 16 checks and categories cleanly for zh and en', () => {
+  assert.equal(localizeDoctorCategory('network', 'zh'), '网络');
+  assert.equal(localizeDoctorCategory('network', 'en'), 'Network');
+  assert.equal(localizeDoctorCategory('custom_cat', 'zh'), 'custom_cat');
+
+  const sampleChecks = [
+    {
+      id: 'security.credentials',
+      category: 'security',
+      status: 'pass',
+      title: 'Administrator credentials',
+      detail: 'Web UI administrator credentials are configured.',
+      remediation: '',
+    },
+    {
+      id: 'security.local_token',
+      category: 'security',
+      status: 'pass',
+      title: 'Local loopback auth token',
+      detail: 'Active with owner-only permissions (0600).',
+      remediation: '',
+    },
+    {
+      id: 'security.origin_policy',
+      category: 'security',
+      status: 'warn',
+      title: 'Web UI origin access policy',
+      detail: "origin_web_ui_allowed is set to 'wan'.",
+      remediation: "Restrict origin_web_ui_allowed to 'lan' or 'pc' unless remote HTTPS access is intentionally required.",
+    },
+    {
+      id: 'security.tls_cert',
+      category: 'security',
+      status: 'warn',
+      title: 'Custom Web UI TLS certificate',
+      detail: 'Custom web_cert or web_pkey is missing or unreadable; falling back to default self-signed cert.',
+      remediation: 'Verify web_cert and web_pkey paths in settings.',
+    },
+    {
+      id: 'permissions.screen_recording',
+      category: 'permissions',
+      status: 'fail',
+      title: 'Screen Recording permission',
+      detail: 'Screen Recording permission is not granted.',
+      remediation: 'Enable Mizar in System Settings -> Privacy & Security -> Screen Recording and restart.',
+    },
+    {
+      id: 'capture.displays',
+      category: 'capture',
+      status: 'pass',
+      title: 'Display enumeration',
+      detail: '2 display(s) detected.',
+      remediation: '',
+    },
+    {
+      id: 'vdd.helper',
+      category: 'capture',
+      status: 'warn',
+      title: 'Virtual display helper',
+      detail: 'vd_helper was not found beside the running executable.',
+      remediation: 'Rebuild or reinstall Mizar.app so vd_helper is bundled alongside mizar-core.',
+    },
+    {
+      id: 'encoder.hardware',
+      category: 'encoder',
+      status: 'pass',
+      title: 'Video encoder capabilities',
+      detail: 'encoder=auto, H.264=available, HEVC=enabled, AV1=disabled',
+      remediation: '',
+    },
+    {
+      id: 'audio.streaming',
+      category: 'audio',
+      status: 'pass',
+      title: 'Audio streaming',
+      detail: 'system_audio=enabled, microphone_redirect=disabled',
+      remediation: '',
+    },
+    {
+      id: 'network.ports',
+      category: 'network',
+      status: 'pass',
+      title: 'Streaming and Web UI ports',
+      detail: 'web=47990, nvhttp_https=47984, rtsp=48010, bind=0.0.0.0 (+ loopback 127.0.0.1 companion)',
+      remediation: '',
+    },
+    {
+      id: 'network.endpoints',
+      category: 'network',
+      status: 'pass',
+      title: 'Reachable network interfaces',
+      detail: '3 endpoint(s) discovered.',
+      remediation: '',
+    },
+    {
+      id: 'network.encryption',
+      category: 'network',
+      status: 'warn',
+      title: 'Stream encryption',
+      detail: 'lan_encryption_mode=0, wan_encryption_mode=0',
+      remediation: 'Set wan_encryption_mode to opportunistic or mandatory for safer remote streaming.',
+    },
+    {
+      id: 'storage.config_dir',
+      category: 'storage',
+      status: 'pass',
+      title: 'Configuration directory storage',
+      detail: '24245 MiB free and writable.',
+      remediation: '',
+    },
+    {
+      id: 'storage.log_file',
+      category: 'storage',
+      status: 'warn',
+      title: 'Runtime log health',
+      detail: '200 recent line(s) checked, 1 fatal entry/entries.',
+      remediation: 'Inspect recent errors in the Logs view.',
+    },
+    {
+      id: 'host.config_files',
+      category: 'host',
+      status: 'pass',
+      title: 'Application catalog',
+      detail: 'apps.json is present and readable.',
+      remediation: '',
+    },
+    {
+      id: 'host.runtime',
+      category: 'host',
+      status: 'pass',
+      title: 'Host runtime summary',
+      detail: 'Mizar 0.23.0, uptime 125s, 2 paired device(s), 1 active session(s).',
+      remediation: '',
+    },
+  ];
+
+  for (const check of sampleChecks) {
+    const zh = localizeDoctorCheck(check, 'zh');
+    assert.notEqual(zh.title, check.title, `${check.id} title should be localized in zh`);
+    assert.notEqual(zh.detail, check.detail, `${check.id} detail should be localized in zh`);
+    if (check.remediation) {
+      assert.notEqual(zh.remediation, check.remediation, `${check.id} remediation should be localized in zh`);
+    }
+
+    const en = localizeDoctorCheck(check, 'en');
+    assert.equal(en.title, check.title);
+    assert.equal(en.detail, check.detail);
+  }
+
+  const encryptionZh = localizeDoctorCheck(sampleChecks[11], 'zh');
+  assert.equal(encryptionZh.title, '串流加密');
+  assert.equal(encryptionZh.detail, '局域网加密：关闭 (0)，公网加密：关闭 (0)');
+  assert.ok(encryptionZh.remediation.includes('广域网加密模式'));
+
+  const runtimeZh = localizeDoctorCheck(sampleChecks[15], 'zh');
+  assert.equal(runtimeZh.detail, 'Mizar 0.23.0，已运行 2分钟 5秒，已配对 2 台设备，当前 1 个活跃会话。');
+
+  const unknown = localizeDoctorCheck(
+    { id: 'future.check', category: 'other', status: 'pass', title: 'Future', detail: 'OK', remediation: '' },
+    'zh',
+  );
+  assert.equal(unknown.title, 'Future');
+  assert.equal(unknown.detail, 'OK');
+
+  assert.ok(formatDoctorTimestamp('2026-12-21T01:14:00Z', 'zh').includes('2026'));
+  assert.equal(formatDoctorTimestamp('invalid-date', 'zh'), 'invalid-date');
 });
