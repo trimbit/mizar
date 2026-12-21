@@ -1,5 +1,5 @@
 ---
-# C/C++/Objective-C++ formatting configuration for Lumen (https://github.com/trimbit/lumen)
+# C/C++/Objective-C++ formatting configuration for Mizar (https://github.com/trimbit/mizar)
 
 # Generated from CLion C/C++ Code Style settings
 BasedOnStyle: LLVM
