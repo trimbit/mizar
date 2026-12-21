@@ -930,9 +930,109 @@ export function computeWindowResolution(
       physH *= maxScale;
     }
   }
-  const w = Math.max(RESOLUTION_MIN_WIDTH, Math.min(RESOLUTION_MAX_WIDTH, Math.round(physW))) & ~1;
-  const h = Math.max(RESOLUTION_MIN_HEIGHT, Math.min(RESOLUTION_MAX_HEIGHT, Math.round(physH))) & ~1;
+  const rawW = isSplitPortrait ? Math.round(physW) : Math.floor(physW + 1e-3);
+  const rawH = isSplitPortrait ? Math.round(physH) : Math.floor(physH + 1e-3);
+  const w = Math.max(RESOLUTION_MIN_WIDTH, Math.min(RESOLUTION_MAX_WIDTH, rawW)) & ~1;
+  const h = Math.max(RESOLUTION_MIN_HEIGHT, Math.min(RESOLUTION_MAX_HEIGHT, rawH)) & ~1;
   return { width: w, height: h };
+}
+
+export const AUTO_PIXEL_SNAP_MAX_DELTA_PX = 12;
+
+/**
+ * Compute CSS style for <video> that guarantees bit-exact 1:1 physical-pixel
+ * presentation (with integer physical-pixel centering offsets to avoid 0.5px
+ * subpixel blur) whenever:
+ *  - scaleMode === 'native' (explicit 1:1) and the stream fits inside the stage, OR
+ *  - scaleMode === 'fit' with videoFitMode === 'contain' and the stream is already
+ *    within AUTO_PIXEL_SNAP_MAX_DELTA_PX physical pixels of the fitted size (e.g.
+ *    odd viewport dimensions rounded down to even, fractional DPR, or minor chrome drift).
+ */
+export function computeVideoPresentationStyle({
+  scaleMode = 'fit',
+  videoFitMode = 'contain',
+  videoWidth = 0,
+  videoHeight = 0,
+  viewportWidth = 0,
+  viewportHeight = 0,
+  dpr = 1,
+  portraitSplit = false,
+} = {}) {
+  const vw = Number(videoWidth) || 0;
+  const vh = Number(videoHeight) || 0;
+  const ratio = Number.isFinite(Number(dpr)) && Number(dpr) > 0 ? Number(dpr) : 1;
+  const vpW = Number(viewportWidth) || 0;
+  const vpH = Number(viewportHeight) || 0;
+  const physVpW = vpW > 0 ? Math.floor(vpW * ratio + 1e-3) : 0;
+  const physVpH = vpH > 0 ? Math.floor(vpH * ratio + 1e-3) : 0;
+
+  if (scaleMode === 'native') {
+    if (!vw || !vh) return {};
+    const cssW = vw / ratio;
+    const cssH = vh / ratio;
+    if (portraitSplit) {
+      return {
+        width: `${cssW}px`,
+        height: cssW > vpW ? 'auto' : `${cssH}px`,
+        maxWidth: '100%',
+        maxHeight: '58%',
+      };
+    }
+    if (physVpW > 0 && physVpH > 0 && vw <= physVpW && vh <= physVpH) {
+      const leftPhys = Math.floor((physVpW - vw) / 2);
+      const topPhys = Math.floor((physVpH - vh) / 2);
+      return {
+        position: 'absolute',
+        left: `${leftPhys / ratio}px`,
+        top: `${topPhys / ratio}px`,
+        width: `${cssW}px`,
+        height: `${cssH}px`,
+        objectFit: 'contain',
+      };
+    }
+    return {
+      width: `${cssW}px`,
+      height: `${cssH}px`,
+      maxWidth: '100%',
+      maxHeight: '100%',
+      objectFit: 'contain',
+    };
+  }
+
+  const fit = videoFitMode || 'contain';
+  if (
+    fit === 'contain' &&
+    !portraitSplit &&
+    vw > 0 &&
+    vh > 0 &&
+    physVpW > 0 &&
+    physVpH > 0 &&
+    vw <= physVpW &&
+    vh <= physVpH
+  ) {
+    const containScale = Math.min(physVpW / vw, physVpH / vh);
+    const containW = vw * containScale;
+    const containH = vh * containScale;
+    if (
+      containW - vw <= AUTO_PIXEL_SNAP_MAX_DELTA_PX + 1e-3 &&
+      containH - vh <= AUTO_PIXEL_SNAP_MAX_DELTA_PX + 1e-3
+    ) {
+      const leftPhys = Math.floor((physVpW - vw) / 2);
+      const topPhys = Math.floor((physVpH - vh) / 2);
+      return {
+        position: 'absolute',
+        left: `${leftPhys / ratio}px`,
+        top: `${topPhys / ratio}px`,
+        width: `${vw / ratio}px`,
+        height: `${vh / ratio}px`,
+        objectFit: 'contain',
+      };
+    }
+  }
+
+  return {
+    objectFit: fit,
+  };
 }
 
 export function buildStreamingViewportContent(baseContent) {

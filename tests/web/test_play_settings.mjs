@@ -29,6 +29,7 @@ import {
   computeLogicalResolution,
   computeMacOsMaxHidpiScale,
   computeNormalizedHudPosition,
+  computeVideoPresentationStyle,
   computeViewportGesture,
   computeWindowResolution,
   createDefaultPlayForm,
@@ -456,6 +457,120 @@ test('computeWindowResolution adapts to top pane in portrait split mode instead 
     width: 2532,
     height: 1170,
   });
+
+  // Fractional physical viewport floors to even so stream never overshoots stage by 1px
+  assert.deepEqual(computeWindowResolution(1535.6, 730.2, 1.25), {
+    width: 1918,
+    height: 912,
+  });
+});
+
+test('computeVideoPresentationStyle auto pixel-snaps near-1:1 fit windows and aligns integer physical pixels', () => {
+  // Odd physical viewport (1051x647) with even stream (1050x646) in fit+contain mode snaps to exact 1:1
+  const snappedOdd = computeVideoPresentationStyle({
+    scaleMode: 'fit',
+    videoFitMode: 'contain',
+    videoWidth: 1050,
+    videoHeight: 646,
+    viewportWidth: 1051,
+    viewportHeight: 647,
+    dpr: 1,
+  });
+  assert.deepEqual(snappedOdd, {
+    position: 'absolute',
+    left: '0px',
+    top: '0px',
+    width: '1050px',
+    height: '646px',
+    objectFit: 'contain',
+  });
+
+  // Fractional DPR (1.25x): 1536x730.4 -> 1920x913 physical, 1920x912 stream -> exact integer physical pixels
+  const snappedDpr = computeVideoPresentationStyle({
+    scaleMode: 'fit',
+    videoFitMode: 'contain',
+    videoWidth: 1920,
+    videoHeight: 912,
+    viewportWidth: 1536,
+    viewportHeight: 730.4,
+    dpr: 1.25,
+  });
+  assert.equal(snappedDpr.position, 'absolute');
+  assert.equal(snappedDpr.left, '0px');
+  assert.equal(snappedDpr.top, '0px');
+  assert.equal(snappedDpr.width, `${1920 / 1.25}px`);
+  assert.equal(snappedDpr.height, `${912 / 1.25}px`);
+
+  // Letterboxed ultrawide (2000x1084) with 1920x1080 stream: contain would stretch by only 4px -> snaps to 1:1
+  const snappedLetterbox = computeVideoPresentationStyle({
+    scaleMode: 'fit',
+    videoFitMode: 'contain',
+    videoWidth: 1920,
+    videoHeight: 1080,
+    viewportWidth: 2000,
+    viewportHeight: 1084,
+    dpr: 1,
+  });
+  assert.equal(snappedLetterbox.position, 'absolute');
+  assert.equal(snappedLetterbox.left, '40px');
+  assert.equal(snappedLetterbox.top, '2px');
+  assert.equal(snappedLetterbox.width, '1920px');
+  assert.equal(snappedLetterbox.height, '1080px');
+
+  // Genuinely scaled fit (1280x720 in 2560x1440) keeps normal contain scaling
+  assert.deepEqual(
+    computeVideoPresentationStyle({
+      scaleMode: 'fit',
+      videoFitMode: 'contain',
+      videoWidth: 1280,
+      videoHeight: 720,
+      viewportWidth: 2560,
+      viewportHeight: 1440,
+      dpr: 1,
+    }),
+    { objectFit: 'contain' }
+  );
+
+  // Explicit cover/fill modes do not auto-snap
+  assert.deepEqual(
+    computeVideoPresentationStyle({
+      scaleMode: 'fit',
+      videoFitMode: 'fill',
+      videoWidth: 1920,
+      videoHeight: 912,
+      viewportWidth: 1920,
+      viewportHeight: 913,
+      dpr: 1,
+    }),
+    { objectFit: 'fill' }
+  );
+
+  // Explicit 1:1 (native) mode also uses integer physical-pixel centering when stream fits stage
+  const nativeCentered = computeVideoPresentationStyle({
+    scaleMode: 'native',
+    videoWidth: 1920,
+    videoHeight: 1080,
+    viewportWidth: 1921,
+    viewportHeight: 1081,
+    dpr: 1,
+  });
+  assert.equal(nativeCentered.position, 'absolute');
+  assert.equal(nativeCentered.left, '0px');
+  assert.equal(nativeCentered.top, '0px');
+  assert.equal(nativeCentered.width, '1920px');
+  assert.equal(nativeCentered.height, '1080px');
+
+  // Oversized stream in native mode stays bounded by viewport
+  const nativeOversized = computeVideoPresentationStyle({
+    scaleMode: 'native',
+    videoWidth: 3840,
+    videoHeight: 2160,
+    viewportWidth: 1920,
+    viewportHeight: 1080,
+    dpr: 1,
+  });
+  assert.equal(nativeOversized.maxWidth, '100%');
+  assert.equal(nativeOversized.maxHeight, '100%');
 });
 
 test('portraitSplitLayout defaults to false and normalizes strictly as boolean', () => {

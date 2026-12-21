@@ -3,6 +3,7 @@ import {
   PORTRAIT_SPLIT_TOP_OFFSET_PX,
   buildStreamingViewportContent,
   computeKeyboardLift,
+  computeVideoPresentationStyle,
   computeViewportGesture,
   computeWindowResolution,
 } from './play_settings.js';
@@ -60,6 +61,8 @@ export function useStageViewport({
   let defaultThemeColor = '#0f172a';
   let defaultViewportContent = '';
   let stageListenersAbort = null;
+  let dprMediaQuery = null;
+  let dprChangeListener = null;
 
   const isPortraitSplitViewport = computed(
     () => Boolean(form.portraitSplitLayout) && windowSize.width < windowSize.height
@@ -78,33 +81,18 @@ export function useStageViewport({
     form.scaleMode === 'native' ? 'contain' : form.videoFitMode || 'contain'
   );
 
-  const videoStyle = computed(() => {
-    if (form.scaleMode !== 'native') {
-      return {
-        objectFit: form.videoFitMode || 'contain',
-      };
-    }
-    const vw = stats.videoWidth || negotiated.value?.width || 0;
-    const vh = stats.videoHeight || negotiated.value?.height || 0;
-    if (!vw || !vh) return {};
-    const dpr = Number(windowSize.dpr) || 1;
-    const cssW = vw / dpr;
-    const cssH = vh / dpr;
-    if (isPortraitSplitActive.value) {
-      return {
-        width: `${cssW}px`,
-        height: cssW > windowSize.width ? 'auto' : `${cssH}px`,
-        maxWidth: '100%',
-        maxHeight: '58%',
-      };
-    }
-    return {
-      width: `${cssW}px`,
-      height: `${cssH}px`,
-      maxWidth: '100%',
-      maxHeight: '100%',
-    };
-  });
+  const videoStyle = computed(() =>
+    computeVideoPresentationStyle({
+      scaleMode: form.scaleMode,
+      videoFitMode: form.videoFitMode,
+      videoWidth: stats.videoWidth || negotiated.value?.width || 0,
+      videoHeight: stats.videoHeight || negotiated.value?.height || 0,
+      viewportWidth: windowSize.width,
+      viewportHeight: windowSize.height,
+      dpr: windowSize.dpr,
+      portraitSplit: isPortraitSplitActive.value,
+    })
+  );
 
   const viewportTransform = computed(() => {
     const tx = Math.round(viewport.panX * 10) / 10;
@@ -164,10 +152,50 @@ export function useStageViewport({
 
   function syncWindowMetrics() {
     if (typeof window === 'undefined') return;
-    windowSize.width = window.innerWidth || 1920;
-    windowSize.height = window.innerHeight || 1080;
+    const stageRect = stageRef.value?.getBoundingClientRect?.();
+    if (stageRect && stageRect.width > 0 && stageRect.height > 0) {
+      windowSize.width = stageRect.width;
+      windowSize.height = stageRect.height;
+    } else {
+      windowSize.width = window.innerWidth || 1920;
+      windowSize.height = window.innerHeight || 1080;
+    }
     windowSize.dpr = window.devicePixelRatio || 1;
     measurePortraitSplitTopInset();
+  }
+
+  function detachDprListener() {
+    if (dprMediaQuery && dprChangeListener) {
+      if (typeof dprMediaQuery.removeEventListener === 'function') {
+        dprMediaQuery.removeEventListener('change', dprChangeListener);
+      } else if (typeof dprMediaQuery.removeListener === 'function') {
+        dprMediaQuery.removeListener(dprChangeListener);
+      }
+    }
+    dprMediaQuery = null;
+    dprChangeListener = null;
+  }
+
+  function watchDevicePixelRatio() {
+    detachDprListener();
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const dpr = window.devicePixelRatio || 1;
+    try {
+      const mq = window.matchMedia(`(resolution: ${dpr}dppx)`);
+      const onDprChange = () => {
+        watchDevicePixelRatio();
+        onResize();
+      };
+      if (typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', onDprChange, { once: true });
+      } else if (typeof mq.addListener === 'function') {
+        mq.addListener(onDprChange);
+      }
+      dprMediaQuery = mq;
+      dprChangeListener = onDprChange;
+    } catch (_) {
+      // Ignore matchMedia syntax errors on legacy environments
+    }
   }
 
   function syncBaselineViewportHeight() {
@@ -221,6 +249,7 @@ export function useStageViewport({
   }
 
   function detachStageGlobalListeners() {
+    detachDprListener();
     if (stageListenersAbort) {
       stageListenersAbort.abort();
       stageListenersAbort = null;
@@ -274,12 +303,16 @@ export function useStageViewport({
     document.addEventListener('touchmove', onMultiTouchMove, { passive: false, signal });
     window.addEventListener('wheel', onPinchWheel, { passive: false, signal });
     document.addEventListener('focusout', onFocusOut, { signal });
+    watchDevicePixelRatio();
   }
 
   watch(isStreaming, (streaming) => {
     applyStreamingDocumentChrome(streaming);
     if (streaming) {
       attachStageGlobalListeners();
+      nextTick(() => {
+        syncWindowMetrics();
+      });
     } else {
       detachStageGlobalListeners();
     }
@@ -301,7 +334,7 @@ export function useStageViewport({
     const target = windowResolution.value;
     const curW = negotiated.value?.width || stats.videoWidth || 0;
     const curH = negotiated.value?.height || stats.videoHeight || 0;
-    if (Math.abs(target.width - curW) < 4 && Math.abs(target.height - curH) < 4) {
+    if (Math.abs(target.width - curW) < 2 && Math.abs(target.height - curH) < 2) {
       return;
     }
     if (!force && !form.dynamicResize) {

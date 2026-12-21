@@ -65,8 +65,19 @@ vec3 sampleCatmullRom(sampler2D tex, vec2 uv, vec2 texSize) {
 
 void main() {
   vec2 diff = abs(uOutSize - uTexSize);
+  if (diff.x < 0.5 && diff.y < 0.5) {
+    // Bit-exact 1:1 physical pixel match: bypass GL_LINEAR and CAS completely
+    ivec2 maxCoord = max(ivec2(uTexSize) - ivec2(1), ivec2(0));
+    ivec2 texCoord = clamp(
+      ivec2(int(gl_FragCoord.x), int(uTexSize.y) - 1 - int(gl_FragCoord.y)),
+      ivec2(0),
+      maxCoord
+    );
+    outColor = vec4(texelFetch(uTex, texCoord, 0).rgb, 1.0);
+    return;
+  }
   if (diff.x <= 1.0 && diff.y <= 1.0) {
-    // Strict 1:1 physical pixel match: bypass resampling and CAS to keep 1px text untouched
+    // Near-1:1 physical pixel match: bypass resampling and CAS to keep 1px text untouched
     outColor = vec4(texture(uTex, vUv).rgb, 1.0);
     return;
   }
@@ -439,10 +450,22 @@ export class WebGlVideoRenderer {
     );
 
     const parentRect = this.canvasEl.offsetParent?.getBoundingClientRect() || { left: 0, top: 0 };
-    const cssLeft = `${rect.left - parentRect.left + offsetX}px`;
-    const cssTop = `${rect.top - parentRect.top + offsetY}px`;
-    const cssW = `${contentW}px`;
-    const cssH = `${contentH}px`;
+    let physW = Math.max(1, Math.round(contentW * dpr));
+    let physH = Math.max(1, Math.round(contentH * dpr));
+    let snappedW = contentW;
+    let snappedH = contentH;
+    if (vw > 0 && vh > 0 && Math.abs(physW - vw) <= 1 && Math.abs(physH - vh) <= 1) {
+      physW = vw;
+      physH = vh;
+      snappedW = vw / dpr;
+      snappedH = vh / dpr;
+    }
+    const leftPhys = Math.round((rect.left - parentRect.left + offsetX) * dpr);
+    const topPhys = Math.round((rect.top - parentRect.top + offsetY) * dpr);
+    const cssLeft = `${leftPhys / dpr}px`;
+    const cssTop = `${topPhys / dpr}px`;
+    const cssW = `${snappedW}px`;
+    const cssH = `${snappedH}px`;
 
     if (this.lastStyle.left !== cssLeft) {
       this.canvasEl.style.left = cssLeft;
@@ -461,8 +484,6 @@ export class WebGlVideoRenderer {
       this.lastStyle.height = cssH;
     }
 
-    const physW = Math.max(1, Math.round(contentW * dpr));
-    const physH = Math.max(1, Math.round(contentH * dpr));
     if (this.canvasEl.width !== physW || this.canvasEl.height !== physH) {
       this.canvasEl.width = physW;
       this.canvasEl.height = physH;
