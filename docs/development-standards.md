@@ -121,7 +121,7 @@ include unit/contract tests in the same PR:
   strict codesign, and runs the isolated standalone `scripts/smoke-test-app.sh`
   harness.
 - **L3 Hardware Regression Checklist (before every GitHub Release tag — record results in [release-verification-record.md](release-verification-record.md)):**
-  - [ ] Fresh install from DMG into `/Applications/Mizar.app` (`xattr -cr` on ad-hoc builds)
+  - [ ] Fresh install from DMG into `/Applications/Mizar.app` with the signing mode and Gatekeeper outcome recorded
   - [ ] First-run onboarding: Screen Recording + Accessibility permissions detected and persisted
   - [ ] Headless / fractional HiDPI virtual display creation, Metal Lanczos downscaling, and clean teardown
   - [ ] Core Audio System Tap audio capture (including silence gate and host mute)

@@ -180,34 +180,8 @@ jobs:
       - name: Package DMG, ZIP, and SHA256SUMS
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          APP_SRC: ${{ github.workspace }}/build-release/Mizar.app
-        run: |
-          set -euo pipefail
-          DIST="dist"
-          DMG_STAGE="${DIST}/dmg-stage"
-          rm -rf "${DIST}"
-          mkdir -p "${DMG_STAGE}"
-
-          ditto "${APP_SRC}" "${DMG_STAGE}/Mizar.app"
-          ln -s /Applications "${DMG_STAGE}/Applications"
-
-          DMG_NAME="Mizar-${TAG}-macos-arm64.dmg"
-          ZIP_NAME="Mizar-${TAG}-macos-arm64.zip"
-
-          hdiutil create \
-            -volname "Mizar ${TAG}" \
-            -srcfolder "${DMG_STAGE}" \
-            -ov \
-            -format UDZO \
-            "${DIST}/${DMG_NAME}"
-
-          ditto -c -k --sequesterRsrc --keepParent "${APP_SRC}" "${DIST}/${ZIP_NAME}"
-
-          (
-            cd "${DIST}"
-            shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt
-            cat SHA256SUMS.txt
-          )
+          MIZAR_BUILD_DIR: ${{ github.workspace }}/build-release
+        run: ./scripts/package-mizar.sh "$TAG" dist
 
       - name: Cleanup temporary keychain
         if: always()
@@ -254,12 +228,10 @@ jobs:
           - **Signing mode:** \`${SIGNING_MODE}\` (no Apple Developer notarization)
 
           ### First-Time Install
-          1. Open \`Mizar-${TAG}-macos-arm64.dmg\` and drag **Mizar.app** to **Applications**.
-          2. Clear the macOS quarantine flag before first launch:
-             \`\`\`bash
-             xattr -cr /Applications/Mizar.app
-             \`\`\`
-          3. Launch **Mizar** from Applications and complete onboarding.
+          1. Verify the source and compare \`shasum -a 256 Mizar-${TAG}-macos-arm64.dmg\` with \`SHA256SUMS.txt\`.
+          2. Drag **Mizar.app** to **Applications** and run \`codesign --verify --deep --strict /Applications/Mizar.app\`.
+          3. If blocked, follow the [test distribution guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/release-verification-record.md#test-distribution) for trusted, unnotarized packages.
+          4. Launch **Mizar** from Applications and complete onboarding.
           EOF
 
           RELEASE_ARGS=(

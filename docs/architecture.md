@@ -203,8 +203,10 @@ framework (which ignores `IOHIDEventDummyService`).
   [docs/webrtc-public-direct.md](webrtc-public-direct.md) for STUN/TURN and
   remote deployment details.
 - **Sandboxed File Transfer (`src/web_files/`):** Confined by default to
-  `~/Downloads/Mizar` (`web_file_transfer_dir`). Optional `$HOME` browsing
-  requires explicit `web_files_allow_home = enabled` and enforces canonical path
+  `~/Downloads/Mizar`. Uploads default to that root. Explicitly setting
+  `web_files_allow_home = enabled` expands browsing to `$HOME` and changes the
+  default upload folder to `~/Downloads/Mizar/webplay`. A custom
+  `web_file_transfer_dir` must stay within the active root. The service enforces canonical path
   validation, symlink escape checks, and a sensitive-path blacklist.
 
 ### 9. macOS Build Fixes

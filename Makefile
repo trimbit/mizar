@@ -1,10 +1,11 @@
-.PHONY: help build build-core build-web package test test-cpp test-swift test-web typecheck check check-all deploy clean
+.PHONY: help build build-core build-web package dmg test test-cpp test-swift test-web typecheck check check-all deploy clean
 
 help:
 	@echo "Mizar development targets:"
 	@echo "  make build        Build C++ core, Web UI, tests, and build/Mizar.app"
 	@echo "  make build-core   Build C++ core targets only (skip Web UI)"
 	@echo "  make build-web    Build Web UI bundle only"
+	@echo "  make dmg          Build and verify local DMG and ZIP in build/dist"
 	@echo "  make package      Bundle and sign build/Mizar.app (reusing core if built)"
 	@echo "  make test         Run all unit test suites (C++, Swift, Web)"
 	@echo "  make test-cpp     Run isolated-HOME C++ GoogleTest suite"
@@ -25,6 +26,9 @@ build-core:
 
 build-web:
 	./scripts/build.sh --web-only
+
+dmg: build
+	./scripts/package-mizar.sh
 
 package:
 	./scripts/build-mizar-app.sh --skip-core

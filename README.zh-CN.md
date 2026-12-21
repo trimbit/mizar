@@ -31,13 +31,12 @@
 - macOS 15（Sequoia）及以上
 - **网络说明**：纯自托管无中转服务器；支持局域网直连、VPN（Tailscale / WireGuard / ZeroTier / EasyTier）或自建 STUN/TURN。
 
-### 方式一：下载预编译 Release（推荐）
-1. 从 [Releases](https://github.com/trimbit/mizar/releases) 下载 `Mizar-v*-macos-arm64.dmg`，将 **Mizar.app** 拖入 `/Applications`。
-2. 预编译包未经过 Apple Developer 公证，首次运行前请清除隔离属性：
-   ```bash
-   xattr -cr /Applications/Mizar.app
-   ```
-3. 从 `/Applications` 启动 **Mizar**，按应用内引导授予「屏幕与系统音频录制」与「辅助功能」权限。
+### 方式一　测试预编译安装包
+
+1. 从可信的 [发布页](https://github.com/trimbit/mizar/releases) 下载同一版本的 DMG 与 `SHA256SUMS.txt`，对照清单核验 `shasum -a 256 Mizar-v…-macos-arm64.dmg` 的结果。来源不明或摘要不符时停止安装。
+2. 打开 DMG，将 **Mizar.app** 拖入「应用程序」，执行 `codesign --verify --deep --strict /Applications/Mizar.app`。临时签名和自签名包均未经 Apple 公证，签名校验通过只能证明完整性，无法确认发布者身份。
+3. 若 macOS 拦截已核验的测试包，可在「系统设置 → 隐私与安全性」选择「仍要打开」。隔离属性处理与干净系统验收详见[测试分发说明](docs/release-verification-record.md#test-distribution)。
+4. 从「应用程序」启动 Mizar，按引导授予屏幕与系统音频录制、辅助功能权限。原生界面随 macOS 应用语言显示简体中文或英文，更改语言后需重新打开应用。
 
 设置远程账号、允许远程连接且 HTTPS 服务已监听非回环地址后，控制台才会显示远程访问已启用。该状态只反映主机条件，网络可达性需从客户端确认。
 

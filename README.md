@@ -31,13 +31,12 @@ Connect from [Moonlight](https://moonlight-stream.org/) clients (including VoidL
 - macOS 15 (Sequoia) or later
 - **Networking**: Self-hosted only (no relay servers); connect over LAN, VPN (Tailscale / WireGuard / ZeroTier / EasyTier), or self-hosted STUN/TURN.
 
-### Option 1: Prebuilt Release (Recommended)
-1. Download `Mizar-v*-macos-arm64.dmg` from [Releases](https://github.com/trimbit/mizar/releases) and drag **Mizar.app** to `/Applications`.
-2. Prebuilt packages are not Apple-notarized; clear the quarantine attribute before first launch:
-   ```bash
-   xattr -cr /Applications/Mizar.app
-   ```
-3. Open **Mizar** from `/Applications` and follow the built-in onboarding to grant **Screen & System Audio Recording** and **Accessibility** permissions.
+### Option 1 — Test a prebuilt DMG
+
+1. Download the DMG and `SHA256SUMS.txt` from the same trusted [release](https://github.com/trimbit/mizar/releases). Compare `shasum -a 256 Mizar-v…-macos-arm64.dmg` with the DMG entry. Stop if the source or digest is in doubt.
+2. Open the DMG, drag **Mizar.app** to **Applications** and run `codesign --verify --deep --strict /Applications/Mizar.app`. Ad-hoc and self-signed packages lack Apple notarization. A valid signature checks integrity but cannot establish the publisher’s identity.
+3. If macOS blocks this verified test build, use **System Settings → Privacy & Security → Open Anyway**. See the [test distribution guide](docs/release-verification-record.md#test-distribution) for quarantine handling and clean-system checks.
+4. Open **Mizar** from Applications and grant Screen & System Audio Recording and Accessibility. The native app follows your macOS language (English or Simplified Chinese). Relaunch it after changing the app language.
 
 Remote browser access requires configured credentials, a policy permitting remote connections and an HTTPS listener on a non-loopback address. The indicator reports host readiness. Check connectivity separately from the client.
 

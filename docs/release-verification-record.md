@@ -42,6 +42,25 @@ Before starting L3 manual checks, the exact release commit must pass `make check
 
 ---
 
+## Test distribution
+
+For internal tests on Apple Silicon, build from a clean checkout. Choose one signing mode.
+
+- `MIZAR_SIGNING_IDENTITY=- make dmg` explicitly uses ad-hoc signing. Expect to grant permissions again after rebuilding.
+- `MIZAR_SIGNING_IDENTITY="Mizar Local Development" make dmg` requires an existing code-signing identity in the login keychain. Use the same identity and bundle ID for repeat installations and verify TCC persistence. Keep private keys out of the repository.
+
+Both commands write the app to `build/Mizar.app` and the DMG, ZIP and `SHA256SUMS.txt` to `build/dist/`. The packager verifies the app in a read-only mounted DMG, the Applications link, the extracted ZIP signature and both file digests. Run `make check-all` with the chosen identity on the same revision. Local packages use the `-local` suffix. Host libraries can require a newer OS. Use the strict macOS 15 runner artifact for minimum-OS testing.
+
+### Clean-system walkthrough
+
+1. On a clean macOS 15.x Apple Silicon system, record the OS build, tag, commit, signing mode and package digest. Verify the trusted source and compare `shasum -a 256 <DMG>` with the release manifest. A checksum from the same download site only checks file integrity.
+2. Drag Mizar.app from the DMG to Applications and eject the image. Run `codesign --verify --deep --strict /Applications/Mizar.app` and inspect `codesign -dv --verbose=4 /Applications/Mizar.app`. Stop on a signature failure or unexpected identity.
+3. Record the first launch result with quarantine intact. For a trusted, unnotarized internal build blocked by Gatekeeper, try **Privacy & Security → Open Anyway**. If local policy permits, after verifying provenance and integrity, inspect `xattr -p com.apple.quarantine /Applications/Mizar.app`. Only if present and needed, `xattr -d com.apple.quarantine /Applications/Mizar.app` removes this app’s download warning. Record the exception. Never use this step to pass the notarized release check.
+4. Open the installed app, leave remote access off, grant Screen & System Audio Recording and Accessibility, then relaunch. Verify the local console, permissions, and English and Simplified Chinese menus after a language change and relaunch. Check app editing, settings persistence, core restart, logs and diagnostic export. Inspect exports for credentials before sharing.
+5. Configure remote access for the test network. Connect another device to `/play` and check video, audio, input, clipboard and sandboxed transfers. Pair a Moonlight or VoidLink client, stream, reconnect, revoke it and confirm that it cannot reconnect. Fill in the matrix below with actual results.
+
+Developer ID distribution requires separate authorization. Once authorized, verify Hardened Runtime on every executable, sign nested code and the disk image, submit for notarization and staple the ticket. Validate the ticket and Gatekeeper assessment on the final artifacts and repeat the clean install and stream with quarantine intact. Regenerate checksums after stapling.
+
 ## 3. L3 Manual Hardware, Clean-OS & Signing Verification Matrix
 
 Update each row below on real target hardware before cutting a GitHub Release tag.
@@ -49,7 +68,7 @@ Allowed `Result` values: `PASS`, `FAIL`, `BLOCKED`, `UNVERIFIED`.
 
 | ID | Category | Verification Item | macOS Version | Mac Model / Chip | Build / Commit | Result | Notes / Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `L3-01` | Install / DMG | Fresh install from release DMG into `/Applications/Mizar.app` on a clean macOS 15.0+ volume (including `xattr -cr` instructions for ad-hoc builds, or Gatekeeper pass for Developer ID + notarized builds) | _TBD (macOS 15.0+)_ | _TBD (Apple Silicon)_ | _TBD_ | `UNVERIFIED` | Requires clean macOS 15+ VM/hardware and release DMG built on `macos-15` runner (`--strict-minos`) |
+| `L3-01` | Install / DMG | Fresh install from release DMG into `/Applications/Mizar.app` on a clean macOS 15.0+ volume (following the test distribution instructions for internal builds, or Gatekeeper pass for Developer ID + notarized builds) | _TBD (macOS 15.0+)_ | _TBD (Apple Silicon)_ | _TBD_ | `UNVERIFIED` | Requires clean macOS 15+ VM/hardware and release DMG built on `macos-15` runner (`--strict-minos`) |
 | `L3-02` | Onboarding & TCC | First-run onboarding: Screen Recording + Accessibility permissions requested, detected accurately after relaunch, and persisted; verify both "Skip remote access for now" (local-only console) and enabling remote admin credentials | _TBD_ | _TBD_ | _TBD_ | `UNVERIFIED` | Requires clean TCC database & interactive macOS System Settings grant |
 | `L3-03` | Virtual Display & Metal | Headless / fractional HiDPI virtual display creation (`vd_helper` permanent Mizar identity), ColorSync/WindowServer ghost-display stability across repeated sessions, Metal Lanczos downscaling, and clean teardown | _TBD_ | _TBD_ | _TBD_ | `UNVERIFIED` | Requires physical Apple Silicon GPU/display pipeline & real `CGVirtualDisplay` session |
 | `L3-04` | Core Audio Tap | Core Audio System Tap capture during active stream (audio playback, silence gate, host mute/unmute, optional microphone redirect) | _TBD_ | _TBD_ | _TBD_ | `UNVERIFIED` | Requires real macOS System Audio Recording TCC grant & audio hardware |
@@ -63,7 +82,7 @@ Allowed `Result` values: `PASS`, `FAIL`, `BLOCKED`, `UNVERIFIED`.
 
 ## 4. Release Sign-Off Checklist (Mirrors `docs/development-standards.md` §6)
 
-- [ ] `L3-01` Fresh install from DMG into `/Applications/Mizar.app` (`xattr -cr` on ad-hoc builds)
+- [ ] `L3-01` Fresh install from DMG into `/Applications/Mizar.app` with the signing mode and Gatekeeper outcome recorded
 - [ ] `L3-02` First-run onboarding: Screen Recording + Accessibility permissions detected and persisted
 - [ ] `L3-03` Headless / fractional HiDPI virtual display creation, Metal Lanczos downscaling, and clean teardown
 - [ ] `L3-04` Core Audio System Tap audio capture (including silence gate and host mute)
