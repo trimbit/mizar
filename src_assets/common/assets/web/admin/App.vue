@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { useI18n } from 'vue-i18n';
 import AppShell from './components/AppShell.vue';
 import QrModal from './components/QrModal.vue';
+import ConfirmModal from './components/ConfirmModal.vue';
 import ToastStack, { type ToastItem } from './components/ToastStack.vue';
 import MizarLogo from './components/MizarLogo.vue';
 import SetupView from './views/SetupView.vue';
@@ -80,7 +81,26 @@ function dismissToast(id: number) {
   toasts.value = toasts.value.filter((item) => item.id !== id);
 }
 
+const settingsDirty = ref(false);
+const leaveTarget = ref<AdminRouteName | 'logout'>();
+const isSettings = (route: AdminRouteName) => route === 'settings' || route === 'network';
+function confirmLeave() {
+  const target = leaveTarget.value;
+  leaveTarget.value = undefined;
+  settingsDirty.value = false;
+  if (target === 'logout') void onSignOut();
+  else if (target) navigate(target);
+}
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!settingsDirty.value) return;
+  event.preventDefault();
+  event.returnValue = true;
+}
 function navigate(name: AdminRouteName, replace = false) {
+  if (!replace && settingsDirty.value && !isSettings(name)) {
+    leaveTarget.value = name;
+    return;
+  }
   if (name !== 'play') playStreaming.value = false;
   currentRoute.value = name;
   const path = routeToPath(name);
@@ -188,6 +208,7 @@ async function onCredentialsUpdated() {
 }
 
 async function onSignOut() {
+  if (settingsDirty.value) { leaveTarget.value = 'logout'; return; }
   try {
     await api.logout();
   } catch (_) {
@@ -198,12 +219,18 @@ async function onSignOut() {
 
 function onPopState() {
   const next = matchRoute(window.location.pathname);
+  if (settingsDirty.value && !isSettings(next)) {
+    window.history.pushState({}, '', routeToPath(currentRoute.value));
+    leaveTarget.value = next;
+    return;
+  }
   if (next !== 'play') playStreaming.value = false;
   currentRoute.value = next;
 }
 
 onMounted(() => {
   window.addEventListener('popstate', onPopState);
+  window.addEventListener('beforeunload', onBeforeUnload);
   refreshNativeEndpoints();
   checkAuth();
   if (isNative.value) {
@@ -219,6 +246,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', onPopState);
+  window.removeEventListener('beforeunload', onBeforeUnload);
   if (unsubHostEvent) unsubHostEvent();
 });
 </script>
@@ -287,7 +315,10 @@ onBeforeUnmount(() => {
     <DevicesView v-else-if="currentRoute === 'devices'" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
     <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" @toast="pushToast" />
     <SettingsView
-      v-else-if="currentRoute === 'settings'"
+      v-else-if="isSettings(currentRoute)"
+      :network="currentRoute === 'network'"
+      :sessions="stale ? [] : status?.activeSessions ?? []"
+      @dirty="settingsDirty = $event"
       :is-native="isNative"
       :credentials-configured="credentialsConfigured"
       :remote-access-enabled="remoteAccessEnabled"
@@ -299,6 +330,8 @@ onBeforeUnmount(() => {
     <LogsView v-else-if="currentRoute === 'logs'" :is-native="isNative" :can-sign-out="canSignOut" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
   </AppShell>
 
+  <ConfirmModal :open="!!leaveTarget" :title="t('prefs.leaveTitle')" :body="t('prefs.leaveBody')"
+    :confirm-label="t('prefs.leave')" danger @cancel="leaveTarget = undefined" @confirm="confirmLeave" />
   <QrModal
     :open="qrOpen"
     :endpoints="allEndpoints"

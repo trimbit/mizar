@@ -730,6 +730,19 @@ a {
   gap: 16px;
 }
 
+dialog.mz-sheet {
+  padding: 20px;
+  color: var(--mz-text);
+  background: var(--mz-surface);
+  border: 1px solid var(--mz-border-strong);
+  border-radius: var(--mz-radius-lg);
+  box-shadow: var(--mz-shadow-lg);
+  width: min(560px, calc(100vw - 32px));
+  max-height: 90dvh;
+  margin: auto;
+  overflow-y: auto;
+}
+dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
 .mz-modal-lg {
   max-width: 720px;
 }

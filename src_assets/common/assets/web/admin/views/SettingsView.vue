@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Activity,
   ArrowRight,
+  RotateCcw, Search, X, WandSparkles,
   ChevronDown,
   ChevronUp,
   Cpu,
@@ -22,14 +23,16 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-vue-next';
+import ConfirmModal from '../components/ConfirmModal.vue';
+import SettingsBackup from '../components/SettingsBackup.vue';
 import StatusPill from '../components/StatusPill.vue';
+import { privateField, presets, selectedPreset, validValue, type Preset } from '../lib/configTools';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, type ActiveSession } from '../lib/api';
 import {
   buildConfigPayload,
   buildDefaultsMap,
-  changesRequireRestart,
-  countConfigChanges,
+  getChangedKeys,
   isFieldVisible,
   normalizeToggleValue,
   parsePrepCmds,
@@ -42,12 +45,15 @@ import { mizarBridge } from '../lib/mizarBridge';
 import type { AdminRouteName } from '../lib/router';
 
 const props = defineProps<{
+  network: boolean;
+  sessions: ActiveSession[];
   isNative: boolean;
   credentialsConfigured: boolean;
   remoteAccessEnabled: boolean;
 }>();
 
 const emit = defineEmits<{
+  (e: 'dirty', value: boolean): void;
   (e: 'navigate', route: AdminRouteName): void;
   (e: 'credentials-updated'): void;
   (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
@@ -92,7 +98,7 @@ const orderedGroups = computed(() => {
   const sorted = [...schema.value.groups].sort((a, b) => a.order - b.order);
   return sorted.map((group) => {
     const groupFields = schema.value.fields.filter(
-      (f) => f.group === group.id && isFieldVisible(f, draft.value, defaults.value),
+      (f) => f.group === group.id && matches(f) && isFieldVisible(f, draft.value, defaults.value),
     );
     return {
       ...group,
@@ -103,13 +109,71 @@ const orderedGroups = computed(() => {
   });
 });
 
-const combinedDraft = computed(() => ({
+const combinedDraft = computed<Record<string, unknown>>(() => ({
   ...draft.value,
   global_prep_cmd: prepCmds.value,
 }));
 
-const pendingChanges = computed(() => countConfigChanges(combinedDraft.value, original.value, schema.value));
-const needsRestart = computed(() => changesRequireRestart(combinedDraft.value, original.value, schema.value));
+const query = ref('');
+const active = ref(props.network ? 'network' : 'general');
+const review = ref<HTMLDialogElement>();
+const presetDialog = ref<HTMLDialogElement>();
+const selected = ref<Preset>('game');
+const confirmingRestart = ref(false);
+const loadFailed = ref(false);
+const networkGroup = (group: string) => group === 'network' || group === 'security';
+const changeKeys = computed(() => getChangedKeys(combinedDraft.value, original.value, schema.value));
+const changed = computed(() => schema.value.fields.filter((field) => changeKeys.value.includes(field.key)));
+const pendingChanges = computed(() => changeKeys.value.length);
+const needsRestart = computed(() => changed.value.some((f) => f.requiresRestart));
+const pendingRestart = computed(() => new Set(schema.value.pendingRestart ?? []));
+const currentPreset = computed(() => selectedPreset(draft.value));
+const presetFields = computed(() => schema.value.fields.filter((field) => Object.hasOwn(presets[selected.value], field.key)));
+const search = computed(() => query.value.trim().toLowerCase());
+const categories = computed(() => orderedGroups.value.filter((group) => networkGroup(group.id) === props.network));
+const shownGroups = computed(() => {
+  if (!search.value) return categories.value.filter((g) => g.id === active.value);
+  return orderedGroups.value.filter((g) => g.primaryFields.length || g.advancedFields.length);
+});
+watch(() => props.network, (network) => {
+  active.value = network ? 'network' : 'general';
+  query.value = '';
+});
+watch(pendingChanges, (n) => emit('dirty', n > 0));
+onBeforeUnmount(() => emit('dirty', false));
+
+function matches(field: ConfigSchemaField) {
+  if (!search.value) return true;
+  const keys = ['settings.schema.' + field.key + '.label', 'settings.groups.' + field.group + '.title'];
+  const labels = keys.flatMap((key) => ['zh', 'en'].map((lang) => te(key, lang) ? t(key, {}, { locale: lang }) : ''));
+  return [field.key, fieldDesc(field.key), ...labels].some((v) => v.toLowerCase().includes(search.value));
+}
+function resetField(field: ConfigSchemaField) {
+  if (field.type === 'prep_cmds') prepCmds.value = [];
+  else draft.value[field.key] = field.default;
+}
+function resetGroup(id: string) {
+  for (const field of schema.value.fields) {
+    if (field.group === id && !privateField(field)) resetField(field);
+  }
+  review.value?.showModal();
+}
+function display(field: ConfigSchemaField, raw: unknown) {
+  if (privateField(field)) return t('prefs.secret');
+  const value = String(raw ?? field.default);
+  if (field.type === 'bool') return t(normalizeToggleValue(value, field.default) === 'enabled' ? 'common.enabled' : 'common.disabled');
+  const choice = field.options?.find((o) => o.value === value);
+  return choice ? optionLabel(choice) : value || t('prefs.default');
+}
+function restore(settings: Record<string, string>) {
+  Object.assign(draft.value, settings);
+  review.value?.showModal();
+}
+function applyPreset() {
+  presetDialog.value?.close();
+  restore(Object.fromEntries(presetFields.value.map((field) => [field.key, presets[selected.value][field.key]])));
+}
+
 
 function str(key: string): string {
   const v = draft.value[key];
@@ -172,12 +236,16 @@ function toggleAdvanced(groupId: string) {
 
 async function loadConfig() {
   loading.value = true;
+  loadFailed.value = false;
   try {
     const res = await api.getConfig();
     const rawSchema = res.schema as ConfigSchema | undefined;
-    if (rawSchema && Array.isArray(rawSchema.groups) && Array.isArray(rawSchema.fields)) {
-      schema.value = rawSchema;
+    if (!rawSchema || !Array.isArray(rawSchema.groups) || !rawSchema.groups.some((g) => g.id === (props.network ? 'network' : 'general')) ||
+        !Array.isArray(rawSchema.fields) || !rawSchema.fields.length) {
+      loadFailed.value = true;
+      return;
     }
+    schema.value = rawSchema;
 
     const cleaned: Record<string, unknown> = { ...res };
     delete cleaned.status;
@@ -194,6 +262,7 @@ async function loadConfig() {
     draft.value = { ...defs, ...JSON.parse(JSON.stringify(cleaned)) };
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    loadFailed.value = true;
   } finally {
     loading.value = false;
   }
@@ -232,6 +301,12 @@ async function pickDirectory(field: ConfigSchemaField) {
 }
 
 async function save(andRestart = false) {
+  confirmingRestart.value = false;
+  const invalid = changed.value.find((f) => !validValue(f, str(f.key)));
+  if (invalid) {
+    emit('toast', { tone: 'danger', message: t('prefs.invalid', { label: fieldLabel(invalid.key) }) });
+    return;
+  }
   saving.value = true;
   try {
     const payload = buildConfigPayload(combinedDraft.value, original.value, schema.value);
@@ -241,6 +316,7 @@ async function save(andRestart = false) {
       return;
     }
     if (andRestart) {
+      original.value = JSON.parse(JSON.stringify(combinedDraft.value));
       emit('toast', { tone: 'ok', message: t('settings.restartingToast') });
       if (props.isNative && (await mizarBridge.restartEngine())) return;
       await api.restart();
@@ -325,7 +401,33 @@ onMounted(() => {
       <div class="mz-hint">{{ t('common.loading') }}</div>
     </div>
 
-    <section v-for="group in orderedGroups" :key="group.id" class="mz-card">
+    <div v-if="loadFailed" class="mz-status-banner" role="alert">
+      {{ t('prefs.unavailable') }}<button class="mz-btn mz-btn-sm" @click="loadConfig">{{ t('common.retry') }}</button>
+    </div>
+    <template v-if="!loadFailed && schema.fields.length">
+      <div class="prefs-tools">
+        <label class="search">
+          <Search :size="15" /><input v-model="query" class="mz-input" type="search" :placeholder="t('prefs.search')" :aria-label="t('prefs.search')" />
+        </label>
+        <button class="mz-btn mz-btn-sm" @click="presetDialog?.showModal()">
+          <WandSparkles :size="14" />{{ t('prefs.preset') }} · {{ t('prefs.' + currentPreset) }}
+        </button>
+        <SettingsBackup :schema="schema" :values="draft" @restore="restore" @toast="emit('toast', $event)" />
+      </div>
+      <nav v-if="!search" :aria-label="t('prefs.selectGroup')" class="category-tabs">
+        <button v-for="tab in categories" :key="tab.id" class="mz-btn mz-btn-sm mz-btn-ghost" :aria-pressed="active === tab.id"
+          :class="{ selected: active === tab.id }" @click="active = tab.id">
+          <component :is="tab.icon" :size="14" />{{ groupTitle(tab.id) }}
+          <i v-if="changed.some((f) => f.group === tab.id)" class="edited" :title="t('prefs.changed')" />
+        </button>
+      </nav>
+      <div v-else class="mz-hint">{{ shownGroups.length ? t('prefs.matches', { count: shownGroups.reduce((n, g) => n + g.primaryFields.length + g.advancedFields.length, 0) }) : t('prefs.noResults') }}</div>
+      <div v-if="pendingRestart.size" class="mz-status-banner restart">
+        <span><RotateCw :size="14" /> {{ t('prefs.pending') }} · {{ [...pendingRestart].map(fieldLabel).join('、') }}</span>
+        <button class="mz-btn mz-btn-sm" @click="emit('navigate', 'logs')">{{ t('nav.logs') }}</button>
+      </div>
+    </template>
+    <section v-for="group in shownGroups" v-show="!loadFailed" :key="group.id" class="mz-card">
       <div class="mz-card-head">
         <div>
           <h3 class="mz-card-title">
@@ -334,13 +436,17 @@ onMounted(() => {
           </h3>
           <p v-if="groupSubtitle(group.id)" class="mz-card-sub">{{ groupSubtitle(group.id) }}</p>
         </div>
+        <button v-if="!search" class="mz-btn mz-btn-ghost mz-btn-sm" :title="t('prefs.restoreConfirm')" @click="resetGroup(group.id)"><RotateCcw :size="13" />{{ t('prefs.resetGroup') }}</button>
         <StatusPill v-if="group.id === 'security'" :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
           {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
         </StatusPill>
       </div>
 
+      <p v-if="group.id === 'encoding'" class="mz-hint">
+        {{ sessions.length ? t('prefs.running') + ' · ' + sessions.map(s => [s.encoder, s.codec].filter(Boolean).join(' / ')).join(' · ') : t('prefs.engineIdle') }}
+      </p>
       <!-- Native Launch at Login inside General -->
-      <div v-if="group.id === 'general' && isNative && loginItem !== null" class="mz-form-row">
+      <div v-if="group.id === 'general' && !search && isNative && loginItem !== null" class="mz-form-row">
         <div class="mz-form-row-meta">
           <div class="mz-label">{{ t('settings.loginItemTitle') }}</div>
           <div class="mz-hint">{{ t('settings.loginItemSub') }}</div>
@@ -348,90 +454,127 @@ onMounted(() => {
         <ToggleSwitch :model-value="Boolean(loginItem)" :disabled="loginItemBusy" @update:model-value="toggleLoginItem" />
       </div>
 
-      <!-- Primary Fields -->
-      <template v-for="field in group.primaryFields" :key="field.key">
-        <div class="mz-form-row">
-          <div class="mz-form-row-meta">
-            <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
-              <span class="mz-label">{{ fieldLabel(field.key) }}</span>
-              <span v-if="scopeBadge(field.scope)" class="mz-pill neutral" style="font-size: 10.5px; padding: 1px 7px;">
-                {{ scopeBadge(field.scope) }}
-              </span>
-              <button
-                v-if="field.linkRoute"
-                type="button"
-                class="mz-btn mz-btn-ghost mz-btn-sm"
-                style="padding: 1px 6px; font-size: 11.5px; height: auto;"
-                @click="emit('navigate', field.linkRoute as AdminRouteName)"
-              >
-                <span>{{ linkLabel(field.linkRoute) }}</span>
-                <ArrowRight :size="11" />
-              </button>
-            </div>
-            <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
-          </div>
-
-          <ToggleSwitch
-            v-if="field.type === 'bool'"
-            :model-value="isEnabled(field)"
-            @update:model-value="setEnabled(field.key, $event)"
-          />
-
-          <div v-else-if="field.type === 'enum'" class="mz-form-row-control">
-            <select
-              class="mz-select"
-              :value="str(field.key) || field.default"
-              @change="setStr(field.key, ($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="opt in field.options || []" :key="opt.value" :value="opt.value">
-                {{ optionLabel(opt) }}
-              </option>
-            </select>
-          </div>
-
-          <div v-else-if="field.type === 'int' || field.type === 'double'" class="mz-form-row-control">
-            <input
-              type="number"
-              class="mz-input tabular"
-              :min="field.min"
-              :max="field.max"
-              :step="field.step ?? (field.type === 'int' ? 1 : 0.1)"
-              :placeholder="field.placeholder"
-              :value="str(field.key)"
-              @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
-            />
-          </div>
-
-          <div v-else-if="field.type === 'directory'" class="mz-form-row-control" style="max-width: 360px; width: 100%;">
-            <div class="mz-input-group">
-              <input
-                class="mz-input mono"
-                :placeholder="field.placeholder"
-                :value="str(field.key)"
-                @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
-              />
-              <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" @click="pickDirectory(field)">
-                <FolderOpen :size="14" />
-                {{ t('common.browseDir') }}
-              </button>
-            </div>
-          </div>
-
-          <div v-else class="mz-form-row-control">
-            <input
-              :type="field.type === 'password' ? 'password' : 'text'"
-              class="mz-input"
-              :autocomplete="field.type === 'password' ? 'new-password' : 'off'"
-              :placeholder="field.placeholder"
-              :value="str(field.key)"
-              @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
-            />
-          </div>
+      <template v-for="section in (['primaryFields','advancedFields'] as const)" :key="section">
+        <div v-if="section === 'advancedFields' && group.advancedFields.length && !search" class="mz-section-adv">
+          <button type="button" class="mz-section-adv-toggle" :aria-expanded="!!advancedOpen[group.id]" @click="toggleAdvanced(group.id)">
+            <span class="mz-row"><Sliders :size="14" />{{ t('settings.sectionAdvanced') }} · {{ group.advancedFields.length }}</span>
+            <ChevronUp v-if="advancedOpen[group.id]" :size="16" /><ChevronDown v-else :size="16" />
+          </button>
         </div>
+        <template v-if="section === 'primaryFields' || search || advancedOpen[group.id]">
+          <template v-for="field in group[section]" :key="field.key">
+            <!-- Prep Commands List -->
+            <div v-if="field.type === 'prep_cmds'" class="mz-field" style="padding: 10px 0;">
+              <div class="mz-row-between" style="margin-bottom: 6px;">
+                <div>
+                  <div class="mz-label">{{ fieldLabel(field.key) }}</div>
+                  <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
+                </div>
+                <button type="button" class="mz-btn mz-btn-sm" @click="prepCmds.push({ do: '', undo: '' })">
+                  <Plus :size="13" />
+                  {{ t('common.add') }}
+                </button>
+              </div>
+              <div v-for="(pair, idx) in prepCmds" :key="idx" class="mz-row" style="gap: 8px; margin-top: 6px;">
+                <input v-model="pair.do" class="mz-input mono" style="flex: 1;" :placeholder="t('apps.doCmd')" />
+                <input v-model="pair.undo" class="mz-input mono" style="flex: 1;" :placeholder="t('apps.undoCmd')" />
+                <button type="button" class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon" @click="prepCmds.splice(idx, 1)">
+                  <Trash2 :size="14" />
+                </button>
+              </div>
+            </div>
+
+            <div v-else class="mz-form-row">
+              <div class="mz-form-row-meta">
+                <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
+                  <span class="mz-label">{{ fieldLabel(field.key) }}</span>
+                  <i v-if="changeKeys.includes(field.key)" class="edited" :title="t('prefs.changed')" />
+                  <span v-if="pendingRestart.has(field.key)" class="mz-pill warn">{{ t('prefs.restart') }}</span>
+                  <button v-if="!privateField(field) && str(field.key) !== field.default" type="button" class="reset"
+                    :title="t('prefs.reset')" :aria-label="t('prefs.reset') + ' ' + fieldLabel(field.key)" @click="resetField(field)">
+                    <RotateCcw :size="12" />
+                  </button>
+                  <span v-if="scopeBadge(field.scope)" class="mz-pill neutral" style="font-size: 10.5px; padding: 1px 7px;">
+                    {{ scopeBadge(field.scope) }}
+                  </span>
+                  <button
+                    v-if="field.linkRoute"
+                    type="button"
+                    class="mz-btn mz-btn-ghost mz-btn-sm"
+                    style="padding: 1px 6px; font-size: 11.5px; height: auto;"
+                    @click="emit('navigate', field.linkRoute as AdminRouteName)"
+                  >
+                    <span>{{ linkLabel(field.linkRoute) }}</span>
+                    <ArrowRight :size="11" />
+                  </button>
+                </div>
+                <code v-if="search">{{ field.key }}</code>
+                <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
+              </div>
+
+              <ToggleSwitch
+                v-if="field.type === 'bool'"
+                :label="fieldLabel(field.key)" :model-value="isEnabled(field)"
+                @update:model-value="setEnabled(field.key, $event)"
+              />
+
+              <div v-else-if="field.type === 'enum'" class="mz-form-row-control">
+                <select
+                  class="mz-select"
+                  :aria-label="fieldLabel(field.key)" :value="str(field.key) || field.default"
+                  @change="setStr(field.key, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option v-for="opt in field.options || []" :key="opt.value" :value="opt.value">
+                    {{ optionLabel(opt) }}
+                  </option>
+                </select>
+              </div>
+
+              <div v-else-if="field.type === 'int' || field.type === 'double'" class="mz-form-row-control">
+                <input
+                  type="number"
+                  class="mz-input tabular"
+                  :min="field.min"
+                  :max="field.max"
+                  :step="field.step ?? (field.type === 'int' ? 1 : 0.1)"
+                  :placeholder="field.placeholder"
+                  :aria-label="fieldLabel(field.key)" :value="str(field.key)"
+                  @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+
+              <div v-else-if="field.type === 'directory'" class="mz-form-row-control" style="max-width: 360px; width: 100%;">
+                <div class="mz-input-group">
+                  <input
+                    class="mz-input mono"
+                    :placeholder="field.placeholder"
+                    :aria-label="fieldLabel(field.key)" :value="str(field.key)"
+                    @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
+                  />
+                  <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" @click="pickDirectory(field)">
+                    <FolderOpen :size="14" />
+                    {{ t('common.browseDir') }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-else class="mz-form-row-control">
+                <input
+                  :type="field.type === 'password' ? 'password' : 'text'"
+                  class="mz-input"
+                  :autocomplete="field.type === 'password' ? 'new-password' : 'off'"
+                  :placeholder="field.placeholder"
+                  :aria-label="fieldLabel(field.key)" :value="str(field.key)"
+                  @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+            </div>
+          </template>
+        </template>
       </template>
 
       <!-- Admin Credentials inside Security -->
-      <div v-if="group.id === 'security'" class="mz-security-block">
+      <div v-if="group.id === 'security' && !search" class="mz-security-block">
         <div style="margin-bottom: 12px;">
           <div class="mz-card-title" style="font-size: 13.5px;">
             <KeyRound :size="15" style="color: var(--mz-accent);" />
@@ -488,104 +631,41 @@ onMounted(() => {
         </form>
       </div>
 
-      <!-- Per-Section Collapsible Advanced -->
-      <div v-if="group.advancedFields.length > 0" class="mz-section-adv">
-        <button type="button" class="mz-collapse-head mz-section-adv-toggle" @click="toggleAdvanced(group.id)">
-          <span class="mz-row" style="gap: 6px; font-size: 13px; font-weight: 580; color: var(--mz-text-secondary);">
-            <Sliders :size="14" />
-            {{ t('settings.sectionAdvanced') }}
-            <span class="mz-pill neutral tabular" style="font-size: 10.5px; padding: 1px 6px;">
-              {{ group.advancedFields.length }}
-            </span>
-          </span>
-          <ChevronUp v-if="advancedOpen[group.id]" :size="16" />
-          <ChevronDown v-else :size="16" />
-        </button>
-
-        <div v-if="advancedOpen[group.id]" class="mz-section-adv-body">
-          <template v-for="field in group.advancedFields" :key="field.key">
-            <!-- Prep Commands List -->
-            <div v-if="field.type === 'prep_cmds'" class="mz-field" style="padding: 10px 0;">
-              <div class="mz-row-between" style="margin-bottom: 6px;">
-                <div>
-                  <div class="mz-label">{{ fieldLabel(field.key) }}</div>
-                  <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
-                </div>
-                <button type="button" class="mz-btn mz-btn-sm" @click="prepCmds.push({ do: '', undo: '' })">
-                  <Plus :size="13" />
-                  {{ t('common.add') }}
-                </button>
-              </div>
-              <div v-for="(pair, idx) in prepCmds" :key="idx" class="mz-row" style="gap: 8px; margin-top: 6px;">
-                <input v-model="pair.do" class="mz-input mono" style="flex: 1;" :placeholder="t('apps.doCmd')" />
-                <input v-model="pair.undo" class="mz-input mono" style="flex: 1;" :placeholder="t('apps.undoCmd')" />
-                <button type="button" class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon" @click="prepCmds.splice(idx, 1)">
-                  <Trash2 :size="14" />
-                </button>
-              </div>
-            </div>
-
-            <!-- Standard Advanced Row -->
-            <div v-else class="mz-form-row">
-              <div class="mz-form-row-meta">
-                <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
-                  <span class="mz-label">{{ fieldLabel(field.key) }}</span>
-                  <span v-if="scopeBadge(field.scope)" class="mz-pill neutral" style="font-size: 10.5px; padding: 1px 7px;">
-                    {{ scopeBadge(field.scope) }}
-                  </span>
-                </div>
-                <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
-              </div>
-
-              <ToggleSwitch
-                v-if="field.type === 'bool'"
-                :model-value="isEnabled(field)"
-                @update:model-value="setEnabled(field.key, $event)"
-              />
-
-              <div v-else-if="field.type === 'enum'" class="mz-form-row-control">
-                <select
-                  class="mz-select"
-                  :value="str(field.key) || field.default"
-                  @change="setStr(field.key, ($event.target as HTMLSelectElement).value)"
-                >
-                  <option v-for="opt in field.options || []" :key="opt.value" :value="opt.value">
-                    {{ optionLabel(opt) }}
-                  </option>
-                </select>
-              </div>
-
-              <div v-else-if="field.type === 'int' || field.type === 'double'" class="mz-form-row-control">
-                <input
-                  type="number"
-                  class="mz-input tabular"
-                  :min="field.min"
-                  :max="field.max"
-                  :step="field.step ?? (field.type === 'int' ? 1 : 0.1)"
-                  :placeholder="field.placeholder"
-                  :value="str(field.key)"
-                  @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
-                />
-              </div>
-
-              <div v-else class="mz-form-row-control">
-                <input
-                  :type="field.type === 'password' ? 'password' : 'text'"
-                  class="mz-input"
-                  :class="{ mono: field.key.includes('address') || field.key.includes('ip') || field.key.includes('port') || field.key.includes('ice') || field.key.includes('resolution') || field.key.includes('keybindings') || field.key.includes('output') }"
-                  :autocomplete="field.type === 'password' ? 'new-password' : 'off'"
-                  :placeholder="field.placeholder"
-                  :value="str(field.key)"
-                  @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
-                />
-              </div>
-            </div>
-          </template>
-        </div>
-      </div>
     </section>
 
-    <!-- Sticky Save Bar -->
+    <dialog ref="presetDialog" class="mz-sheet" aria-labelledby="preset-title">
+      <div class="mz-card-head">
+        <h3 class="mz-card-title" id="preset-title"><WandSparkles :size="16" />{{ t('prefs.preset') }}</h3>
+        <button class="mz-btn mz-btn-icon mz-btn-ghost" :aria-label="t('common.close')" @click="presetDialog?.close()"><X :size="16" /></button>
+      </div>
+      <div class="category-tabs">
+        <button v-for="(_, key) in presets" :key="key" class="mz-btn mz-btn-sm mz-btn-ghost" :class="{ selected: selected === key }" :aria-pressed="selected === key" @click="selected = key">{{ t('prefs.' + key) }}</button>
+      </div>
+      <p class="mz-hint">{{ t('prefs.presetHint') }}</p>
+      <div class="diff captions"><span>{{ t('prefs.field') }}</span><span>{{ t('prefs.next') }}</span><span>{{ t('prefs.preset') }}</span></div>
+      <div v-for="field in presetFields" :key="field.key" class="diff">
+        <span>{{ fieldLabel(field.key) }}</span>
+        <span>{{ display(field, draft[field.key]) }}</span>
+        <span>{{ display(field, presets[selected][field.key]) }}</span>
+      </div>
+      <button class="mz-btn mz-btn-primary apply" @click="applyPreset">{{ t('prefs.apply') }}</button>
+    </dialog>
+    <dialog ref="review" class="mz-sheet" aria-labelledby="diff-title">
+      <div class="mz-card-head">
+        <h3 class="mz-card-title" id="diff-title">{{ t('settings.unsavedCount', { count: pendingChanges }) }}</h3>
+        <button class="mz-btn mz-btn-icon mz-btn-ghost" :aria-label="t('common.close')" @click="review?.close()"><X :size="16" /></button>
+      </div>
+      <div class="diff captions"><span>{{ t('prefs.field') }}</span><span>{{ t('prefs.old') }}</span><span>{{ t('prefs.next') }}</span></div>
+      <div v-for="field in changed" :key="field.key" class="diff">
+        <span>{{ fieldLabel(field.key) }}<small>{{ t(field.requiresRestart ? 'prefs.restart' : 'prefs.applyNow') }}</small></span>
+        <span>{{ display(field, original[field.key]) }}</span>
+        <span>{{ display(field, combinedDraft[field.key]) }}</span>
+      </div>
+      <button class="mz-btn mz-btn-primary apply" @click="review?.close()">{{ t('common.close') }}</button>
+    </dialog>
+    <ConfirmModal :open="confirmingRestart" :title="t('prefs.restartSettings')" :body="t('prefs.runAfter')" :busy="saving"
+      :confirm-label="t('live.restart')" danger @confirm="save(true)" @cancel="confirmingRestart = false" />
+
     <div v-if="pendingChanges > 0" class="mz-save-bar">
       <div class="mz-row" style="gap: 8px;">
         <Activity :size="16" style="color: var(--mz-accent);" />
@@ -593,6 +673,7 @@ onMounted(() => {
         <span v-if="!needsRestart" class="mz-pill ok" style="font-size: 11px;">{{ t('settings.hotApplyHint') }}</span>
       </div>
       <div class="mz-row" style="gap: 8px;">
+        <button class="mz-btn mz-btn-ghost mz-btn-sm" @click="review?.showModal()">{{ t('prefs.preview') }}</button>
         <button type="button" class="mz-btn mz-btn-sm" :disabled="saving" @click="discard">{{ t('settings.discard') }}</button>
         <button
           type="button"
@@ -604,7 +685,7 @@ onMounted(() => {
           <Save :size="14" />
           {{ t('settings.saveChanges') }}
         </button>
-        <button v-if="needsRestart" type="button" class="mz-btn mz-btn-sm mz-btn-primary" :disabled="saving" @click="save(true)">
+        <button v-if="needsRestart" type="button" class="mz-btn mz-btn-sm mz-btn-primary" :disabled="saving" @click="confirmingRestart = true">
           <RotateCw :size="14" />
           {{ t('settings.saveAndRestart') }}
         </button>
@@ -612,3 +693,32 @@ onMounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.prefs-tools, .category-tabs, .mz-save-bar .mz-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.prefs-tools { justify-content: flex-end; }
+.search { position: relative; flex: 1; min-width: min(240px,100%); }
+.search svg { position: absolute; top: 50%; transform: translateY(-50%); left: 11px; color: var(--mz-text-muted); }
+.search input { padding-left: 34px; }
+.category-tabs { gap: 5px; }
+.category-tabs .mz-btn { padding: 6px 12px; }
+.category-tabs .selected { background: var(--mz-accent-soft); color: var(--mz-accent); }
+.restart { margin: 0; }
+.restart span { flex: 1; min-width: min(240px,100%); overflow-wrap: anywhere; }
+.mz-section-adv-toggle { display: flex; width: 100%; cursor: pointer; align-items: center; justify-content: space-between; color: var(--mz-text-muted); background: none; border: 0; }
+.edited { width: 6px; height: 6px; display: inline-block; border-radius: 50%; background: var(--mz-accent); }
+.reset { padding: 2px; line-height: 0; border: 0; color: var(--mz-text-muted); cursor: pointer; background: none; }
+.reset:hover { color: var(--mz-accent); }
+.diff { display: grid; grid-template-columns: 1.55fr 1fr 1fr; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--mz-divider); font-size: 13px; overflow-wrap: anywhere; }
+.diff:not(.captions) span:last-child { color: var(--mz-accent); }
+.captions, .diff small { font-size: 11px; color: var(--mz-text-muted); }
+.diff small { display: block; }
+.apply { display: flex; margin: 16px 0 0 auto; }
+.mz-form-row-meta { min-width: 0; overflow-wrap: anywhere; }
+.mz-form-row-control { min-width: 0; }
+@media(max-width: 540px) {
+  .search { flex-basis: 100%; }
+  .category-tabs .mz-btn { padding-inline: 8px; }
+  .mz-save-bar { bottom: 6px; padding: 10px; gap: 6px; }
+}
+</style>

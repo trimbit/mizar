@@ -45,6 +45,7 @@ export interface ConfigSchemaGroup {
 }
 
 export interface ConfigSchema {
+  pendingRestart?: string[];
   groups: ConfigSchemaGroup[];
   fields: ConfigSchemaField[];
 }
@@ -170,6 +171,8 @@ export function buildConfigPayload(
       continue;
     }
     if (strVal === defVal && Object.prototype.hasOwnProperty.call(defaults, key)) {
+      // Live switches are applied only if present in the POST body.
+      if (field && !field.requiresRestart && hasOrig && String(origVal) !== strVal) payload[key] = strVal;
       continue;
     }
     payload[key] = strVal;

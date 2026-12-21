@@ -3083,6 +3083,7 @@ namespace confighttp {
       vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
     }
 
+    output_tree["schema"]["pendingRestart"] = config::pending_restart_fields(vars);
     for (auto &[name, value] : vars) {
       if (is_masked_config_key(name) && !value.empty()) {
         output_tree[name] = std::string(CONFIG_SECRET_MASK);
@@ -5006,6 +5007,7 @@ namespace confighttp {
     server.resource["^/devices/?$"]["GET"] = getIndexPage;
     server.resource["^/apps/?$"]["GET"] = getAppsPage;
     server.resource["^/settings/?$"]["GET"] = getIndexPage;
+    server.resource["^/settings/network/?$"]["GET"] = getIndexPage;
     server.resource["^/diagnostics/?$"]["GET"] = getIndexPage;
     server.resource["^/logs/?$"]["GET"] = getIndexPage;
     server.resource["^/setup/?$"]["GET"] = getIndexPage;

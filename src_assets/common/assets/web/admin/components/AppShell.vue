@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Activity, AppWindow, Check, ChevronRight, Ellipsis, House, Lock, LogOut, Menu, MonitorPlay,
-  MonitorSmartphone, Moon, PanelLeft, RefreshCw, ScrollText, Settings2, Smartphone, Sun, X,
+  MonitorSmartphone, Moon, Network, PanelLeft, RefreshCw, ScrollText, Settings2, Smartphone, Sun, X,
 } from 'lucide-vue-next';
 import MizarLogo from './MizarLogo.vue';
 import type { AdminRouteName } from '../lib/router';
@@ -43,6 +43,7 @@ const groups = [
   ] },
   { label: 'configuration', links: [
     { name: 'settings', icon: Settings2 },
+    { name: 'network', icon: Network },
   ] },
   { label: 'system', links: [
     { name: 'diagnostics', icon: Activity },

@@ -28,6 +28,7 @@
 
 // local includes
 #include "config.h"
+#include "config_schema.h"
 #include "entry_handler.h"
 #include "file_handler.h"
 #include "logging.h"
@@ -1245,6 +1246,7 @@ namespace config {
       // Apply the config. Note: This will try to create any paths
       // referenced in the config, so we may receive exceptions if
       // the path is incorrect or inaccessible.
+      remember_startup_settings(vars);
       apply_config(std::move(vars));
       config_loaded = true;
     } catch (const std::filesystem::filesystem_error &err) {

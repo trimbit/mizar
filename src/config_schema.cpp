@@ -10,6 +10,33 @@ using namespace std::literals;
 
 namespace config {
 
+  namespace {
+    settings_map_t startup_settings;
+  }
+
+  void remember_startup_settings(const settings_map_t &settings) {
+    startup_settings.clear();
+    for (const auto &field : config_schema_fields()) {
+      if (!field.requires_restart) continue;
+      const auto it = settings.find(std::string(field.key));
+      if (it != settings.end()) startup_settings.emplace(*it);
+    }
+  }
+
+  std::vector<std::string> pending_restart_fields(const settings_map_t &saved) {
+    std::vector<std::string> keys;
+    for (const auto &field : config_schema_fields()) {
+      if (!field.requires_restart) continue;
+      const std::string key(field.key);
+      const auto value = [&](const settings_map_t &values) -> std::string_view {
+        const auto it = values.find(key);
+        return it == values.end() ? field.default_value : std::string_view(it->second);
+      };
+      if (value(startup_settings) != value(saved)) keys.push_back(key);
+    }
+    return keys;
+  }
+
   const std::vector<schema_group_t> &config_schema_groups() {
     static const std::vector<schema_group_t> groups {
       {"general"sv, 1},

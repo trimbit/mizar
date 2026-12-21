@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -66,5 +67,10 @@ namespace config {
    * @brief Serialize groups and fields to JSON for GET /api/config.
    */
   nlohmann::json config_schema_to_json();
+
+  // Capture once during core startup. Only field names are exposed to the UI.
+  using settings_map_t = std::unordered_map<std::string, std::string>;
+  void remember_startup_settings(const settings_map_t &settings);
+  std::vector<std::string> pending_restart_fields(const settings_map_t &saved);
 
 }  // namespace config

@@ -1413,6 +1413,15 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     }
 #endif
     EXPECT_TRUE(body.contains("endpoints") && body.at("endpoints").is_array());
+    const auto settings = client->request("GET", "/api/config", "", token_hdr);
+    ASSERT_EQ(settings->status_code, "200 OK");
+    const auto pending = json::parse(settings->content.string()).at("schema").at("pendingRestart");
+    ASSERT_TRUE(pending.is_array());
+    for (const auto &key : pending) {
+      ASSERT_TRUE(key.is_string());
+      EXPECT_NE(key, "max_bitrate");
+      EXPECT_NE(key, "clipboard_sync");
+    }
     EXPECT_GE(body.at("endpoints").size(), 1u);
   }
 

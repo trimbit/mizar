@@ -174,7 +174,7 @@ async function confirmAction() {
       <p v-else class="mz-card-sub">{{ t('overview.endpointsEmpty') }}</p>
       <div v-if="!remoteAccessEnabled" class="remote">
         <span class="mz-card-sub">{{ t(credentialsConfigured ? 'overview.remoteRestrictedNotice' : 'overview.remoteDisabledNotice') }}</span>
-        <button class="mz-btn mz-btn-sm" @click="emit('navigate','settings')">{{ t('live.network') }}<ArrowUpRight :size="13" /></button>
+        <button class="mz-btn mz-btn-sm" @click="emit('navigate','network')">{{ t('live.network') }}<ArrowUpRight :size="13" /></button>
       </div>
     </section>
 

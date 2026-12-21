@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { makeBackup, readBackup, presets, selectedPreset } from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
 import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
 import { api, ApiError } from '../../src_assets/common/assets/web/admin/lib/api.ts';
 
@@ -227,6 +228,32 @@ test('a stale session selection never falls back to disconnecting everyone', asy
   });
   await assert.rejects(api.disconnectSession(id), (error) => error instanceof ApiError && error.status === 404);
   assert.equal(request.mock.callCount(), 1);
+});
+
+test('portable settings exclude private fields and reject altered backups before applying anything', () => {
+  const draft = { ...buildDefaultsMap(SAMPLE_SCHEMA), ...presets.game, sunshine_name: 'Mac', web_file_transfer_dir: '/tmp', webrtc_turn_password: '********' };
+  assert.equal(selectedPreset(draft), 'game');
+  assert.equal(selectedPreset({ ...draft, auto_fec: 'disabled' }), 'custom');
+  const backup = makeBackup(SAMPLE_SCHEMA, draft);
+  const values = readBackup(SAMPLE_SCHEMA, JSON.parse(JSON.stringify(backup)));
+  assert.equal(values.max_bitrate, '40000');
+  assert.equal(values.max_stream_resolution, '2560x1440');
+  for (const key of ['webrtc_turn_password', 'web_file_transfer_dir', 'sunshine_name', 'global_prep_cmd', 'unknown']) {
+    assert.equal(key in values, false);
+    assert.throws(() => readBackup(SAMPLE_SCHEMA, { ...backup, settings: { ...values, [key]: 'injected' } }));
+  }
+  for (const invalid of [{ max_bitrate: '1e8' }, { max_stream_resolution: '0x0' }, { virtual_display: 'sometimes' }]) {
+    assert.throws(() => readBackup(SAMPLE_SCHEMA, { ...backup, settings: invalid }));
+  }
+});
+
+test('restoring live settings sends the default value to the running core', () => {
+  const original = { web_file_transfer: 'disabled', max_bitrate: '15000' };
+  const payload = buildConfigPayload(buildDefaultsMap(SAMPLE_SCHEMA), original, SAMPLE_SCHEMA);
+  assert.equal(payload.web_file_transfer, 'enabled');
+  assert.equal(payload.max_bitrate, '0');
+  assert.equal(matchRoute('/settings/network'), 'network');
+  assert.equal(routeToPath('network'), '/settings/network');
 });
 
 test('schema-driven config payload omits defaults and round-trips stably', () => {
