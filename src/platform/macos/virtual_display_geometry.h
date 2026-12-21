@@ -12,6 +12,12 @@
 
 namespace virtual_display {
 
+  /// macOS WindowServer only marks CGVirtualDisplay 2x HiDPI modes as
+  /// CGDisplayModeIsUsableForDesktopGUI == true (kDisplayModeSafeFlag) when
+  /// max(logicalW, logicalH) >= 800 && min(logicalW, logicalH) >= 525.
+  constexpr int MIN_HIDPI_LOGICAL_LONG = 800;
+  constexpr int MIN_HIDPI_LOGICAL_SHORT = 525;
+
   struct geometry_t {
     int stream_width;
     int stream_height;
@@ -23,7 +29,14 @@ namespace virtual_display {
     double requested_scale;
     double effective_scale;
     bool hidpi;
+    bool clamped;
   };
+
+  /**
+   * @brief Return the maximum usable macOS HiDPI scale for the given stream size.
+   * @return A value in [1.0, 2.0]. Returns 1.0 when HiDPI cannot meet the 800x525 floor.
+   */
+  double max_hidpi_scale(int stream_width, int stream_height);
 
   /**
    * @brief Normalize an untrusted configuration value to the supported range.

@@ -27,6 +27,7 @@ import {
   computeEffectiveBackgroundFpsCap,
   computeKeyboardLift,
   computeLogicalResolution,
+  computeMacOsMaxHidpiScale,
   computeNormalizedHudPosition,
   computeViewportGesture,
   computeWindowResolution,
@@ -211,6 +212,12 @@ test('snapScaleOption and formatScaleLabel handle preset tolerance and custom sc
   assert.equal(formatScaleLabel(1.333333), '1.33×');
   assert.equal(formatScaleLabel(1.6), '1.6×');
   assert.equal(formatScaleLabel(0), '1.0×');
+  assert.equal(computeMacOsMaxHidpiScale(1920, 1080), 2.0);
+  assert.equal(computeMacOsMaxHidpiScale(1920, 1050), 2.0);
+  assert.ok(Math.abs(computeMacOsMaxHidpiScale(1920, 912) - 912 / 526) < 1e-9);
+  assert.equal(formatScaleLabel(computeMacOsMaxHidpiScale(1920, 912)), '1.73×');
+  assert.equal(computeMacOsMaxHidpiScale(1170, 2390), 2.0);
+  assert.equal(computeMacOsMaxHidpiScale(800, 480), 1.0);
 });
 
 test('application preferences survive reordering and still accept legacy indexes', () => {

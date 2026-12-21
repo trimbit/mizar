@@ -33,6 +33,7 @@ extern "C" {
 #include "clipboard_file_pull.h"
 #include "config.h"
 #include "display_device.h"
+#include "platform/macos/virtual_display_geometry.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
@@ -3971,10 +3972,19 @@ namespace stream {
 
       session->config = config;
       session->enable_hdr = launch_session.enable_hdr && config.monitor.requests_hdr();
-      session->virtual_display_scale = config::virtual_display_scale_for_client(
+      const double requested_scale = config::virtual_display_scale_for_client(
         launch_session.unique_id,
         launch_session.client_uuid,
         launch_session.client_name
+      );
+      double effective_initial_scale = requested_scale;
+      if (const auto geom = virtual_display::calculate(config.monitor.width, config.monitor.height, config.monitor.framerate, requested_scale)) {
+        effective_initial_scale = geom->effective_scale;
+      }
+      session->virtual_display_scale = display_device::actual_virtual_display_scale(
+        config.monitor.width,
+        config.monitor.height,
+        effective_initial_scale
       );
 
       const int initial_total_kbps = (config.configuredBitrateKbps > 0) ?
@@ -4289,13 +4299,17 @@ namespace stream {
       int height = std::clamp(requested_h, 360, 4320) & ~1;
       config::cap_stream_resolution(width, height);
 
-      const double effective_scale = (std::isfinite(scale_io) && scale_io >= 1.0 && scale_io <= 2.0)
+      const double requested_scale = (std::isfinite(scale_io) && scale_io >= 1.0 && scale_io <= 2.0)
         ? scale_io
         : session.virtual_display_scale;
+      double target_effective_scale = requested_scale;
+      if (const auto geom = virtual_display::calculate(width, height, session.config.monitor.framerate, requested_scale)) {
+        target_effective_scale = geom->effective_scale;
+      }
 
       constexpr double kScaleEpsilon = 1e-4;
       const bool same_dims = (width == session.config.monitor.width && height == session.config.monitor.height);
-      const bool same_scale = (std::abs(effective_scale - session.virtual_display_scale) < kScaleEpsilon);
+      const bool same_scale = (std::abs(target_effective_scale - session.virtual_display_scale) < kScaleEpsilon);
       if (same_dims && same_scale) {
         width_io = session.config.monitor.width;
         height_io = session.config.monitor.height;
@@ -4303,13 +4317,15 @@ namespace stream {
         return true;
       }
 
+      double actual_scale = target_effective_scale;
       const bool vd_ok = display_device::resize_virtual_display(
         config::video,
         width,
         height,
         session.config.monitor.framerate,
-        effective_scale,
-        session.enable_hdr
+        requested_scale,
+        session.enable_hdr,
+        &actual_scale
       );
       if (!vd_ok) {
         width_io = session.config.monitor.width;
@@ -4320,10 +4336,10 @@ namespace stream {
 
       session.config.monitor.width = width;
       session.config.monitor.height = height;
-      session.virtual_display_scale = effective_scale;
+      session.virtual_display_scale = actual_scale;
       width_io = width;
       height_io = height;
-      scale_io = effective_scale;
+      scale_io = actual_scale;
       session.mail->event<video::resize_t>(mail::video_resize)->raise(video::resize_t {width, height});
       mail::man->event<video::resize_t>(mail::reinit_capture)->raise(video::resize_t {width, height});
       return true;

@@ -88,6 +88,13 @@ uint32_t virtual_display_get_id(void);
  */
 double virtual_display_get_edr_headroom(void);
 
+/**
+ * @brief Get the actual active mode geometry created by vd_helper (reflects any 1x fallback).
+ * @return true when a virtual display is active and outputs were populated, false otherwise.
+ */
+bool virtual_display_get_actual_mode(int *out_logical_width, int *out_logical_height,
+                                     int *out_backing_width, int *out_backing_height);
+
 #ifdef __cplusplus
 }
 #endif

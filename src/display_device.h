@@ -78,6 +78,7 @@ namespace display_device {
 
   /**
    * @brief Dynamically resize the active macOS virtual display without disconnecting the stream.
+   * @param out_actual_scale Optional output receiving the actual active scale after clamping or 1x fallback.
    */
   bool resize_virtual_display(
     const config::video_t &video_config,
@@ -85,8 +86,15 @@ namespace display_device {
     int height,
     int fps,
     double requested_scale,
-    bool enable_hdr = false
+    bool enable_hdr = false,
+    double *out_actual_scale = nullptr
   );
+
+  /**
+   * @brief Resolve the actual active scale of the macOS virtual display for the given stream size.
+   * @return Actual scale from the live virtual display mode when active, or fallback_scale otherwise.
+   */
+  double actual_virtual_display_scale(int stream_width, int stream_height, double fallback_scale);
 
   /**
    * @brief Reset persisted display device state (no-op returning true on macOS).

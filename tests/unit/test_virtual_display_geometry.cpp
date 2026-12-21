@@ -106,7 +106,61 @@ TEST(VirtualDisplayGeometry, IntegerTwoXMatchesStreamOneToOne) {
     EXPECT_EQ(geometry->backing_width, test.stream_width);
     EXPECT_EQ(geometry->backing_height, test.stream_height);
     EXPECT_DOUBLE_EQ(geometry->effective_scale, 2.0);
+    EXPECT_FALSE(geometry->clamped);
   }
+}
+
+TEST(VirtualDisplayGeometry, ClampsHiDpiToMacOSMinimumLogicalFloor) {
+  // macOS WindowServer requires max(logicalW, logicalH) >= 800 && min(logicalW, logicalH) >= 525
+  // for CGDisplayModeIsUsableForDesktopGUI == true on 2x HiDPI virtual displays.
+  // 1920x912 at 1.5x (1280x608) is valid and untouched; 1.75x (1098x522) and 2.0x (960x456)
+  // clamp to the highest usable HiDPI logical geometry (1108x526, ~1.73x).
+  const auto ok15 = virtual_display::calculate(1920, 912, 60, 1.5);
+  ASSERT_TRUE(ok15.has_value());
+  expectGeometry(*ok15, 1920, 912, 1280, 608, true, 1.5);
+  EXPECT_FALSE(ok15->clamped);
+
+  const auto clamped175 = virtual_display::calculate(1920, 912, 60, 1.75);
+  ASSERT_TRUE(clamped175.has_value());
+  expectGeometry(*clamped175, 1920, 912, 1108, 526, true, 1.75);
+  EXPECT_TRUE(clamped175->clamped);
+  EXPECT_NEAR(clamped175->effective_scale, 1.7333, 0.002);
+
+  const auto clamped20 = virtual_display::calculate(1920, 912, 60, 2.0);
+  ASSERT_TRUE(clamped20.has_value());
+  expectGeometry(*clamped20, 1920, 912, 1108, 526, true, 2.0);
+  EXPECT_TRUE(clamped20->clamped);
+  // 1.75x and 2.0x clamp to the exact same usable geometry, so they reuse one device identity.
+  EXPECT_EQ(virtual_display::product_id(*clamped175), virtual_display::product_id(*clamped20));
+
+  // Exact 525pt short-side boundary at 2.0x remains unclamped (1920x1050 -> 960x525).
+  const auto exact525 = virtual_display::calculate(1920, 1050, 60, 2.0);
+  ASSERT_TRUE(exact525.has_value());
+  expectGeometry(*exact525, 1920, 1050, 960, 525, true, 2.0);
+  EXPECT_FALSE(exact525->clamped);
+
+  // 720p (1280x720) at 1.5x/2.0x clamps to 936x526 (~1.37x) instead of failing at 854x480 / 640x360.
+  const auto hd720 = virtual_display::calculate(1280, 720, 60, 2.0);
+  ASSERT_TRUE(hd720.has_value());
+  expectGeometry(*hd720, 1280, 720, 936, 526, true, 2.0);
+  EXPECT_TRUE(hd720->clamped);
+
+  // Portrait narrow viewport (900x1800 at 2.0x -> 450x900 < 525 short side) clamps to 526x1052.
+  const auto narrowPortrait = virtual_display::calculate(900, 1800, 60, 2.0);
+  ASSERT_TRUE(narrowPortrait.has_value());
+  expectGeometry(*narrowPortrait, 900, 1800, 526, 1052, true, 2.0);
+  EXPECT_TRUE(narrowPortrait->clamped);
+
+  // Streams already below the 800x525 floor fall back cleanly to native 1x.
+  const auto tiny = virtual_display::calculate(800, 480, 60, 2.0);
+  ASSERT_TRUE(tiny.has_value());
+  expectGeometry(*tiny, 800, 480, 800, 480, false, 2.0);
+  EXPECT_TRUE(tiny->clamped);
+
+  EXPECT_DOUBLE_EQ(virtual_display::max_hidpi_scale(1920, 1080), 2.0);
+  EXPECT_DOUBLE_EQ(virtual_display::max_hidpi_scale(1920, 1050), 2.0);
+  EXPECT_NEAR(virtual_display::max_hidpi_scale(1920, 912), 912.0 / 526.0, 1e-9);
+  EXPECT_DOUBLE_EQ(virtual_display::max_hidpi_scale(800, 480), 1.0);
 }
 
 TEST(VirtualDisplayGeometry, InvalidScaleFallsBackToNative) {

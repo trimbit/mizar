@@ -133,7 +133,8 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
 static CGDisplayModeRef copyMatchingDisplayMode(CGDirectDisplayID displayID,
                                                 int expectedLogicalWidth, int expectedLogicalHeight,
                                                 int expectedPixelWidth, int expectedPixelHeight,
-                                                int expectedFPS);
+                                                int expectedFPS,
+                                                BOOL *outFoundUnusable);
 
 static double vdStartUptime = 0.0;
 static long long vdElapsedMs(void) {
@@ -509,14 +510,20 @@ static BOOL waitForDisplayValidation(CGDirectDisplayID displayID, int expectedLo
           CFRelease(cur);
         }
         if (inLodpiTwin) {
+          BOOL foundUnusable = NO;
           CGDisplayModeRef synthesized = copyMatchingDisplayMode(
             displayID, expectedLogicalWidth, expectedLogicalHeight,
-            expectedPixelWidth, expectedPixelHeight, expectedFPS
+            expectedPixelWidth, expectedPixelHeight, expectedFPS, &foundUnusable
           );
           if (synthesized) {
             CFRelease(synthesized);
             fprintf(stderr, "[vd_helper +%lldms] Display active in LoDPI twin with HiDPI mode ready; switching early\n",
                     vdElapsedMs());
+            return NO;
+          }
+          if (foundUnusable) {
+            fprintf(stderr, "[vd_helper +%lldms] Display active in LoDPI twin but matching HiDPI mode %dx%d (pix %dx%d) is not usable for desktop GUI; aborting wait\n",
+                    vdElapsedMs(), expectedLogicalWidth, expectedLogicalHeight, expectedPixelWidth, expectedPixelHeight);
             return NO;
           }
         }
@@ -549,7 +556,11 @@ static BOOL waitForDisplayValidation(CGDirectDisplayID displayID, int expectedLo
 static CGDisplayModeRef copyMatchingDisplayMode(CGDirectDisplayID displayID,
                                                 int expectedLogicalWidth, int expectedLogicalHeight,
                                                 int expectedPixelWidth, int expectedPixelHeight,
-                                                int expectedFPS) {
+                                                int expectedFPS,
+                                                BOOL *outFoundUnusable) {
+  if (outFoundUnusable) {
+    *outFoundUnusable = NO;
+  }
   NSDictionary *opts = @{(NSString *)kCGDisplayShowDuplicateLowResolutionModes: @YES};
   CFArrayRef allModes = CGDisplayCopyAllDisplayModes(displayID, (CFDictionaryRef)opts);
   if (!allModes) return NULL;
@@ -561,6 +572,12 @@ static CGDisplayModeRef copyMatchingDisplayMode(CGDirectDisplayID displayID,
         CGDisplayModeGetHeight(mode) == (size_t)expectedLogicalHeight &&
         CGDisplayModeGetPixelWidth(mode) == (size_t)expectedPixelWidth &&
         CGDisplayModeGetPixelHeight(mode) == (size_t)expectedPixelHeight) {
+      if (!CGDisplayModeIsUsableForDesktopGUI(mode)) {
+        if (outFoundUnusable) {
+          *outFoundUnusable = YES;
+        }
+        continue;
+      }
       const double rate = CGDisplayModeGetRefreshRate(mode);
       if (!best) {
         best = (CGDisplayModeRef)CFRetain(mode);
@@ -616,11 +633,17 @@ static BOOL tryLegacyModeSelection(CGDirectDisplayID displayID,
                                    int expectedFPS) {
   for (int attempt = 1; attempt <= 3; ++attempt) {
     const uint64_t seq = atomic_load_explicit(&displayReconfigSeq, memory_order_acquire);
+    BOOL foundUnusable = NO;
     CGDisplayModeRef wanted = copyMatchingDisplayMode(
       displayID, expectedLogicalWidth, expectedLogicalHeight,
-      expectedPixelWidth, expectedPixelHeight, expectedFPS
+      expectedPixelWidth, expectedPixelHeight, expectedFPS, &foundUnusable
     );
     if (!wanted) {
+      if (foundUnusable) {
+        fprintf(stderr, "[vd_helper] Skipping HiDPI mode switch retries: %dx%d (pix %dx%d) is marked unusable for desktop GUI by WindowServer\n",
+                expectedLogicalWidth, expectedLogicalHeight, expectedPixelWidth, expectedPixelHeight);
+        return NO;
+      }
       waitForReconfigOrTimeoutMs(150, seq);
       continue;
     }
@@ -835,7 +858,7 @@ static BOOL tryCreateActivateAndValidate(const char *stage,
     // this path for HiDPI: macOS 26 ignores/rejects virtual-display mode
     // switching, so HiDPI must be selected during creation.
     CGDisplayModeRef wanted = copyMatchingDisplayMode(
-      resultID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps
+      resultID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps, NULL
     );
     if (wanted) {
       CGError modeErr = CGDisplaySetDisplayMode(resultID, wanted, NULL);
@@ -900,7 +923,7 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
                                         50, 300, NO);
   if (!valid) {
     CGDisplayModeRef wanted = copyMatchingDisplayMode(
-      displayID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps
+      displayID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps, NULL
     );
     if (wanted) {
       CGDisplaySetDisplayMode(displayID, wanted, NULL);
@@ -983,6 +1006,11 @@ int main(int argc, const char *argv[]) {
 
     uint32_t resultID = 0;
     double potEDR = 1.0;
+    int actualLogicalW = logicalWidth;
+    int actualLogicalH = logicalHeight;
+    int actualBackingW = backingWidth;
+    int actualBackingH = backingHeight;
+    uint32_t actualProductID = productID;
 
     // Attempt 1: requested (hidpi, enableHDR)
     BOOL ok = tryCreateActivateAndValidate("descriptor",
@@ -1002,6 +1030,13 @@ int main(int argc, const char *argv[]) {
                                         streamWidth, streamHeight,
                                         0x5678, NO, YES,
                                         &resultID, &potEDR);
+      if (ok) {
+        actualLogicalW = streamWidth;
+        actualLogicalH = streamHeight;
+        actualBackingW = streamWidth;
+        actualBackingH = streamHeight;
+        actualProductID = 0x5678;
+      }
     }
 
     // Attempt 3: if HiDPI or HDR failed, fall back to guaranteed native 1x SDR on 0x5678
@@ -1013,13 +1048,22 @@ int main(int argc, const char *argv[]) {
                                         streamWidth, streamHeight,
                                         0x5678, NO, NO,
                                         &resultID, &potEDR);
+      if (ok) {
+        actualLogicalW = streamWidth;
+        actualLogicalH = streamHeight;
+        actualBackingW = streamWidth;
+        actualBackingH = streamHeight;
+        actualProductID = 0x5678;
+      }
     }
 
     if (ok && resultID != 0) {
       if (stdin_src) {
         dispatch_resume(stdin_src);
       }
-      fprintf(stdout, "%u %.4f\n", resultID, potEDR);
+      fprintf(stdout, "%u %.4f %d %d %d %d %u\n",
+              resultID, potEDR, actualLogicalW, actualLogicalH,
+              actualBackingW, actualBackingH, actualProductID);
       fflush(stdout);
 
       while (!shouldExit) {

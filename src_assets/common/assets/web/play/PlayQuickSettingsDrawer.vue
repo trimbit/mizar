@@ -160,6 +160,9 @@
               </span>
             </span>
             <span v-if="scaleUpdating" class="small text-muted">…</span>
+            <span v-else-if="liveMaxHidpiScale < 1.995" class="small text-muted">
+              max {{ formatScaleLabel(liveMaxHidpiScale) }}
+            </span>
           </div>
           <div class="play-drawer-chips">
             <button
@@ -168,6 +171,7 @@
               type="button"
               class="play-chip"
               :class="{ active: Math.abs(liveScale - opt.value) < 0.005 }"
+              :style="opt.value > liveMaxHidpiScale + 0.015 ? { opacity: 0.55 } : undefined"
               :disabled="scaleUpdating"
               @click="emit('select-live-scale', opt.value)"
             >
@@ -706,6 +710,7 @@ import { getVisibleProfilesForPlatform } from './custom_buttons.js';
 import {
   BACKGROUND_FPS_OPTIONS,
   HIDPI_SCALE_OPTIONS,
+  computeMacOsMaxHidpiScale,
   formatScaleLabel,
 } from './play_settings.js';
 
@@ -748,6 +753,11 @@ const props = defineProps({
   showPerfOverlay: { type: Boolean, default: false },
   viewportScale: { type: Number, default: 1 },
   disconnectingAll: { type: Boolean, default: false },
+});
+
+const liveMaxHidpiScale = computed(() => {
+  if (!props.isMacHost || !props.currentResolution) return 2.0;
+  return computeMacOsMaxHidpiScale(props.currentResolution.width, props.currentResolution.height);
 });
 
 const emit = defineEmits([

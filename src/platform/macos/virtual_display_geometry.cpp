@@ -28,6 +28,13 @@ namespace virtual_display {
       return static_cast<int>(rounded);
     }
 
+    int ceil_to_even(int value) {
+      if (value <= 2) {
+        return 2;
+      }
+      return (value % 2 == 0) ? value : (value + 1);
+    }
+
     bool safe_dimension(int value) {
       return value > 0 && static_cast<std::uint64_t>(value) <= MAX_DISPLAY_DIMENSION;
     }
@@ -63,6 +70,32 @@ namespace virtual_display {
     return parsed;
   }
 
+  double max_hidpi_scale(int stream_width, int stream_height) {
+    if (!safe_dimension(stream_width) || !safe_dimension(stream_height)) {
+      return MIN_SCALE;
+    }
+    const bool landscape = stream_width >= stream_height;
+    const int min_logical_w = landscape ? MIN_HIDPI_LOGICAL_LONG : MIN_HIDPI_LOGICAL_SHORT;
+    const int min_logical_h = landscape ? MIN_HIDPI_LOGICAL_SHORT : MIN_HIDPI_LOGICAL_LONG;
+    const int half_w = std::max(1, static_cast<int>(std::llround(static_cast<double>(stream_width) / MAX_SCALE)));
+    const int half_h = std::max(1, static_cast<int>(std::llround(static_cast<double>(stream_height) / MAX_SCALE)));
+    if (half_w >= min_logical_w && half_h >= min_logical_h) {
+      return MAX_SCALE;
+    }
+    const int min_even_w = ceil_to_even(min_logical_w);
+    const int min_even_h = ceil_to_even(min_logical_h);
+    if (stream_width <= min_even_w || stream_height <= min_even_h) {
+      return MIN_SCALE;
+    }
+    const double scale_w = static_cast<double>(stream_width) / static_cast<double>(min_even_w);
+    const double scale_h = static_cast<double>(stream_height) / static_cast<double>(min_even_h);
+    const double limit = std::min(scale_w, scale_h);
+    if (!std::isfinite(limit) || limit <= MIN_SCALE + SCALE_EPSILON) {
+      return MIN_SCALE;
+    }
+    return std::min(MAX_SCALE, limit);
+  }
+
   std::optional<geometry_t> calculate(int stream_width, int stream_height, int refresh_rate, double scale) {
     if (!safe_dimension(stream_width) || !safe_dimension(stream_height) || refresh_rate <= 0) {
       return std::nullopt;
@@ -79,6 +112,7 @@ namespace virtual_display {
       refresh_rate,
       normalized_scale,
       1.0,
+      false,
       false,
     };
 
@@ -105,6 +139,54 @@ namespace virtual_display {
         static_cast<double>(geometry.logical_width) * static_cast<double>(stream_height) / static_cast<double>(stream_width)
       );
     }
+
+    // macOS WindowServer rejects CGVirtualDisplay 2x HiDPI modes with
+    // kCGErrorIllegalArgument (1001, CGDisplayModeIsUsableForDesktopGUI == false)
+    // whenever max(logicalW, logicalH) < 800 or min(logicalW, logicalH) < 525.
+    // Clamp up to the smallest valid aspect-preserving even logical size rather
+    // than letting vd_helper fail validation and fall all the way back to 1x.
+    const bool landscape = stream_width >= stream_height;
+    const int min_logical_w = landscape ? MIN_HIDPI_LOGICAL_LONG : MIN_HIDPI_LOGICAL_SHORT;
+    const int min_logical_h = landscape ? MIN_HIDPI_LOGICAL_SHORT : MIN_HIDPI_LOGICAL_LONG;
+    if (geometry.logical_width < min_logical_w || geometry.logical_height < min_logical_h) {
+      geometry.clamped = true;
+      const int min_even_w = ceil_to_even(min_logical_w);
+      const int min_even_h = ceil_to_even(min_logical_h);
+      if (stream_width <= min_even_w || stream_height <= min_even_h) {
+        geometry.logical_width = stream_width;
+        geometry.logical_height = stream_height;
+        geometry.backing_width = stream_width;
+        geometry.backing_height = stream_height;
+        geometry.effective_scale = 1.0;
+        geometry.hidpi = false;
+        return geometry;
+      }
+      const double scale_w = static_cast<double>(stream_width) / static_cast<double>(min_even_w);
+      const double scale_h = static_cast<double>(stream_height) / static_cast<double>(min_even_h);
+      if (scale_h < scale_w) {
+        geometry.logical_height = min_even_h;
+        geometry.logical_width = std::max(
+          min_even_w,
+          round_to_even(static_cast<double>(geometry.logical_height) * static_cast<double>(stream_width) / static_cast<double>(stream_height))
+        );
+      } else {
+        geometry.logical_width = min_even_w;
+        geometry.logical_height = std::max(
+          min_even_h,
+          round_to_even(static_cast<double>(geometry.logical_width) * static_cast<double>(stream_height) / static_cast<double>(stream_width))
+        );
+      }
+      if (geometry.logical_width >= stream_width || geometry.logical_height >= stream_height) {
+        geometry.logical_width = stream_width;
+        geometry.logical_height = stream_height;
+        geometry.backing_width = stream_width;
+        geometry.backing_height = stream_height;
+        geometry.effective_scale = 1.0;
+        geometry.hidpi = false;
+        return geometry;
+      }
+    }
+
     if (!safe_dimension(geometry.logical_width) || !safe_dimension(geometry.logical_height)) {
       return std::nullopt;
     }

@@ -484,7 +484,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
   NSLog(@"[Sunshine] vd_helper spawned (pid=%d)", pid);
 
   // Read full displayID line from child's stdout (with 10s timeout via poll)
-  char buf[64] = {0};
+  char buf[160] = {0};
   ssize_t n = read_line_with_timeout(vd_ctrl_pipe_read, buf, sizeof(buf), 10000);
   if (n <= 0) {
     NSLog(@"[Sunshine] vd_helper produced no output, killing");
@@ -501,12 +501,37 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
   }
 
   double measuredEDR = 1.0;
+  int actual_logical_width = logical_width;
+  int actual_logical_height = logical_height;
+  int actual_backing_width = backing_width;
+  int actual_backing_height = backing_height;
+  uint32_t actual_product_id = product_id;
   if (endptr && *endptr != '\0') {
     char *edrEnd = NULL;
     double parsedEDR = strtod(endptr, &edrEnd);
     if (edrEnd != endptr && isfinite(parsedEDR) && parsedEDR > 1.0) {
       measuredEDR = parsedEDR;
     }
+    if (edrEnd && *edrEnd != '\0') {
+      int lw = 0, lh = 0, bw = 0, bh = 0;
+      unsigned int pidVal = 0;
+      if (sscanf(edrEnd, "%d %d %d %d %u", &lw, &lh, &bw, &bh, &pidVal) == 5 &&
+          lw > 0 && lh > 0 && bw > 0 && bh > 0 && pidVal != 0) {
+        actual_logical_width = lw;
+        actual_logical_height = lh;
+        actual_backing_width = bw;
+        actual_backing_height = bh;
+        actual_product_id = pidVal;
+      }
+    }
+  }
+
+  if (actual_logical_width != logical_width || actual_logical_height != logical_height ||
+      actual_backing_width != backing_width || actual_backing_height != backing_height) {
+    NSLog(@"[Sunshine] Virtual display %u fell back from requested logical=%dx%d backing=%dx%d to actual logical=%dx%d backing=%dx%d (product=0x%x)",
+          displayID, logical_width, logical_height, backing_width, backing_height,
+          actual_logical_width, actual_logical_height, actual_backing_width, actual_backing_height,
+          actual_product_id);
   }
 
   vd_helper_pid = pid;
@@ -517,11 +542,11 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
     .stream_width = stream_width,
     .stream_height = stream_height,
     .fps = fps,
-    .logical_width = logical_width,
-    .logical_height = logical_height,
-    .backing_width = backing_width,
-    .backing_height = backing_height,
-    .product_id = product_id,
+    .logical_width = actual_logical_width,
+    .logical_height = actual_logical_height,
+    .backing_width = actual_backing_width,
+    .backing_height = actual_backing_height,
+    .product_id = actual_product_id,
     .enable_hdr = enable_hdr,
   };
 
@@ -752,4 +777,19 @@ uint32_t virtual_display_get_id(void) {
 
 double virtual_display_get_edr_headroom(void) {
   return atomic_load_explicit(&vd_edr_headroom, memory_order_acquire);
+}
+
+bool virtual_display_get_actual_mode(int *out_logical_width, int *out_logical_height,
+                                     int *out_backing_width, int *out_backing_height) {
+  pthread_mutex_lock(&vd_mutex);
+  const bool active = (vd_helper_pid > 0 && vd_last_params.valid &&
+                       atomic_load_explicit(&vd_display_id, memory_order_acquire) != 0);
+  if (active) {
+    if (out_logical_width) *out_logical_width = vd_last_params.logical_width;
+    if (out_logical_height) *out_logical_height = vd_last_params.logical_height;
+    if (out_backing_width) *out_backing_width = vd_last_params.backing_width;
+    if (out_backing_height) *out_backing_height = vd_last_params.backing_height;
+  }
+  pthread_mutex_unlock(&vd_mutex);
+  return active;
 }

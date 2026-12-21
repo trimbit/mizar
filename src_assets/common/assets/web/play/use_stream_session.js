@@ -135,6 +135,7 @@ export function useStreamSession({
   let activeBackgroundFpsCap = 0;
   let pendingBackgroundFpsCap = null;
   let manualResizePending = false;
+  let pendingRequestedScale = null;
 
   const effectiveCursorMode = computed(() => {
     if (!serverConfig.capabilities.localCursor) {
@@ -486,6 +487,8 @@ export function useStreamSession({
         clearTimeout(scaleUpdateTimer);
         scaleUpdateTimer = null;
         const wasScaleUpdating = scaleUpdating.value;
+        const requestedScale = pendingRequestedScale;
+        pendingRequestedScale = null;
         scaleUpdating.value = false;
         const prevScale = liveScale.value;
         const hasScale = typeof msg?.scale === 'number' && msg.scale >= SCALE_MIN && msg.scale <= SCALE_MAX;
@@ -508,11 +511,23 @@ export function useStreamSession({
             liveScale.value = snapped;
             form.scale = snapped;
           }
+          const actualScale = Number(liveScale.value) || 1.0;
           const scaleChanged = hasScale && Math.abs(msg.scale - prevScale) >= 0.005;
           if (scaleChanged || wasScaleUpdating) {
             const w = msg.width || negotiated.value?.width || 0;
             const h = msg.height || negotiated.value?.height || 0;
-            showHudToast(`HiDPI: ${formatScaleLabel(liveScale.value)}${w > 0 && h > 0 ? ` (${w}×${h})` : ''}`);
+            const dimLabel = w > 0 && h > 0 ? `${w}×${h}` : '';
+            if (requestedScale && requestedScale > 1.005 && actualScale < requestedScale - 0.02) {
+              if (actualScale <= 1.005) {
+                showHudToast(
+                  `HiDPI: ${formatScaleLabel(actualScale)} (${formatScaleLabel(requestedScale)} unsupported${dimLabel ? ` for ${dimLabel}` : ''})`
+                );
+              } else {
+                showHudToast(`HiDPI: ${formatScaleLabel(actualScale)}${dimLabel ? ` (max for ${dimLabel})` : ' (max)'}`);
+              }
+            } else {
+              showHudToast(`HiDPI: ${formatScaleLabel(actualScale)}${dimLabel ? ` (${dimLabel})` : ''}`);
+            }
           } else if (msg.width > 0 && msg.height > 0) {
             showHudToast(`Resized: ${msg.width}×${msg.height}`);
           }
@@ -1076,14 +1091,17 @@ export function useStreamSession({
     const target = Number(nextScale);
     if (!Number.isFinite(target) || target < SCALE_MIN || target > SCALE_MAX) return;
     if (Math.abs(target - liveScale.value) < 0.005) return;
+    pendingRequestedScale = target;
     scaleUpdating.value = true;
     clearTimeout(scaleUpdateTimer);
     scaleUpdateTimer = setTimeout(() => {
+      pendingRequestedScale = null;
       scaleUpdating.value = false;
     }, 8000);
     if (activeSession.value.setScale(target)) {
       showHudToast(`HiDPI: ${formatScaleLabel(target)}...`);
     } else {
+      pendingRequestedScale = null;
       clearTimeout(scaleUpdateTimer);
       scaleUpdateTimer = null;
       scaleUpdating.value = false;

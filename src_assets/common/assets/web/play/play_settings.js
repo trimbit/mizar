@@ -107,6 +107,27 @@ export const STICKY_MOD_VKS = {
   shift: 0xa0,
 };
 
+export const MACOS_HIDPI_MIN_LOGICAL_LONG = 800;
+export const MACOS_HIDPI_MIN_LOGICAL_SHORT = 525;
+
+export function computeMacOsMaxHidpiScale(width, height) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  if (w <= 0 || h <= 0) return SCALE_MAX;
+  const landscape = w >= h;
+  const minW = landscape ? MACOS_HIDPI_MIN_LOGICAL_LONG : MACOS_HIDPI_MIN_LOGICAL_SHORT;
+  const minH = landscape ? MACOS_HIDPI_MIN_LOGICAL_SHORT : MACOS_HIDPI_MIN_LOGICAL_LONG;
+  if (Math.round(w / SCALE_MAX) >= minW && Math.round(h / SCALE_MAX) >= minH) {
+    return SCALE_MAX;
+  }
+  const minEvenW = minW % 2 === 0 ? minW : minW + 1;
+  const minEvenH = minH % 2 === 0 ? minH : minH + 1;
+  if (w <= minEvenW || h <= minEvenH) return SCALE_MIN;
+  const limit = Math.min(w / minEvenW, h / minEvenH);
+  if (!Number.isFinite(limit) || limit <= SCALE_MIN + 1e-4) return SCALE_MIN;
+  return Math.min(SCALE_MAX, limit);
+}
+
 export function snapScaleOption(scale) {
   const s = Number(scale) || 1.0;
   const matched = HIDPI_SCALE_OPTIONS.find((opt) => Math.abs(opt.value - s) < 0.015);

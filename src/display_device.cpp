@@ -6,6 +6,7 @@
 #include "display_device.h"
 
 // standard includes
+#include <cmath>
 #include <exception>
 #include <ios>
 #include <mutex>
@@ -109,6 +110,7 @@ namespace display_device {
                       << "@" << geometry->refresh_rate << ", client=" << client_desc
                       << ", requested_scale=" << requested_scale
                       << ", effective_scale=" << geometry->effective_scale
+                      << (geometry->clamped ? " (clamped to macOS 800x525 HiDPI floor)" : "")
                       << ", logical=" << geometry->logical_width << "x" << geometry->logical_height
                       << ", backing=" << geometry->backing_width << "x" << geometry->backing_height
                       << ", hidpi=" << (geometry->hidpi ? "yes" : "no")
@@ -135,8 +137,15 @@ namespace display_device {
         &reused
       );
       if (vd_id != 0) {
+        const double live_scale = actual_virtual_display_scale(session.width, session.height, geometry->effective_scale);
+        if (geometry->hidpi && live_scale <= 1.001) {
+          BOOST_LOG(warning) << "Virtual display " << vd_id << " requested HiDPI (scale=" << geometry->effective_scale
+                             << ", logical=" << geometry->logical_width << "x" << geometry->logical_height
+                             << ") but fell back to native 1x (" << session.width << "x" << session.height << ")";
+        }
         BOOST_LOG(info) << (reused ? "Reused warm virtual display " : "Created virtual display ")
-                        << vd_id << " (" << session.width << "x" << session.height << "@" << session.fps << "Hz, hdr="
+                        << vd_id << " (" << session.width << "x" << session.height << "@" << session.fps << "Hz, scale="
+                        << live_scale << ", hdr="
                         << (enable_hdr ? "yes" : "no") << ", edr_headroom=" << platf::virtual_display_get_edr_headroom() << "x)"
                         << " identity vendor=" << vd_identity.vendor_id << " product=" << vd_identity.product_id
                         << " serial=" << vd_identity.serial_num << " (CGDirectDisplayID " << vd_id << " is volatile, not identity)";
@@ -154,13 +163,37 @@ namespace display_device {
     }
   }
 
+  double actual_virtual_display_scale(int stream_width, int stream_height, double fallback_scale) {
+    if (stream_width <= 0 || stream_height <= 0) {
+      return fallback_scale;
+    }
+    int actual_logical_w = 0;
+    int actual_logical_h = 0;
+    int actual_backing_w = 0;
+    int actual_backing_h = 0;
+    if (!::virtual_display_get_actual_mode(&actual_logical_w, &actual_logical_h, &actual_backing_w, &actual_backing_h)) {
+      return fallback_scale;
+    }
+    if (actual_logical_w <= 0 || actual_logical_h <= 0) {
+      return fallback_scale;
+    }
+    if (actual_backing_w == actual_logical_w && actual_backing_h == actual_logical_h) {
+      return 1.0;
+    }
+    const double width_scale = static_cast<double>(stream_width) / static_cast<double>(actual_logical_w);
+    const double height_scale = static_cast<double>(stream_height) / static_cast<double>(actual_logical_h);
+    const double actual = std::sqrt(width_scale * height_scale);
+    return std::isfinite(actual) ? actual : fallback_scale;
+  }
+
   bool resize_virtual_display(
     const config::video_t &video_config,
     int width,
     int height,
     int fps,
     double requested_scale,
-    bool enable_hdr
+    bool enable_hdr,
+    double *out_actual_scale
   ) {
     if (video_config.virtual_display != "enabled" || width <= 0 || height <= 0 || fps <= 0) {
       return false;
@@ -174,6 +207,12 @@ namespace display_device {
       if (!geometry) {
         return false;
       }
+    }
+    if (geometry->clamped) {
+      BOOST_LOG(info) << "Clamped virtual display HiDPI scale from " << requested_scale
+                      << " to " << geometry->effective_scale
+                      << " (logical=" << geometry->logical_width << "x" << geometry->logical_height
+                      << ", macOS minimum 800x525) for stream " << width << "x" << height;
     }
     const auto vd_identity = virtual_display::identity_for_geometry(*geometry, LUMEN_VD_PRIMARY_SLOT);
     const auto requested_range = platf::macos_hdr::dynamic_range_from_view(video_config.vt.capture_dynamic_range_macos);
@@ -200,8 +239,18 @@ namespace display_device {
       BOOST_LOG(warning) << "Failed to resize virtual display to " << width << "x" << height << "@" << fps;
       return false;
     }
+    const double actual_scale = actual_virtual_display_scale(width, height, geometry->effective_scale);
+    if (out_actual_scale) {
+      *out_actual_scale = actual_scale;
+    }
+    if (geometry->hidpi && actual_scale <= 1.001) {
+      BOOST_LOG(warning) << "Virtual display " << vd_id << " requested HiDPI (scale=" << geometry->effective_scale
+                         << ", logical=" << geometry->logical_width << "x" << geometry->logical_height
+                         << ") but fell back to native 1x (" << width << "x" << height << ")";
+    }
     BOOST_LOG(info) << "Resized virtual display " << vd_id << " (" << width << "x" << height << "@" << fps
-                    << "Hz, scale=" << geometry->effective_scale
+                    << "Hz, requested_scale=" << requested_scale
+                    << ", scale=" << actual_scale
                     << ", hdr=" << (effective_hdr ? "yes" : "no")
                     << ", mode=" << (recreated ? "recreated" : "in-place") << ")";
     if (recreated) {

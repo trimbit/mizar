@@ -46,6 +46,7 @@ extern char **environ;
 #include "platform/common.h"
 #ifdef __APPLE__
   #include "platform/macos/hdr_capture.h"
+  #include "platform/macos/virtual_display_geometry.h"
 #endif
 #include "rtsp.h"
 #include "stream.h"
@@ -3420,12 +3421,21 @@ namespace webrtc {
     sink_cfg.video_codec = selected_codec;
     sink_cfg.enable_mic = enable_mic_track;
     sink_cfg.enable_clipboard = req.enable_clipboard;
+    double effective_scale = scale;
+#ifdef __APPLE__
+    if (config::video.virtual_display == "enabled") {
+      if (const auto geom = virtual_display::calculate(width, height, fps, scale)) {
+        effective_scale = geom->effective_scale;
+      }
+    }
+#endif
+
     sink_cfg.enable_abr = req.enable_abr;
     sink_cfg.enable_adaptive_resolution = req.enable_adaptive_resolution;
     sink_cfg.initial_width = width;
     sink_cfg.initial_height = height;
     sink_cfg.target_fps = fps;
-    sink_cfg.scale = scale;
+    sink_cfg.scale = effective_scale;
     sink_cfg.packetsize = packetsize;
     sink_cfg.initial_video_bitrate_kbps = stream_cfg.monitor.bitrate;
     sink_cfg.configured_total_bitrate_kbps = bitrate_kbps;
@@ -3644,7 +3654,7 @@ namespace webrtc {
       .width = width,
       .height = height,
       .fps = fps,
-      .scale = scale,
+      .scale = effective_scale,
       .packetsize = packetsize,
       .force_relay = effective_force_relay,
       .audio_bitrate_kbps = audio_cfg.bitrate_kbps,
