@@ -24,6 +24,14 @@ namespace confighttp {
    */
   bool is_http_ready();
 
+  struct remote_access_t {
+    bool allowed;
+    bool listening;
+    bool enabled;
+  };
+
+  remote_access_t remote_access(bool credentials_configured);
+
   /**
    * @brief Return the resolved Web UI assets directory (`<assets_dir>/web`).
    */

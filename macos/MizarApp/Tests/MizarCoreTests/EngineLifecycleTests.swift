@@ -807,6 +807,7 @@ final class EngineLifecycleTests: XCTestCase {
                                 "localAuthTokenReady": True,
                                 "localAuthTokenPath": token_path,
                                 "credentialsConfigured": True,
+                                "remoteAccessEnabled": True,
                                 "screenCaptureAllowed": True,
                                 "activeSessions": 0,
                                 "runningAppId": 0,

@@ -549,6 +549,19 @@ test('onboarding gate decouples local-token console, deferred remote setup, and 
   assert.equal(nativeConfigured.view, 'console');
   assert.equal(nativeConfigured.redirectRoute, 'overview');
   assert.equal(nativeConfigured.remoteAccessReady, true);
+  const localOnly = resolveAdminGate({
+    isNative: true,
+    currentRoute: 'overview',
+    remoteSetupDeferred: false,
+    auth: {
+      credentialsConfigured: true,
+      authenticated: true,
+      authMethod: 'local-token',
+      remoteAccessEnabled: false,
+    },
+  });
+  assert.equal(localOnly.view, 'console');
+  assert.equal(localOnly.remoteAccessReady, false);
 
   setRemoteSetupDeferred(false, fakeStorage);
   assert.equal(readRemoteSetupDeferred(fakeStorage), false);

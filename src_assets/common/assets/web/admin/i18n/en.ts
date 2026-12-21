@@ -151,6 +151,7 @@ export default {
     standaloneMode: 'Standalone Engine',
     remoteAccessOn: 'Remote Access Enabled',
     remoteAccessOff: 'Local-Only · Remote Off',
+    remoteRestrictedNotice: 'Credentials are configured, but the access policy or listener limits browser access to this Mac. Check the network settings.',
     remoteDisabledNotice: 'Remote administrator credentials are not configured yet. LAN and remote browser login and /play remain disabled.',
     enableRemoteBtn: 'Enable in Settings',
   },

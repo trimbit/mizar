@@ -827,6 +827,7 @@ namespace local_control {
         {"localAuthTokenReady", token_ready},
         {"localAuthTokenPath", token_path},
         {"credentialsConfigured", !creds.username.empty()},
+        {"remoteAccessEnabled", confighttp::remote_access(!creds.username.empty()).enabled},
         {"screenCaptureAllowed", platf::is_screen_capture_allowed()},
         {"activeSessions", stream::total_active_session_count()},
         {"runningAppId", running_app_id},

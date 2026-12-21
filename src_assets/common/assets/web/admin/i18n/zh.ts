@@ -151,6 +151,7 @@ export default {
     standaloneMode: '独立引擎模式',
     remoteAccessOn: '远程访问已启用',
     remoteAccessOff: '仅本机 · 远程未启用',
+    remoteRestrictedNotice: '远程账号已配置，但当前访问范围或监听地址仅允许本机访问。请检查网络设置。',
     remoteDisabledNotice: '当前尚未配置远程管理员凭据，局域网及远程浏览器无法登录控制台或打开 /play。',
     enableRemoteBtn: '前往设置启用',
   },

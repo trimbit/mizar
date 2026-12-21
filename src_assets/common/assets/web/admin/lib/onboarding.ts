@@ -81,7 +81,7 @@ export function resolveAdminGate(input: {
   }
 
   const credentialsConfigured = Boolean(auth.credentialsConfigured);
-  const remoteAccessReady = Boolean(credentialsConfigured && (auth.remoteAccessEnabled ?? credentialsConfigured));
+  const remoteAccessReady = credentialsConfigured && auth.remoteAccessEnabled === true;
   const canConfigureLocal = Boolean(auth.authenticated && auth.authMethod === 'local-token');
   const playSessionOnly = Boolean(
     auth.authenticated && (auth.canAdmin === false || auth.sessionScope === 'play'),

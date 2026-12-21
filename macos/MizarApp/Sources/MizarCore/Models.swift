@@ -264,6 +264,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
     public let localAuthTokenReady: Bool
     public let localAuthTokenPath: String
     public let credentialsConfigured: Bool
+    public let remoteAccessEnabled: Bool
     public let screenCaptureAllowed: Bool
     public let activeSessions: Int
     public let runningAppId: Int
@@ -282,6 +283,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         localAuthTokenReady: Bool = true,
         localAuthTokenPath: String = "",
         credentialsConfigured: Bool = true,
+        remoteAccessEnabled: Bool = false,
         screenCaptureAllowed: Bool = true,
         activeSessions: Int = 0,
         runningAppId: Int = 0,
@@ -299,6 +301,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         self.localAuthTokenReady = localAuthTokenReady
         self.localAuthTokenPath = localAuthTokenPath
         self.credentialsConfigured = credentialsConfigured
+        self.remoteAccessEnabled = remoteAccessEnabled
         self.screenCaptureAllowed = screenCaptureAllowed
         self.activeSessions = activeSessions
         self.runningAppId = runningAppId
@@ -318,6 +321,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         case localAuthTokenReady
         case localAuthTokenPath
         case credentialsConfigured
+        case remoteAccessEnabled
         case screenCaptureAllowed
         case activeSessions
         case runningAppId
@@ -359,6 +363,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         self.localAuthTokenReady = try c.decode(Bool.self, forKey: .localAuthTokenReady)
         self.localAuthTokenPath = try c.decode(String.self, forKey: .localAuthTokenPath)
         self.credentialsConfigured = try c.decode(Bool.self, forKey: .credentialsConfigured)
+        self.remoteAccessEnabled = try c.decode(Bool.self, forKey: .remoteAccessEnabled)
         self.screenCaptureAllowed = try c.decode(Bool.self, forKey: .screenCaptureAllowed)
         self.activeSessions = activeSessions
         self.runningAppId = try c.decode(Int.self, forKey: .runningAppId)

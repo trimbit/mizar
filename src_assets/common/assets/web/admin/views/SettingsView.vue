@@ -37,6 +37,7 @@ import {
 const props = defineProps<{
   isNative: boolean;
   credentialsConfigured: boolean;
+  remoteAccessEnabled: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -736,8 +737,8 @@ onMounted(() => {
             {{ credentialsConfigured ? t('settings.securitySub') : t('settings.securitySetupSub') }}
           </p>
         </div>
-        <StatusPill :tone="credentialsConfigured ? 'ok' : 'warn'" dot>
-          {{ credentialsConfigured ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
+        <StatusPill :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
+          {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
         </StatusPill>
       </div>
 

@@ -23,6 +23,7 @@ import { formatUptime, sortEndpoints } from '../lib/validators';
 const props = defineProps<{
   locale: 'zh' | 'en';
   nativeEndpoints: HostEndpoint[];
+  credentialsConfigured: boolean;
   remoteAccessEnabled: boolean;
 }>();
 
@@ -158,7 +159,7 @@ onBeforeUnmount(() => {
             <MonitorPlay :size="16" />
             {{ t('overview.launchPlay') }}
           </button>
-          <button type="button" class="mz-btn mz-btn-hero-ghost" @click="emit('open-qr')">
+          <button type="button" class="mz-btn mz-btn-hero-ghost" :disabled="!remoteAccessEnabled" @click="emit('open-qr')">
             <QrCode :size="16" />
             {{ t('overview.showQr') }}
           </button>
@@ -208,7 +209,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="!remoteAccessEnabled" class="mz-alert warn" style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-          <span style="font-size: 13px; line-height: 1.45;">{{ t('overview.remoteDisabledNotice') }}</span>
+          <span style="font-size: 13px; line-height: 1.45;">{{ t(credentialsConfigured ? 'overview.remoteRestrictedNotice' : 'overview.remoteDisabledNotice') }}</span>
           <button type="button" class="mz-btn mz-btn-sm mz-btn-primary" @click="emit('navigate', 'settings')">
             {{ t('overview.enableRemoteBtn') }}
             <ArrowRight :size="13" />
@@ -233,7 +234,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div class="mz-row" style="gap: 6px;">
+            <div v-if="remoteAccessEnabled" class="mz-row" style="gap: 6px;">
               <button type="button" class="mz-btn mz-btn-sm" @click="emit('copy', ep.playUrl)">
                 <Copy :size="13" />
                 {{ t('overview.copyPlay') }}

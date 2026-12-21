@@ -112,6 +112,12 @@ function openNativeQr(url: string) {
 }
 
 function onStatusUpdate(st: ServerStatus) {
+  if (auth.value) {
+    auth.value.credentialsConfigured = st.credentialsConfigured;
+    auth.value.remoteAccessEnabled = st.remoteAccessEnabled;
+    auth.value.remoteAccessAllowed = st.remoteAccessAllowed;
+    auth.value.networkListening = st.networkListening;
+  }
   engineState.value = st.state || 'running';
   activeSessionCount.value = Array.isArray(st.activeSessions) ? st.activeSessions.length : 0;
   version.value = st.version || '';
@@ -261,6 +267,7 @@ onBeforeUnmount(() => {
       v-if="currentRoute === 'overview'"
       :locale="currentLocale"
       :native-endpoints="nativeEndpoints"
+      :credentials-configured="credentialsConfigured"
       :remote-access-enabled="remoteAccessEnabled"
       @navigate="navigate($event)"
       @open-play="openPlay"
@@ -275,6 +282,7 @@ onBeforeUnmount(() => {
       v-else-if="currentRoute === 'settings'"
       :is-native="isNative"
       :credentials-configured="credentialsConfigured"
+      :remote-access-enabled="remoteAccessEnabled"
       @credentials-updated="onCredentialsUpdated"
       @toast="pushToast"
     />

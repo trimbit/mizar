@@ -253,6 +253,10 @@ public final class EngineController: ObservableObject {
         return Host.current().localizedName ?? "Mac"
     }
 
+    public var canShareRemoteLinks: Bool {
+        lifecycle.isActive && status?.remoteAccessEnabled == true && !endpoints.isEmpty
+    }
+
     public var primaryPlayURL: String {
         if let ep = primaryEndpoint {
             return ep.playURL(port: webPort)
@@ -632,6 +636,7 @@ public final class EngineController: ObservableObject {
             "shellVersion": EngineController.shellVersion,
             "bundleId": EngineController.bundleIdentifier,
             "credentialsConfigured": status?.credentialsConfigured ?? false,
+            "remoteAccessEnabled": status?.remoteAccessEnabled ?? false,
             "tokenReady": tokenReady,
             "loginItemEnabled": loginItemEnabled,
             "loginItemStatus": LoginItemManager.statusKey,

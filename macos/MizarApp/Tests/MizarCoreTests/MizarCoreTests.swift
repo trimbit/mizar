@@ -35,6 +35,7 @@ final class MizarCoreTests: XCTestCase {
             "localAuthTokenReady": true,
             "localAuthTokenPath": "/tmp/mizar-test/local-auth.token",
             "credentialsConfigured": true,
+            "remoteAccessEnabled": true,
             "screenCaptureAllowed": true,
             "activeSessions": 1,
             "runningAppId": 1,
@@ -66,6 +67,7 @@ final class MizarCoreTests: XCTestCase {
         XCTAssertEqual(status.hostName, "Studio-M4")
         XCTAssertEqual(status.readiness, .ready)
         XCTAssertTrue(status.httpReady)
+        XCTAssertTrue(status.remoteAccessEnabled)
         XCTAssertTrue(status.localAuthTokenReady)
         XCTAssertEqual(status.localAuthTokenPath, "/tmp/mizar-test/local-auth.token")
         XCTAssertEqual(status.sessions.count, 1)
@@ -141,6 +143,7 @@ final class MizarCoreTests: XCTestCase {
             "localAuthTokenReady": true,
             "localAuthTokenPath": "/tmp/token",
             "credentialsConfigured": true,
+            "remoteAccessEnabled": true,
             "screenCaptureAllowed": true,
             "activeSessions": 0,
             "runningAppId": 0,

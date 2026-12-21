@@ -4001,6 +4001,7 @@ namespace confighttp {
     }
     const auto auth = inspect_request_auth(request, address);
     const bool authenticated = (auth.result == auth_check_result_e::ok);
+    const auto remote = remote_access(auth.credentials_configured);
 
     nlohmann::json out {
       {"authenticated", authenticated},
@@ -4009,7 +4010,9 @@ namespace confighttp {
       {"canAdmin", authenticated && auth.scope == session_scope_e::admin},
       {"canStream", authenticated},
       {"credentialsConfigured", auth.credentials_configured},
-      {"remoteAccessEnabled", auth.credentials_configured},
+      {"remoteAccessAllowed", remote.allowed},
+      {"networkListening", remote.listening},
+      {"remoteAccessEnabled", remote.enabled},
       {"isLoopback", auth.is_loopback},
     };
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
@@ -4025,6 +4028,8 @@ namespace confighttp {
     const std::uint16_t web_port = net::map_port(PORT_HTTPS);
     const std::uint16_t https_port = net::map_port(nvhttp::PORT_HTTPS);
     const std::uint16_t rtsp_port = net::map_port(rtsp_stream::RTSP_SETUP_PORT);
+    const bool credentials_configured = !http::get_user_creds().username.empty();
+    const auto remote = remote_access(credentials_configured);
     auto active_sessions = build_active_sessions_json();
     const auto paired_clients = nvhttp::get_all_clients();
     const std::size_t paired_count = paired_clients.is_array() ? paired_clients.size() : 0;
@@ -4043,8 +4048,10 @@ namespace confighttp {
       {"httpsPort", static_cast<int>(https_port)},
       {"rtspPort", static_cast<int>(rtsp_port)},
       {"state", active_sessions.empty() ? "idle" : "streaming"},
-      {"credentialsConfigured", !http::get_user_creds().username.empty()},
-      {"remoteAccessEnabled", !http::get_user_creds().username.empty()},
+      {"credentialsConfigured", credentials_configured},
+      {"remoteAccessAllowed", remote.allowed},
+      {"networkListening", remote.listening},
+      {"remoteAccessEnabled", remote.enabled},
       {"uptimeSeconds", uptime_seconds()},
       {"hostManaged", is_host_managed()},
       {"activeSessions", std::move(active_sessions)},
@@ -4928,7 +4935,14 @@ namespace confighttp {
 
   namespace {
     std::atomic<bool> g_http_ready {false};
+    std::atomic<bool> g_network_listening {false};
   }  // namespace
+
+  remote_access_t remote_access(bool credentials_configured) {
+    const bool allowed = http::origin_web_ui_allowed != net::PC;
+    const bool listening = g_network_listening.load();
+    return {allowed, listening, credentials_configured && allowed && listening};
+  }
 
   bool is_http_ready() {
     return g_http_ready.load(std::memory_order_acquire);
@@ -4937,7 +4951,9 @@ namespace confighttp {
   void start() {
     platf::set_thread_name("confighttp");
     g_http_ready.store(false, std::memory_order_release);
+    g_network_listening.store(false);
     auto http_ready_guard = util::fail_guard([]() {
+      g_network_listening.store(false);
       g_http_ready.store(false, std::memory_order_release);
     });
     const auto resolved_web_dir = web_dir();
@@ -5016,6 +5032,12 @@ namespace confighttp {
           srv->start([addr, marks_http_ready](unsigned short port) {
             const auto url_host = addr.find(':') == std::string::npos ? addr : '[' + addr + ']';
             BOOST_LOG(info) << "Configuration UI listening at [https://"sv << url_host << ':' << port << ']';
+            // A companion loopback socket never makes the host remotely accessible.
+            boost::system::error_code ec;
+            const auto bound = boost::asio::ip::make_address(addr, ec);
+            if (!ec && !net::normalize_address(bound).is_loopback()) {
+              g_network_listening.store(true);
+            }
             if (marks_http_ready) {
               g_http_ready.store(true, std::memory_order_release);
             }
@@ -5034,6 +5056,7 @@ namespace confighttp {
 
     // Wait for any event
     shutdown_event->view();
+    g_network_listening.store(false);
     g_http_ready.store(false, std::memory_order_release);
 
     webrtc::terminate_sessions();

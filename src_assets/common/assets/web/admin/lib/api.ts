@@ -5,7 +5,9 @@ export interface AuthStatus {
   canAdmin?: boolean;
   canStream?: boolean;
   credentialsConfigured: boolean;
-  remoteAccessEnabled?: boolean;
+  remoteAccessAllowed: boolean;
+  networkListening: boolean;
+  remoteAccessEnabled: boolean;
   isLoopback: boolean;
 }
 
@@ -39,7 +41,9 @@ export interface ServerStatus {
   rtspPort?: number;
   state: string;
   credentialsConfigured: boolean;
-  remoteAccessEnabled?: boolean;
+  remoteAccessAllowed: boolean;
+  networkListening: boolean;
+  remoteAccessEnabled: boolean;
   uptimeSeconds: number;
   hostManaged: boolean;
   activeSessions: ActiveSession[];

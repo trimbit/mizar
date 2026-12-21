@@ -193,13 +193,7 @@ struct MenuBarView: View {
 
     private var quickActionsSection: some View {
         VStack(spacing: 4) {
-            if engine.endpoints.isEmpty {
-                copyAddressRow(
-                    id: "localhost",
-                    label: "复制本机 /play 地址",
-                    url: engine.primaryPlayURL
-                )
-            } else {
+            if engine.canShareRemoteLinks {
                 ForEach(engine.endpoints.prefix(2)) { ep in
                     copyAddressRow(
                         id: ep.id,
@@ -207,20 +201,22 @@ struct MenuBarView: View {
                         url: ep.playURL(port: engine.webPort)
                     )
                 }
-            }
-
-            menuRow(title: "显示连接二维码 (/play)", icon: "qrcode") {
-                openQRCode()
+                menuRow(title: "显示连接二维码 (/play)", icon: "qrcode") {
+                    openQRCode()
+                }
+                menuRow(title: "在浏览器打开 /play", icon: "play.rectangle") {
+                    if let url = URL(string: engine.primaryPlayURL) {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            } else {
+                Text("暂无可分享的网页地址，请检查远程账号、访问范围和网络。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             menuRow(title: "配对新设备 (Moonlight PIN)", icon: "plus.circle") {
                 openPairing()
             }
-            menuRow(title: "在浏览器打开 /play", icon: "play.rectangle") {
-                if let url = URL(string: engine.primaryPlayURL) {
-                    NSWorkspace.shared.open(url)
-                }
-            }
-
             if let feedback = actionFeedback {
                 Text(feedback)
                     .font(.caption)
