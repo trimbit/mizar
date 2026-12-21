@@ -25,6 +25,7 @@
 
 namespace webrtc {
   struct offer_request_t {
+    std::string browser_id;
     std::string sdp;
     std::string type = "offer";
     std::string client_id;

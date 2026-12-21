@@ -932,6 +932,14 @@ namespace nvhttp {
     }
   }
 
+  bool pairing_pending() {
+    std::scoped_lock lock {map_id_sess_mutex()};
+    evict_expired_pair_sessions_locked(std::chrono::steady_clock::now());
+    return std::ranges::any_of(map_id_sess, [](const auto &entry) {
+      return entry.second.last_phase == PAIR_PHASE::NONE;
+    });
+  }
+
   bool pin(std::string pin, std::string name) {
     pt::ptree tree;
     // ensure pin is 4 digits

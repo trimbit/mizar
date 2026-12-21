@@ -12,6 +12,7 @@ export interface AuthStatus {
 }
 
 export interface ActiveSession {
+  deviceId?: string;
   id: string;
   type: string;
   clientName: string;
@@ -69,6 +70,7 @@ export interface ServerStatus {
   hostManaged: boolean;
   activeSessions: ActiveSession[];
   pairedClientCount: number;
+  pairingPending?: boolean;
   appCount: number;
   endpoints: HostEndpoint[];
 }
@@ -108,6 +110,15 @@ export interface StreamApp {
   'prep-cmd'?: AppPrepCmd[];
   detached?: string[];
   index?: number;
+}
+
+export interface BrowserSession {
+  id: string;
+  browser: string;
+  scope: 'play' | 'admin';
+  current: boolean;
+  createdAt: number;
+  expiresAt: number;
 }
 
 export interface PairedClient {
@@ -295,9 +306,12 @@ export const api = {
     });
     return data;
   },
-  async getClients(): Promise<PairedClient[]> {
-    const { data } = await requestJson<{ status: boolean; named_certs?: PairedClient[] }>('/api/clients/list');
-    return Array.isArray(data?.named_certs) ? data.named_certs : [];
+  async getClients() {
+    const { data } = await requestJson<{ named_certs?: PairedClient[]; browserSessions?: BrowserSession[] }>('/api/clients/list');
+    return { clients: data.named_certs ?? [], browsers: data.browserSessions ?? [] };
+  },
+  async revokeBrowser(id: string): Promise<void> {
+    await requestJson('/api/auth/revoke-session', { method: 'POST', body: JSON.stringify({ id }) });
   },
   async pairPin(pin: string, name: string): Promise<{ status: boolean; error?: string }> {
     const { data } = await requestJson<{ status: boolean; error?: string }>('/api/pin', {

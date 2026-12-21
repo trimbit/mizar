@@ -3194,6 +3194,7 @@ namespace webrtc {
     auto launch_session = std::make_shared<rtsp_stream::launch_session_t>();
     launch_session->id = launch_session_id;
     launch_session->unique_id = identity.unique_id;
+    launch_session->browser_id = req.browser_id;
     launch_session->client_uuid = identity.client_cert_uuid;
     launch_session->client_name = identity.client_name;
     launch_session->width = width;

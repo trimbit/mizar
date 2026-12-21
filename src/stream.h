@@ -117,6 +117,7 @@ namespace stream {
 
     struct running_session_summary_t {
       std::string id;
+      std::string device_id;
       std::int64_t started_at_ms;
       std::int64_t elapsed_ms;
       int video_format;

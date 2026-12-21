@@ -1979,6 +1979,7 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
            "/api/sessions/disconnect",
            "/api/sessions/disconnect-all",
            "/api/reset-display-device-persistence",
+           "/api/auth/revoke-session",
            "/api/auth/revoke-sessions",
          }) {
       EXPECT_EQ(client->request("POST", admin_post, empty_json, play_headers)->status_code, "403 Forbidden") << "POST " << admin_post;
@@ -2012,6 +2013,22 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
   };
   EXPECT_EQ(client->request("GET", "/api/config", "", admin_headers)->status_code, "200 OK");
 
+  {
+    const auto listing = client->request("GET", "/api/clients/list", "", admin_headers);
+    ASSERT_EQ(listing->status_code, "200 OK");
+    const auto rows = json::parse(listing->content.string()).at("browserSessions");
+    ASSERT_EQ(rows.size(), 2u);
+    EXPECT_EQ(rows.dump().find(admin_token), std::string::npos);
+    EXPECT_EQ(rows.dump().find("token_hash"), std::string::npos);
+    const auto play = std::ranges::find_if(rows, [](const auto &row) { return row.at("scope") == "play"; });
+    ASSERT_NE(play, rows.end());
+    EXPECT_FALSE(play->at("current").get<bool>());
+    const auto target = json {{"id", play->at("id")}}.dump();
+    EXPECT_EQ(client->request("POST", "/api/auth/revoke-session", target, admin_headers)->status_code, "200 OK");
+    EXPECT_EQ(client->request("GET", "/api/webrtc/config", "", play_headers)->status_code, "401 Unauthorized");
+    EXPECT_EQ(client->request("GET", "/api/config", "", admin_headers)->status_code, "200 OK");
+    EXPECT_EQ(client->request("POST", "/api/auth/revoke-session", target, admin_headers)->status_code, "404 Not Found");
+  }
   {
     const auto revoke_resp = client->request("POST", "/api/auth/revoke-sessions", "{}", admin_headers);
     ASSERT_EQ(revoke_resp->status_code, "200 OK");

@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Hash, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next';
+import { Globe, Hash, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next';
 import ConfirmModal from '../components/ConfirmModal.vue';
-import { api, type PairedClient } from '../lib/api';
+import { api, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
 import { validatePin } from '../lib/validators';
 
+const props = defineProps<{ status?: ServerStatus }>();
 const emit = defineEmits<{
+  (e: 'refresh'): void;
   (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const pinInput = ref<HTMLInputElement>();
+const browsers = ref<BrowserSession[]>([]);
+const toRevoke = ref<BrowserSession>();
+const active = (id: string) => props.status?.activeSessions.some((s) => s.deviceId === id);
+const date = (ms: number) => new Date(ms).toLocaleString(locale.value === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
 const pin = ref('');
 const clientName = ref('');
 const pairing = ref(false);
@@ -35,7 +42,8 @@ function deriveScaleChoice(raw?: number): { scaleChoice: string; customScale: st
 async function loadClients() {
   loading.value = true;
   try {
-    const list = await api.getClients();
+    const { clients: list, browsers: web } = await api.getClients();
+    browsers.value = web.sort((a, b) => b.createdAt - a.createdAt);
     clients.value = list
       .slice()
       .sort((a, b) => String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase()))
@@ -50,6 +58,7 @@ async function loadClients() {
 function onPinInput(event: Event) {
   const target = event.target as HTMLInputElement;
   pin.value = target.value.replace(/\D/g, '').slice(0, 4);
+  target.value = pin.value;
 }
 
 async function submitPin() {
@@ -64,6 +73,7 @@ async function submitPin() {
     const res = await api.pairPin(check.pin, clientName.value.trim());
     if (res?.status === true) {
       pin.value = '';
+    emit('refresh');
       clientName.value = '';
       emit('toast', { tone: 'ok', message: t('devices.pairSuccess') });
       await loadClients();
@@ -129,14 +139,34 @@ async function runUnpairAll() {
   }
 }
 
+async function revoke() {
+  if (!toRevoke.value || busyAction.value) return;
+  busyAction.value = true;
+  try {
+    await api.revokeBrowser(toRevoke.value.id);
+    emit('toast', { tone: 'ok', message: t('devices.revoked') });
+    await loadClients();
+  } catch (err) {
+    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+  } finally {
+    toRevoke.value = undefined;
+    busyAction.value = false;
+  }
+}
+
+watch(() => props.status?.pairingPending, (pending) => { if (pending) pinInput.value?.focus(); });
+watch(() => props.status?.pairedClientCount, (count) => {
+  if (count != null && !loading.value && clients.value.length !== count) void loadClients();
+});
 onMounted(() => {
-  loadClients();
+  pinInput.value?.focus();
+  void loadClients();
 });
 </script>
 
 <template>
   <div class="mz-stack">
-    <!-- PIN Pairing -->
+    <div v-if="status?.pairingPending" class="mz-alert" role="status">{{ t('devices.pending') }}</div>
     <section class="mz-card">
       <div class="mz-card-head">
         <div>
@@ -153,10 +183,11 @@ onMounted(() => {
           <label class="mz-label" for="pair-pin">{{ t('devices.pinLabel') }}</label>
           <input
             id="pair-pin"
+            ref="pinInput"
             :value="pin"
             inputmode="numeric"
             autocomplete="one-time-code"
-            maxlength="4"
+            @paste.prevent="pin = ($event.clipboardData?.getData('text') || '').replace(/\D/g, '').slice(0, 4)"
             class="mz-input mono tabular mz-pin-input"
             :placeholder="t('devices.pinPlaceholder')"
             required
@@ -265,8 +296,24 @@ onMounted(() => {
       </div>
     </section>
 
+    <section class="mz-card">
+      <h2 class="mz-card-title"><Globe :size="16" />{{ t('devices.browsers') }}</h2>
+      <p class="mz-card-sub">{{ t('devices.browserHint') }}</p>
+      <p v-if="!browsers.length && !loading" class="mz-hint">{{ t('devices.noBrowsers') }}</p>
+      <div v-for="browser in browsers" :key="browser.id" class="mz-form-row">
+        <div>
+          <strong>{{ browser.browser || t('devices.browser') }}</strong> · {{ t('devices.' + browser.scope) }}
+          <span v-if="browser.current" class="mz-pill info">{{ t('devices.current') }}</span>
+          <span v-if="active(browser.id)" class="mz-pill ok">{{ t('devices.online') }}</span>
+          <div class="mz-hint">{{ t('devices.signedIn', { time: date(browser.createdAt) }) }} · {{ t('devices.expires', { time: date(browser.expiresAt) }) }}</div>
+        </div>
+        <button v-if="!browser.current" class="mz-btn mz-btn-sm" @click="toRevoke = browser">{{ t('devices.revoke') }}</button>
+      </div>
+    </section>
+    <ConfirmModal :open="!!toRevoke" :title="t('devices.revokeTitle', { name: toRevoke?.browser || t('devices.browser') })"
+      :body="t('devices.browserHint')" :confirm-label="t('devices.revoke')" :busy="busyAction" danger @confirm="revoke" @cancel="toRevoke = undefined" />
     <ConfirmModal
-      :open="Boolean(unpairTarget)"
+      :open="!!unpairTarget"
       :title="t('devices.unpairConfirmTitle')"
       :body="t('devices.unpairConfirmBody', { name: unpairTarget?.name || unpairTarget?.uuid || '' })"
       :confirm-label="t('devices.unpair')"

@@ -499,11 +499,14 @@ namespace confighttp {
       std::int64_t expires_at = 0;
       bool persistent = true;
       session_scope_e scope = session_scope_e::admin;
+      std::string browser;
+      // An opaque management handle, independent of the bearer cookie and its hash.
+      std::string public_id = uuid_util::uuid_t::generate().string();
     };
 
     class web_session_store_t {
     public:
-      std::string create_session(const std::string &username, bool persistent, session_scope_e scope = session_scope_e::admin) {
+      std::string create_session(const std::string &username, bool persistent, session_scope_e scope, const std::string &browser) {
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
 
@@ -529,6 +532,7 @@ namespace confighttp {
           now + ttl,
           persistent,
           scope,
+          browser,
         });
 
         while (sessions_.size() > MAX_WEB_SESSIONS) {
@@ -571,6 +575,50 @@ namespace confighttp {
           persist_locked();
         }
         return matched_scope;
+      }
+
+      nlohmann::json list_sessions(std::string_view current_token) {
+        const auto hash = util::hex(crypto::hash(current_token)).to_string();
+        std::lock_guard<std::mutex> lock(mutex_);
+        ensure_loaded_locked();
+        if (prune_locked(unix_now_seconds(), current_creds_fingerprint())) {
+          persist_locked();
+        }
+        nlohmann::json rows = nlohmann::json::array();
+        for (const auto &entry : sessions_) {
+          rows.push_back({
+            {"id", entry.public_id},
+            {"browser", entry.browser},
+            {"scope", to_string(entry.scope)},
+            {"createdAt", entry.created_at * 1000},
+            {"expiresAt", entry.expires_at * 1000},
+            {"current", !current_token.empty() && constant_time_equals(entry.token_hash, hash)},
+          });
+        }
+        return rows;
+      }
+
+      std::string public_id(std::string_view token) {
+        const auto hash = util::hex(crypto::hash(token)).to_string();
+        std::lock_guard<std::mutex> lock(mutex_);
+        ensure_loaded_locked();
+        for (const auto &entry : sessions_) {
+          if (constant_time_equals(entry.token_hash, hash)) {
+            return entry.public_id;
+          }
+        }
+        return {};
+      }
+
+      bool revoke_by_id(const std::string &id) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ensure_loaded_locked();
+        const auto removed = std::erase_if(sessions_, [&](const auto &entry) { return entry.public_id == id; });
+        if (!removed) {
+          return false;
+        }
+        persist_locked();
+        return true;
       }
 
       void revoke_session(std::string_view raw_token) {
@@ -663,6 +711,7 @@ namespace confighttp {
             entry.created_at = item.value("created_at", std::int64_t {0});
             entry.expires_at = item.value("expires_at", std::int64_t {0});
             entry.persistent = item.value("persistent", true);
+            entry.browser = item.value("browser", std::string {});
             const auto parsed_scope = parse_session_scope(item.value("scope", std::string("admin")));
             entry.scope = parsed_scope.value_or(session_scope_e::admin);
             if (entry.token_hash.size() == 64 && !entry.username.empty() && !entry.creds_fingerprint.empty()) {
@@ -702,6 +751,7 @@ namespace confighttp {
               {"created_at", entry.created_at},
               {"expires_at", entry.expires_at},
               {"persistent", entry.persistent},
+              {"browser", entry.browser},
               {"scope", to_string(entry.scope)},
             });
           }
@@ -1773,6 +1823,9 @@ namespace confighttp {
     }
 
     webrtc::offer_request_t offer_req {};
+    if (const auto token = extract_cookie(request, SESSION_COOKIE_NAME)) {
+      offer_req.browser_id = web_session_store().public_id(*token);
+    }
     try {
       offer_req.sdp = body.value("sdp", std::string {});
       offer_req.type = body.value("type", std::string("offer"));
@@ -2200,7 +2253,15 @@ namespace confighttp {
       }
 
       login_rate_limiter().record_success(address);
-      const std::string token = web_session_store().create_session(verified_username, remember_me, *parsed_scope);
+      std::string browser;
+      if (const auto it = request->header.find("user-agent"); it != request->header.end()) {
+        const std::string_view agent = it->second;
+        if (agent.find("Edg/") != agent.npos) browser = "Edge";
+        else if (agent.find("Firefox/") != agent.npos || agent.find("FxiOS/") != agent.npos) browser = "Firefox";
+        else if (agent.find("Chrome/") != agent.npos || agent.find("CriOS/") != agent.npos) browser = "Chrome";
+        else if (agent.find("Safari/") != agent.npos) browser = "Safari";
+      }
+      const std::string token = web_session_store().create_session(verified_username, remember_me, *parsed_scope, browser);
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login succeeded (scope="sv << to_string(*parsed_scope)
                       << ", rememberMe="sv << (remember_me ? "true"sv : "false"sv) << ")"sv;
 
@@ -2241,6 +2302,18 @@ namespace confighttp {
       {"Content-Security-Policy", "frame-ancestors 'none';"},
     };
     response->write(SimpleWeb::StatusCode::success_ok, ok.dump(), headers);
+  }
+
+  void postRevokeSession(resp_https_t response, req_https_t request) {
+    const auto body = nlohmann::json::parse(request->content.string(), nullptr, false);
+    if (!body.is_object() || !body.contains("id") || !body["id"].is_string()) {
+      return bad_request(response, request, "Missing browser id");
+    }
+    const auto &id = body["id"].get_ref<const std::string &>();
+    if (!web_session_store().revoke_by_id(id)) {
+      return not_found(response, request, "Browser session expired");
+    }
+    response->write(SimpleWeb::StatusCode::success_ok, R"({"status":true})", make_json_security_headers());
   }
 
   void postRevokeAllSessions(resp_https_t response, req_https_t request) {
@@ -2792,6 +2865,7 @@ namespace confighttp {
 
     nlohmann::json output_tree;
     output_tree["named_certs"] = named_certs;
+    output_tree["browserSessions"] = web_session_store().list_sessions(extract_cookie(request, SESSION_COOKIE_NAME).value_or(""));
     output_tree["status"] = true;
     send_response(response, output_tree);
   }
@@ -3561,6 +3635,7 @@ namespace confighttp {
           {"id", s.id},
           {"type", s.transport},
           {"clientName", s.client_name},
+          {"deviceId", s.device_id},
           {"appName", running_app_name},
           {"width", s.width},
           {"height", s.height},
@@ -4083,6 +4158,7 @@ namespace confighttp {
       {"hostManaged", is_host_managed()},
       {"activeSessions", std::move(active_sessions)},
       {"pairedClientCount", paired_count},
+      {"pairingPending", nvhttp::pairing_pending()},
       {"appCount", app_count},
       {"endpoints", discover_endpoints(web_port)},
     };
@@ -4956,6 +5032,7 @@ namespace confighttp {
     const route_policy_t kPlayClipboardBlobMutate {route_auth_e::play_api, true, {}, 0};
 
     server.resource["^/api/auth/status$"]["GET"] = getAuthStatus;
+    server.resource["^/api/auth/revoke-session$"]["POST"] = with_route_guard(kSmallJsonMutate, postRevokeSession);
     server.resource["^/api/auth/revoke-sessions$"]["POST"] = with_route_guard(kEmptyBodyMutate, postRevokeAllSessions);
     server.resource["^/api/status$"]["GET"] = getStatus;
     server.resource["^/api/doctor$"]["GET"] = getDoctor;

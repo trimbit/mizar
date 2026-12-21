@@ -261,7 +261,9 @@ TEST_F(PairingRetryHttpTest, RetriedGetservercertReplacesAbandonedHandshakeAndPr
   // A stray getservercert while PIN approval is still pending must not displace it.
   EXPECT_NE(request(server_certificate_target("retry")).find("status_code=\"409\""), std::string::npos);
 
+  EXPECT_TRUE(nvhttp::pairing_pending());
   ASSERT_TRUE(nvhttp::pin("5338", "Test client"));
+  EXPECT_FALSE(nvhttp::pairing_pending());
   EXPECT_NE(first_future.get().find("status_code=\"200\""), std::string::npos);
   first_thread.join();
 
@@ -283,7 +285,9 @@ TEST_F(PairingRetryHttpTest, RetriedGetservercertReplacesAbandonedHandshakeAndPr
   ASSERT_TRUE(nvhttp::test_support::has_pairing_session("retry", &current_phase));
   ASSERT_EQ(current_phase, nvhttp::PAIR_PHASE::NONE);
 
+  EXPECT_TRUE(nvhttp::pairing_pending());
   ASSERT_TRUE(nvhttp::pin("5338", "Test client"));
+  EXPECT_FALSE(nvhttp::pairing_pending());
   EXPECT_NE(retry_future.get().find("status_code=\"200\""), std::string::npos);
   retry_thread.join();
 }

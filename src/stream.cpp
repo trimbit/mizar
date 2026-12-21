@@ -437,6 +437,7 @@ namespace stream {
   struct session_t: std::enable_shared_from_this<session_t> {
     session::metrics_t metrics;
     std::string admin_id;
+    std::string browser_id;
     std::int64_t started_at_ms = 0;
     config_t config;
 
@@ -4011,6 +4012,7 @@ namespace stream {
       session->launch_session_id = launch_session.id;
       session->client_name = launch_session.client_name;
       session->client_uuid = launch_session.client_uuid;
+      session->browser_id = launch_session.browser_id;
       session->keep_alive_without_app = (launch_session.appid == 0);
 
       session->config = config;
@@ -4162,6 +4164,7 @@ namespace stream {
         const auto now = std::chrono::steady_clock::now();
         out.push_back(running_session_summary_t {
           .id = session->admin_id,
+          .device_id = session->webrtc ? session->browser_id : session->client_uuid,
           .started_at_ms = session->started_at_ms,
           .elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             now - session->started_at

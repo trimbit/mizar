@@ -284,7 +284,7 @@ onBeforeUnmount(() => {
       v-else-if="currentRoute === 'play' || gate.view === 'play'"
       @streaming-change="playStreaming = $event"
     />
-    <DevicesView v-else-if="currentRoute === 'devices'" @toast="pushToast" />
+    <DevicesView v-else-if="currentRoute === 'devices'" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
     <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" @toast="pushToast" />
     <SettingsView
       v-else-if="currentRoute === 'settings'"
