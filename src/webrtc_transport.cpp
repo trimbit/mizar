@@ -709,17 +709,6 @@ namespace webrtc {
         }
       }
 
-      void set_video_pacing_idle(bool idle) override {
-        const bool prev = video_pacing_idle_.exchange(idle, std::memory_order_acq_rel);
-        if (prev == idle || closed_.load(std::memory_order_acquire)) {
-          return;
-        }
-        send_control_json({
-          {"type", "video_pacing"},
-          {"idle", idle},
-        });
-      }
-
       [[nodiscard]] bool abr_enabled() const noexcept override {
         return enable_abr_.load(std::memory_order_relaxed);
       }
@@ -1065,12 +1054,6 @@ namespace webrtc {
               if (self->stream_started_notified_.load(std::memory_order_acquire)) {
                 self->push_displays_async();
               }
-              if (self->video_pacing_idle_.load(std::memory_order_acquire)) {
-                self->send_control_json({
-                  {"type", "video_pacing"},
-                  {"idle", true},
-                });
-              }
             }
           });
           dc->onMessage(
@@ -1085,16 +1068,8 @@ namespace webrtc {
               }
             }
           );
-          if (dc->isOpen()) {
-            if (stream_started_notified_.load(std::memory_order_acquire)) {
-              push_displays_async();
-            }
-            if (video_pacing_idle_.load(std::memory_order_acquire)) {
-              send_control_json({
-                {"type", "video_pacing"},
-                {"idle", true},
-              });
-            }
+          if (dc->isOpen() && stream_started_notified_.load(std::memory_order_acquire)) {
+            push_displays_async();
           }
         } else if (label == "motion") {
           std::shared_ptr<rtc::DataChannel> prev_dc;
@@ -1476,13 +1451,11 @@ namespace webrtc {
               const auto max_wait_us = pacer_window_max_wait_us_.exchange(0, std::memory_order_relaxed);
               const auto max_send_us = pacer_window_max_send_us_.exchange(0, std::memory_order_relaxed);
               const auto max_pkts = pacer_window_max_pkts_.exchange(0, std::memory_order_relaxed);
-              const std::string idle_frz_suffix =
-                stats.idle_freeze_count > 0 ? ("(idle=" + std::to_string(stats.idle_freeze_count) + ")") : "";
               BOOST_LOG(info) << "WebRTC stats ["sv << cfg_.session_id << "]: fps="sv << stats.fps
                               << " rx="sv << stats.rx_mbps << "Mbps target="sv << stream::session::current_total_bitrate_kbps(*ss)
                               << "Kbps rtt="sv << stats.rtt_ms << "ms dec="sv << stats.decode_ms
                               << "ms jb="sv << stats.jitter_buffer_ms << "ms jitter="sv << stats.jitter_ms << "ms loss="sv << stats.loss_pct << '%'
-                              << " drop="sv << stats.frames_dropped << " frz="sv << stats.freeze_count << idle_frz_suffix
+                              << " drop="sv << stats.frames_dropped << " frz="sv << stats.freeze_count
                               << " pli="sv << pli_received_count_.load(std::memory_order_relaxed)
                               << " nack="sv << nack_packets_received_.load(std::memory_order_relaxed)
                               << " rtx="sv << rtx_sent_count_.load(std::memory_order_relaxed)
@@ -2495,7 +2468,6 @@ namespace webrtc {
       std::atomic<std::uint64_t> pacer_window_max_pkts_ {0};
       std::atomic<std::uint64_t> pacer_session_max_pkts_ {0};
       std::atomic<bool> stream_started_notified_ {false};
-      std::atomic<bool> video_pacing_idle_ {false};
       std::atomic<bool> list_displays_in_flight_ {false};
       std::atomic<bool> list_displays_requeue_ {false};
       std::atomic<bool> host_action_in_flight_ {false};

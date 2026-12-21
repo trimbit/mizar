@@ -26,19 +26,21 @@ const STATS_TELEMETRY_JITTER_TOLERANCE_MS = 250;
 const BALANCED_JITTER_TARGET_MS = 20;
 const STALL_MIN_PACKETS = 30;
 const STALL_IDR_COOLDOWN_MS = 2000;
-const IDLE_PACING_GRACE_MS = 500;
+const PLAYBACK_INACTIVE_GRACE_MS = 500;
 const FREEZE_IMPAIRMENT_JB_MS = 45;
+const FREEZE_IMPAIRMENT_JB_SPIKE_MS = 15;
 const FREEZE_IMPAIRMENT_DECODE_MS = 30;
 
 export function classifyFreezeDelta({
   deltaRawFreezes = 0,
   firstFrameReady = true,
   inactivePlayback = false,
-  senderIdlePaced = false,
   packetsLostDelta = 0,
   framesDroppedDelta = 0,
   pliDelta = 0,
+  nackDelta = 0,
   jitterBufferMs = 0,
+  jitterBufferDeltaMs = 0,
   decodeMs = 0,
   decoderStalled = false,
 } = {}) {
@@ -51,9 +53,10 @@ export function classifyFreezeDelta({
     framesDroppedDelta > 0 ||
     pliDelta > 0 ||
     jitterBufferMs >= FREEZE_IMPAIRMENT_JB_MS ||
+    (nackDelta > 0 && jitterBufferDeltaMs >= FREEZE_IMPAIRMENT_JB_SPIKE_MS) ||
     decodeMs >= FREEZE_IMPAIRMENT_DECODE_MS ||
     decoderStalled;
-  if ((inactivePlayback || senderIdlePaced) && !transportOrDecodeImpaired) {
+  if (inactivePlayback || !transportOrDecodeImpaired) {
     return { realDelta: 0, idleDelta: delta };
   }
   return { realDelta: delta, idleDelta: 0 };
@@ -556,9 +559,6 @@ export class WebRtcStreamSession {
     this._firstFrameReady = false;
     this._cancelFirstFrame = null;
     this._lastStallIdrMs = null;
-    this._senderIdlePaced = false;
-    this._idlePacedDuringPollWindow = false;
-    this._lastSenderIdleAtMs = null;
     this._lastInactivePlaybackAtMs = null;
     this._realFreezeCount = 0;
     this._idleFreezeCount = 0;
@@ -1004,14 +1004,6 @@ export class WebRtcStreamSession {
       this.callbacks.onCursorModeChanged?.(msg);
     } else if (msg.type === 'cursor_shape') {
       this.callbacks.onCursorShape?.(msg);
-    } else if (msg.type === 'video_pacing') {
-      const idle = msg.idle === true;
-      const now = performance.now();
-      if (idle || this._senderIdlePaced) {
-        this._idlePacedDuringPollWindow = true;
-        this._lastSenderIdleAtMs = now;
-      }
-      this._senderIdlePaced = idle;
     }
   }
 
@@ -1598,17 +1590,10 @@ export class WebRtcStreamSession {
       if (playbackInactiveNow) {
         this._lastInactivePlaybackAtMs = now;
       }
-      if (this._senderIdlePaced) {
-        this._lastSenderIdleAtMs = now;
-      }
       const inactivePlaybackInWindow =
         playbackInactiveNow ||
         prev?.playbackInactive === true ||
-        (this._lastInactivePlaybackAtMs !== null && now - this._lastInactivePlaybackAtMs <= IDLE_PACING_GRACE_MS);
-      const senderIdlePacedInWindow =
-        this._senderIdlePaced ||
-        this._idlePacedDuringPollWindow ||
-        (this._lastSenderIdleAtMs !== null && now - this._lastSenderIdleAtMs <= IDLE_PACING_GRACE_MS);
+        (this._lastInactivePlaybackAtMs !== null && now - this._lastInactivePlaybackAtMs <= PLAYBACK_INACTIVE_GRACE_MS);
 
       if (prev) {
         const dtSec = Math.max((videoInbound.timestamp - prev.timestamp) / 1000, 0.001);
@@ -1620,6 +1605,7 @@ export class WebRtcStreamSession {
         const dLost = Math.max(0, packetsLost - prev.packetsLost);
         const dBytes = Math.max(0, bytesReceived - (prev.bytesReceived || 0));
         const dDrop = Math.max(0, framesDropped - (prev.framesDropped || 0));
+        const dNack = Math.max(0, nackCount - (prev.nackCount || 0));
         const dPli = Math.max(0, pliCount - (prev.pliCount || 0));
         const dRawFreeze = Math.max(0, rawFreezeCount - (prev.rawFreezeCount || 0));
 
@@ -1627,6 +1613,7 @@ export class WebRtcStreamSession {
         bitrateMbps = (dBytes * 8) / (dtSec * 1_000_000);
         decodeMs = dFrames > 0 ? (dDecode / dFrames) * 1000 : 0;
         jitterBufferMs = dJbEmitted > 0 ? (dJbDelay / dJbEmitted) * 1000 : 0;
+        const jitterBufferDeltaMs = Math.max(0, jitterBufferMs - (prev.jitterBufferMs || 0));
         const totalPkts = dRecv + dLost;
         lossPct = totalPkts > 0 ? (dLost / totalPkts) * 100 : 0;
 
@@ -1635,11 +1622,12 @@ export class WebRtcStreamSession {
           deltaRawFreezes: dRawFreeze,
           firstFrameReady: this._firstFrameReady,
           inactivePlayback: inactivePlaybackInWindow,
-          senderIdlePaced: senderIdlePacedInWindow,
           packetsLostDelta: dLost,
           framesDroppedDelta: dDrop,
           pliDelta: dPli,
+          nackDelta: dNack,
           jitterBufferMs,
+          jitterBufferDeltaMs,
           decodeMs,
           decoderStalled,
         });
@@ -1667,7 +1655,6 @@ export class WebRtcStreamSession {
         fps = videoInbound.framesPerSecond;
       }
 
-      this._idlePacedDuringPollWindow = this._senderIdlePaced;
       freezeCount = this._realFreezeCount;
       idleFreezeCount = this._idleFreezeCount;
 
@@ -1680,10 +1667,12 @@ export class WebRtcStreamSession {
         totalDecodeTime,
         jbDelay,
         jbEmitted,
+        jitterBufferMs,
         packetsReceived,
         packetsLost,
         bytesReceived,
         framesDropped,
+        nackCount,
         pliCount,
         rawFreezeCount,
       };
@@ -1795,9 +1784,6 @@ export class WebRtcStreamSession {
     this._cancelFirstFrame = null;
     this._firstFrameReady = false;
     this._lastStallIdrMs = null;
-    this._senderIdlePaced = false;
-    this._idlePacedDuringPollWindow = false;
-    this._lastSenderIdleAtMs = null;
     this._lastInactivePlaybackAtMs = null;
     this._realFreezeCount = 0;
     this._idleFreezeCount = 0;

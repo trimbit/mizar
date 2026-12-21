@@ -464,7 +464,6 @@ namespace stream {
       safe::mail_raw_t::event_t<std::pair<int64_t, int64_t>> invalidate_ref_frames_events;
       safe::mail_raw_t::event_t<int> bitrate_events;
       safe::mail_raw_t::event_t<int> fps_cap_events;
-      safe::mail_raw_t::event_t<int> video_pacing_idle_events;
 
       std::unique_ptr<platf::deinit_t> qos;
     } video;
@@ -2056,11 +2055,6 @@ namespace stream {
           // the app terminates before they finish connecting.
           if (session->webrtc) {
             // WebRTC sessions manage their own control/input DataChannels.
-            if (auto &pacing_idle = session->video.video_pacing_idle_events; pacing_idle && pacing_idle->peek()) {
-              if (auto idle = pacing_idle->pop(0ms)) {
-                session->webrtc->set_video_pacing_idle(*idle != 0);
-              }
-            }
             if (session->keep_alive_without_app) {
               has_desktop_webrtc_session = true;
             }
@@ -4060,7 +4054,6 @@ namespace stream {
       session->video.invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
       session->video.bitrate_events = mail->event<int>(mail::bitrate);
       session->video.fps_cap_events = mail->event<int>(mail::fps_cap);
-      session->video.video_pacing_idle_events = mail->event<int>(mail::video_pacing_idle);
       session->video.lowseq = 0;
       session->video.frame_index = 1;
       session->video.ping_payload = launch_session.av_ping_payload;

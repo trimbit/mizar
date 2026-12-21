@@ -960,7 +960,6 @@ namespace webrtc {
     stats.jitter_buffer_ms = json_double_or(msg, "jitterBufferMs", 0.0);
     stats.frames_dropped = json_int_or(msg, "framesDropped", 0);
     stats.freeze_count = json_int_or(msg, "freezeCount", 0);
-    stats.idle_freeze_count = json_int_or(msg, "idleFreezeCount", 0);
     stats.fps = json_double_or(msg, "fps", 0.0);
     stats.rx_mbps = json_double_or(msg, "bitrateMbps", 0.0);
     stats.video_width = json_int_or(msg, "videoWidth", 0);

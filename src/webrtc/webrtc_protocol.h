@@ -222,7 +222,6 @@ namespace webrtc {
     double jitter_buffer_ms = 0.0;
     int frames_dropped = 0;
     int freeze_count = 0;
-    int idle_freeze_count = 0;
     double fps = 0.0;
     double rx_mbps = 0.0;
     int video_width = 0;

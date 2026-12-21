@@ -293,9 +293,6 @@ namespace webrtc {
 
     virtual void on_bitrate_updated(int video_bitrate_kbps) = 0;
 
-    virtual void set_video_pacing_idle(bool /*idle*/) {
-    }
-
     [[nodiscard]] virtual bool abr_enabled() const noexcept {
       return false;
     }

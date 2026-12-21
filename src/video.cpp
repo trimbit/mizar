@@ -370,17 +370,6 @@ namespace video {
     return elapsed < interval;
   }
 
-  bool duplicate_frame_pacer_t::is_low_rate_pacing(std::chrono::steady_clock::time_point now) const noexcept {
-    constexpr std::chrono::duration<double, std::milli> kLowRateThreshold {100.0};
-    if (current_stage_timeout(now) >= kLowRateThreshold) {
-      return true;
-    }
-    if (_fps_cap_interval && *_fps_cap_interval >= kLowRateThreshold) {
-      return true;
-    }
-    return false;
-  }
-
   config_t resolve_dynamic_range(const encoder_t &encoder, config_t config) {
     if (!config.dynamicRange) {
       return config;
@@ -1754,15 +1743,6 @@ namespace video {
     auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
     auto bitrate_events = mail->event<int>(mail::bitrate);
     auto fps_cap_events = mail->event<int>(mail::fps_cap);
-    auto video_pacing_idle_events = mail->event<int>(mail::video_pacing_idle);
-    bool reported_low_rate_pacing = false;
-    auto sync_low_rate_pacing = [&](bool low_rate) {
-      if (low_rate == reported_low_rate_pacing) {
-        return;
-      }
-      reported_low_rate_pacing = low_rate;
-      video_pacing_idle_events->raise(low_rate ? 1 : 0);
-    };
 
     {
       // Load a dummy image into the AVFrame to ensure we have something to encode
@@ -1858,7 +1838,6 @@ namespace video {
       if (shutdown_event->peek() || !images->running() || (reinit_event.peek() && frame_nr > 1)) {
         deferred_micro_img.reset();
         deferred_by_fps_cap = false;
-        sync_low_rate_pacing(false);
         break;
       }
 
@@ -1927,7 +1906,6 @@ namespace video {
       auto wait_timeout = (waiting_for_first_real_frame && !dummy_frame_sent) ?
                             std::chrono::duration<double, std::milli> {1000.0} :
                             pacer.next_wait_timeout(now, deferred_micro_img != nullptr, deferred_by_fps_cap);
-      sync_low_rate_pacing(!waiting_for_first_real_frame && pacer.is_low_rate_pacing(now));
       const bool chunked_cap_wait = !waiting_for_first_real_frame && pacer.has_fps_cap() &&
                                     wait_timeout > std::chrono::duration<double, std::milli> {50.0};
       const auto pop_timeout = chunked_cap_wait ? std::chrono::duration<double, std::milli> {50.0} : wait_timeout;
@@ -1983,7 +1961,6 @@ namespace video {
         } else if (!images->running()) {
           deferred_micro_img.reset();
           deferred_by_fps_cap = false;
-          sync_low_rate_pacing(false);
           break;
         } else if (chunked_cap_wait &&
                    pacer.next_wait_timeout(std::chrono::steady_clock::now(), deferred_micro_img != nullptr, deferred_by_fps_cap) >
@@ -2026,9 +2003,7 @@ namespace video {
 
       last_encoded_was_real = got_real_frame;
       last_encoded_dirty_was_micro = current_dirty_was_micro;
-      const auto encoded_at = std::chrono::steady_clock::now();
-      pacer.on_frame_encoded(encoded_at, got_real_frame, counts_as_active_motion);
-      sync_low_rate_pacing(!waiting_for_first_real_frame && pacer.is_low_rate_pacing(encoded_at));
+      pacer.on_frame_encoded(std::chrono::steady_clock::now(), got_real_frame, counts_as_active_motion);
       if (encode(frame_nr++, *session, packets, channel_data, frame_timestamp)) {
         BOOST_LOG(error) << "Could not encode video packet"sv;
         return;
