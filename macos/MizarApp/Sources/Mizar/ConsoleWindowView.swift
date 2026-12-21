@@ -132,7 +132,7 @@ struct ConsoleWindowView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "hand.raised.fill")
                         .foregroundStyle(.orange)
-                    Text("尚未授予屏幕录制或辅助功能权限，部分串流能力需授权后生效。")
+                    Text(MizarStrings.text("Grant Screen Recording and Accessibility access to enable all streaming features."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -143,25 +143,25 @@ struct ConsoleWindowView: View {
 
             HStack(spacing: 10) {
                 if case .stopped = engine.lifecycle {
-                    Button("启动核心服务") {
+                    Button(MizarStrings.text("Start Core")) {
                         engine.start()
                     }
                     .buttonStyle(.borderedProminent)
                 } else {
-                    Button("重试连接") {
+                    Button(MizarStrings.text("Reconnect")) {
                         triggerRetry()
                     }
                     .buttonStyle(.borderedProminent)
                 }
 
-                Button("重启核心") {
+                Button(MizarStrings.text("Restart Core")) {
                     webLoadError = nil
                     webLoaded = false
                     engine.restart()
                 }
                 .buttonStyle(.bordered)
 
-                Button("系统权限") {
+                Button(MizarStrings.text("System Permissions")) {
                     if !engine.permissions.screenRecording {
                         PermissionManager.openScreenRecordingSettings()
                     } else if !engine.permissions.accessibility {
@@ -172,7 +172,7 @@ struct ConsoleWindowView: View {
                 }
                 .buttonStyle(.bordered)
 
-                Button("查看日志") {
+                Button(MizarStrings.text("View Logs")) {
                     showLogsSheet = true
                 }
                 .buttonStyle(.bordered)
@@ -181,11 +181,11 @@ struct ConsoleWindowView: View {
 
             if engine.lifecycle.isActive {
                 HStack(spacing: 14) {
-                    Button("PIN 配对") {
+                    Button(MizarStrings.text("Pair with PIN")) {
                         openPairing()
                     }
                     .buttonStyle(.link)
-                    Button("连接二维码") {
+                    Button(MizarStrings.text("Connection QR Code")) {
                         openQRCode()
                     }
                     .buttonStyle(.link)
@@ -201,24 +201,24 @@ struct ConsoleWindowView: View {
 
     private var fallbackTitle: String {
         if let _ = webLoadError {
-            return "控制台页面加载失败"
+            return MizarStrings.text("Couldn’t load the console")
         }
         switch engine.lifecycle {
         case .stopped:
-            return "Mizar 核心服务已停止"
+            return MizarStrings.text("Mizar Core is stopped")
         case .error:
-            return "Mizar 核心服务异常"
+            return MizarStrings.text("Mizar Core encountered an error")
         case .degraded:
-            return "Mizar 核心部分不可用"
+            return MizarStrings.text("Some Mizar features are unavailable")
         case .unresponsive:
-            return "Mizar 核心服务无响应"
+            return MizarStrings.text("Mizar Core isn’t responding")
         case .starting:
-            return "正在启动 Mizar 控制台…"
+            return MizarStrings.text("Starting Mizar Console…")
         case .running, .streaming:
             if engine.tokenLoadError != nil && !engine.tokenReady {
-                return "无法读取本机安全令牌"
+                return MizarStrings.text("Couldn’t read the local authentication token")
             }
-            return "正在建立安全控制台连接…"
+            return MizarStrings.text("Connecting securely…")
         }
     }
 
@@ -237,17 +237,17 @@ struct ConsoleWindowView: View {
         }
         switch engine.lifecycle {
         case .stopped:
-            return "点击下方“启动核心服务”重新拉起 Mizar 串流引擎。"
+            return MizarStrings.text("Click Start Core to start streaming services.")
         case .starting:
-            return "正在初始化视频采集、网络监听和本机安全令牌，请稍候。"
+            return MizarStrings.text("Setting up video capture, network listeners, and local authentication…")
         case .running, .streaming:
-            return "正在加载 https://127.0.0.1:\(engine.webPort)/"
+            return MizarStrings.text("Loading https://127.0.0.1:%@/", "\(engine.webPort)")
         case .degraded:
-            return "控制通道已连接，但部分能力尚未就绪，可尝试重试或查看日志。"
+            return MizarStrings.text("Connected to the core. Some features are still unavailable. Try reconnecting or check the logs.")
         case .unresponsive:
-            return "核心进程未响应健康检查，可尝试重试连接或重启核心服务。"
+            return MizarStrings.text("The core missed a health check. Reconnect or restart the core.")
         case .error:
-            return "请查看日志或尝试重启核心服务。"
+            return MizarStrings.text("Check the logs or restart the core.")
         }
     }
 
@@ -275,14 +275,14 @@ private struct ConsoleLogsSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Mizar 引擎实时日志")
+                    Text(MizarStrings.text("Mizar Core Live Logs"))
                         .font(.headline)
-                    Text("导出诊断报告会自动脱敏家目录和敏感字段。")
+                    Text(MizarStrings.text("Diagnostics hide your home folder path and sensitive fields."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(copied ? "已复制诊断报告" : "复制诊断报告") {
+                Button(copied ? MizarStrings.text("Diagnostics copied") : MizarStrings.text("Copy Diagnostics")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(engine.buildDiagnosticReport(), forType: .string)
                     copied = true
@@ -291,7 +291,7 @@ private struct ConsoleLogsSheet: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                Button("关闭") { dismiss() }
+                Button(MizarStrings.text("Close")) { dismiss() }
                     .buttonStyle(.borderedProminent)
             }
 

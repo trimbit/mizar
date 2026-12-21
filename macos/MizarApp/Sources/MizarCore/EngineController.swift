@@ -200,7 +200,7 @@ public final class EngineController: ObservableObject {
         cancelPendingRestartTask()
 
         guard let coreURL = coreBinaryResolver() else {
-            let msg = "未找到核心引擎可执行文件 (mizar-core)"
+            let msg = MizarStrings.text("Core executable missing (mizar-core)")
             lastError = msg
             setLifecycle(.error(msg))
             appendLog("[Mizar] ERROR: \(msg)")
@@ -277,7 +277,7 @@ public final class EngineController: ObservableObject {
             lifecycleIntent = .idle
             currentInstanceId = nil
             currentPid = nil
-            let msg = "启动核心引擎失败: \(error.localizedDescription)"
+            let msg = MizarStrings.text("Couldn’t start Mizar Core (%@)", "\(error.localizedDescription)")
             lastError = msg
             setLifecycle(.error(msg))
             appendLog("[Mizar] ERROR: \(msg)")
@@ -366,7 +366,7 @@ public final class EngineController: ObservableObject {
                     if let expectedPid, payload.pid != expectedPid {
                         self.handlePollFailure(
                             ControlSocketError.contractViolation(
-                                "控制套接字返回了其他核心实例的状态 (expected PID \(expectedPid), got PID \(payload.pid))"
+                                MizarStrings.text("The socket returned another core’s status (expected PID %@, received PID %@)", "\(expectedPid)", "\(payload.pid)")
                             ),
                             generation: pollGen
                         )
@@ -385,7 +385,7 @@ public final class EngineController: ObservableObject {
                     )
                     self.handlePollFailure(
                         ControlSocketError.contractViolation(
-                            "控制套接字 PID 不匹配 (expected \(expectedPid), got \(payload.pid))"
+                            MizarStrings.text("Control socket PID mismatch (expected %@, received %@)", "\(expectedPid)", "\(payload.pid)")
                         ),
                         generation: pollGen
                     )
@@ -449,7 +449,7 @@ public final class EngineController: ObservableObject {
             loginItemEnabled = LoginItemManager.isEnabled
             emitEvent("loginItemChanged", data: LoginItemManager.bridgeDictionary())
         } catch {
-            lastError = "设置登录启动失败: \(error.localizedDescription)"
+            lastError = MizarStrings.text("Couldn’t change Open at Login (%@)", "\(error.localizedDescription)")
             loginItemEnabled = LoginItemManager.isEnabled
             emitEvent("loginItemChanged", data: LoginItemManager.bridgeDictionary())
         }
@@ -557,21 +557,21 @@ public final class EngineController: ObservableObject {
                 lastError = nil
                 setLifecycle(.starting)
             } else {
-                let msg = "控制通道已连接，但控制台 HTTPS 服务 (端口 \(payload.webPort)) 尚未就绪"
+                let msg = MizarStrings.text("Connected to the core. The HTTPS console on port %@ isn’t ready.", "\(payload.webPort)")
                 lastError = msg
                 setLifecycle(.degraded(msg))
             }
         } else if payload.readiness == .degraded {
-            let msg = tokenLoadError.map { "核心已启动，但部分功能受限：\($0)" }
-                ?? "核心服务处于部分不可用状态，请检查配置或日志。"
+            let msg = tokenLoadError.map { MizarStrings.text("Core started with limited functionality (%@)", "\($0)") }
+                ?? MizarStrings.text("Some core services are unavailable. Check settings and logs.")
             lastError = msg
             setLifecycle(.degraded(msg))
         } else if !payload.localAuthTokenReady || !tokenReady {
             if !hasEverBecomeReady && elapsed < healthPolicy.startupGraceSeconds && tokenLoadError == nil {
                 setLifecycle(.starting)
             } else {
-                let msg = tokenLoadError.map { "核心已启动，但无法加载本机安全令牌：\($0)" }
-                    ?? "核心已启动，但本机安全令牌尚未就绪。"
+                let msg = tokenLoadError.map { MizarStrings.text("Core started but couldn’t load the local authentication token (%@)", "\($0)") }
+                    ?? MizarStrings.text("Core started. The local authentication token isn’t ready.")
                 lastError = msg
                 setLifecycle(.degraded(msg))
             }
@@ -602,7 +602,7 @@ public final class EngineController: ObservableObject {
         lastPollError = message
 
         if case ControlSocketError.contractViolation = error {
-            let msg = "控制通道契约校验失败：\(message)"
+            let msg = MizarStrings.text("Control protocol validation failed (%@)", "\(message)")
             lastError = msg
             appendLog("[Mizar] ERROR: \(msg)")
             setLifecycle(.degraded(msg))
@@ -619,13 +619,13 @@ public final class EngineController: ObservableObject {
         }
 
         if consecutivePollFailures < healthPolicy.unresponsiveFailureThreshold {
-            let msg = "核心健康检查失败 (\(consecutivePollFailures)/\(healthPolicy.unresponsiveFailureThreshold))：\(message)"
+            let msg = MizarStrings.text("Core health check failed (%@/%@). %@", "\(consecutivePollFailures)", "\(healthPolicy.unresponsiveFailureThreshold)", "\(message)")
             lastError = msg
             appendLog("[Mizar] WARN: \(msg)")
             setLifecycle(.degraded(msg))
         } else {
-            let pidText = currentPid.map { "PID \($0)" } ?? "未知 PID"
-            let msg = "核心进程 (\(pidText)) 连续 \(consecutivePollFailures) 次无响应：\(message)"
+            let pidText = currentPid.map { "PID \($0)" } ?? MizarStrings.text("Unknown PID")
+            let msg = MizarStrings.text("Core (%@) missed %@ consecutive health checks. %@", "\(pidText)", "\(consecutivePollFailures)", "\(message)")
             lastError = msg
             appendLog("[Mizar] ERROR: \(msg)")
             setLifecycle(.unresponsive(msg))
@@ -773,8 +773,8 @@ public final class EngineController: ObservableObject {
             lifecycleIntent = .idle
             cancelPendingRestartTask()
             let message = exitCode == CoreExitCode.missingAsset
-                ? "应用资源缺失（apps.json），请重新安装完整的 Mizar.app。"
-                : "无法加载配置，请检查 mizar.conf、数据目录权限及启动日志。"
+                ? MizarStrings.text("Missing apps.json. Reinstall the complete Mizar.app bundle.")
+                : MizarStrings.text("Can’t load settings. Check mizar.conf, data folder permissions, and startup logs.")
             lastError = message
             setLifecycle(.error(message))
             return
@@ -801,7 +801,7 @@ public final class EngineController: ObservableObject {
         crashBackoffAttempts += 1
         if let delay = backoffPolicy.delayForAttempt(crashBackoffAttempts) {
             let delayText = delay == floor(delay) ? "\(Int(delay))" : String(format: "%.1f", delay)
-            let msg = "核心服务异常退出 (code \(exitCode))，\(delayText) 秒后自动恢复..."
+            let msg = MizarStrings.text("Core exited unexpectedly (code %@). Restarting in %@ seconds…", "\(exitCode)", "\(delayText)")
             lastError = msg
             setLifecycle(.starting)
             appendLog("[Mizar] \(msg)")
@@ -824,7 +824,7 @@ public final class EngineController: ObservableObject {
             delayedRestartWorkItem = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
         } else {
-            let msg = "核心服务连续异常退出 (code \(exitCode))，已停止自动重启，请查看日志。"
+            let msg = MizarStrings.text("Core exited repeatedly (code %@). Automatic restart paused. Check the logs.", "\(exitCode)")
             lastError = msg
             setLifecycle(.error(msg))
             appendLog("[Mizar] ERROR: \(msg)")

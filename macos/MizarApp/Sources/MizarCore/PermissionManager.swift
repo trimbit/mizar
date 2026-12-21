@@ -99,11 +99,11 @@ public enum LoginItemManager {
 
     public static var statusDescription: String {
         switch SMAppService.mainApp.status {
-        case .enabled: return "已开启"
-        case .requiresApproval: return "需在系统设置中允许"
-        case .notRegistered: return "未开启"
-        case .notFound: return "仅打包后的 App 支持"
-        @unknown default: return "未知"
+        case .enabled: return MizarStrings.text("Enabled")
+        case .requiresApproval: return MizarStrings.text("Allow in System Settings")
+        case .notRegistered: return MizarStrings.text("Disabled")
+        case .notFound: return MizarStrings.text("Requires the packaged app")
+        @unknown default: return MizarStrings.text("Unknown")
         }
     }
 

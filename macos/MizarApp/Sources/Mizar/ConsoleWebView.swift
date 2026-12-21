@@ -257,7 +257,7 @@ struct MizarWKWebView: NSViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            onLoadFailed("控制台渲染进程意外终止，请点击重试连接。")
+            onLoadFailed(MizarStrings.text("The console renderer stopped unexpectedly. Try reconnecting."))
         }
 
         // MARK: - WKUIDelegate
@@ -287,7 +287,7 @@ struct MizarWKWebView: NSViewRepresentable {
             let alert = NSAlert()
             alert.messageText = "Mizar"
             alert.informativeText = message
-            alert.addButton(withTitle: "确定")
+            alert.addButton(withTitle: MizarStrings.text("OK"))
             if let window = webView.window {
                 alert.beginSheetModal(for: window) { _ in completionHandler() }
             } else {
@@ -305,8 +305,8 @@ struct MizarWKWebView: NSViewRepresentable {
             let alert = NSAlert()
             alert.messageText = "Mizar"
             alert.informativeText = message
-            alert.addButton(withTitle: "确定")
-            alert.addButton(withTitle: "取消")
+            alert.addButton(withTitle: MizarStrings.text("OK"))
+            alert.addButton(withTitle: MizarStrings.text("Cancel"))
             if let window = webView.window {
                 alert.beginSheetModal(for: window) { resp in
                     completionHandler(resp == .alertFirstButtonReturn)
@@ -376,7 +376,7 @@ struct MizarWKWebView: NSViewRepresentable {
             case "requestPermission":
                 guard let rawKind = req.params["kind"] as? String,
                       let kind = MizarPermissionKind.parse(rawKind) else {
-                    sendRPCResponse(id: req.id, ok: false, result: nil, error: "Invalid permission kind")
+                    sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Invalid permission kind"))
                     return
                 }
                 PermissionManager.request(kind)
@@ -390,7 +390,7 @@ struct MizarWKWebView: NSViewRepresentable {
             case "openPermissionSettings":
                 guard let rawKind = req.params["kind"] as? String,
                       let kind = MizarPermissionKind.parse(rawKind) else {
-                    sendRPCResponse(id: req.id, ok: false, result: nil, error: "Invalid permission kind")
+                    sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Invalid permission kind"))
                     return
                 }
                 PermissionManager.openSettings(for: kind)
@@ -405,7 +405,7 @@ struct MizarWKWebView: NSViewRepresentable {
 
             case "setLoginItem":
                 guard let enabled = req.params["enabled"] as? Bool else {
-                    sendRPCResponse(id: req.id, ok: false, result: nil, error: "Missing boolean 'enabled'")
+                    sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Missing boolean 'enabled'"))
                     return
                 }
                 do {
@@ -438,7 +438,7 @@ struct MizarWKWebView: NSViewRepresentable {
             case "openExternal":
                 guard let rawURL = req.params["url"] as? String,
                       let url = LoopbackSecurity.validatedExternalURL(rawURL) else {
-                    sendRPCResponse(id: req.id, ok: false, result: nil, error: "Invalid external URL")
+                    sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Invalid external URL"))
                     return
                 }
                 NSWorkspace.shared.open(url)
@@ -472,7 +472,7 @@ struct MizarWKWebView: NSViewRepresentable {
                 }
 
             default:
-                sendRPCResponse(id: req.id, ok: false, result: nil, error: "Unsupported method")
+                sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Unsupported method"))
             }
         }
 
@@ -524,7 +524,7 @@ struct MizarWKWebView: NSViewRepresentable {
 
         private func presentDiagnosticsSavePanel(req: BridgeRPCRequest) {
             let panel = NSSavePanel()
-            panel.title = "导出 Mizar 诊断报告"
+            panel.title = MizarStrings.text("Export Mizar Diagnostics")
             panel.canCreateDirectories = true
 
             let formatter = DateFormatter()

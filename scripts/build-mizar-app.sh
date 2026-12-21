@@ -132,6 +132,7 @@ STAGE_APP="$BUILD_DIR/.Mizar.app.stage"
 rm -rf "$STAGE_APP"
 mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources" "$STAGE_APP/Contents/Frameworks"
 
+cp -R "$MIZAR_PKG"/Resources/*.lproj "$STAGE_APP/Contents/Resources/"
 cp -f "$MIZAR_PKG/Resources/Info.plist" "$STAGE_APP/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$STAGE_APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$STAGE_APP/Contents/Info.plist"

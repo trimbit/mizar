@@ -28,9 +28,9 @@ struct OnboardingView: View {
                         .foregroundStyle(.white)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("授予 Mizar 必需权限")
+                    Text(MizarStrings.text("Grant Mizar access"))
                         .font(.title3.bold())
-                    Text("本机控制台已自动保护，授权完成后可直接使用；远程浏览器访问可在控制台按需启用。")
+                    Text(MizarStrings.text("Your local console is already protected. After granting access, you can enable remote browsers in the console."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -40,14 +40,14 @@ struct OnboardingView: View {
 
             VStack(spacing: 10) {
                 permissionCard(
-                    title: "屏幕与系统音频录制",
-                    subtitle: "用于画面采集、虚拟显示器与系统声音",
+                    title: MizarStrings.text("Screen & System Audio Recording"),
+                    subtitle: MizarStrings.text("For screen capture, virtual displays, and system audio"),
                     granted: engine.permissions.screenRecording,
                     onGrant: { PermissionManager.requestScreenRecording() }
                 )
                 permissionCard(
-                    title: "辅助功能",
-                    subtitle: "用于远程键盘、鼠标与快捷键控制",
+                    title: MizarStrings.text("Accessibility"),
+                    subtitle: MizarStrings.text("For remote keyboard, mouse, and shortcut control"),
                     granted: engine.permissions.accessibility,
                     onGrant: { PermissionManager.requestAccessibility() }
                 )
@@ -55,11 +55,11 @@ struct OnboardingView: View {
 
             if engine.permissions.screenRecording && engine.status?.screenCaptureAllowed == false {
                 HStack {
-                    Text("已检测到屏幕录制权限，请重启核心使其生效。")
+                    Text(MizarStrings.text("Screen recording access granted. Restart the core to apply it."))
                         .font(.caption)
                         .foregroundStyle(.orange)
                     Spacer()
-                    Button("重启核心") {
+                    Button(MizarStrings.text("Restart Core")) {
                         engine.restart()
                     }
                     .buttonStyle(.borderedProminent)
@@ -68,14 +68,14 @@ struct OnboardingView: View {
             }
 
             HStack {
-                Toggle("下次启动不再自动提示", isOn: $suppressAutoOnboarding)
+                Toggle(MizarStrings.text("Don’t show this on startup"), isOn: $suppressAutoOnboarding)
                     .toggleStyle(.checkbox)
                     .font(.caption)
                 Spacer()
-                Button("稍后") {
+                Button(MizarStrings.text("Later")) {
                     dismiss()
                 }
-                Button("打开控制台") {
+                Button(MizarStrings.text("Open Console")) {
                     onOpenConsole()
                     dismiss()
                 }
@@ -105,11 +105,11 @@ struct OnboardingView: View {
             }
             Spacer()
             if granted {
-                Text("已授权")
+                Text(MizarStrings.text("Granted"))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.green)
             } else {
-                Button("去授权", action: onGrant)
+                Button(MizarStrings.text("Grant Access"), action: onGrant)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
             }

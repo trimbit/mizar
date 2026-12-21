@@ -14,21 +14,21 @@ public enum ControlSocketError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .invalidPath:
-            return "本机控制通道路径无效"
+            return MizarStrings.text("Invalid local control socket path")
         case .socketCreateFailed(let code):
-            return "创建本机通信通道失败 (errno \(code))"
+            return MizarStrings.text("Couldn’t create the control socket (errno %@)", "\(code)")
         case .connectFailed(let code):
-            return "无法连接到 Mizar 核心服务 (errno \(code))"
+            return MizarStrings.text("Couldn’t connect to Mizar Core (errno %@)", "\(code)")
         case .sendFailed(let code):
-            return "发送控制指令失败 (errno \(code))"
+            return MizarStrings.text("Couldn’t send the control request (errno %@)", "\(code)")
         case .receiveFailed(let code):
-            return "读取核心服务响应失败 (errno \(code))"
+            return MizarStrings.text("Couldn’t read the core response (errno %@)", "\(code)")
         case .emptyResponse:
-            return "核心服务未返回响应"
+            return MizarStrings.text("No response from the core")
         case .remoteError(let code, let message):
             return "[\(code)] \(message)"
         case .contractViolation(let detail):
-            return "控制通道响应不符合当前 IPC 契约: \(detail)"
+            return MizarStrings.text("Unexpected control protocol response (%@)", "\(detail)")
         }
     }
 }

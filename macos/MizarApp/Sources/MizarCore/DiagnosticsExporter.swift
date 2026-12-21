@@ -59,7 +59,7 @@ public enum DiagnosticsExporter {
         } else {
             lines.append("Network Endpoints:")
             for ep in endpoints {
-                lines.append("  - [\(ep.kind.rawValue)] \(ep.interfaceName): \(ep.address)")
+                lines.append("  - [\(ep.kind.label)] \(ep.interfaceName): \(ep.address)")
             }
         }
 

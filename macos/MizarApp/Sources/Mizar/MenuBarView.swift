@@ -36,7 +36,7 @@ struct MenuBarView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "macwindow")
-                    Text("打开 Mizar 控制台")
+                    Text(MizarStrings.text("Open Mizar Console"))
                         .fontWeight(.semibold)
                     Spacer()
                     Text("⌘,")
@@ -105,7 +105,7 @@ struct MenuBarView: View {
                     .foregroundStyle(.primary)
 
                 if let ep = engine.primaryEndpoint {
-                    Text(verbatim: "\(ep.kind.rawValue) · \(ep.address):\(engine.webPort)")
+                    Text(verbatim: "\(ep.kind.label) · \(ep.address):\(engine.webPort)")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
@@ -131,7 +131,7 @@ struct MenuBarView: View {
             }
         }()
 
-        let text = !engine.permissions.coreReady && engine.lifecycle.isActive ? "需授权限" : engine.lifecycle.label
+        let text = !engine.permissions.coreReady && engine.lifecycle.isActive ? MizarStrings.text("Permissions required") : engine.lifecycle.label
 
         return HStack(spacing: 5) {
             Circle()
@@ -149,14 +149,14 @@ struct MenuBarView: View {
     private func activeSessionsCard(_ sessions: [ActiveSessionInfo]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("活跃会话 (\(sessions.count))", systemImage: "display")
+                Label(MizarStrings.text("Active Sessions (%@)", "\(sessions.count)"), systemImage: "display")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button(role: .destructive) {
                     disconnectAll()
                 } label: {
-                    Text(isDisconnecting ? "断开中..." : "断开连接")
+                    Text(isDisconnecting ? MizarStrings.text("Disconnecting…") : MizarStrings.text("Disconnect"))
                         .font(.caption.weight(.medium))
                 }
                 .buttonStyle(.bordered)
@@ -197,24 +197,24 @@ struct MenuBarView: View {
                 ForEach(engine.endpoints.prefix(2)) { ep in
                     copyAddressRow(
                         id: ep.id,
-                        label: "复制 \(ep.kind.rawValue) (\(ep.address))",
+                        label: MizarStrings.text("Copy %@ (%@)", "\(ep.kind.label)", "\(ep.address)"),
                         url: ep.playURL(port: engine.webPort)
                     )
                 }
-                menuRow(title: "显示连接二维码 (/play)", icon: "qrcode") {
+                menuRow(title: MizarStrings.text("Show QR Code for /play"), icon: "qrcode") {
                     openQRCode()
                 }
-                menuRow(title: "在浏览器打开 /play", icon: "play.rectangle") {
+                menuRow(title: MizarStrings.text("Open /play in Browser"), icon: "play.rectangle") {
                     if let url = URL(string: engine.primaryPlayURL) {
                         NSWorkspace.shared.open(url)
                     }
                 }
             } else {
-                Text("暂无可分享的网页地址，请检查远程账号、访问范围和网络。")
+                Text(MizarStrings.text("No web address is available. Check your remote account, access settings, and network."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            menuRow(title: "配对新设备 (Moonlight PIN)", icon: "plus.circle") {
+            menuRow(title: MizarStrings.text("Pair New Device (Moonlight PIN)"), icon: "plus.circle") {
                 openPairing()
             }
             if let feedback = actionFeedback {
@@ -230,7 +230,7 @@ struct MenuBarView: View {
     private func copyAddressRow(id: String, label: String, url: String) -> some View {
         let isCopied = copiedEndpointID == id
         return menuRow(
-            title: isCopied ? "已复制 \(url)" : label,
+            title: isCopied ? MizarStrings.text("Copied %@", "\(url)") : label,
             icon: isCopied ? "checkmark.circle.fill" : "doc.on.doc"
         ) {
             NSPasteboard.general.clearContents()
@@ -247,12 +247,12 @@ struct MenuBarView: View {
     private var permissionsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("系统权限")
+                Text(MizarStrings.text("System Permissions"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !engine.permissions.coreReady {
-                    Button("权限引导") {
+                    Button(MizarStrings.text("Permission Setup")) {
                         openOnboarding()
                     }
                     .font(.caption)
@@ -261,12 +261,12 @@ struct MenuBarView: View {
             }
 
             permissionRow(
-                title: "屏幕与系统音频录制",
+                title: MizarStrings.text("Screen & System Audio Recording"),
                 granted: engine.permissions.screenRecording,
                 action: { PermissionManager.requestScreenRecording() }
             )
             permissionRow(
-                title: "辅助功能（远程键鼠）",
+                title: MizarStrings.text("Accessibility (Remote Input)"),
                 granted: engine.permissions.accessibility,
                 action: { PermissionManager.requestAccessibility() }
             )
@@ -282,7 +282,7 @@ struct MenuBarView: View {
                 .font(.subheadline)
             Spacer()
             if !granted {
-                Button("去授权", action: action)
+                Button(MizarStrings.text("Grant Access"), action: action)
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
             }
@@ -296,14 +296,14 @@ struct MenuBarView: View {
                     get: { engine.loginItemEnabled },
                     set: { engine.toggleLoginItem($0) }
                 )) {
-                    Label("登录时自动启动", systemImage: "power")
+                    Label(MizarStrings.text("Open at Login"), systemImage: "power")
                         .font(.subheadline)
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
                 if LoginItemManager.statusKey == "requiresApproval" {
-                    Text("需允许")
+                    Text(MizarStrings.text("Approval required"))
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 }
@@ -315,16 +315,16 @@ struct MenuBarView: View {
                 Spacer()
 
                 if engine.lifecycle.isActive {
-                    Button("重启核心") {
+                    Button(MizarStrings.text("Restart Core")) {
                         engine.restart()
                     }
                 } else {
-                    Button("启动核心") {
+                    Button(MizarStrings.text("Start Streaming Core")) {
                         engine.start()
                     }
                 }
 
-                Button("退出 Mizar") {
+                Button(MizarStrings.text("Quit Mizar")) {
                     NSApp.terminate(nil)
                 }
                 .keyboardShortcut("q", modifiers: .command)
@@ -360,7 +360,7 @@ struct MenuBarView: View {
             defer { isDisconnecting = false }
             do {
                 let count = try await engine.disconnectAllSessions()
-                actionFeedback = "已断开 \(count) 个远程连接"
+                actionFeedback = MizarStrings.text("Disconnected remote sessions (%@)", "\(count)")
             } catch {
                 actionFeedback = error.localizedDescription
             }

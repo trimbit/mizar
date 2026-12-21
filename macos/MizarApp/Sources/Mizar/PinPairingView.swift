@@ -17,16 +17,16 @@ struct PinPairingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("配对 Moonlight / VoidLink 设备")
+            Text(MizarStrings.text("Pair a Moonlight / VoidLink Device"))
                 .font(.headline)
 
-            Text("在客户端选择这台 Mac (\(engine.hostDisplayName)) 发起配对后，将屏幕上显示的 4 位 PIN 码输入下方：")
+            Text(MizarStrings.text("Select this Mac (%@) on your client, then enter the four-digit PIN it displays.", "\(engine.hostDisplayName)"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 8) {
-                TextField("4 位 PIN 码（例如 1234）", text: $pin)
+                TextField(MizarStrings.text("Four-digit PIN"), text: $pin)
                     .textFieldStyle(.roundedBorder)
                     .font(.title3.monospacedDigit())
                     .onChange(of: pin) { _, newValue in
@@ -36,7 +36,7 @@ struct PinPairingView: View {
                         }
                     }
 
-                TextField("设备名称（例如 iPad Pro）", text: $deviceName)
+                TextField(MizarStrings.text("Device name (e.g. iPad Pro)"), text: $deviceName)
                     .textFieldStyle(.roundedBorder)
             }
 
@@ -47,15 +47,15 @@ struct PinPairingView: View {
             }
 
             if pairedSuccess {
-                Label("配对成功！客户端现在可以直接发起串流。", systemImage: "checkmark.circle.fill")
+                Label(MizarStrings.text("Paired successfully. You can now stream from your client."), systemImage: "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.green)
             }
 
             HStack {
                 Spacer()
-                Button("关闭") { dismiss() }
-                Button(submitting ? "配对中..." : "确认配对") {
+                Button(MizarStrings.text("Close")) { dismiss() }
+                Button(submitting ? MizarStrings.text("Pairing…") : MizarStrings.text("Pair")) {
                     submitPin()
                 }
                 .buttonStyle(.borderedProminent)

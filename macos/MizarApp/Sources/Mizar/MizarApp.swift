@@ -242,19 +242,19 @@ struct MizarApp: App {
         .commands {
             TextEditingCommands()
             CommandGroup(after: .toolbar) {
-                Button("重新加载控制台") {
+                Button(MizarStrings.text("Reload Console")) {
                     NotificationCenter.default.post(name: .mizarReloadConsole, object: nil)
                 }
                 .keyboardShortcut("r", modifiers: .command)
 
-                Button("打开控制台") {
+                Button(MizarStrings.text("Open Console")) {
                     openManagedWindow(MizarWindowID.console)
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
         }
 
-        Window("权限引导", id: MizarWindowID.onboarding) {
+        Window(MizarStrings.text("Permission Setup"), id: MizarWindowID.onboarding) {
             OnboardingView(
                 engine: engine,
                 onOpenConsole: { openManagedWindow(MizarWindowID.console) }
@@ -266,7 +266,7 @@ struct MizarApp: App {
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
-        Window("连接二维码", id: MizarWindowID.qrCode) {
+        Window(MizarStrings.text("Connection QR Code"), id: MizarWindowID.qrCode) {
             QRCodeView(engine: engine)
                 .onDisappear {
                     appDelegate.scheduleActivationPolicySync()
@@ -275,7 +275,7 @@ struct MizarApp: App {
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
-        Window("配对新设备", id: MizarWindowID.pairing) {
+        Window(MizarStrings.text("Pair New Device"), id: MizarWindowID.pairing) {
             PinPairingView(engine: engine)
                 .onDisappear {
                     appDelegate.scheduleActivationPolicySync()

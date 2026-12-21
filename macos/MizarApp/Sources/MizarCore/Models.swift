@@ -26,13 +26,13 @@ public enum EngineLifecycleState: Equatable, Sendable {
 
     public var label: String {
         switch self {
-        case .stopped: return "已停止"
-        case .starting: return "启动中"
-        case .running: return "运行中"
-        case .streaming(let count): return count > 1 ? "串流中 (\(count))" : "串流中"
-        case .degraded: return "部分不可用"
-        case .unresponsive: return "无响应"
-        case .error: return "异常"
+        case .stopped: return MizarStrings.text("Stopped")
+        case .starting: return MizarStrings.text("Starting")
+        case .running: return MizarStrings.text("Running")
+        case .streaming(let count): return count > 1 ? MizarStrings.text("Streaming (%@)", "\(count)") : MizarStrings.text("Streaming")
+        case .degraded: return MizarStrings.text("Degraded")
+        case .unresponsive: return MizarStrings.text("Unresponsive")
+        case .error: return MizarStrings.text("Error")
         }
     }
 
@@ -116,7 +116,7 @@ public struct ActiveSessionInfo: Codable, Equatable, Identifiable, Sendable {
         if !clientName.isEmpty { return clientName }
         if !appName.isEmpty { return appName }
         if !address.isEmpty { return address }
-        return "未知设备"
+        return MizarStrings.text("Unknown device")
     }
 
     public var transportLabel: String {
@@ -228,7 +228,7 @@ public struct PairedClientInfo: Codable, Equatable, Identifiable, Sendable {
     public var id: String { uuid }
 
     public var displayName: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未命名设备" : name
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? MizarStrings.text("Unnamed device") : name
     }
 
     public init(uuid: String, name: String) {
@@ -468,15 +468,11 @@ public struct ShutdownResult: Codable, Equatable, Sendable {
 }
 
 public enum NetworkEndpointKind: String, Equatable, CaseIterable, Sendable {
-    case lan = "局域网"
-    case tailscale = "Tailscale / VPN"
+    case lan, tailscale
 
-    public var key: String {
-        switch self {
-        case .lan: return "lan"
-        case .tailscale: return "tailscale"
-        }
-    }
+    public var label: String { self == .lan ? MizarStrings.text("LAN") : "Tailscale / VPN" }
+
+    public var key: String { rawValue }
 
     public var priority: Int {
         switch self {
@@ -506,7 +502,7 @@ public struct NetworkEndpoint: Equatable, Identifiable, Sendable {
             "interfaceName": interfaceName,
             "address": address,
             "kind": kind.key,
-            "kindLabel": kind.rawValue,
+            "kindLabel": kind.label,
             "adminUrl": adminURL(port: port),
             "playUrl": playURL(port: port),
             "isPrimary": isPrimary

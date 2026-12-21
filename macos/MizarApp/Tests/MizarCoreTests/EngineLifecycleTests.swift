@@ -699,7 +699,7 @@ final class EngineLifecycleTests: XCTestCase {
 
         let enteredPortError = await waitUntil {
             if case .error(let msg) = engine.lifecycle {
-                return msg.contains("端口")
+                return msg.contains("47990")
             }
             return false
         }

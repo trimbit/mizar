@@ -145,15 +145,15 @@ enum CoreProcessSupervisor {
         case .available:
             break
         case .occupiedByLiveCore(let pid, let instanceId):
-            return "控制套接字已被其他运行中的 Mizar 核心占用 (PID \(pid), 实例 \(instanceId))，请先退出该实例后再启动。"
+            return MizarStrings.text("Another Mizar core owns the socket (PID %@, instance %@). Quit it before starting.", "\(pid)", "\(instanceId)")
         case .occupiedByUnknownProcess:
-            return "控制套接字 \(controlSocketPath) 已被其他进程占用，请先关闭占用进程或使用隔离控制套接字路径。"
+            return MizarStrings.text("Another process owns the socket at %@. Close it or use a separate socket path.", "\(controlSocketPath)")
         case .nonSocketPath:
-            return "控制套接字路径 \(controlSocketPath) 已被非套接字文件占用，请清理后重试。"
+            return MizarStrings.text("A file already exists at %@. Clear the socket path and try again.", "\(controlSocketPath)")
         }
 
         if let lockPath = lockFilePath, let holderPid = probeOccupiedLockFile(at: lockPath) {
-            return "Mizar 实例锁 (\(lockPath)) 已被其他进程占用 (PID \(holderPid))，请先退出已有实例。"
+            return MizarStrings.text("Another process holds the Mizar lock at %@ (PID %@). Quit it first.", "\(lockPath)", "\(holderPid)")
         }
 
         return nil
@@ -183,18 +183,18 @@ enum CoreProcessSupervisor {
 
     static func conflictMessage(exitCode: Int32, generationLogs: [String]) -> String? {
         if exitCode == CoreExitCode.instanceConflict {
-            return "控制套接字或实例锁已被其他 Mizar 实例占用 (code \(exitCode))，请先退出冲突实例后重试。"
+            return MizarStrings.text("Another Mizar instance owns the socket or lock (code %@). Quit it and try again.", "\(exitCode)")
         }
 
         for line in generationLogs.reversed() {
             if line.contains("Another instance of ") && line.contains("is already running") {
-                return "检测到另一个 Mizar 实例正在运行（\(line)），请先退出已有实例，切勿强行覆盖运行中实例。"
+                return MizarStrings.text("Mizar is already running (%@). Quit the existing instance before continuing.", "\(line)")
             }
             if line.contains("Local control socket is already in use") {
-                return "控制套接字已被其他活跃进程占用，请先退出冲突实例或更换隔离套接字路径。"
+                return MizarStrings.text("Another process owns the control socket. Quit it or use a separate socket path.")
             }
             if line.contains("Address already in use") || line.contains("address already in use") {
-                return "Mizar 监听端口已被其他进程占用（\(line)），请释放冲突端口或在配置中修改端口后重试。"
+                return MizarStrings.text("Mizar’s port is in use (%@). Free the port or choose another in settings.", "\(line)")
             }
         }
         return nil

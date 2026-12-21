@@ -1,0 +1,3 @@
+"NSScreenCaptureUsageDescription" = "Mizar 需要屏幕录制权限才能串流 Mac 画面。";
+"NSAudioCaptureUsageDescription" = "Mizar 需要系统音频录制权限才能串流系统声音。";
+"NSMicrophoneUsageDescription" = "仅在串流麦克风音频时，Mizar 才需要麦克风权限。";
