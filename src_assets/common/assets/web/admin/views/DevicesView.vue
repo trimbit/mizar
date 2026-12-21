@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { Globe, Hash, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import DeviceProfileEditor from '../components/DeviceProfileEditor.vue';
-import { api, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
+import { api, type HistoryEntry, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
 import { validatePin } from '../lib/validators';
 
 const props = defineProps<{ status?: ServerStatus }>();
@@ -46,7 +46,38 @@ function deriveScaleChoice(raw?: number): { scaleChoice: string; customScale: st
   return { scaleChoice: 'custom', customScale: String(num) };
 }
 
+const lastSessions = ref(new Map<string, HistoryEntry>());
+const historyState = ref<'none' | 'off' | 'failed'>('none');
+let historyRequest = 0;
+async function loadRecent() {
+  const id = ++historyRequest;
+  try {
+    const data = await api.history();
+    if (id !== historyRequest) return;
+    const byDevice = new Map<string, HistoryEntry>();
+    for (const row of data.entries) {
+      if (row.deviceId && (byDevice.get(row.deviceId)?.startedAt ?? 0) < row.startedAt) byDevice.set(row.deviceId, row);
+    }
+    lastSessions.value = byDevice;
+    historyState.value = data.enabled ? 'none' : 'off';
+  } catch {
+    if (id !== historyRequest) return;
+    lastSessions.value.clear();
+    historyState.value = 'failed';
+  }
+}
+function recent(id: string) {
+  const row = props.status?.activeSessions.find((s) => s.deviceId === id) ?? lastSessions.value.get(id);
+  return row?.startedAt ? t('history.last', {
+    time: date(row.startedAt),
+    size: row.width && row.height ? row.width + ' × ' + row.height : '—',
+  }) : t('history.' + historyState.value);
+}
+watch(() => props.status?.activeSessions.map((s) => s.id).join(','), (current, previous) => {
+  if (previous && current != null && previous !== current) void loadRecent();
+});
 async function loadClients() {
+  void loadRecent();
   loading.value = true;
   try {
     const { clients: list, browsers: web } = await api.getClients();
@@ -260,6 +291,7 @@ onMounted(() => {
             <strong>{{ client.name || t('devices.unnamed') }}</strong>
             <span v-if="status" class="mz-pill" :class="{ ok: active(client.uuid) }">{{ t(active(client.uuid) ? 'devices.online' : 'devices.idle') }}</span>
             <div class="mz-hint">Moonlight <template v-if="client.pairedAt">· {{ t('devices.pairedAt', { time: date(client.pairedAt) }) }}</template></div>
+            <div class="mz-hint">{{ recent(client.uuid) }}</div>
           </div>
 
           <div class="mz-row" style="gap: 8px;">
@@ -312,6 +344,7 @@ onMounted(() => {
           <strong>{{ browser.browser || t('devices.browser') }}</strong> · {{ t('devices.' + browser.scope) }}
           <span v-if="browser.current" class="mz-pill info">{{ t('devices.current') }}</span>
           <span v-if="active(browser.id)" class="mz-pill ok">{{ t('devices.online') }}</span>
+          <div class="mz-hint">{{ recent(browser.id) }}</div>
           <div class="mz-hint">{{ t('devices.signedIn', { time: date(browser.createdAt) }) }} · {{ t('devices.expires', { time: date(browser.expiresAt) }) }}</div>
         </div>
         <button v-if="!browser.current" class="mz-btn mz-btn-sm" @click="toRevoke = browser">{{ t('devices.revoke') }}</button>

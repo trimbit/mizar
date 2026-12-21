@@ -441,6 +441,8 @@ namespace stream {
       return profile.bitrate_limit(config::host_max_bitrate_kbps());
     }
     std::string admin_id;
+    std::atomic<session_history::end_reason> end_reason {session_history::end_reason::ended};
+    std::atomic<std::int64_t> stopped_after_ms {-1};
     std::string browser_id;
     std::int64_t started_at_ms = 0;
     config_t config;
@@ -1164,7 +1166,7 @@ namespace stream {
           BOOST_LOG(info) << "CLIENT DISCONNECTED"sv;
           // No more clients to send video data to ^_^
           if (session->state == session::state_e::RUNNING) {
-            session::stop(*session);
+            session::stop(*session, session_history::end_reason::peer);
           }
           break;
         case ENET_EVENT_TYPE_NONE:
@@ -1927,9 +1929,8 @@ namespace stream {
       if (cipher.decrypt(tagged_cipher, plaintext, &iv)) {
         // something went wrong :(
 
-        BOOST_LOG(error) << "Failed to verify tag"sv;
-
-        session::stop(*session);
+        BOOST_LOG(error) << "[stream] session=" << session->admin_id << " failed to verify tag";
+        session::stop(*session, session_history::end_reason::protocol);
         return;
       }
 
@@ -1992,9 +1993,8 @@ namespace stream {
       if (cipher.decrypt(tagged_cipher, plaintext, &iv)) {
         // something went wrong :(
 
-        BOOST_LOG(error) << "Failed to verify tag"sv;
-
-        session::stop(*session);
+        BOOST_LOG(error) << "[stream] session=" << session->admin_id << " failed to verify tag";
+        session::stop(*session, session_history::end_reason::protocol);
         return;
       }
 
@@ -2002,8 +2002,8 @@ namespace stream {
       std::string_view next_payload {(char *) plaintext.data() + 4, plaintext.size() - 4};
 
       if (type == packetTypes[IDX_ENCRYPTED]) {
-        BOOST_LOG(error) << "Bad packet type [IDX_ENCRYPTED] found"sv;
-        session::stop(*session);
+        BOOST_LOG(error) << "[stream] session=" << session->admin_id << " bad packet type";
+        session::stop(*session, session_history::end_reason::protocol);
         return;
       }
 
@@ -2044,8 +2044,8 @@ namespace stream {
 
           if (!session->webrtc && now > session->pingTimeout) {
             auto address = session->control.peer ? platf::from_sockaddr((sockaddr *) &session->control.peer->address.address) : session->control.expected_peer_address;
-            BOOST_LOG(info) << address << ": Ping Timeout"sv;
-            session::stop(*session);
+            BOOST_LOG(info) << "[stream] session=" << session->admin_id << " ping timeout";
+            session::stop(*session, session_history::end_reason::timeout);
           }
 
           if (session->state.load(std::memory_order_acquire) == session::state_e::STOPPING) {
@@ -3719,7 +3719,8 @@ namespace stream {
     }
 
     if (session->state.load(std::memory_order_acquire) == session::state_e::RUNNING) {
-      BOOST_LOG(error) << "Initial Ping Timeout"sv;
+      BOOST_LOG(error) << "[stream] session=" << session->admin_id << " initial ping timeout";
+      session::stop(*session, session_history::end_reason::timeout);
     }
     return -1;
   }
@@ -3779,13 +3780,16 @@ namespace stream {
       return session.state.load(std::memory_order_relaxed);
     }
 
-    static bool begin_stop(session_t &session) {
+    static bool begin_stop(session_t &session, session_history::end_reason reason) {
       auto expected = state_e::RUNNING;
       auto already_stopping = !session.state.compare_exchange_strong(expected, state_e::STOPPING);
       if (already_stopping) {
         return false;
       }
 
+      session.end_reason.store(reason);
+      session.stopped_after_ms.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - session.started_at).count());
       session.shutdown_event->raise(true);
       clipboard::bridge_t::instance().session_stopped(session.launch_session_id);
       clipboard_file_pull::session_stopped(session.launch_session_id);
@@ -3795,9 +3799,9 @@ namespace stream {
       return true;
     }
 
-    void stop(session_t &session) {
+    void stop(session_t &session, session_history::end_reason reason) {
       while_starting_do_nothing(session.state);
-      begin_stop(session);
+      begin_stop(session, reason);
     }
 
     void report_network(session_t &session, double rtt_ms, double loss_pct) {
@@ -3817,7 +3821,7 @@ namespace stream {
           }
         }
       }
-      return selected && begin_stop(*selected);
+      return selected && begin_stop(*selected, session_history::end_reason::administrator);
     }
 
     void join(session_t &session) {
@@ -3913,7 +3917,17 @@ namespace stream {
         }
       }
 
-      BOOST_LOG(info) << "[stream] session=" << session.admin_id << " ended";
+      const auto duration = session.stopped_after_ms.load();
+      if (duration >= 0) {
+        const auto reason = session.end_reason.load();
+        BOOST_LOG(info) << "[stream] session=" << session.admin_id << " ended: " << session_history::reason_name(reason);
+        session_history::record({
+          session.admin_id, session.webrtc ? session.browser_id : session.client_uuid,
+          session.client_name, session.webrtc ? "webrtc" : "moonlight", session.started_at_ms, duration,
+          session.config.monitor.width, session.config.monitor.height,
+          session.metrics.snapshot(std::chrono::steady_clock::now()).video_bytes, reason,
+        });
+      }
     }
 
     int start(session_t &session, const std::string &addr_string) {

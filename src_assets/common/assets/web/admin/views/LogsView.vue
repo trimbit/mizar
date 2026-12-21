@@ -15,6 +15,7 @@ import {
   Search,
 } from 'lucide-vue-next';
 import ConfirmModal from '../components/ConfirmModal.vue';
+import HistoryPanel from '../components/HistoryPanel.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api } from '../lib/api';
 import { mizarBridge } from '../lib/mizarBridge';
@@ -61,6 +62,14 @@ let timer: number | null = null;
 const filtered = computed(() => filterLogs(rawLines.value, levelFilter.value, query.value, {
   module: moduleFilter.value, session: sessionFilter.value, from: from.value, until: until.value,
 }));
+function showSession(id: string) {
+  following.value = false;
+  clearFilters();
+  sessionFilter.value = id;
+  tailCount.value = 2000;
+  void fetchLogs();
+  viewer.value?.scrollIntoView({ block: 'center' });
+}
 function clearFilters() {
   query.value = moduleFilter.value = sessionFilter.value = from.value = until.value = '';
   levelFilter.value = 'ALL';
@@ -294,6 +303,8 @@ onBeforeUnmount(() => {
         {{ t('logs.logPath') }}: {{ logPath }}
       </div>
     </section>
+
+    <HistoryPanel @toast="emit('toast', $event)" @session="showSession" />
 
     <!-- Maintenance Actions -->
     <section class="mz-card">

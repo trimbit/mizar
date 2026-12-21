@@ -39,6 +39,7 @@
 #include <src/clipboard_file_offer.h>
 #include <src/config.h>
 #include <src/confighttp.h>
+#include <src/session_history.h>
 #include <src/crypto.h>
 #include <src/web_files/web_files.h>
 #include <src/httpcommon.h>
@@ -238,6 +239,52 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
     };
   };
 }  // namespace
+
+TEST_F(ConfigHttpTest, SessionHistoryUsesHostClockAndExpiresWithoutTouchingPairingState) {
+  using json = nlohmann::json;
+  const auto prior = config::sunshine.config_file;
+  auto restore = util::fail_guard([&]() { config::sunshine.config_file = prior; });
+  config::sunshine.config_file = (test_dir / "mizar.conf").string();
+  const auto history = test_dir / "session-history.json";
+  const auto headers = authenticated_json_headers();
+  const auto read = [&]() { return json::parse(client->request("GET", "/api/history", "", headers)->content.string()); };
+  const auto save = [&](const std::string &body) { return client->request("POST", "/api/history", body, headers); };
+  EXPECT_EQ(read().at("retentionDays"), 7);
+  EXPECT_FALSE(std::filesystem::exists(history));
+  for (const auto *bad : {"{}", R"({"enabled":true,"retentionDays":0})", R"({"enabled":false,"retentionDays":91})",
+                          R"({"enabled":"yes","retentionDays":1})", R"({"enabled":true,"retentionDays":1.5})"}) {
+    EXPECT_EQ(save(bad)->status_code, "400 Bad Request");
+  }
+  const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+  session_history::record_t row {"older", "device", "Mac", "moonlight", now - 2 * 86400000, 2000, 1920, 1080, 5000000,
+                                 session_history::end_reason::timeout};
+  session_history::record(row);
+  row.id = "latest";
+  row.started_ms = now - 2000;
+  session_history::record(row);
+  ASSERT_TRUE(std::filesystem::exists(history));
+  using perms = std::filesystem::perms;
+  EXPECT_EQ(std::filesystem::status(history).permissions() & (perms::group_all | perms::others_all), perms::none);
+  const auto entries = read().at("entries");
+  ASSERT_EQ(entries.size(), 2u);
+  EXPECT_EQ(entries[0]["id"], "latest");
+  EXPECT_EQ(entries[0]["averageKbps"], 20000);
+  EXPECT_EQ(entries[0]["endedAt"], now);
+  EXPECT_EQ(entries[0]["reason"], "timeout");
+  EXPECT_EQ(save(R"({"enabled":true,"retentionDays":1})")->status_code, "200 OK");
+  ASSERT_EQ(read().at("entries").size(), 1u);
+  EXPECT_EQ(save(R"({"enabled":false,"retentionDays":7})")->status_code, "200 OK");
+  session_history::record(row);
+  EXPECT_TRUE(read().at("entries").empty());
+  EXPECT_FALSE(read().at("enabled").get<bool>());
+  EXPECT_EQ(save(R"({"enabled":true,"retentionDays":7})")->status_code, "200 OK");
+  session_history::record(row);
+  EXPECT_TRUE(read().at("entries").empty());
+  std::ofstream(history) << "damaged";
+  EXPECT_EQ(client->request("GET", "/api/history", "", headers)->status_code, "500 Internal Server Error");
+  session_history::record(row);
+  EXPECT_EQ(std::filesystem::file_size(history), 7u);
+}
 
 TEST_F(ConfigHttpTest, AppOrderingRequiresCurrentCatalogAndValidPermutation) {
   ScopedSaveAppAppsFile apps_file("app_order");
@@ -2017,7 +2064,7 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
 
   // Play session MUST be strictly forbidden (403) from all admin config, pairing, app, password, diagnostics, and lifecycle endpoints.
   {
-    for (const char *admin_get : {"/api/config", "/api/status", "/api/doctor", "/api/diagnostics", "/api/logs", "/api/clients/list", "/api/apps"}) {
+    for (const char *admin_get : {"/api/config", "/api/status", "/api/doctor", "/api/diagnostics", "/api/logs", "/api/history", "/api/clients/list", "/api/apps"}) {
       EXPECT_EQ(client->request("GET", admin_get, "", play_headers)->status_code, "403 Forbidden") << "GET " << admin_get;
     }
 
@@ -2031,6 +2078,7 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
            "/api/clients/update",
            "/api/apps",
            "/api/apps/close",
+           "/api/history",
            "/api/apps/launch",
            "/api/apps/reorder",
            "/api/files/config",

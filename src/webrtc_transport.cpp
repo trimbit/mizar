@@ -237,6 +237,7 @@ namespace webrtc {
                 !s->ever_connected_.load(std::memory_order_acquire)) {
               BOOST_LOG(warning) << "WebRTC ["sv << s->cfg_.session_id
                                  << "]: PeerConnection failed to reach Connected within 30s, stopping session"sv;
+              s->end_reason_.store(session_history::end_reason::timeout);
               schedule_async_stop(s->cfg_.session_id);
             }
           }
@@ -413,6 +414,7 @@ namespace webrtc {
                     if (!s->closed_.load(std::memory_order_acquire) &&
                         s->disconnect_gen_.load(std::memory_order_acquire) == gen) {
                       BOOST_LOG(warning) << "WebRTC ["sv << s->cfg_.session_id << "]: ICE still disconnected after 5s grace period, stopping session"sv;
+                      s->end_reason_.store(session_history::end_reason::timeout);
                       schedule_async_stop(s->cfg_.session_id);
                     }
                   }
@@ -423,6 +425,9 @@ namespace webrtc {
               self->peer_failed_.store(true, std::memory_order_release);
               self->cancel_connect_timeout();
               if (!self->closed_.load(std::memory_order_acquire)) {
+                if (state == rtc::PeerConnection::State::Failed) {
+                  self->end_reason_.store(session_history::end_reason::transport);
+                }
                 schedule_async_stop(self->cfg_.session_id);
               }
             }
@@ -711,6 +716,10 @@ namespace webrtc {
 
       [[nodiscard]] bool abr_enabled() const noexcept override {
         return enable_abr_.load(std::memory_order_relaxed);
+      }
+
+      session_history::end_reason end_reason() const noexcept {
+        return end_reason_.load();
       }
 
       void mark_stopping_by_manager() noexcept {
@@ -2204,6 +2213,7 @@ namespace webrtc {
       }
 
       init_t cfg_;
+      std::atomic<session_history::end_reason> end_reason_ {session_history::end_reason::ended};
       std::atomic<bool> closed_ {false};
       std::atomic<bool> stopping_by_manager_ {false};
       std::atomic<bool> video_open_ {false};
@@ -3732,7 +3742,8 @@ namespace webrtc {
     }
 
     if (managed->stream_session && managed->stream_started.load(std::memory_order_acquire)) {
-      stream::session::stop(*managed->stream_session);
+      stream::session::stop(*managed->stream_session,
+        managed->sink ? managed->sink->end_reason() : session_history::end_reason::ended);
       stream::session::join(*managed->stream_session);
     }
     managed->host_prepared.store(false, std::memory_order_release);

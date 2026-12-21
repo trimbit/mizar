@@ -16,6 +16,7 @@
 #include "audio.h"
 #include "crypto.h"
 #include "stream_metrics.h"
+#include "session_history.h"
 #include "video.h"
 
 namespace webrtc {
@@ -135,7 +136,7 @@ namespace stream {
 
     std::shared_ptr<session_t> alloc(config_t &config, rtsp_stream::launch_session_t &launch_session);
     int start(session_t &session, const std::string &addr_string);
-    void stop(session_t &session);
+    void stop(session_t &session, session_history::end_reason reason = session_history::end_reason::ended);
     void join(session_t &session);
     state_e state(session_t &session);
 

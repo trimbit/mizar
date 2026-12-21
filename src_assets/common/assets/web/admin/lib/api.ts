@@ -11,6 +11,25 @@ export interface AuthStatus {
   isLoopback: boolean;
 }
 
+export interface HistoryEntry {
+  id: string;
+  deviceId: string;
+  name: string;
+  transport: 'webrtc' | 'moonlight';
+  startedAt: number;
+  endedAt: number;
+  durationMs: number;
+  width: number;
+  height: number;
+  averageKbps: number | null;
+  reason: 'ended' | 'administrator' | 'peer' | 'timeout' | 'transport' | 'protocol';
+}
+export interface SessionHistory {
+  enabled: boolean;
+  retentionDays: number;
+  entries: HistoryEntry[];
+}
+
 export interface ActiveSession {
   deviceId?: string;
   id: string;
@@ -258,6 +277,14 @@ export const api = {
   async getDiagnostics(): Promise<Record<string, unknown>> {
     const { data } = await requestJson<Record<string, unknown>>('/api/diagnostics');
     return data;
+  },
+  async history(): Promise<SessionHistory> {
+    return (await requestJson<SessionHistory>('/api/history', { cache: 'no-store' })).data;
+  },
+  async configureHistory(enabled: boolean, retentionDays: number): Promise<SessionHistory> {
+    return (await requestJson<SessionHistory>('/api/history', {
+      method: 'POST', body: JSON.stringify({ enabled, retentionDays }),
+    })).data;
   },
   async getLogs(tail = 300): Promise<{ lines: string[]; logPath: string; redacted?: boolean } | string> {
     const res = await fetch(`/api/logs?format=json&tail=${encodeURIComponent(String(tail))}`, {

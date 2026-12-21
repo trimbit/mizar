@@ -4306,6 +4306,25 @@ namespace confighttp {
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
   }
 
+  void sessionHistory(resp_https_t response, req_https_t request) {
+    try {
+      if (request->method == "GET") {
+        if (!authenticate(response, request)) return;
+        return send_response(response, session_history::list());
+      }
+      const auto body = nlohmann::json::parse(request->content.string(), nullptr, false);
+      if (!body.is_object() || !body.contains("enabled") || !body["enabled"].is_boolean() ||
+          !body.contains("retentionDays") || !body["retentionDays"].is_number_unsigned() ||
+          body["retentionDays"] < 1 || body["retentionDays"] > 90) {
+        return bad_request(response, request, "Invalid history settings");
+      }
+      send_response(response, session_history::configure(body["enabled"].get<bool>(), body["retentionDays"].get<int>()));
+    } catch (const std::exception &) {
+      response->write(SimpleWeb::StatusCode::server_error_internal_server_error,
+                      R"({"error":"Session history unavailable"})", make_json_security_headers());
+    }
+  }
+
   void reorderApps(resp_https_t response, req_https_t request) {
     try {
       const auto body = nlohmann::json::parse(request->content.string());
@@ -5239,6 +5258,8 @@ namespace confighttp {
     server.resource["^/api/pin$"]["POST"] = with_route_guard(kSmallJsonMutate, savePin);
     server.resource["^/api/apps$"]["GET"] = getApps;
     server.resource["^/api/logs$"]["GET"] = getLogs;
+    server.resource["^/api/history$"]["GET"] = sessionHistory;
+    server.resource["^/api/history$"]["POST"] = with_route_guard(kSmallJsonMutate, sessionHistory);
     server.resource["^/api/apps$"]["POST"] = with_route_guard(kLargeJsonMutate, saveApp);
     server.resource["^/api/config$"]["GET"] = getConfig;
     server.resource["^/api/config$"]["POST"] = with_route_guard(kLargeJsonMutate, saveConfig);
@@ -5303,6 +5324,11 @@ namespace confighttp {
       g_network_listening.store(false);
       g_http_ready.store(false, std::memory_order_release);
     });
+    try {
+      session_history::list();  // Expire old records even when the console stays closed.
+    } catch (const std::exception &) {
+      BOOST_LOG(warning) << "Could not read session history";
+    }
     const auto resolved_web_dir = web_dir();
     BOOST_LOG(info) << "Web UI assets directory: "sv << resolved_web_dir;
     {

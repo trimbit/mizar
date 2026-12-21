@@ -84,12 +84,15 @@ Backup & restore keeps up to five snapshots in the current browser. JSON exports
 
 **Logs & maintenance** filters the selected tail by level, text, module, session ID and time on the host. Session matches require an explicit identifier. Scrolling up or jumping to an issue pauses following. Export saves only the filtered, server-redacted lines. Review logs before sharing them.
 
+**Stream history** records completed sessions locally, including the device, protocol, start and end times, resolution, average encoded video bitrate and any known disconnect reason. The default is seven days with a maximum of 500 entries. Records expire on startup, access or a new entry. Choose 1–90 days in Logs & maintenance. Turning recording off clears the history after confirmation and leaves pairings intact. The device list uses these records for last connection details.
+
 ## Runtime Data & Configuration
 
 All runtime files live in `~/Library/Application Support/Mizar/`:
 - `mizar.conf` — Host configuration
 - `mizar_state.json` — Paired Moonlight clients and TLS state
 - `mizar.log` — Engine log file
+- `session-history.json` — Local stream history and retention preferences (owner only)
 - `mizar.lock` — Single-instance lock
 - `local-auth.token` — Owner-only (`0600`) loopback token for the native console
 
