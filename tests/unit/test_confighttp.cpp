@@ -1921,7 +1921,9 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
 
   // Play session can access /play streaming endpoints and sandboxed file listing.
   {
-    EXPECT_EQ(client->request("GET", "/api/webrtc/config", "", play_headers)->status_code, "200 OK");
+    const auto cfg = client->request("GET", "/api/webrtc/config", "", play_headers);
+    ASSERT_EQ(cfg->status_code, "200 OK");
+    EXPECT_FALSE(json::parse(cfg->content.string()).at("capabilities").at("canConfigureUploadDir").get<bool>());
     EXPECT_EQ(client->request("GET", "/api/files/list", "", play_headers)->status_code, "200 OK");
   }
 
@@ -2051,6 +2053,7 @@ TEST_F(ConfigHttpTest, ClipboardAndFileTransferSwitchesEnforceImmediatelyAndBloc
     EXPECT_FALSE(body.at("fileTransferEnabled").get<bool>());
     EXPECT_FALSE(body.at("capabilities").at("clipboard").get<bool>());
     EXPECT_FALSE(body.at("capabilities").at("fileTransfer").get<bool>());
+    EXPECT_TRUE(body.at("capabilities").at("canConfigureUploadDir").get<bool>());
   }
 
   // Clipboard endpoints immediately return 403 clipboard_sync_disabled.

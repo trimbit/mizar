@@ -716,6 +716,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
         mic: true,
         clipboard: false,
         fileTransfer: true,
+        canConfigureUploadDir: true,
       },
     }),
     {
@@ -726,6 +727,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: true,
       clipboard: false,
       fileTransfer: true,
+      canConfigureUploadDir: true,
       ...defaultVideoCaps,
       displayP3: false,
     }
@@ -745,6 +747,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: false,
       clipboard: true,
       fileTransfer: true,
+      canConfigureUploadDir: false,
       ...defaultVideoCaps,
     }
   );
@@ -764,6 +767,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: true,
       clipboard: false,
       fileTransfer: true,
+      canConfigureUploadDir: false,
       ...defaultVideoCaps,
       displayP3: false,
     }
@@ -782,6 +786,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: false,
       clipboard: false,
       fileTransfer: true,
+      canConfigureUploadDir: false,
       ...defaultVideoCaps,
       displayP3: false,
     }

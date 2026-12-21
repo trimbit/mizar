@@ -28,6 +28,7 @@
         <span>{{ $t('play.ft_upload') }}</span>
       </button>
       <button
+        v-if="canConfigureUploadDir"
         type="button"
         class="play-ui-icon-btn"
         :class="{ active: dirConfigOpen }"
@@ -66,7 +67,7 @@
     />
 
     <!-- Custom Default Directory Panel -->
-    <div v-if="dirConfigOpen" class="ft-dir-config">
+    <div v-if="canConfigureUploadDir && dirConfigOpen" class="ft-dir-config">
       <div class="ft-dir-config-header">
         <span>{{ $t('play.ft_default_dir_label') }}</span>
         <button
@@ -216,7 +217,7 @@
           </template>
         </div>
         <button
-          v-if="currentPath && currentPath !== defaultUploadDir"
+          v-if="canConfigureUploadDir && currentPath && currentPath !== defaultUploadDir"
           type="button"
           class="ft-pin-btn"
           :disabled="savingDefaultDir"
@@ -360,6 +361,7 @@ import {
 } from './file_transfer.js';
 
 const props = defineProps({
+  canConfigureUploadDir: { type: Boolean, default: false },
   open: {
     type: Boolean,
     default: false,
@@ -560,6 +562,7 @@ function toggleDirConfig() {
 }
 
 async function applyDefaultDir(rawDir) {
+  if (!props.canConfigureUploadDir) return;
   savingDefaultDir.value = true;
   errorMsg.value = '';
   try {

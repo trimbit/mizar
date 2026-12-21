@@ -194,6 +194,7 @@ export function normalizeServerCapabilities(cfg = {}) {
     mic: pick('mic', Boolean(cfg?.micEnabled)),
     clipboard: pick('clipboard', Boolean(cfg?.clipboardEnabled)),
     fileTransfer: pick('fileTransfer', true),
+    canConfigureUploadDir: pick('canConfigureUploadDir', false),
     displayP3: pick('displayP3', isMac && !isWin),
     hdr: pick('hdr', false),
     tenBit: pickCodecMap('tenBit'),

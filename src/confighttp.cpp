@@ -1141,9 +1141,10 @@ namespace confighttp {
    * @param request The HTTP request object.
    * @param allow_login_redirect Redirect browser navigation requests to /login instead of returning 401.
    * @param require_admin Require administrative session scope (reject /play streaming-only sessions).
+   * @param scope Optional result of the same authentication used for this request.
    * @return True if the user is authenticated and authorized for the route scope, false otherwise.
    */
-  bool authenticate(resp_https_t response, req_https_t request, bool allow_login_redirect = false, bool require_admin = true) {
+  bool authenticate(resp_https_t response, req_https_t request, bool allow_login_redirect = false, bool require_admin = true, session_scope_e *scope = nullptr) {
     auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
     auto ip_type = net::from_address(address);
 
@@ -1195,6 +1196,9 @@ namespace confighttp {
       }
     }
 
+    if (scope) {
+      *scope = auth.scope;
+    }
     return true;
   }
 
@@ -1551,7 +1555,8 @@ namespace confighttp {
   }
 
   void getWebRtcConfig(resp_https_t response, req_https_t request) {
-    if (!authenticate(response, request, false, false)) {
+    auto scope = session_scope_e::play;
+    if (!authenticate(response, request, false, false, &scope)) {
       return;
     }
     if (!check_same_origin(response, request)) {
@@ -1677,6 +1682,7 @@ namespace confighttp {
       {"clipboardAck", clipboard_enabled},
       {"clipboardFiles", clipboard_enabled},
       {"fileTransfer", file_transfer_enabled},
+      {"canConfigureUploadDir", scope == session_scope_e::admin},
       {"disconnectAll", true},
       {"displayP3", true},
       {"tenBit", {

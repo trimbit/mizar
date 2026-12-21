@@ -340,6 +340,7 @@
       <FileTransferDrawer
         ref="fileDrawerRef"
         :open="fileDrawerOpen"
+        :can-configure-upload-dir="serverConfig.capabilities.canConfigureUploadDir"
         :streaming="isStreaming"
         @close="closeFileDrawer"
         @toast="showHudToast"
@@ -1305,7 +1306,7 @@ function handleCustomClientAction(payload) {
 // File drag-and-drop onto stage
 function hasDraggedFilesEvent(e) {
   const types = e.dataTransfer?.types;
-  return Boolean(types && Array.from(types).includes('Files'));
+  return serverConfig.capabilities.fileTransfer && Boolean(types && Array.from(types).includes('Files'));
 }
 
 function onStageDragEnter(e) {
@@ -1330,7 +1331,7 @@ function onStageDrop(e) {
   stageDragDepth = 0;
   stageDragActive.value = false;
   const files = e.dataTransfer?.files;
-  if (files && files.length > 0) {
+  if (serverConfig.capabilities.fileTransfer && files && files.length > 0) {
     fileDrawerRef.value?.enqueueFiles(files);
   }
 }
