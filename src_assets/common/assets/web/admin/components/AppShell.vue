@@ -42,15 +42,20 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const mobileOpen = ref(false);
 
-const navItems: Array<{ name: AdminRouteName; labelKey: string; icon: unknown }> = [
-  { name: 'overview', labelKey: 'nav.overview', icon: Home },
+const clientNavItems: Array<{ name: AdminRouteName; labelKey: string; icon: unknown }> = [
   { name: 'play', labelKey: 'nav.play', icon: MonitorPlay },
+];
+
+const hostNavItems: Array<{ name: AdminRouteName; labelKey: string; icon: unknown }> = [
+  { name: 'overview', labelKey: 'nav.overview', icon: Home },
   { name: 'devices', labelKey: 'nav.devices', icon: Smartphone },
   { name: 'apps', labelKey: 'nav.apps', icon: Layers },
   { name: 'settings', labelKey: 'nav.settings', icon: Settings },
   { name: 'diagnostics', labelKey: 'nav.diagnostics', icon: Activity },
   { name: 'logs', labelKey: 'nav.logs', icon: ScrollText },
 ];
+
+const navItems = [...clientNavItems, ...hostNavItems];
 
 const currentTitle = computed(() => {
   const found = navItems.find((item) => item.name === props.route);
@@ -92,8 +97,23 @@ function go(name: AdminRouteName) {
       </div>
 
       <nav class="mz-nav" aria-label="Primary">
+        <div class="mz-nav-group-label">{{ t('nav.groupClient') }}</div>
         <button
-          v-for="item in navItems"
+          v-for="item in clientNavItems"
+          :key="item.name"
+          type="button"
+          class="mz-nav-item"
+          :class="{ active: route === item.name }"
+          @click="go(item.name)"
+        >
+          <component :is="item.icon" :size="17" style="flex-shrink: 0;" />
+          <span style="flex: 1;">{{ t(item.labelKey) }}</span>
+        </button>
+
+        <div class="mz-nav-divider" />
+        <div class="mz-nav-group-label">{{ t('nav.groupHost') }}</div>
+        <button
+          v-for="item in hostNavItems"
           :key="item.name"
           type="button"
           class="mz-nav-item"

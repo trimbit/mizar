@@ -20,29 +20,26 @@
 
 // local includes
 #include "src/config.h"
+#include "src/config_schema.h"
 #include "src/file_handler.h"
 
-TEST(MizarDefaults, FreshCoreMatchesAdmin) {
-  const auto source = file_handler::read_file("src_assets/common/assets/web/admin/lib/presets.ts");
-  const auto start = source.find("export const CONFIG_DEFAULTS:");
-  ASSERT_NE(start, std::string::npos);
-  const auto end = source.find("};", start);
-  ASSERT_NE(end, std::string::npos);
-  const auto block = source.substr(start, end - start);
-  const std::regex entry(R"((\w+): '([^']*)')");
+TEST(MizarDefaults, FreshCoreMatchesSchema) {
   std::map<std::string, std::string> defaults;
-  for (std::sregex_iterator it(block.begin(), block.end(), entry), last; it != last; ++it) {
-    ASSERT_TRUE(defaults.emplace((*it)[1].str(), (*it)[2].str()).second);
+  std::set<std::string> group_ids;
+  for (const auto &g : config::config_schema_groups()) {
+    ASSERT_TRUE(group_ids.emplace(g.id).second) << g.id;
+  }
+  for (const auto &field : config::config_schema_fields()) {
+    ASSERT_TRUE(group_ids.contains(std::string(field.group))) << field.key << " -> " << field.group;
+    ASSERT_TRUE(defaults.emplace(std::string(field.key), std::string(field.default_value)).second) << field.key;
   }
 
-  // Compare effective values, including the units and wire format used by the editor.
+  // Compare effective runtime defaults with the backend schema definitions.
   const auto toggle = [](bool value) { return value ? "enabled" : "disabled"; };
   const std::map<std::string, std::string> expected {
-    {"locale", config::sunshine.locale},
     {"sunshine_name", ""  /* resolved by the host */},
     {"min_log_level", std::format("{}", config::sunshine.min_log_level)},
-    {"notify_pre_releases", toggle(config::sunshine.notify_pre_releases)},
-    {"system_tray", toggle(config::sunshine.system_tray)},
+    {"global_prep_cmd", "[]"},
     {"audio_sink", config::audio.sink},
     {"virtual_sink", config::audio.virtual_sink},
     {"stream_audio", toggle(config::audio.stream)},
@@ -50,14 +47,12 @@ TEST(MizarDefaults, FreshCoreMatchesAdmin) {
     {"output_name", config::video.output_name},
     {"virtual_display", config::video.virtual_display},
     {"virtual_display_scale", std::format("{:.1f}", config::video.virtual_display_scale)},
-    {"virtual_display_scale_clients", config::video.virtual_display_scale_overrides.empty() ? "" : "overrides"},
     {"max_bitrate", std::format("{}", config::video.max_bitrate)},
     {"max_stream_resolution", config::video.max_stream_width || config::video.max_stream_height ? std::format("{}x{}", config::video.max_stream_width, config::video.max_stream_height) : ""},
     {"minimum_fps_target", std::format("{}", config::video.minimum_fps_target)},
     {"encoder", config::video.encoder},
     {"vt_coder", config::video.vt.vt_coder <= 0 ? "auto" : (config::video.vt.vt_coder == 1 ? "cabac" : "cavlc")},
     {"vt_software", config::video.vt.vt_require_sw ? "forced" : (config::video.vt.vt_allow_sw ? "allowed" : "auto")},
-    {"vt_realtime", toggle(config::video.vt.vt_realtime)},
     {"capture_dynamic_range_macos", config::video.vt.capture_dynamic_range_macos},
     {"hdr_max_luminance_macos", config::video.vt.hdr_max_luminance_macos == -1 ? "" : std::to_string(config::video.vt.hdr_max_luminance_macos)},
     {"hdr_min_luminance_macos", config::video.vt.hdr_min_luminance_macos == -1 ? "" : std::to_string(config::video.vt.hdr_min_luminance_macos)},
@@ -69,12 +64,16 @@ TEST(MizarDefaults, FreshCoreMatchesAdmin) {
     {"back_button_timeout", std::format("{}", config::input.back_button_timeout.count())},
     {"keyboard", toggle(config::input.keyboard)},
     {"key_rightalt_to_key_win", toggle(config::input.keybindings.contains(0xA5))},
+    {"keybindings", ""},
+    {"key_repeat_delay", std::format("{}", config::input.key_repeat_delay.count())},
+    {"key_repeat_frequency", "24.9"},
     {"mouse", toggle(config::input.mouse)},
     {"mouse_confine_to_stream_display", toggle(config::input.mouse_confine_to_stream_display)},
     {"high_resolution_scrolling", toggle(config::input.high_resolution_scrolling)},
     {"native_pen_touch", toggle(config::input.native_pen_touch)},
     {"clipboard_sync", toggle(config::input.clipboard_sync)},
     {"web_file_transfer", toggle(config::sunshine.web_file_transfer)},
+    {"web_files_allow_home", toggle(config::sunshine.web_files_allow_home)},
     {"upnp", toggle(config::sunshine.flags[config::flag::UPNP])},
     {"address_family", config::sunshine.address_family},
     {"bind_address", config::sunshine.bind_address},
@@ -88,7 +87,7 @@ TEST(MizarDefaults, FreshCoreMatchesAdmin) {
     {"fec_percentage", std::format("{}", config::stream.fec_percentage)},
     {"auto_fec", toggle(config::stream.auto_fec)},
     {"auto_bitrate", toggle(config::stream.auto_bitrate)},
-    {"qp", std::format("{}", config::video.qp)},
+    {"video_pacing_threshold", std::format("{}", config::video.video_pacing_threshold)},
     {"min_threads", std::format("{}", config::video.min_threads)},
     {"hevc_mode", std::format("{}", config::video.hevc_mode)},
     {"av1_mode", std::format("{}", config::video.av1_mode)},
@@ -98,14 +97,6 @@ TEST(MizarDefaults, FreshCoreMatchesAdmin) {
     {"webrtc_turn_secret", config::stream.webrtc_turn_secret},
     {"webrtc_port_range", config::stream.webrtc_port_range},
     {"web_file_transfer_dir", config::stream.web_file_transfer_dir},
-    {"file_apps", ""  /* resolved by the host */},
-    {"credentials_file", config::sunshine.credentials_file},
-    {"log_path", ""  /* resolved by the host */},
-    {"pkey", ""  /* resolved by the host */},
-    {"cert", ""  /* resolved by the host */},
-    {"web_pkey", config::nvhttp.web_pkey},
-    {"web_cert", config::nvhttp.web_cert},
-    {"file_state", ""  /* resolved by the host */},
   };
   EXPECT_EQ(defaults.size(), expected.size());
   for (const auto &[key, value] : expected) {

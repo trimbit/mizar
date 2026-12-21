@@ -20,13 +20,12 @@ import {
   routeToPath,
 } from '../../src_assets/common/assets/web/admin/lib/router.ts';
 import {
-  applyPresetToConfig,
   buildConfigPayload,
-  CONFIG_DEFAULTS,
+  buildDefaultsMap,
+  changesRequireRestart,
   countConfigChanges,
-  detectActivePreset,
-  SCENE_PRESETS,
-} from '../../src_assets/common/assets/web/admin/lib/presets.ts';
+  isFieldVisible,
+} from '../../src_assets/common/assets/web/admin/lib/configSchema.ts';
 import { encodeQrMatrix, qrToSvgData } from '../../src_assets/common/assets/web/admin/lib/qr.ts';
 import {
   buildMoonlightUrl,
@@ -177,42 +176,74 @@ test('router normalizes paths and maps legacy aliases', () => {
   assert.equal(routeToPath('overview'), '/');
 });
 
-test('fresh settings omit defaults and saving all current keys twice is stable', () => {
-  assert.deepEqual(buildConfigPayload({ ...CONFIG_DEFAULTS }), {});
-  const existing = { ...CONFIG_DEFAULTS, locale: 'zh', port: '48089', stream_mic: 'disabled',
-    web_file_transfer_dir: '/Users/test/Downloads/Mizar', webrtc_turn_password: '********',
-    virtual_display_scale_clients: '{"client":1.5}', max_stream_resolution: '2560x1440' };
-  const saved = buildConfigPayload(existing, existing);
-  const reloaded = { ...CONFIG_DEFAULTS, ...saved, web_file_transfer_dir: existing.web_file_transfer_dir };
+const SAMPLE_SCHEMA = {
+  groups: [
+    { id: 'general', order: 1 },
+    { id: 'display', order: 2 },
+    { id: 'transfer', order: 6 },
+    { id: 'network', order: 7 },
+  ],
+  fields: [
+    { key: 'sunshine_name', group: 'general', type: 'string', default: '', advanced: false, sensitive: false, requiresRestart: true, scope: 'all' },
+    { key: 'virtual_display', group: 'display', type: 'bool', default: 'enabled', advanced: false, sensitive: false, requiresRestart: true, scope: 'all' },
+    { key: 'virtual_display_scale', group: 'display', type: 'double', default: '1.0', advanced: false, sensitive: false, requiresRestart: true, scope: 'moonlight', dependsOn: { key: 'virtual_display', equals: 'enabled' } },
+    { key: 'max_stream_resolution', group: 'display', type: 'string', default: '', advanced: true, sensitive: false, requiresRestart: true, scope: 'all' },
+    { key: 'web_file_transfer', group: 'transfer', type: 'bool', default: 'enabled', advanced: false, sensitive: false, requiresRestart: false, scope: 'play' },
+    { key: 'web_file_transfer_dir', group: 'transfer', type: 'directory', default: '', advanced: false, sensitive: false, requiresRestart: false, scope: 'play', dependsOn: { key: 'web_file_transfer', equals: 'enabled' } },
+    { key: 'port', group: 'network', type: 'int', default: '47989', advanced: false, sensitive: false, requiresRestart: true, scope: 'all' },
+    { key: 'max_bitrate', group: 'network', type: 'int', default: '0', advanced: true, sensitive: false, requiresRestart: false, scope: 'all' },
+    { key: 'webrtc_turn_password', group: 'network', type: 'password', default: '', advanced: true, sensitive: true, requiresRestart: true, scope: 'play' },
+  ],
+};
+
+test('schema-driven config payload omits defaults and round-trips stably', () => {
+  const defaults = buildDefaultsMap(SAMPLE_SCHEMA);
+  assert.deepEqual(buildConfigPayload({ ...defaults }, {}, SAMPLE_SCHEMA), {});
+
+  const existing = {
+    ...defaults,
+    port: '48089',
+    web_file_transfer_dir: '/Users/test/Downloads/Mizar',
+    webrtc_turn_password: '********',
+    max_stream_resolution: '2560x1440',
+  };
+  const saved = buildConfigPayload(existing, existing, SAMPLE_SCHEMA);
+  const reloaded = { ...defaults, ...saved, web_file_transfer_dir: existing.web_file_transfer_dir };
   assert.deepEqual(reloaded, existing);
-  assert.deepEqual(buildConfigPayload(reloaded, reloaded), saved);
-  assert.equal(buildConfigPayload({ ...existing, web_file_transfer_dir: '' }, existing).web_file_transfer_dir, '');
+  assert.deepEqual(buildConfigPayload(reloaded, reloaded, SAMPLE_SCHEMA), saved);
+  assert.equal(buildConfigPayload({ ...existing, web_file_transfer_dir: '' }, existing, SAMPLE_SCHEMA).web_file_transfer_dir, '');
 });
 
-test('presets apply cleanly and buildConfigPayload preserves full config + masked secrets', () => {
+test('schema-driven helpers preserve masked secrets, dependencies, and restart detection', () => {
+  const defaults = buildDefaultsMap(SAMPLE_SCHEMA);
   const original = {
     sunshine_name: 'Mac Studio',
     webrtc_turn_password: '********',
     custom_future_key: 'keep-me',
     web_file_transfer_dir: '/Users/demo/Downloads',
   };
-  const updated = applyPresetToConfig({ ...CONFIG_DEFAULTS, ...original }, 'gaming_low_latency');
-  assert.equal(detectActivePreset(updated), 'gaming_low_latency');
-  assert.equal(updated.max_bitrate, '60000');
-  assert.equal(updated.sunshine_name, 'Mac Studio');
-  assert.ok(countConfigChanges(updated, original) > 0);
+  const hotDraft = { ...defaults, ...original, max_bitrate: '60000' };
+  assert.equal(countConfigChanges(hotDraft, original, SAMPLE_SCHEMA), 1);
+  assert.equal(changesRequireRestart(hotDraft, original, SAMPLE_SCHEMA), false);
 
-  const payload = buildConfigPayload(updated, original, CONFIG_DEFAULTS);
+  const coldDraft = { ...hotDraft, port: '48089' };
+  assert.equal(countConfigChanges(coldDraft, original, SAMPLE_SCHEMA), 2);
+  assert.equal(changesRequireRestart(coldDraft, original, SAMPLE_SCHEMA), true);
+
+  const payload = buildConfigPayload(coldDraft, original, SAMPLE_SCHEMA);
   assert.equal(payload.sunshine_name, 'Mac Studio');
   assert.equal(payload.webrtc_turn_password, '********');
   assert.equal(payload.custom_future_key, 'keep-me');
   assert.equal(payload.max_bitrate, '60000');
   assert.equal('web_file_transfer_dir' in payload, false);
-  assert.equal('status' in payload, false);
+  assert.equal('schema' in payload, false);
 
-  const payloadChangedDir = buildConfigPayload({ ...updated, web_file_transfer_dir: '/tmp/xfer' }, original, CONFIG_DEFAULTS);
+  const payloadChangedDir = buildConfigPayload({ ...coldDraft, web_file_transfer_dir: '/tmp/xfer' }, original, SAMPLE_SCHEMA);
   assert.equal(payloadChangedDir.web_file_transfer_dir, '/tmp/xfer');
-  assert.equal(SCENE_PRESETS.length, 4);
+
+  const scaleField = SAMPLE_SCHEMA.fields.find((f) => f.key === 'virtual_display_scale');
+  assert.equal(isFieldVisible(scaleField, { virtual_display: 'enabled' }, defaults), true);
+  assert.equal(isFieldVisible(scaleField, { virtual_display: 'disabled' }, defaults), false);
 });
 
 test('QR encoder emits valid finder patterns, timing patterns, and SVG path', () => {

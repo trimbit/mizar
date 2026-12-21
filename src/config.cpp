@@ -86,14 +86,6 @@ namespace config {
       return 0;
     }
 
-    int rt_from_view(const std::string_view &rt) {
-      if (rt == "disabled" || rt == "off" || rt == "0") {
-        return 0;
-      }
-
-      return 1;
-    }
-
   }  // namespace vt
 
   namespace sw {
@@ -116,8 +108,6 @@ namespace config {
   }  // namespace sw
 
   video_t video {
-    28,  // qp
-
     0,  // hevc_mode
     0,  // av1_mode
 
@@ -134,7 +124,6 @@ namespace config {
     {
       0,
       0,
-      1,
       -1,
       "auto"s,
       -1.0,
@@ -209,11 +198,6 @@ namespace config {
     500ms,  // key_repeat_delay
     std::chrono::duration<double> {1 / 24.9},  // key_repeat_period
 
-    {
-      platf::supported_gamepads(nullptr).front().name.data(),
-      platf::supported_gamepads(nullptr).front().name.size(),
-    },  // Default gamepad
-
     true,  // keyboard enabled
     true,  // mouse enabled
     true,  // mouse_confine_to_stream_display
@@ -224,7 +208,6 @@ namespace config {
   };
 
   sunshine_t sunshine {
-    "en",  // locale
     2,  // min_log_level
     0,  // flags
     {},  // User file
@@ -237,8 +220,6 @@ namespace config {
     "ipv4",  // Address family
     {},  // Bind address
     platf::appdata().string() + "/mizar.log",  // log file
-    false,  // notify_pre_releases
-    true,  // system_tray
     true,  // web_file_transfer
     false,  // web_files_allow_home
     {},  // prep commands
@@ -621,32 +602,7 @@ namespace config {
   void virtual_display_scale_overrides_f(std::unordered_map<std::string, std::string> &vars,
                                          std::unordered_map<std::string, double> &overrides) {
     std::unordered_map<std::string, double> parsed;
-    // This compact form is convenient in the Web UI:
-    //   virtual_display_scale_clients = client-a=1.25,client-b=1.5
-    std::string list;
-    string_f(vars, "virtual_display_scale_clients", list);
-    if (!list.empty()) {
-      auto begin = std::size_t {0};
-      while (begin <= list.size()) {
-        const auto separator = list.find(',', begin);
-        const auto token = list.substr(begin, separator == std::string::npos ? std::string::npos : separator - begin);
-        const auto assignment = token.find_first_of("=:");
-        if (assignment == std::string::npos) {
-          BOOST_LOG(warning) << "Invalid virtual_display_scale_clients entry [" << token
-                             << "]; expected uniqueid=scale";
-        } else {
-          add_virtual_display_scale_override(token.substr(0, assignment), token.substr(assignment + 1), parsed,
-                                             "virtual_display_scale_clients");
-        }
-        if (separator == std::string::npos) {
-          break;
-        }
-        begin = separator + 1;
-      }
-    }
-
-    // The keyed form is preferred for hand-editing because it supports one
-    // client per line and avoids escaping a long comma-separated value:
+    // Keyed per-client overrides for hand-edited config files:
     //   virtual_display_scale.<uniqueid> = 1.5
     constexpr std::string_view prefix = "virtual_display_scale.";
     for (auto it = vars.begin(); it != vars.end();) {
@@ -869,16 +825,6 @@ namespace config {
     return ret;
   }
 
-  std::vector<std::string_view> &get_supported_gamepad_options() {
-    const auto options = platf::supported_gamepads(nullptr);
-    static std::vector<std::string_view> opts {};
-    opts.reserve(options.size());
-    for (auto &opt : options) {
-      opts.emplace_back(opt.name);
-    }
-    return opts;
-  }
-
   int parse_max_bitrate(std::string_view value) {
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
@@ -1027,7 +973,6 @@ namespace config {
       modified_config_settings[name] = is_sensitive_config_key(name) ? "<redacted>"s : val;
     }
 
-    int_f(vars, "qp", video.qp);
     int_between_f(vars, "hevc_mode", video.hevc_mode, {0, 3});
     int_between_f(vars, "av1_mode", video.av1_mode, {0, 3});
     int_f(vars, "min_threads", video.min_threads);
@@ -1053,7 +998,6 @@ namespace config {
         video.vt.vt_require_sw = vt::force_software_from_view(vt_software);
       }
     }
-    int_f(vars, "vt_realtime", video.vt.vt_realtime, vt::rt_from_view);
 
     // The macOS capture switch selects how ScreenCaptureKit and virtual displays handle HDR.
     // `auto` (default) follows client HDR negotiation with canonical Rec.2100 HDR on Apple Silicon
@@ -1168,8 +1112,6 @@ namespace config {
       input.key_repeat_delay = std::chrono::milliseconds {to};
     }
 
-    string_restricted_f(vars, "gamepad"s, input.gamepad, get_supported_gamepad_options());
-
     bool_f(vars, "mouse", input.mouse);
     bool_f(vars, "mouse_confine_to_stream_display", input.mouse_confine_to_stream_display);
     bool_f(vars, "keyboard", input.keyboard);
@@ -1179,8 +1121,6 @@ namespace config {
     bool_f(vars, "native_pen_touch", input.native_pen_touch);
     bool_f(vars, "clipboard_sync", input.clipboard_sync);
 
-    bool_f(vars, "notify_pre_releases", sunshine.notify_pre_releases);
-    bool_f(vars, "system_tray", sunshine.system_tray);
     bool_f(vars, "web_file_transfer", sunshine.web_file_transfer);
     bool_f(vars, "web_files_allow_home", sunshine.web_files_allow_home);
 
@@ -1197,11 +1137,6 @@ namespace config {
     if (upnp) {
       config::sunshine.flags[config::flag::UPNP].flip();
     }
-
-    string_restricted_f(vars, "locale", config::sunshine.locale, {
-                                                                   "en"sv,  // English
-                                                                   "zh"sv,  // Chinese
-                                                                 });
 
     std::string log_level_string;
     string_f(vars, "min_log_level", log_level_string);

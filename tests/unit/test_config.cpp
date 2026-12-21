@@ -84,7 +84,7 @@ TEST_F(ConfigRuntimeTest, ParsesDscpTaggingOption) {
  * @brief Verify legacy non-macOS config keys are silently ignored while active options still apply.
  */
 TEST_F(ConfigRuntimeTest, SilentlyIgnoresLegacyNonMacOsConfigKeys) {
-  config::video.qp = 28;
+  config::video.min_threads = 2;
   config::apply_config(config::parse_config(
     "nvenc_preset = 3\n"
     "nvenc_twopass = full_res\n"
@@ -97,9 +97,9 @@ TEST_F(ConfigRuntimeTest, SilentlyIgnoresLegacyNonMacOsConfigKeys) {
     "dd_configuration_option = ensure_active\n"
     "install_steam_audio_drivers = disabled\n"
     "ds4_back_as_touchpad_click = disabled\n"
-    "qp = 22\n"
+    "min_threads = 4\n"
   ));
-  EXPECT_EQ(config::video.qp, 22);
+  EXPECT_EQ(config::video.min_threads, 4);
 }
 
 /**

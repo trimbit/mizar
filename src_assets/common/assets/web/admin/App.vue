@@ -294,6 +294,7 @@ onBeforeUnmount(() => {
       :is-native="isNative"
       :credentials-configured="credentialsConfigured"
       :remote-access-enabled="remoteAccessEnabled"
+      @navigate="navigate($event)"
       @credentials-updated="onCredentialsUpdated"
       @toast="pushToast"
     />

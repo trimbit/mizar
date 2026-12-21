@@ -64,6 +64,7 @@
 #include "clipboard.h"
 #include "clipboard_file_offer.h"
 #include "config.h"
+#include "config_schema.h"
 #include "confighttp.h"
 #include "crypto.h"
 #include "display_device.h"
@@ -2999,6 +3000,7 @@ namespace confighttp {
     output_tree["status"] = true;
     output_tree["platform"] = SUNSHINE_PLATFORM;
     output_tree["version"] = PROJECT_VERSION;
+    output_tree["schema"] = config::config_schema_to_json();
 
     std::unordered_map<std::string, std::string> vars;
     {
@@ -3016,27 +3018,6 @@ namespace confighttp {
       }
     }
 
-    send_response(response, output_tree);
-  }
-
-  /**
-   * @brief Get the locale setting. This endpoint does not require authentication.
-   * @param response The HTTP response object.
-   * @param request The HTTP request object.
-   *
-   * @api_examples{/api/configLocale| GET| null}
-   */
-  void getLocale(resp_https_t response, req_https_t request) {
-    // we need to return the locale whether authenticated or not, while still respecting origin_web_ui_allowed
-    if (!check_origin_web_ui_allowed(response, request)) {
-      return;
-    }
-
-    print_req(request);
-
-    nlohmann::json output_tree;
-    output_tree["status"] = true;
-    output_tree["locale"] = config::sunshine.locale;
     send_response(response, output_tree);
   }
 
@@ -4936,7 +4917,6 @@ namespace confighttp {
     server.resource["^/api/apps$"]["POST"] = with_route_guard(kLargeJsonMutate, saveApp);
     server.resource["^/api/config$"]["GET"] = getConfig;
     server.resource["^/api/config$"]["POST"] = with_route_guard(kLargeJsonMutate, saveConfig);
-    server.resource["^/api/configLocale$"]["GET"] = getLocale;
     server.resource["^/api/restart$"]["POST"] = with_route_guard(kSmallJsonMutate, restart);
     server.resource["^/api/reset-display-device-persistence$"]["POST"] = with_route_guard(kSmallJsonMutate, resetDisplayDevicePersistence);
     server.resource["^/api/password$"]["POST"] = with_route_guard(kPasswordPostPolicy, savePassword);

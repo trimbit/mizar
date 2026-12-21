@@ -142,10 +142,6 @@ export const api = {
     const { data } = await requestJson<AuthStatus>('/api/auth/status');
     return data;
   },
-  async getConfigLocale(): Promise<{ locale?: string }> {
-    const { data } = await requestJson<{ locale?: string }>('/api/configLocale');
-    return data;
-  },
   async login(
     username: string,
     password: string,

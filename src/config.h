@@ -20,9 +20,6 @@ namespace config {
   inline std::unordered_map<std::string, std::string> modified_config_settings;
 
   struct video_t {
-    // ffmpeg params
-    int qp;  // higher == more compression and less quality
-
     int hevc_mode;
     int av1_mode;
 
@@ -40,7 +37,6 @@ namespace config {
     struct {
       int vt_allow_sw;
       int vt_require_sw;
-      int vt_realtime;
       int vt_coder;
 
       /**
@@ -156,8 +152,6 @@ namespace config {
     std::chrono::milliseconds key_repeat_delay;
     std::chrono::duration<double> key_repeat_period;
 
-    std::string gamepad;
-
     bool keyboard;
     bool mouse;
     bool mouse_confine_to_stream_display;
@@ -197,7 +191,6 @@ namespace config {
   };
 
   struct sunshine_t {
-    std::string locale;
     int min_log_level;
     std::bitset<flag::FLAG_SIZE> flags;
     std::string credentials_file;
@@ -219,8 +212,6 @@ namespace config {
     std::string bind_address;
 
     std::string log_file;
-    bool notify_pre_releases;
-    bool system_tray;
     std::atomic_bool web_file_transfer;
     std::atomic_bool web_files_allow_home;
     std::vector<prep_cmd_t> prep_cmds;

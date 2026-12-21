@@ -1249,10 +1249,6 @@ TEST_F(ConfigHttpTest, NodeModulesHandlesNonRegularAndEmptyExtensionSafely) {
     const auto resp = client->request("GET", "/assets/nonexistent_no_ext");
     EXPECT_EQ(resp->status_code, "404 Not Found");
   }
-  {
-    const auto resp = client->request("GET", "/api/configLocale");
-    EXPECT_EQ(resp->status_code, "200 OK");
-  }
 }
 
 TEST_F(ConfigHttpTest, LoopbackAddressAndListenerHelpers) {

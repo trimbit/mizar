@@ -1,0 +1,867 @@
+/**
+ * @file src/config_schema.cpp
+ * @brief Authoritative backend configuration schema definitions.
+ */
+#include "config_schema.h"
+
+#include <unordered_map>
+
+using namespace std::literals;
+
+namespace config {
+
+  const std::vector<schema_group_t> &config_schema_groups() {
+    static const std::vector<schema_group_t> groups {
+      {"general"sv, 1},
+      {"display"sv, 2},
+      {"encoding"sv, 3},
+      {"audio"sv, 4},
+      {"input"sv, 5},
+      {"transfer"sv, 6},
+      {"network"sv, 7},
+      {"security"sv, 8},
+    };
+    return groups;
+  }
+
+  const std::vector<schema_field_t> &config_schema_fields() {
+    static const std::vector<schema_field_t> fields {
+      // 1. General
+      {
+        .key = "sunshine_name"sv,
+        .group = "general"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .placeholder = "Mizar"sv,
+      },
+      {
+        .key = "min_log_level"sv,
+        .group = "general"sv,
+        .type = "enum"sv,
+        .default_value = "2"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"0"sv, ""sv, "Verbose (0)"sv},
+          {"1"sv, ""sv, "Debug (1)"sv},
+          {"2"sv, ""sv, "Info (2)"sv},
+          {"3"sv, ""sv, "Warning (3)"sv},
+          {"4"sv, ""sv, "Error (4)"sv},
+          {"5"sv, ""sv, "Fatal (5)"sv},
+          {"6"sv, ""sv, "None (6)"sv},
+        },
+      },
+      {
+        .key = "global_prep_cmd"sv,
+        .group = "general"sv,
+        .type = "prep_cmds"sv,
+        .default_value = "[]"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+
+      // 2. Display
+      {
+        .key = "virtual_display"sv,
+        .group = "display"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "virtual_display_scale"sv,
+        .group = "display"sv,
+        .type = "double"sv,
+        .default_value = "1.0"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "moonlight"sv,
+        .min = 1.0,
+        .max = 2.0,
+        .step = 0.05,
+        .depends_on = schema_dependency_t {"virtual_display"sv, "enabled"sv},
+        .link_route = "devices"sv,
+      },
+      {
+        .key = "capture_dynamic_range_macos"sv,
+        .group = "display"sv,
+        .type = "enum"sv,
+        .default_value = "auto"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"auto"sv, "common.auto"sv, "Auto"sv},
+          {"sdr"sv, ""sv, "SDR"sv},
+          {"hdr_local"sv, ""sv, "HDR Local"sv},
+          {"hdr_canonical"sv, ""sv, "HDR Canonical"sv},
+        },
+      },
+      {
+        .key = "minimum_fps_target"sv,
+        .group = "display"sv,
+        .type = "double"sv,
+        .default_value = "0"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = 0.0,
+        .max = 1000.0,
+        .step = 1.0,
+      },
+      {
+        .key = "max_stream_resolution"sv,
+        .group = "display"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .placeholder = "2560x1440"sv,
+      },
+      {
+        .key = "output_name"sv,
+        .group = "display"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "hdr_max_luminance_macos"sv,
+        .group = "display"sv,
+        .type = "double"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = -1.0,
+        .max = 10000.0,
+        .step = 10.0,
+        .placeholder = "auto"sv,
+      },
+      {
+        .key = "hdr_min_luminance_macos"sv,
+        .group = "display"sv,
+        .type = "double"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = -1.0,
+        .max = 100.0,
+        .step = 0.001,
+        .placeholder = "auto"sv,
+      },
+      {
+        .key = "hdr_max_cll_macos"sv,
+        .group = "display"sv,
+        .type = "double"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = -1.0,
+        .max = 10000.0,
+        .step = 10.0,
+        .placeholder = "auto"sv,
+      },
+      {
+        .key = "hdr_max_fall_macos"sv,
+        .group = "display"sv,
+        .type = "double"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = -1.0,
+        .max = 10000.0,
+        .step = 10.0,
+        .placeholder = "auto"sv,
+      },
+
+      // 3. Encoding
+      {
+        .key = "encoder"sv,
+        .group = "encoding"sv,
+        .type = "enum"sv,
+        .default_value = ""sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {""sv, "common.auto"sv, "Auto"sv},
+          {"videotoolbox"sv, ""sv, "VideoToolbox"sv},
+          {"software"sv, ""sv, "Software"sv},
+        },
+      },
+      {
+        .key = "hevc_mode"sv,
+        .group = "encoding"sv,
+        .type = "enum"sv,
+        .default_value = "0"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"0"sv, "settings.options.codecAuto"sv, "Auto (0)"sv},
+          {"1"sv, "settings.options.codecDisabled"sv, "Disabled (1)"sv},
+          {"2"sv, ""sv, "Main (2)"sv},
+          {"3"sv, ""sv, "Main / Main10 HDR (3)"sv},
+        },
+      },
+      {
+        .key = "av1_mode"sv,
+        .group = "encoding"sv,
+        .type = "enum"sv,
+        .default_value = "0"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"0"sv, "settings.options.codecAuto"sv, "Auto (0)"sv},
+          {"1"sv, "settings.options.codecDisabled"sv, "Disabled (1)"sv},
+          {"2"sv, ""sv, "Main (2)"sv},
+          {"3"sv, ""sv, "Main / 10-bit HDR (3)"sv},
+        },
+      },
+      {
+        .key = "vt_coder"sv,
+        .group = "encoding"sv,
+        .type = "enum"sv,
+        .default_value = "auto"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"auto"sv, "common.auto"sv, "Auto"sv},
+          {"cabac"sv, ""sv, "CABAC"sv},
+          {"cavlc"sv, ""sv, "CAVLC"sv},
+        },
+      },
+      {
+        .key = "vt_software"sv,
+        .group = "encoding"sv,
+        .type = "enum"sv,
+        .default_value = "auto"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"auto"sv, "common.auto"sv, "Auto"sv},
+          {"disabled"sv, "common.disabled"sv, "Disabled"sv},
+          {"allowed"sv, ""sv, "Allowed"sv},
+          {"forced"sv, ""sv, "Forced"sv},
+        },
+      },
+      {
+        .key = "min_threads"sv,
+        .group = "encoding"sv,
+        .type = "int"sv,
+        .default_value = "2"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = 1.0,
+        .max = 64.0,
+        .step = 1.0,
+      },
+      {
+        .key = "sw_preset"sv,
+        .group = "encoding"sv,
+        .type = "enum"sv,
+        .default_value = "superfast"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"ultrafast"sv, ""sv, "ultrafast"sv},
+          {"superfast"sv, ""sv, "superfast"sv},
+          {"veryfast"sv, ""sv, "veryfast"sv},
+          {"faster"sv, ""sv, "faster"sv},
+          {"fast"sv, ""sv, "fast"sv},
+          {"medium"sv, ""sv, "medium"sv},
+          {"slow"sv, ""sv, "slow"sv},
+          {"slower"sv, ""sv, "slower"sv},
+          {"veryslow"sv, ""sv, "veryslow"sv},
+        },
+      },
+      {
+        .key = "sw_tune"sv,
+        .group = "encoding"sv,
+        .type = "enum"sv,
+        .default_value = "zerolatency"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"zerolatency"sv, ""sv, "zerolatency"sv},
+          {"fastdecode"sv, ""sv, "fastdecode"sv},
+          {"film"sv, ""sv, "film"sv},
+          {"animation"sv, ""sv, "animation"sv},
+          {"grain"sv, ""sv, "grain"sv},
+          {"stillimage"sv, ""sv, "stillimage"sv},
+        },
+      },
+
+      // 4. Audio
+      {
+        .key = "stream_audio"sv,
+        .group = "audio"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "stream_mic"sv,
+        .group = "audio"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "audio_sink"sv,
+        .group = "audio"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "virtual_sink"sv,
+        .group = "audio"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .placeholder = "BlackHole 2ch"sv,
+      },
+
+      // 5. Input
+      {
+        .key = "keyboard"sv,
+        .group = "input"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "mouse"sv,
+        .group = "input"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "mouse_confine_to_stream_display"sv,
+        .group = "input"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .depends_on = schema_dependency_t {"mouse"sv, "enabled"sv},
+      },
+      {
+        .key = "controller"sv,
+        .group = "input"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "clipboard_sync"sv,
+        .group = "input"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = false,
+        .scope = "all"sv,
+      },
+      {
+        .key = "high_resolution_scrolling"sv,
+        .group = "input"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "native_pen_touch"sv,
+        .group = "input"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "key_rightalt_to_key_win"sv,
+        .group = "input"sv,
+        .type = "bool"sv,
+        .default_value = "disabled"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "keybindings"sv,
+        .group = "input"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .placeholder = "[0x10, 0xA0, 0x11, 0xA2]"sv,
+      },
+      {
+        .key = "key_repeat_delay"sv,
+        .group = "input"sv,
+        .type = "int"sv,
+        .default_value = "500"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = 0.0,
+        .max = 10000.0,
+        .step = 50.0,
+      },
+      {
+        .key = "key_repeat_frequency"sv,
+        .group = "input"sv,
+        .type = "double"sv,
+        .default_value = "24.9"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = 0.0,
+        .max = 200.0,
+        .step = 0.5,
+      },
+      {
+        .key = "back_button_timeout"sv,
+        .group = "input"sv,
+        .type = "int"sv,
+        .default_value = "-1"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = -1.0,
+        .max = 10000.0,
+        .step = 100.0,
+      },
+
+      // 6. Transfer
+      {
+        .key = "web_file_transfer"sv,
+        .group = "transfer"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = false,
+        .scope = "play"sv,
+      },
+      {
+        .key = "web_file_transfer_dir"sv,
+        .group = "transfer"sv,
+        .type = "directory"sv,
+        .default_value = ""sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = false,
+        .scope = "play"sv,
+        .depends_on = schema_dependency_t {"web_file_transfer"sv, "enabled"sv},
+      },
+      {
+        .key = "web_files_allow_home"sv,
+        .group = "transfer"sv,
+        .type = "bool"sv,
+        .default_value = "disabled"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = false,
+        .scope = "play"sv,
+        .depends_on = schema_dependency_t {"web_file_transfer"sv, "enabled"sv},
+      },
+
+      // 7. Network
+      {
+        .key = "port"sv,
+        .group = "network"sv,
+        .type = "int"sv,
+        .default_value = "47989"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .min = 1029.0,
+        .max = 65514.0,
+        .step = 1.0,
+      },
+      {
+        .key = "upnp"sv,
+        .group = "network"sv,
+        .type = "bool"sv,
+        .default_value = "disabled"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "max_bitrate"sv,
+        .group = "network"sv,
+        .type = "int"sv,
+        .default_value = "0"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = false,
+        .scope = "all"sv,
+        .min = 0.0,
+        .max = 1000000.0,
+        .step = 1000.0,
+      },
+      {
+        .key = "webrtc_port_range"sv,
+        .group = "network"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "play"sv,
+        .placeholder = "48100-48120"sv,
+      },
+      {
+        .key = "webrtc_ice_servers"sv,
+        .group = "network"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "play"sv,
+      },
+      {
+        .key = "webrtc_turn_username"sv,
+        .group = "network"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "play"sv,
+      },
+      {
+        .key = "webrtc_turn_password"sv,
+        .group = "network"sv,
+        .type = "password"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = true,
+        .requires_restart = true,
+        .scope = "play"sv,
+      },
+      {
+        .key = "webrtc_turn_secret"sv,
+        .group = "network"sv,
+        .type = "password"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = true,
+        .requires_restart = true,
+        .scope = "play"sv,
+      },
+      {
+        .key = "bind_address"sv,
+        .group = "network"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "external_ip"sv,
+        .group = "network"sv,
+        .type = "string"sv,
+        .default_value = ""sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "address_family"sv,
+        .group = "network"sv,
+        .type = "enum"sv,
+        .default_value = "ipv4"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+        .options = {
+          {"ipv4"sv, ""sv, "IPv4"sv},
+          {"both"sv, ""sv, "IPv4 + IPv6"sv},
+        },
+      },
+      {
+        .key = "dscp_tagging"sv,
+        .group = "network"sv,
+        .type = "bool"sv,
+        .default_value = "enabled"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "all"sv,
+      },
+      {
+        .key = "auto_bitrate"sv,
+        .group = "network"sv,
+        .type = "bool"sv,
+        .default_value = "disabled"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "moonlight"sv,
+      },
+      {
+        .key = "auto_fec"sv,
+        .group = "network"sv,
+        .type = "bool"sv,
+        .default_value = "disabled"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "moonlight"sv,
+      },
+      {
+        .key = "fec_percentage"sv,
+        .group = "network"sv,
+        .type = "int"sv,
+        .default_value = "20"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "moonlight"sv,
+        .min = 0.0,
+        .max = 255.0,
+        .step = 1.0,
+      },
+      {
+        .key = "video_pacing_threshold"sv,
+        .group = "network"sv,
+        .type = "int"sv,
+        .default_value = "65536"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "moonlight"sv,
+        .min = 0.0,
+        .max = 16777216.0,
+        .step = 1024.0,
+      },
+      {
+        .key = "ping_timeout"sv,
+        .group = "network"sv,
+        .type = "int"sv,
+        .default_value = "10000"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "moonlight"sv,
+        .min = 1000.0,
+        .max = 600000.0,
+        .step = 1000.0,
+      },
+
+      // 8. Security
+      {
+        .key = "origin_web_ui_allowed"sv,
+        .group = "security"sv,
+        .type = "enum"sv,
+        .default_value = "lan"sv,
+        .advanced = false,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "play"sv,
+        .options = {
+          {"pc"sv, "settings.fields.originPc"sv, "Local only (localhost)"sv},
+          {"lan"sv, "settings.fields.originLan"sv, "LAN & Local"sv},
+          {"wan"sv, "settings.fields.originWan"sv, "WAN (Public)"sv},
+        },
+      },
+      {
+        .key = "lan_encryption_mode"sv,
+        .group = "security"sv,
+        .type = "enum"sv,
+        .default_value = "0"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "moonlight"sv,
+        .options = {
+          {"0"sv, "common.disabled"sv, "Disabled (0)"sv},
+          {"1"sv, ""sv, "Opportunistic (1)"sv},
+          {"2"sv, ""sv, "Mandatory (2)"sv},
+        },
+      },
+      {
+        .key = "wan_encryption_mode"sv,
+        .group = "security"sv,
+        .type = "enum"sv,
+        .default_value = "1"sv,
+        .advanced = true,
+        .sensitive = false,
+        .requires_restart = true,
+        .scope = "moonlight"sv,
+        .options = {
+          {"0"sv, "common.disabled"sv, "Disabled (0)"sv},
+          {"1"sv, ""sv, "Opportunistic (1)"sv},
+          {"2"sv, ""sv, "Mandatory (2)"sv},
+        },
+      },
+    };
+    return fields;
+  }
+
+  const schema_field_t *find_config_schema_field(std::string_view key) {
+    static const auto index = []() {
+      std::unordered_map<std::string_view, const schema_field_t *> map;
+      for (const auto &field : config_schema_fields()) {
+        map.emplace(field.key, &field);
+      }
+      return map;
+    }();
+    if (const auto it = index.find(key); it != index.end()) {
+      return it->second;
+    }
+    return nullptr;
+  }
+
+  nlohmann::json config_schema_to_json() {
+    nlohmann::json groups = nlohmann::json::array();
+    for (const auto &g : config_schema_groups()) {
+      groups.push_back({
+        {"id", g.id},
+        {"order", g.order},
+      });
+    }
+
+    nlohmann::json fields = nlohmann::json::array();
+    for (const auto &f : config_schema_fields()) {
+      nlohmann::json item {
+        {"key", f.key},
+        {"group", f.group},
+        {"type", f.type},
+        {"default", f.default_value},
+        {"advanced", f.advanced},
+        {"sensitive", f.sensitive},
+        {"requiresRestart", f.requires_restart},
+        {"scope", f.scope},
+      };
+      if (f.min) {
+        item["min"] = *f.min;
+      }
+      if (f.max) {
+        item["max"] = *f.max;
+      }
+      if (f.step) {
+        item["step"] = *f.step;
+      }
+      if (!f.placeholder.empty()) {
+        item["placeholder"] = f.placeholder;
+      }
+      if (f.depends_on) {
+        item["dependsOn"] = {
+          {"key", f.depends_on->key},
+          {"equals", f.depends_on->equals},
+        };
+      }
+      if (!f.link_route.empty()) {
+        item["linkRoute"] = f.link_route;
+      }
+      if (!f.options.empty()) {
+        nlohmann::json opts = nlohmann::json::array();
+        for (const auto &opt : f.options) {
+          nlohmann::json o {
+            {"value", opt.value},
+            {"fallbackLabel", opt.fallback_label},
+          };
+          if (!opt.label_key.empty()) {
+            o["labelKey"] = opt.label_key;
+          }
+          opts.push_back(std::move(o));
+        }
+        item["options"] = std::move(opts);
+      }
+      fields.push_back(std::move(item));
+    }
+
+    return nlohmann::json {
+      {"groups", std::move(groups)},
+      {"fields", std::move(fields)},
+    };
+  }
+
+}  // namespace config

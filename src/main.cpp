@@ -369,7 +369,7 @@ int main(int argc, char *argv[]) {
 #endif
 
   bool tray_started = false;
-  if (tray_is_enabled && config::sunshine.system_tray && !host_managed && !shutdown_event->peek()) {
+  if (tray_is_enabled && !host_managed && !shutdown_event->peek()) {
     BOOST_LOG(info) << "Starting system tray"sv;
     tray_started = (system_tray::init_tray() == 0);
   }
