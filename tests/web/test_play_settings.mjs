@@ -8,6 +8,7 @@ import {
   HIDPI_SCALE_OPTIONS,
   HUD_DOCK_EDGES,
   HUD_POS_STORAGE_KEY,
+  PLAY_SCENE_PRESETS_STORAGE_KEY,
   PLAY_SETTINGS_STORAGE_KEY,
   SCALE_MAX,
   SCALE_MIN,
@@ -814,18 +815,24 @@ test('AV1 codec, 500Mbps cap, videoFitMode coordinate math, scene presets, and f
   assert.equal(formNoAv1.codec, 'auto');
   assert.equal(deleteCustomScenePreset(loaded, custom.id).length, 0);
 
-  // Full backup export/import roundtrip & invalid schema rejection
+  // Storage keys and full backup export/import roundtrip & invalid/legacy schema rejection
+  assert.equal(PLAY_SETTINGS_STORAGE_KEY, 'mizar.play.settings.v1');
+  assert.equal(HUD_POS_STORAGE_KEY, 'mizar.play.hudPos.v1');
+  assert.equal(PLAY_SCENE_PRESETS_STORAGE_KEY, 'mizar.play.scenePresets.v1');
+
   const backup = exportFullPlayBackup({
     form,
     customPresets: [custom],
     hudConfig: { scale: 1.1 },
     customButtons: { enabled: true },
   });
+  assert.equal(backup.schema, 'mizar-play-backup');
   const parsed = parseFullPlayBackup(JSON.stringify(backup));
   assert.equal(parsed.ok, true);
   assert.equal(parsed.data.settings.bitrateMbps, 250);
   assert.equal(parsed.data.scenePresets.length, 1);
   assert.equal(parsed.data.hudConfig.scale, 1.1);
+  assert.equal(parseFullPlayBackup(JSON.stringify({ ...backup, schema: 'lumen-play-backup' })).ok, false);
   assert.equal(parseFullPlayBackup('{"schema":"other"}').ok, false);
   assert.equal(parseFullPlayBackup('not json').ok, false);
 

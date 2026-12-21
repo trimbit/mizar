@@ -1,8 +1,9 @@
 import { CURSOR_MODE_REMOTE, normalizeCursorMode } from './cursor_controller.js';
 
-export const PLAY_SETTINGS_STORAGE_KEY = 'lumen.play.settings.v1';
-export const HUD_POS_STORAGE_KEY = 'lumen.play.hudPos.v1';
-export const PLAY_SCENE_PRESETS_STORAGE_KEY = 'lumen.play.scenePresets.v1';
+export const PLAY_SETTINGS_STORAGE_KEY = 'mizar.play.settings.v1';
+export const HUD_POS_STORAGE_KEY = 'mizar.play.hudPos.v1';
+export const PLAY_SCENE_PRESETS_STORAGE_KEY = 'mizar.play.scenePresets.v1';
+export const PLAY_BACKUP_SCHEMA = 'mizar-play-backup';
 export const BITRATE_MIN_MBPS = 1;
 export const BITRATE_MAX_MBPS = 500;
 export const VIDEO_FIT_MODES = ['contain', 'cover', 'fill'];
@@ -1393,7 +1394,7 @@ export function deleteCustomScenePreset(presets, id) {
 
 export function exportFullPlayBackup({ form, customPresets = [], hudConfig = null, customButtons = null } = {}) {
   return {
-    schema: 'lumen-play-backup',
+    schema: PLAY_BACKUP_SCHEMA,
     version: 1,
     exportedAt: new Date().toISOString(),
     settings: normalizePlaySettings(form),
@@ -1412,7 +1413,7 @@ export function parseFullPlayBackup(rawInput) {
       return { ok: false, error: 'invalid_json', data: null };
     }
   }
-  if (!obj || typeof obj !== 'object' || obj.schema !== 'lumen-play-backup') {
+  if (!obj || typeof obj !== 'object' || obj.schema !== PLAY_BACKUP_SCHEMA) {
     return { ok: false, error: 'invalid_schema', data: null };
   }
   return {

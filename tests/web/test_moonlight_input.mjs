@@ -35,7 +35,7 @@ import { StreamInputHandler } from '../../src_assets/common/assets/web/play/inpu
 
 /**
  * Mirrors src/input.cpp validate_input_packet() so every generated packet is
- * guaranteed to pass Sunshine/Lumen's C++ packet validator unchanged.
+ * guaranteed to pass Mizar's C++ packet validator unchanged.
  */
 function simulateValidateInputPacket(pkt) {
   assert.ok(pkt instanceof Uint8Array);

@@ -630,13 +630,17 @@ test('waitForIceGathering settles early on usable candidates without waiting ful
 });
 
 test('getOrCreateClientId persists stable UUID and buildOfferPayload forwards useVdd, customScreenMode, and enableAdaptiveResolution', () => {
+  assert.equal(CLIENT_ID_STORAGE_KEY, 'mizar.play.clientId.v1');
   const backing = new Map();
   const storage = {
     getItem: (k) => (backing.has(k) ? backing.get(k) : null),
     setItem: (k, v) => backing.set(k, String(v)),
   };
 
+  // Legacy Lumen clientId key must be ignored; Mizar generates a fresh identity under its own key.
+  backing.set('lumen.play.clientId.v1', 'legacy-lumen-id');
   const first = getOrCreateClientId(storage);
+  assert.notEqual(first, 'legacy-lumen-id');
   assert.match(first, /^[A-Za-z0-9_-]{8,64}$/);
   assert.equal(backing.get(CLIENT_ID_STORAGE_KEY), first);
 

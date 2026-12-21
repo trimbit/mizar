@@ -1,5 +1,5 @@
 /**
- * Generic WebRTC streaming session manager for Lumen (/play).
+ * Generic WebRTC streaming session manager for Mizar (/play).
  *
  * Wire contract:
  *   GET  /api/webrtc/config -> { apps, codecs, micEnabled, clipboardEnabled, defaultPacketsize, iceServers, hasTurnRelay }
@@ -116,7 +116,7 @@ export function buildClipboardFileDownloadUrl(offerId, index, legacy = false) {
   }
   return `/api/webrtc/clipboard/file-transfer/${safeId}/${encodeURIComponent(String(index))}`;
 }
-export const CLIENT_ID_STORAGE_KEY = 'lumen.play.clientId.v1';
+export const CLIENT_ID_STORAGE_KEY = 'mizar.play.clientId.v1';
 const CLIENT_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 let memoryFallbackClientId = '';
 
@@ -841,7 +841,7 @@ export class WebRtcStreamSession {
       return null;
     }
 
-    // 5. Exchange SDP with Lumen signaling endpoint
+    // 5. Exchange SDP with Mizar signaling endpoint
     const payload = buildOfferPayload(options, pc.localDescription.sdp, {
       micActive,
       effectiveForceRelay,

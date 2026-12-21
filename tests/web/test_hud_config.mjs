@@ -41,6 +41,7 @@ function createMemoryStorage() {
 }
 
 test('default config includes all stats, buttons, and theme defaults', () => {
+  assert.equal(HUD_CONFIG_STORAGE_KEY, 'mizar.play.hudConfig.v1');
   const cfg = createDefaultHudConfig();
   assert.equal(cfg.scale, 1.0);
   assert.equal(cfg.opacity, 0.95);

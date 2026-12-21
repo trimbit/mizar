@@ -3,7 +3,7 @@
  * presets, CSS variable builder, and localStorage persistence.
  */
 
-export const HUD_CONFIG_STORAGE_KEY = 'lumen.play.hudConfig.v1';
+export const HUD_CONFIG_STORAGE_KEY = 'mizar.play.hudConfig.v1';
 
 export const HUD_SCALE_MIN = 0.7;
 export const HUD_SCALE_MAX = 1.35;

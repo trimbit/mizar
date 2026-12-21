@@ -11,7 +11,9 @@ import { MODIFIER, MOUSE_BUTTON } from './moonlight_input.js';
 
 import { BUTTON_SIZE_BOUNDS } from './custom_buttons_layout.js';
 
-export const CUSTOM_BUTTONS_STORAGE_KEY = 'lumen.play.customButtons.v1';
+export const CUSTOM_BUTTONS_STORAGE_KEY = 'mizar.play.customButtons.v1';
+export const CUSTOM_BUTTONS_PROFILE_SCHEMA = 'mizar.customButtons.profile.v1';
+export const CUSTOM_BUTTONS_BUNDLE_SCHEMA = 'mizar.customButtons.bundle.v1';
 export const BUILTIN_PRESETS_VERSION = 9;
 export const MAX_IMPORT_JSON_BYTES = 512 * 1024;
 export const MAX_PROFILES_COUNT = 30;
@@ -1971,7 +1973,7 @@ export function exportProfileJson(profile) {
   const clean = sanitizeProfile(profile);
   return JSON.stringify(
     {
-      schema: 'lumen.customButtons.profile.v1',
+      schema: CUSTOM_BUTTONS_PROFILE_SCHEMA,
       exportedAt: new Date().toISOString(),
       profile: {
         name: clean.name,
@@ -1998,7 +2000,7 @@ export function exportAllProfilesJson(state) {
     : [];
   return JSON.stringify(
     {
-      schema: 'lumen.customButtons.bundle.v1',
+      schema: CUSTOM_BUTTONS_BUNDLE_SCHEMA,
       exportedAt: new Date().toISOString(),
       globalOpacity:
         typeof state?.globalOpacity === 'number'
@@ -2033,16 +2035,31 @@ export function parseImportedProfilesJson(jsonText) {
   if (Array.isArray(parsed)) {
     // Raw button array
     candidates = [{ name: 'Imported Layout', buttons: parsed }];
-  } else if (Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
-    candidates = parsed.profiles.filter((p) => isPlainObject(p) && Array.isArray(p.buttons));
-    isBundle = candidates.length > 1 || parsed.schema === 'lumen.customButtons.bundle.v1';
-    if (typeof parsed.globalOpacity === 'number' && Number.isFinite(parsed.globalOpacity)) {
-      globalOpacity = Math.round(clamp(parsed.globalOpacity, 0.25, 1.0, 0.85) * 100) / 100;
+  } else {
+    if (
+      parsed.schema !== undefined &&
+      parsed.schema !== CUSTOM_BUTTONS_PROFILE_SCHEMA &&
+      parsed.schema !== CUSTOM_BUTTONS_BUNDLE_SCHEMA
+    ) {
+      throw new Error('Unsupported button layout schema');
     }
-  } else if (isPlainObject(parsed.profile) && Array.isArray(parsed.profile.buttons)) {
-    candidates = [parsed.profile];
-  } else if (Array.isArray(parsed.buttons)) {
-    candidates = [parsed];
+    if (Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+      if (parsed.schema !== undefined && parsed.schema !== CUSTOM_BUTTONS_BUNDLE_SCHEMA) {
+        throw new Error('Unsupported button layout schema');
+      }
+      candidates = parsed.profiles.filter((p) => isPlainObject(p) && Array.isArray(p.buttons));
+      isBundle = candidates.length > 1 || parsed.schema === CUSTOM_BUTTONS_BUNDLE_SCHEMA;
+      if (typeof parsed.globalOpacity === 'number' && Number.isFinite(parsed.globalOpacity)) {
+        globalOpacity = Math.round(clamp(parsed.globalOpacity, 0.25, 1.0, 0.85) * 100) / 100;
+      }
+    } else if (isPlainObject(parsed.profile) && Array.isArray(parsed.profile.buttons)) {
+      if (parsed.schema !== undefined && parsed.schema !== CUSTOM_BUTTONS_PROFILE_SCHEMA) {
+        throw new Error('Unsupported button layout schema');
+      }
+      candidates = [parsed.profile];
+    } else if (Array.isArray(parsed.buttons)) {
+      candidates = [parsed];
+    }
   }
 
   if (candidates.length === 0) {

@@ -140,7 +140,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/FileTransferDrawer.vue",
       "win_path": "src_assets/common/play/src/FileTransferDrawer.vue",
-      "sha256": "299982f0c7de970f0582a7a0b666e2e1462c7400ca9b24eb42d0ea7329a66ad6"
+      "sha256": "a0c080d9b494b62ab75a5f8faeb0cc6e19896b03b4a8b34c5e1d8c0de6ba9656"
     },
     {
       "group": "web_play",
@@ -203,7 +203,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayPerfOverlay.vue",
       "win_path": "src_assets/common/play/src/PlayPerfOverlay.vue",
-      "sha256": "81433b0968c8cbab435b51f469b407109d8d241fc8cf0f7614e96700bf1ba8a1"
+      "sha256": "6295ccb6058c2033330b9dcff7d3f3f0e55aa971ceb2131c43b9a7d9fb34e5ce"
     },
     {
       "group": "web_play",
@@ -245,7 +245,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/custom_buttons.js",
       "win_path": "src_assets/common/play/src/custom_buttons.js",
-      "sha256": "3c6f76cc07a9d99ee840594d913b30549c794ec0da26d52c213552c27db2d70a"
+      "sha256": "e8744104768062736f7a51f00afe25d46fc3a60c3b407bbcb00f228ab27b6e2a"
     },
     {
       "group": "web_play",
@@ -273,14 +273,14 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/file_transfer.js",
       "win_path": "src_assets/common/play/src/file_transfer.js",
-      "sha256": "c2a213c47f3fa2879f351e10198fe0b0ceb3656980f6a3776f0c8d0e0e3c79ed"
+      "sha256": "bbf68ea6539344d4e6cd7d1bd844238b0bb5a211142d8cc55f711e229624a1e5"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/hud_config.js",
       "win_path": "src_assets/common/play/src/hud_config.js",
-      "sha256": "b8448279deeec239238664e62994ace66b555521602f38ee1cd51e736d90da29"
+      "sha256": "bfd672e10f960d135796d4d2280fb7bf3963406428e02678809f547f0efbace5"
     },
     {
       "group": "web_play",
@@ -308,14 +308,14 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/play_http.js",
       "win_path": "src_assets/common/play/src/play_http.js",
-      "sha256": "9833080b98605761ef1222da10e5a965b695f1015455a370007acb5bb9915bf5"
+      "sha256": "f0570dc7e11c54075ce479054c6f2cf6c7cb7cdf7e1419d83575ad1ac54e44fe"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/play_settings.js",
       "win_path": "src_assets/common/play/src/play_settings.js",
-      "sha256": "cac947d50ba892064aa23c12a3b52102b6c909770a3df9b1f012ae642b0621a5"
+      "sha256": "72f6d54628d70105a9ebe6cbb2ecc66dce60a377a2558f665fcdc139ea7cfeee"
     },
     {
       "group": "web_play",
@@ -371,7 +371,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/webrtc_session.js",
       "win_path": "src_assets/common/play/src/webrtc_session.js",
-      "sha256": "10b3bd3a876dbc2c19640efdca141f1716a90931e68adfdddfb0691b83b2e0cf"
+      "sha256": "8bc99cfe9e68f3362b41beb31e2f34ebd2bcde6393ba6ba6692690d6bdae8593"
     },
     {
       "group": "web_tests",
@@ -396,8 +396,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_custom_buttons.mjs",
       "win_path": "tests/web/test_custom_buttons.mjs",
-      "mac_sha256": "c6d0ae3eb1a587acb9d43bb6cda34bad96520555cc45b884950cab62e4be852d",
-      "win_sha256": "09b7944486f396dd3f44554c6b9e2e8c1286c60e39dfb00a199dae533c077861",
+      "mac_sha256": "10572b0ac6c674d462fdf3dce9445e2306d2c59a86c3c85f299471cd14d72d4f",
+      "win_sha256": "0974ba39db9beb8f6e914b7e69831ca4bc16fe7658aefc1ff5bfd863f4e4787e",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -468,8 +468,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_hud_config.mjs",
       "win_path": "tests/web/test_hud_config.mjs",
-      "mac_sha256": "c01a7cc04b7f7f47572ec6ac17efaea438257e9cf9ed46b5b5e6648f369f5c39",
-      "win_sha256": "e65bfc1464a6796e018e6df7f44a1b5f2fc63096d8fe068b24081b69f6026e26",
+      "mac_sha256": "91b182cd6a51253f8c5a8277099ae8f001d691de3b836f840e7db8ef8deeb703",
+      "win_sha256": "3353e7fbd9460991076bc5d3e3550eb6ddb588e176cc1af47a265e86d32b4ed6",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -486,8 +486,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_moonlight_input.mjs",
       "win_path": "tests/web/test_moonlight_input.mjs",
-      "mac_sha256": "4e497433f128239bfcdbd15e3552e224b6f9fb1677a69cd3e67642b843283a6c",
-      "win_sha256": "3a2bfca6462bd9447e9c2e4f3c0f49f0041f14eb8102ecf24852d737e947dbe5",
+      "mac_sha256": "a9489ebb4bb719075613d80fab35ef615c786c365647dd3ffa126998b7d23a15",
+      "win_sha256": "8f09155c2c950f9eb3b53cf3381eb58f6892151abc62c8d666de290a1fa8192f",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -522,8 +522,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_play_settings.mjs",
       "win_path": "tests/web/test_play_settings.mjs",
-      "mac_sha256": "a8d3fd3041bb3e17f543dcea7609dff6391b61f81d7037e87d6178e7a2e28409",
-      "win_sha256": "0532b88a6c3afea819d8043d9bb202139e3e6d1799fec73c72dd555428dd3a08",
+      "mac_sha256": "3344288cc82dfe03c305ac536c344a814a5e6df00b72bf5740c0f792e9dbda97",
+      "win_sha256": "a5dd0fd7b02d869cacf2f44c9e2003673e0b89fd2bd9b8adb046096e7357d267",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -558,8 +558,8 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_runtime_regressions.mjs",
       "win_path": "tests/web/test_runtime_regressions.mjs",
-      "mac_sha256": "c4f64a4dda62c9fbb272c736a3c66d0d2284ab059663b02dd89ffb9874bd2740",
-      "win_sha256": "5b71978c86c150ad67cb59e44b738dbc508c3bfca7a61642ae1bb560da9dda96",
+      "mac_sha256": "72059506885ca1d9a694cd22f76e117fd806449f51f4a8ec13d21be8b09d0869",
+      "win_sha256": "f32d4050dace86cfa71b4e732be8001e38023ad775a8dcc4bc47c097717de54c",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",

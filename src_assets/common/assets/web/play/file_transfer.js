@@ -1,5 +1,5 @@
 /**
- * Chunked HTTPS upload + directory browsing client for Lumen Web UI file transfer.
+ * Chunked HTTPS upload + directory browsing client for Mizar Web UI file transfer.
  */
 
 import { getCsrfHeaders, postJson } from './play_http.js';

@@ -1,9 +1,9 @@
 /**
- * Shared HTTPS/CSRF fetch helpers for Lumen Web Play (/play).
+ * Shared HTTPS/CSRF fetch helpers for Mizar Web Play (/play).
  *
  * Preserves dual-platform compatibility with Windows Foundation Sunshine
  * (__Host-sunshine_csrf* cookies or injected provider) while staying a no-op
- * on hosts without CSRF tokens (e.g. macOS Lumen).
+ * on hosts without CSRF tokens (e.g. macOS Mizar).
  */
 
 const CSRF_HEADER = 'X-CSRF-Token';

@@ -110,7 +110,7 @@ test('parseImportedProfilesJson enforces size, profile count, and button count c
   assert.throws(() => parseImportedProfilesJson(oversized), /exceeds maximum size/i);
 
   const manyProfiles = {
-    schema: 'lumen.customButtons.bundle.v1',
+    schema: 'mizar.customButtons.bundle.v1',
     globalOpacity: 0.72,
     profiles: Array.from({ length: MAX_PROFILES_COUNT + 10 }, (_, i) => ({
       name: `P${i}`,
@@ -135,17 +135,42 @@ test('parseImportedProfilesJson enforces size, profile count, and button count c
 });
 
 test('export and import single profile / bundle round-trip cleanly', () => {
+  assert.equal(CUSTOM_BUTTONS_STORAGE_KEY, 'mizar.play.customButtons.v1');
   const def = createDefaultCustomButtonsState();
   const singleJson = exportProfileJson(def.profiles[0]);
+  assert.equal(JSON.parse(singleJson).schema, 'mizar.customButtons.profile.v1');
   const parsedSingle = parseImportedProfileJson(singleJson);
   assert.equal(parsedSingle.name, def.profiles[0].name);
   assert.equal(parsedSingle.buttons.length, def.profiles[0].buttons.length);
 
   const bundleJson = exportAllProfilesJson({ ...def, globalOpacity: 0.65 });
+  assert.equal(JSON.parse(bundleJson).schema, 'mizar.customButtons.bundle.v1');
   const parsedBundle = parseImportedProfilesJson(bundleJson);
   assert.equal(parsedBundle.isBundle, true);
   assert.equal(parsedBundle.globalOpacity, 0.65);
   assert.equal(parsedBundle.profiles.length, def.profiles.length);
+
+  // Legacy Lumen schemas must be rejected cleanly (no dual-format parsing)
+  assert.throws(
+    () =>
+      parseImportedProfilesJson(
+        JSON.stringify({
+          schema: 'lumen.customButtons.profile.v1',
+          profile: { name: 'Legacy', buttons: [{ label: 'A', type: 'key', vk: 0x41 }] },
+        })
+      ),
+    /unsupported button layout schema/i
+  );
+  assert.throws(
+    () =>
+      parseImportedProfilesJson(
+        JSON.stringify({
+          schema: 'lumen.customButtons.bundle.v1',
+          profiles: [{ name: 'Legacy', buttons: [{ label: 'A', type: 'key', vk: 0x41 }] }],
+        })
+      ),
+    /unsupported button layout schema/i
+  );
 });
 
 test('loadCustomButtonsState survives null elements and saveCustomButtonsState clamps globalOpacity', () => {

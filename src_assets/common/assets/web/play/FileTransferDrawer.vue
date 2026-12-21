@@ -389,7 +389,7 @@ const isCustomDefaultDir = ref(false);
 const dirConfigOpen = ref(false);
 const defaultDirDraft = ref('');
 const savingDefaultDir = ref(false);
-const SPEED_LIMIT_STORAGE_KEY = 'lumen_play_ft_speed_limit_mbps';
+const SPEED_LIMIT_STORAGE_KEY = 'mizar.play.ftSpeedLimitMbps.v1';
 const SPEED_LIMIT_OPTIONS = [
   { mbps: 0 },
   { mbps: 5 },

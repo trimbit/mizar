@@ -97,7 +97,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 
 const MAX_SAMPLES = 36;
-const PERF_POS_STORAGE_KEY = 'lumen.play.perfPos.v1';
+const PERF_POS_STORAGE_KEY = 'mizar.play.perfPos.v1';
 const MODE_ITEMS = [
   { id: 'compact', i18nKey: 'play.perf_mode_compact' },
   { id: 'graph', i18nKey: 'play.perf_mode_graph' },
