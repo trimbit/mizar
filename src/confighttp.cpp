@@ -535,6 +535,8 @@ namespace confighttp {
       std::int64_t last_active = 0;
     };
 
+    enum class grant_update_e { ok, missing, write_failed };
+
     class web_session_store_t {
     public:
       std::string create_session(const std::string &username, bool persistent, session_scope_e scope,
@@ -683,20 +685,22 @@ namespace confighttp {
         return fallback;
       }
 
-      bool rename_device(const std::string &id, const std::string &name) {
+      grant_update_e rename_device(const std::string &id, const std::string &name) {
         std::lock_guard lock(mutex_);
         ensure_loaded_locked();
         prune_locked(unix_now_seconds(), current_creds_fingerprint());
         const auto it = std::ranges::find_if(sessions_, [&](const auto &entry) { return device_id(entry) == id; });
-        if (it == sessions_.end()) return false;
+        if (it == sessions_.end()) return grant_update_e::missing;
+        auto previous = devices_;
         auto *device = find_device_locked(id);
         if (!device) device = &device_locked({}, it->agent.label(), false, id);
         device->alias = name;
-        persist_locked();
-        return true;
+        if (persist_locked()) return grant_update_e::ok;
+        devices_.swap(previous);
+        return grant_update_e::write_failed;
       }
 
-      std::optional<std::size_t> revoke_others(std::string_view token, bool local) {
+      grant_update_e revoke_others(std::string_view token, bool local, std::size_t &count) {
         std::lock_guard lock(mutex_);
         ensure_loaded_locked();
         prune_locked(unix_now_seconds(), current_creds_fingerprint());
@@ -704,21 +708,23 @@ namespace confighttp {
         const auto keep = [&](const auto &entry) {
           return !token.empty() && constant_time_equals(entry.token_hash, hash);
         };
-        if (!local && !std::ranges::any_of(sessions_, keep)) return std::nullopt;
-        const auto count = std::erase_if(sessions_, [&](const auto &entry) { return !keep(entry); });
-        if (count) persist_locked();
-        return count;
+        if (!local && !std::ranges::any_of(sessions_, keep)) return grant_update_e::missing;
+        auto previous = sessions_;
+        count = std::erase_if(sessions_, [&](const auto &entry) { return !keep(entry); });
+        if (!count || persist_locked()) return grant_update_e::ok;
+        sessions_.swap(previous);
+        return grant_update_e::write_failed;
       }
 
-      bool revoke_by_id(const std::string &id) {
+      grant_update_e revoke_by_id(const std::string &id) {
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
+        auto previous = sessions_;
         const auto removed = std::erase_if(sessions_, [&](const auto &entry) { return entry.public_id == id; });
-        if (!removed) {
-          return false;
-        }
-        persist_locked();
-        return true;
+        if (!removed) return grant_update_e::missing;
+        if (persist_locked()) return grant_update_e::ok;
+        sessions_.swap(previous);
+        return grant_update_e::write_failed;
       }
 
       void revoke_session(std::string_view raw_token) {
@@ -893,10 +899,8 @@ namespace confighttp {
         }
       }
 
-      void persist_locked() {
-        if (loaded_path_.empty()) {
-          return;
-        }
+      bool persist_locked() {
+        if (loaded_path_.empty()) return false;
         try {
           std::error_code ec;
           const auto parent = loaded_path_.parent_path();
@@ -942,8 +946,10 @@ namespace confighttp {
           };
           file_handler::write_file_atomic(loaded_path_.string(), doc.dump(2));
           last_write_ = unix_now_seconds();
+          return true;
         } catch (const std::exception &e) {
           BOOST_LOG(warning) << "Web UI: failed to persist session store ["sv << loaded_path_.string() << "]: "sv << e.what();
+          return false;
         }
       }
 
@@ -2472,6 +2478,11 @@ namespace confighttp {
     response->write(SimpleWeb::StatusCode::success_ok, ok.dump(), headers);
   }
 
+  static void grant_write_failed(resp_https_t response) {
+    response->write(SimpleWeb::StatusCode::server_error_internal_server_error,
+                    R"({"error":"Failed to save browser sessions"})", make_json_security_headers());
+  }
+
   void postRenameBrowser(resp_https_t response, req_https_t request) {
     const auto body = nlohmann::json::parse(request->content.string(), nullptr, false);
     if (!body.is_object() || !body.contains("id") || !body.at("id").is_string() ||
@@ -2481,7 +2492,9 @@ namespace confighttp {
     auto name = body.at("name").get<std::string>();
     boost::trim(name);
     if (!browser_client::valid_name(name)) return bad_request(response, request, "Invalid browser name");
-    if (!web_session_store().rename_device(body.at("id").get<std::string>(), name)) {
+    const auto result = web_session_store().rename_device(body.at("id").get<std::string>(), name);
+    if (result == grant_update_e::write_failed) return grant_write_failed(response);
+    if (result == grant_update_e::missing) {
       return not_found(response, request, "Browser session expired");
     }
     send_response(response, {{"status", true}});
@@ -2491,9 +2504,11 @@ namespace confighttp {
     const auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
     const auto auth = inspect_request_auth(request, address);
     const auto token = extract_cookie(request, SESSION_COOKIE_NAME).value_or("");
-    const auto count = web_session_store().revoke_others(token, auth.method == auth_method_e::local_token);
-    if (!count) return bad_request(response, request, "Current browser session required");
-    send_response(response, {{"status", true}, {"revoked", *count}});
+    std::size_t count = 0;
+    const auto result = web_session_store().revoke_others(token, auth.method == auth_method_e::local_token, count);
+    if (result == grant_update_e::write_failed) return grant_write_failed(response);
+    if (result == grant_update_e::missing) return bad_request(response, request, "Current browser session required");
+    send_response(response, {{"status", true}, {"revoked", count}});
   }
 
   void postRevokeSession(resp_https_t response, req_https_t request) {
@@ -2502,7 +2517,9 @@ namespace confighttp {
       return bad_request(response, request, "Missing browser id");
     }
     const auto &id = body["id"].get_ref<const std::string &>();
-    if (!web_session_store().revoke_by_id(id)) {
+    const auto result = web_session_store().revoke_by_id(id);
+    if (result == grant_update_e::write_failed) return grant_write_failed(response);
+    if (result == grant_update_e::missing) {
       return not_found(response, request, "Browser session expired");
     }
     response->write(SimpleWeb::StatusCode::success_ok, R"({"status":true})", make_json_security_headers());

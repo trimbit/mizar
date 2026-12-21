@@ -997,6 +997,17 @@ TEST_F(ConfigHttpTest, BrowserDevicesKeepAliasesAndSeparateGrantsThroughReloadAn
     return client->request("POST", "/api/auth/rename-browser", json{{"id", id}, {"name", name}}.dump(), headers)->status_code;
   };
   EXPECT_EQ(rename(std::string(193, 'x')), "400 Bad Request");
+  // Force atomic replacement to fail in the isolated fixture, without modifying the saved file.
+  const auto store = confighttp::session_store_path();
+  const auto saved = store.string() + ".saved";
+  std::filesystem::rename(store, saved);
+  std::filesystem::create_directory(store);
+  EXPECT_EQ(rename("Unsaved"), "500 Internal Server Error");
+  EXPECT_EQ(client->request("POST", "/api/auth/revoke-others", "{}", headers)->status_code, "500 Internal Server Error");
+  EXPECT_EQ(client->request("POST", "/api/auth/revoke-session", json{{"id", grants[1]["id"]}}.dump(), headers)->status_code, "500 Internal Server Error");
+  std::filesystem::remove(store);
+  std::filesystem::rename(saved, store);
+  EXPECT_EQ(list(), grants);
   EXPECT_EQ(rename("办公电脑"), "200 OK");
   confighttp::reload_web_sessions();
   auto reloaded = list();
