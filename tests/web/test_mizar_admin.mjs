@@ -340,6 +340,23 @@ test('QR encoder emits valid finder patterns, timing patterns, and SVG path', ()
   assert.ok(svg.path.length > 100);
 });
 
+test('log filters combine host-local minutes, explicit sessions, modules and severity', () => {
+  const id = '1408007b-0c1f-4c34-905b-cca217541970';
+  const { lines } = parseLogPayload({ lines: [
+    '[2026-12-21 23:59:59.124]: Warning: [stream] session=' + id + ' late frame',
+    '[2026-12-22 00:00:01.123]: Error: WebRTC [other-123] late frame',
+    '[2026-12-22 00:01:09.200]: Info: [stream] session=42 ended',
+    'Info: no timestamp',
+  ] });
+  assert.equal(lines[0].session, id);
+  assert.equal(lines[1].session, 'other-123');
+  assert.equal(lines[2].module, 'stream');
+  assert.equal(filterLogs(lines, 'WARN', 'LATE', { session: id, module: 'stream', until: '2026-12-21T23:59' }).length, 1);
+  assert.deepEqual(filterLogs(lines, 'ALL', '', { from: '2026-12-22T00:00', until: '2026-12-22T00:00' }), [lines[1]]);
+  assert.deepEqual(filterLogs(lines, 'ALL', '', { session: '42' }), [lines[2]]);
+  assert.deepEqual(filterLogs(lines, 'ALL', '', { module: 'stream', session: 'other-123' }), []);
+});
+
 test('validators handle PIN, logs, uptime, endpoints, and locale', () => {
   assert.deepEqual(validatePin('1234'), { valid: true, pin: '1234' });
   assert.equal(validatePin('123').valid, false);

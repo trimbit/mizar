@@ -46,6 +46,7 @@ import type { AdminRouteName } from '../lib/router';
 
 const props = defineProps<{
   network: boolean;
+  initialGroup?: string;
   sessions: ActiveSession[];
   isNative: boolean;
   credentialsConfigured: boolean;
@@ -115,7 +116,7 @@ const combinedDraft = computed<Record<string, unknown>>(() => ({
 }));
 
 const query = ref('');
-const active = ref(props.network ? 'network' : 'general');
+const active = ref(props.initialGroup || (props.network ? 'network' : 'general'));
 const review = ref<HTMLDialogElement>();
 const presetDialog = ref<HTMLDialogElement>();
 const selected = ref<Preset>('game');

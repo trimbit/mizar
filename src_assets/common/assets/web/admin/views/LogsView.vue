@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download, Pause, Play,
   LogOut,
   Power,
   RefreshCw,
@@ -37,7 +38,19 @@ const tailCount = ref(300);
 const autoRefresh = ref(true);
 const levelFilter = ref<'ALL' | LogLevel>('ALL');
 const query = ref('');
-const loading = ref(true);
+const loading = ref(false);
+const viewer = ref<HTMLDivElement>();
+const following = ref(true);
+const exporting = ref(false);
+const redacted = ref(false);
+const moduleFilter = ref('');
+const sessionFilter = ref('');
+const from = ref('');
+const until = ref('');
+const invalidTime = computed(() => !!(from.value && until.value && from.value > until.value));
+const modules = computed(() => [...new Set(rawLines.value.map((l) => l.module).concat(moduleFilter.value).filter(Boolean))].sort());
+const sessions = computed(() => [...new Set(rawLines.value.map((l) => l.session).concat(sessionFilter.value).filter(Boolean))]);
+let requestId = 0;
 const activeHitIndex = ref(-1);
 
 const confirmRestart = ref(false);
@@ -45,7 +58,36 @@ const confirmQuit = ref(false);
 const busyAction = ref(false);
 let timer: number | null = null;
 
-const filtered = computed(() => filterLogs(rawLines.value, levelFilter.value, query.value));
+const filtered = computed(() => filterLogs(rawLines.value, levelFilter.value, query.value, {
+  module: moduleFilter.value, session: sessionFilter.value, from: from.value, until: until.value,
+}));
+function clearFilters() {
+  query.value = moduleFilter.value = sessionFilter.value = from.value = until.value = '';
+  levelFilter.value = 'ALL';
+}
+function scrollToEnd() {
+  if (viewer.value && following.value) viewer.value.scrollTop = viewer.value.scrollHeight;
+}
+watch([levelFilter, query, moduleFilter, sessionFilter, from, until], () => {
+  activeHitIndex.value = -1;
+  nextTick(scrollToEnd);
+});
+function toggleFollow() {
+  following.value = !following.value;
+  if (following.value) fetchLogs();
+}
+async function exportFiltered() {
+  if (!redacted.value || exporting.value || !filtered.value.length) return;
+  exporting.value = true;
+  try {
+    const result = await mizarBridge.exportDiagnostics(filtered.value.map((l) => l.raw).join('\n'), 'mizar-logs.txt');
+    if (result.saved) emit('toast', { tone: 'ok', message: t('logs.exported') });
+  } catch (error) {
+    emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('common.unknownError') });
+  } finally {
+    exporting.value = false;
+  }
+}
 
 const issueIndices = computed(() =>
   filtered.value
@@ -53,23 +95,30 @@ const issueIndices = computed(() =>
     .filter((pos) => pos >= 0),
 );
 
-async function fetchLogs() {
+async function fetchLogs(automatic = false) {
+  if (automatic && (loading.value || !following.value || document.hidden)) return;
+  const id = ++requestId;
   loading.value = true;
   try {
     const res = await api.getLogs(tailCount.value);
+    if (id !== requestId || (automatic && !following.value)) return;
+    redacted.value = typeof res !== 'string' && res.redacted === true;
     const parsed = parseLogPayload(res);
+    activeHitIndex.value = -1;
+    nextTick(scrollToEnd);
     rawLines.value = parsed.lines;
     if (parsed.logPath) logPath.value = parsed.logPath;
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
   } finally {
-    loading.value = false;
+    if (id === requestId) loading.value = false;
   }
 }
 
 function jumpIssue(dir: 'prev' | 'next') {
   const hits = issueIndices.value;
   if (hits.length === 0) return;
+  following.value = false;
   if (dir === 'next') {
     const next = hits.find((i) => i > activeHitIndex.value);
     activeHitIndex.value = next !== undefined ? next : hits[0];
@@ -125,7 +174,7 @@ function syncTimer() {
     timer = null;
   }
   if (autoRefresh.value) {
-    timer = window.setInterval(fetchLogs, 4000);
+    timer = window.setInterval(() => fetchLogs(true), 4000);
   }
 }
 
@@ -156,13 +205,13 @@ onBeforeUnmount(() => {
             <span>{{ t('logs.autoRefresh') }}</span>
             <ToggleSwitch v-model="autoRefresh" @update:model-value="syncTimer" />
           </label>
-          <select v-model.number="tailCount" class="mz-select tabular" style="width: 104px; padding: 5px 8px;" @change="fetchLogs">
+          <select v-model.number="tailCount" class="mz-select tabular" style="width: 104px; padding: 5px 8px;" @change="fetchLogs()">
             <option :value="100">100</option>
             <option :value="300">300</option>
             <option :value="800">800</option>
             <option :value="2000">2000</option>
           </select>
-          <button type="button" class="mz-btn mz-btn-sm" @click="fetchLogs">
+          <button type="button" class="mz-btn mz-btn-sm" :disabled="loading" @click="fetchLogs()">
             <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
             {{ t('common.refresh') }}
           </button>
@@ -194,7 +243,38 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="mz-log-viewer" role="region" aria-label="Logs">
+      <div class="log-filters">
+        <label>{{ t('logs.module') }}
+          <select v-model="moduleFilter" class="mz-select">
+            <option value="">{{ t('logs.allModules') }}</option>
+            <option v-for="name in modules" :key="name">{{ name }}</option>
+          </select>
+        </label>
+        <label>{{ t('logs.session') }}
+          <select v-model="sessionFilter" class="mz-select">
+            <option value="">{{ t('logs.allSessions') }}</option>
+            <option v-for="id in sessions" :key="id">{{ id }}</option>
+          </select>
+        </label>
+        <label>{{ t('logs.startTime') }}<input v-model="from" type="datetime-local" class="mz-input" /></label>
+        <label>{{ t('logs.until') }}<input v-model="until" type="datetime-local" class="mz-input" /></label>
+      </div>
+      <div v-if="invalidTime" class="mz-hint" role="alert">{{ t('logs.invalidTime') }}</div>
+      <div class="mz-row-between" style="margin: 10px 0">
+        <div class="mz-row">
+          <button type="button" class="mz-btn mz-btn-sm" @click="toggleFollow">
+            <component :is="following ? Pause : Play" :size="13" />{{ t(following ? 'logs.pause' : 'logs.resume') }}
+          </button>
+          <span class="mz-hint tabular">{{ filtered.length }} / {{ rawLines.length }}</span>
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-ghost" @click="clearFilters">{{ t('logs.clearFilters') }}</button>
+        </div>
+        <button type="button" class="mz-btn mz-btn-sm" :disabled="!redacted || !filtered.length || exporting" @click="exportFiltered">
+          <Download :size="13" />{{ t('logs.export') }}
+        </button>
+      </div>
+      <div ref="viewer" class="mz-log-viewer" role="region" aria-label="Logs" tabindex="0"
+        @wheel.passive="$event.deltaY < 0 && (following = false)"
+        @touchmove.passive="following = false" @keydown.page-up="following = false" @keydown.home="following = false">
         <div v-if="filtered.length === 0" style="padding: 36px 16px; text-align: center; color: #8496af;">
           {{ t('logs.empty') }}
         </div>
@@ -293,3 +373,9 @@ onBeforeUnmount(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.log-filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); }
+.log-filters label { min-width: 0; display: grid; gap: 5px; font-size: 12px; color: var(--mz-text-secondary); }
+.log-filters :is(select, input) { width: 100%; min-width: 0; font-size: 12px; min-height: 34px; }
+</style>

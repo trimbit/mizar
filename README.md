@@ -80,6 +80,10 @@ Backup & restore keeps up to five snapshots in the current browser. JSON exports
 
 **Apps** supports grid and list layouts. Drag the grip or use the arrows to reorder entries. In the native console, choose a Mac application to fill in its executable, name and icon. Review the command before saving. Test launch runs saved commands on this Mac without starting capture. Test launch and restart are blocked while a client is starting or streaming. Stopping the running app ends all hosted streams.
 
+**Permissions & diagnostics** prioritizes failed checks and links to the corresponding settings. Its TCP and UDP table inspects only the current engine's sockets. UDP ports can be idle until a stream starts. ICE counts describe configuration, without testing servers or exposing credentials. Test reachability from the client.
+
+**Logs & maintenance** filters the selected tail by level, text, module, session ID and time on the host. Session matches require an explicit identifier. Scrolling up or jumping to an issue pauses following. Export saves only the filtered, server-redacted lines. Review logs before sharing them.
+
 ## Runtime Data & Configuration
 
 All runtime files live in `~/Library/Application Support/Mizar/`:

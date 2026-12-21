@@ -90,6 +90,18 @@ export interface DoctorReport {
   ok: boolean;
   generatedAt: string;
   checks: DoctorCheck[];
+  network?: {
+    bind: string;
+    interfaces: HostEndpoint[];
+    listeners: {
+      service: string;
+      transport: 'TCP' | 'UDP';
+      port: number;
+      addresses: string[];
+      state: 'bound' | 'idle' | 'missing' | 'unknown';
+    }[];
+    ice: { stun: number; turn: number; authenticated: number; udpRange: string };
+  };
 }
 
 export interface AppPrepCmd {
@@ -247,7 +259,7 @@ export const api = {
     const { data } = await requestJson<Record<string, unknown>>('/api/diagnostics');
     return data;
   },
-  async getLogs(tail = 300): Promise<{ lines: string[]; logPath: string } | string> {
+  async getLogs(tail = 300): Promise<{ lines: string[]; logPath: string; redacted?: boolean } | string> {
     const res = await fetch(`/api/logs?format=json&tail=${encodeURIComponent(String(tail))}`, {
       credentials: 'same-origin',
     });

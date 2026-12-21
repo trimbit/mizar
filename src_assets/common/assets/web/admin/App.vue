@@ -82,6 +82,11 @@ function dismissToast(id: number) {
 }
 
 const settingsDirty = ref(false);
+const repairGroup = ref<string>();
+function openRepair(group: string) {
+  navigate(['network', 'security'].includes(group) ? 'network' : 'settings');
+  repairGroup.value = group;
+}
 const leaveTarget = ref<AdminRouteName | 'logout'>();
 const isSettings = (route: AdminRouteName) => route === 'settings' || route === 'network';
 function confirmLeave() {
@@ -102,6 +107,7 @@ function navigate(name: AdminRouteName, replace = false) {
     return;
   }
   if (name !== 'play') playStreaming.value = false;
+  repairGroup.value = undefined;
   currentRoute.value = name;
   const path = routeToPath(name);
   if (window.location.pathname !== path) {
@@ -225,6 +231,7 @@ function onPopState() {
     return;
   }
   if (next !== 'play') playStreaming.value = false;
+  repairGroup.value = undefined;
   currentRoute.value = next;
 }
 
@@ -316,6 +323,7 @@ onBeforeUnmount(() => {
     <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
     <SettingsView
       v-else-if="isSettings(currentRoute)"
+      :initial-group="repairGroup"
       :network="currentRoute === 'network'"
       :sessions="stale ? [] : status?.activeSessions ?? []"
       @dirty="settingsDirty = $event"
@@ -326,7 +334,7 @@ onBeforeUnmount(() => {
       @credentials-updated="onCredentialsUpdated"
       @toast="pushToast"
     />
-    <DiagnosticsView v-else-if="currentRoute === 'diagnostics'" :is-native="isNative" @toast="pushToast" />
+    <DiagnosticsView @repair="openRepair" @logs="navigate('logs')" v-else-if="currentRoute === 'diagnostics'" :is-native="isNative" @toast="pushToast" />
     <LogsView v-else-if="currentRoute === 'logs'" :is-native="isNative" :can-sign-out="canSignOut" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
   </AppShell>
 

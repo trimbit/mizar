@@ -1453,6 +1453,9 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
 
   // GET /api/doctor returns structured checks.
   {
+    const auto previous_port = config::sunshine.port;
+    auto restore_port = util::fail_guard([&]() { config::sunshine.port = previous_port; });
+    config::sunshine.port = port - confighttp::PORT_HTTPS;
     const auto resp = client->request("GET", "/api/doctor", "", token_hdr);
     ASSERT_EQ(resp->status_code, "200 OK");
     const auto body = json::parse(resp->content.string());
@@ -1460,6 +1463,21 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     EXPECT_TRUE(body.contains("generatedAt") && body.at("generatedAt").is_string());
     ASSERT_TRUE(body.contains("checks") && body.at("checks").is_array());
     EXPECT_FALSE(body.at("checks").empty());
+    const auto &network = body.at("network");
+    EXPECT_FALSE(network.at("interfaces").empty());
+    ASSERT_EQ(network.at("listeners").size(), 8u);
+    const auto &web = network.at("listeners").at(0);
+    EXPECT_EQ(web.at("transport"), "TCP");
+#ifdef __APPLE__
+    ASSERT_EQ(web.at("port"), port);
+    EXPECT_EQ(web.at("state"), "bound");
+    EXPECT_FALSE(web.at("addresses").empty());
+#endif
+    const auto &ice = network.at("ice");
+    EXPECT_EQ(ice.size(), 4u);
+    EXPECT_TRUE(ice.at("turn").is_number());
+    EXPECT_TRUE(ice.at("authenticated").is_number());
+    EXPECT_FALSE(ice.contains("credential"));
   }
 
   // GET /api/diagnostics strictly redacts secrets, hashes, salts, private keys, cookies, and local-auth.token.
@@ -1495,6 +1513,11 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     const auto body = json::parse(js->content.string());
     ASSERT_EQ(body.at("lines").size(), 2u);
     EXPECT_EQ(body.at("logPath").get<std::string>(), tmp_log.string());
+    EXPECT_TRUE(body.at("redacted").get<bool>());
+    const auto full = client->request("GET", "/api/logs?format=json&tail=50", "", token_hdr);
+    const auto safe_lines = json::parse(full->content.string()).at("lines").dump();
+    EXPECT_EQ(safe_lines.find("sensitive-fixture-value"), std::string::npos);
+    EXPECT_NE(safe_lines.find("[REDACTED]"), std::string::npos);
   }
 
   // SPA routes serve 200 without forced redirect to /login or /welcome even when unconfigured/unauthenticated.

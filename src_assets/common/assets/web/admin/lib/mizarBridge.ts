@@ -256,7 +256,7 @@ export function createMizarBridge(win: { __MIZAR__?: MizarNativeApi } | undefine
         return { saved: false, via: 'browser' };
       }
       const text = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-      const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+      const blob = new Blob([text], { type: typeof payload === 'string' ? 'text/plain;charset=utf-8' : 'application/json;charset=utf-8' });
       const href = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = href;

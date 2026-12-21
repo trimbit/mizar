@@ -22,6 +22,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -40,6 +41,7 @@
   #include <unistd.h>
 #endif
 #ifdef __APPLE__
+  #include <libproc.h>
   #include <mach-o/dyld.h>
   #include "platform/macos/host_metrics.h"
   #include "platform/macos/misc.h"
@@ -3827,6 +3829,103 @@ namespace confighttp {
       };
     }
 
+    // Only inspect this process's descriptors. A bound socket says nothing about
+    // a client's route, firewall, NAT or ability to authenticate.
+    using listener_map_t = std::map<std::pair<int, std::uint16_t>, std::set<std::string>>;
+
+    std::optional<listener_map_t> local_listeners() {
+#ifdef __APPLE__
+      const auto pid = ::getpid();
+      const int bytes = ::proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nullptr, 0);
+      if (bytes <= 0) return std::nullopt;
+      std::vector<proc_fdinfo> fds(bytes / sizeof(proc_fdinfo) + 32);
+      const int used = ::proc_pidinfo(pid, PROC_PIDLISTFDS, 0, fds.data(), static_cast<int>(fds.size() * sizeof(proc_fdinfo)));
+      if (used <= 0 || static_cast<std::size_t>(used) >= fds.size() * sizeof(proc_fdinfo)) return std::nullopt;
+      fds.resize(used / sizeof(proc_fdinfo));
+      listener_map_t sockets;
+      for (const auto &fd : fds) {
+        if (fd.proc_fdtype != PROX_FDTYPE_SOCKET) continue;
+        // Darwin exposes the listen state via libproc. SO_ACCEPTCONN may return ENOPROTOOPT.
+        socket_fdinfo info {};
+        if (::proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, &info, sizeof(info)) != sizeof(info)) continue;
+        const int type = info.psi.soi_type;
+        if (type == SOCK_STREAM) {
+          if (info.psi.soi_kind != SOCKINFO_TCP || info.psi.soi_proto.pri_tcp.tcpsi_state != TSI_S_LISTEN) continue;
+        } else if (type != SOCK_DGRAM) {
+          continue;
+        }
+        sockaddr_storage address {};
+        socklen_t size = sizeof(address);
+        if (::getsockname(fd.proc_fd, reinterpret_cast<sockaddr *>(&address), &size)) continue;
+        const bool ipv4 = address.ss_family == AF_INET;
+        if (!ipv4 && address.ss_family != AF_INET6) continue;
+        const auto *v4 = reinterpret_cast<const sockaddr_in *>(&address);
+        const auto *v6 = reinterpret_cast<const sockaddr_in6 *>(&address);
+        const auto port = ntohs(ipv4 ? v4->sin_port : v6->sin6_port);
+        char host[INET6_ADDRSTRLEN];
+        const void *ip = ipv4 ? static_cast<const void *>(&v4->sin_addr) : static_cast<const void *>(&v6->sin6_addr);
+        if (port && ::inet_ntop(address.ss_family, ip, host, sizeof(host))) sockets[{type, port}].insert(host);
+      }
+      return sockets;
+#else
+      return std::nullopt;
+#endif
+    }
+
+    nlohmann::json doctor_network(nlohmann::json &checks, const nlohmann::json &endpoints, const std::string &bind) {
+      const auto sockets = local_listeners();
+      auto listeners = nlohmann::json::array();
+      int missing = 0;
+      const auto add = [&](const char *service, int type, std::uint16_t port) {
+        const auto key = std::make_pair(type, port);
+        const auto addresses = sockets && sockets->contains(key) ? sockets->at(key) : std::set<std::string> {};
+        const bool tcp = type == SOCK_STREAM;
+        if (sockets && tcp && addresses.empty()) ++missing;
+        listeners.push_back({
+          {"service", service}, {"transport", tcp ? "TCP" : "UDP"}, {"port", port}, {"addresses", addresses},
+          {"state", !sockets ? "unknown" : !addresses.empty() ? "bound" : tcp ? "missing" : "idle"},
+        });
+      };
+      add("web", SOCK_STREAM, net::map_port(PORT_HTTPS));
+      add("moonlight", SOCK_STREAM, net::map_port(nvhttp::PORT_HTTP));
+      add("moonlightTls", SOCK_STREAM, net::map_port(nvhttp::PORT_HTTPS));
+      add("rtsp", SOCK_STREAM, net::map_port(rtsp_stream::RTSP_SETUP_PORT));
+      add("video", SOCK_DGRAM, net::map_port(stream::VIDEO_STREAM_PORT));
+      add("control", SOCK_DGRAM, net::map_port(stream::CONTROL_PORT));
+      add("audio", SOCK_DGRAM, net::map_port(stream::AUDIO_STREAM_PORT));
+      add("microphone", SOCK_DGRAM, net::map_port(stream::MIC_STREAM_PORT));
+      checks.push_back(make_doctor_check(
+        "network.listeners", "network", !sockets || missing ? "warn" : "pass", "Local TCP listeners",
+        !sockets ? "Listener state is unavailable." : std::format("Missing TCP listeners: {}", missing),
+        "Check the bind address and port conflicts. UDP ports can stay idle until streaming starts."
+      ));
+
+      int stun = 0, turn = 0, authenticated = 0;
+      for (const auto &server : webrtc::configured_ice_servers()) {
+        if (server.is_turn) {
+          ++turn;
+          if (!server.username.empty() && !server.credential.empty()) ++authenticated;
+        } else {
+          ++stun;
+        }
+      }
+      const auto &range = config::stream.webrtc_port_range;
+      const auto parsed = webrtc::parse_port_range(range);
+      const bool invalid = (!range.empty() && !parsed) || (!config::stream.webrtc_ice_servers.empty() && !stun && !turn);
+      checks.push_back(make_doctor_check(
+        "network.ice", "network", invalid ? "warn" : "pass", "WebRTC ICE configuration",
+        std::format("STUN={}, TURN={}, authenticated={}", stun, turn, authenticated),
+        "Check the ICE server URLs and UDP port range in network settings."
+      ));
+      return {
+        {"bind", bind}, {"interfaces", endpoints}, {"listeners", std::move(listeners)},
+        {"ice", {
+          {"stun", stun}, {"turn", turn}, {"authenticated", authenticated},
+          {"udpRange", parsed ? std::format("{}-{}", parsed->begin, parsed->end) : range.empty() ? "auto" : "invalid"},
+        }},
+      };
+    }
+
     nlohmann::json build_doctor_report() {
       nlohmann::json checks = nlohmann::json::array();
 
@@ -3988,6 +4087,7 @@ namespace confighttp {
       ));
 
       const auto endpoints = discover_endpoints(web_port);
+      auto network = doctor_network(checks, endpoints, bind_addr);
       const bool has_non_loopback = std::any_of(endpoints.begin(), endpoints.end(), [](const nlohmann::json &ep) {
         return ep.value("kind", std::string {}) != "loopback";
       });
@@ -4100,6 +4200,7 @@ namespace confighttp {
         {"ok", ok},
         {"generatedAt", iso_utc_now()},
         {"checks", std::move(checks)},
+        {"network", std::move(network)},
       };
     }
   }  // namespace
@@ -4403,9 +4504,11 @@ namespace confighttp {
 
     if (wants_json) {
       const std::size_t tail = parse_tail_param(query, kDefaultJsonLogTail);
-      const auto lines = read_log_lines_tail(config::sunshine.log_file, tail);
+      auto lines = read_log_lines_tail(config::sunshine.log_file, tail);
+      for (auto &line : lines) line = redact_diagnostic_text(line);
       nlohmann::json out {
-        {"lines", lines},
+        {"redacted", true},
+        {"lines", std::move(lines)},
         {"logPath", config::sunshine.log_file},
       };
       response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());

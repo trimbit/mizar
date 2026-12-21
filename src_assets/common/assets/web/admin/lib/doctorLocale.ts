@@ -217,6 +217,18 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
       break;
     }
 
+    case 'network.listeners': {
+      title = '本机 TCP 监听';
+      const count = rawDetail.match(/Missing TCP listeners: (\d+)/)?.[1];
+      detail = count == null ? '暂时无法读取监听状态。' : '未监听的 TCP 端口数为 ' + count;
+      remediation = '检查绑定地址与端口冲突。部分 UDP 端口仅在串流期间使用。';
+      break;
+    }
+    case 'network.ice':
+      title = 'WebRTC ICE 配置';
+      detail = rawDetail.replace('authenticated=', '已配置凭据的 TURN 数量=');
+      remediation = '检查网络设置中的 ICE 服务器地址和 UDP 端口范围。';
+      break;
     case 'network.ports': {
       title = '串流与控制台端口';
       const match = rawDetail.match(/^web=(\d+),\s*nvhttp_https=(\d+),\s*rtsp=(\d+),\s*bind=([^\s(]+)(.*)$/);
@@ -236,7 +248,7 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
       title = '可用网络接口';
       const match = rawDetail.match(/^(\d+) endpoint\(s\) discovered\.$/);
       if (match) {
-        detail = `已发现 ${match[1]} 个可访问网络地址。`;
+        detail = `已发现 ${match[1]} 个本机网络地址。`;
       }
       if (rawRemediation) {
         remediation = '请连接 Wi-Fi、有线网络或 Tailscale，以便其他设备连接串流。';

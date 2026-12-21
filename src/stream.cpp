@@ -3913,7 +3913,7 @@ namespace stream {
         }
       }
 
-      BOOST_LOG(debug) << "Session ended"sv;
+      BOOST_LOG(info) << "[stream] session=" << session.admin_id << " ended";
     }
 
     int start(session_t &session, const std::string &addr_string) {
@@ -3987,6 +3987,9 @@ namespace stream {
         session.broadcast_ref->control_server._sessions->push_back(&session);
         session.control_registered = true;
         session.state.store(state_e::RUNNING, std::memory_order_release);
+        BOOST_LOG(info) << "[stream] session=" << session.admin_id << " started via "
+                        << (session.webrtc ? "WebRTC" : "Moonlight") << " "
+                        << session.config.monitor.width << "x" << session.config.monitor.height;
       }
       {
         std::lock_guard lg {g_active_sessions_mutex};

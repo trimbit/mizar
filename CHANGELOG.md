@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Diagnostics prioritize failures and show local sockets, interfaces and WebRTC configuration. The log viewer can pause, filter by time, module and session, and export redacted results.
 - The app library supports native Mac app selection, manual ordering, duplication, test launch and restart. The stop action identifies the running app.
 - The host console shows recent CPU, GPU, memory and network activity alongside measured stream performance, connection shortcuts and live status across pages.
 - Administrators can edit Moonlight device names, display and input profiles, review pending pairing requests, and revoke individual browser logins.
