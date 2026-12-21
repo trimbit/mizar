@@ -323,6 +323,57 @@ final class MizarCoreTests: XCTestCase {
         XCTAssertFalse(script.contains("document.cookie"))
         XCTAssertFalse(script.contains("window.localToken"))
         XCTAssertTrue(script.contains("Object.freeze"))
+
+        // Every RPC method in BridgeRPCValidator.allowedMethods must be exposed by the bootstrap script.
+        for method in BridgeRPCValidator.allowedMethods {
+            XCTAssertTrue(
+                script.contains("call(\"\(method)\""),
+                "Bootstrap script must expose allowed RPC method '\(method)'"
+            )
+        }
+
+        // Response and host-event script builders emit valid JSON and never expose tokens.
+        let responseJS = MizarBridgeScriptBuilder.buildBridgeResponseScript(
+            id: "mizar-9",
+            ok: true,
+            result: ["restarting": true],
+            error: nil
+        )
+        XCTAssertTrue(responseJS.contains("mizar:bridge-response"))
+        XCTAssertTrue(responseJS.contains("\"restarting\":true"))
+        XCTAssertFalse(responseJS.contains(token))
+
+        let eventJS = MizarBridgeScriptBuilder.buildHostEventScript(
+            type: "tokenRotated",
+            data: ["generation": 2, "coreGeneration": 2, "webPort": 47990]
+        )
+        XCTAssertTrue(eventJS.contains("mizar:host-event"))
+        XCTAssertTrue(eventJS.contains("\"type\":\"tokenRotated\""))
+        XCTAssertFalse(eventJS.contains(token))
+    }
+
+    func testBridgePayloadDictionariesMatchAdminContract() {
+        let perms = PermissionSnapshot(
+            screenRecording: true,
+            accessibility: false,
+            systemAudio: true,
+            microphoneGranted: false
+        )
+        let permsDict = perms.bridgeDictionary(coreScreenCaptureAllowed: true)
+        XCTAssertEqual(permsDict["screenRecording"] as? Bool, true)
+        XCTAssertEqual(permsDict["accessibility"] as? Bool, false)
+        XCTAssertEqual(permsDict["systemAudio"] as? Bool, true)
+        XCTAssertEqual(permsDict["microphone"] as? Bool, false)
+        XCTAssertEqual(permsDict["coreReady"] as? Bool, false)
+        XCTAssertEqual(permsDict["coreCaptureAllowed"] as? Bool, true)
+
+        let endpoint = NetworkEndpoint(interfaceName: "en0", address: "192.168.1.42", kind: .lan)
+        let epDict = endpoint.bridgeDictionary(port: 47990, isPrimary: true)
+        XCTAssertEqual(epDict["address"] as? String, "192.168.1.42")
+        XCTAssertEqual(epDict["kind"] as? String, "lan")
+        XCTAssertEqual(epDict["adminUrl"] as? String, "https://192.168.1.42:47990")
+        XCTAssertEqual(epDict["playUrl"] as? String, "https://192.168.1.42:47990/play")
+        XCTAssertEqual(epDict["isPrimary"] as? Bool, true)
     }
 
     func testLocalAuthTokenLoaderSecurityChecks() throws {

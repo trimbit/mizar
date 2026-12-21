@@ -130,17 +130,37 @@ def query_control_socket(sock_path: Path, payload: dict) -> dict:
     return json.loads(raw)
 
 
-def https_get(port: int, path: str, headers: dict | None = None) -> tuple[int, dict[str, str], bytes]:
+def https_request(
+    method: str,
+    port: int,
+    path: str,
+    body: bytes | str | None = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, list[tuple[str, str]], bytes]:
     ctx = ssl._create_unverified_context()
     conn = http.client.HTTPSConnection("127.0.0.1", port, timeout=5.0, context=ctx)
     try:
-        conn.request("GET", path, headers=headers or {})
+        payload = body.encode("utf-8") if isinstance(body, str) else body
+        conn.request(method, path, body=payload, headers=headers or {})
         resp = conn.getresponse()
-        body = resp.read()
-        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
-        return resp.status, resp_headers, body
+        resp_body = resp.read()
+        return resp.status, resp.getheaders(), resp_body
     finally:
         conn.close()
+
+
+def https_get(port: int, path: str, headers: dict[str, str] | None = None) -> tuple[int, dict[str, str], bytes]:
+    status, raw_headers, body = https_request("GET", port, path, headers=headers)
+    return status, {k.lower(): v for k, v in raw_headers}, body
+
+
+def extract_session_cookie(raw_headers: list[tuple[str, str]]) -> str:
+    for k, v in raw_headers:
+        if k.lower() == "set-cookie":
+            m = re.search(r"mizar_session=([A-Za-z0-9]+)", v)
+            if m:
+                return m.group(1)
+    return ""
 
 
 def write_isolated_conf(home_dir: Path, base_port: int) -> Path:
@@ -163,6 +183,8 @@ def start_core(app_bundle: Path, home_dir: Path, sock_path: Path, log_path: Path
     env["HOME"] = str(home_dir)
     env["MIZAR_HOST_MANAGED"] = "1"
     env["MIZAR_CONTROL_SOCKET"] = str(sock_path)
+    env["MIZAR_CORE_GENERATION"] = "1"
+    env["MIZAR_INSTANCE_ID"] = f"smoke-{home_dir.name}"
     # Remove any ambient MIZAR_* or SUNSHINE_* path overrides from the environment
     for key in list(env.keys()):
         if key.startswith("SUNSHINE_") or key in ("MIZAR_RUNTIME_ASSETS_DIR", "MIZAR_CONFIG_DIR"):
@@ -298,13 +320,127 @@ def run_positive_smoke() -> list[str]:
             "GET /api/covers/0 did not match bundled Contents/Resources/assets/desktop.png"
         )
 
-        # 6. Local control Unix socket responds cleanly
+        # 6. Local control Unix socket responds cleanly with unified IPC contract fields (09)
         ipc_status = query_control_socket(sock_path, {"cmd": "status"})
         assert ipc_status.get("ok") is True, f"Unexpected IPC status response: {ipc_status}"
+        ipc_data = ipc_status.get("data", {})
+        assert ipc_data.get("instanceId") == f"smoke-{home_dir.name}", f"Unexpected IPC instanceId: {ipc_data}"
+        assert ipc_data.get("pid") == proc.pid, f"Unexpected IPC pid: {ipc_data}"
+        assert ipc_data.get("generation") == 1, f"Unexpected IPC generation: {ipc_data}"
+        assert ipc_data.get("readiness") == "ready", f"Unexpected IPC readiness: {ipc_data}"
+        assert ipc_data.get("httpReady") is True, f"Unexpected IPC httpReady: {ipc_data}"
+        assert ipc_data.get("localAuthTokenReady") is True, f"Unexpected IPC localAuthTokenReady: {ipc_data}"
+        assert ipc_data.get("credentialsConfigured") is False, f"Expected unconfigured fresh host: {ipc_data}"
+
+        # 7. Initial admin setup security (05a/05b): reject unauthenticated & bad-token HTTP setup,
+        #    allow trusted loopback local-token setup, and reject duplicate initial setup.
+        same_origin = f"https://127.0.0.1:{web_port}"
+        csrf_json_headers = {
+            "Content-Type": "application/json",
+            "Origin": same_origin,
+            "Sec-Fetch-Site": "same-origin",
+        }
+        setup_payload = json.dumps({
+            "currentUsername": "",
+            "currentPassword": "",
+            "newUsername": "smokeadmin",
+            "newPassword": "SmokePassword!123",
+            "confirmNewPassword": "SmokePassword!123",
+        })
+
+        st_unauth, _, body_unauth = https_get(web_port, "/api/auth/status")
+        assert st_unauth == 200, f"GET /api/auth/status expected 200, got {st_unauth}"
+        auth_unauth = json.loads(body_unauth.decode("utf-8"))
+        assert auth_unauth.get("authenticated") is False, f"Unexpected unauth status: {auth_unauth}"
+        assert auth_unauth.get("credentialsConfigured") is False, f"Unexpected creds status: {auth_unauth}"
+        assert auth_unauth.get("remoteAccessEnabled") is False, f"Unexpected remoteAccessEnabled: {auth_unauth}"
+
+        st_local, _, body_local = https_get(web_port, "/api/auth/status", headers=auth_headers)
+        assert st_local == 200, f"Local-token GET /api/auth/status expected 200, got {st_local}"
+        auth_local = json.loads(body_local.decode("utf-8"))
+        assert auth_local.get("authenticated") is True and auth_local.get("authMethod") == "local-token", (
+            f"Unexpected local-token auth status: {auth_local}"
+        )
+        assert auth_local.get("credentialsConfigured") is False
+
+        no_tok_status, _, _ = https_request("POST", web_port, "/api/password", setup_payload, headers=csrf_json_headers)
+        assert no_tok_status == 401, f"Unauthenticated POST /api/password must return 401, got {no_tok_status}"
+
+        bad_tok_headers = {**csrf_json_headers, "X-Mizar-Local-Token": "0" * 64}
+        bad_tok_status, _, _ = https_request("POST", web_port, "/api/password", setup_payload, headers=bad_tok_headers)
+        assert bad_tok_status == 401, f"Wrong-token POST /api/password must return 401, got {bad_tok_status}"
+
+        good_tok_headers = {**csrf_json_headers, **auth_headers}
+        ok_setup_status, _, ok_setup_body = https_request(
+            "POST", web_port, "/api/password", setup_payload, headers=good_tok_headers
+        )
+        assert ok_setup_status == 200, (
+            f"Authorized local-token POST /api/password expected 200, got {ok_setup_status}: {ok_setup_body!r}"
+        )
+        assert json.loads(ok_setup_body.decode("utf-8")).get("status") is True
+
+        st_after, _, body_after = https_get(web_port, "/api/auth/status", headers=auth_headers)
+        assert st_after == 200
+        auth_after = json.loads(body_after.decode("utf-8"))
+        assert auth_after.get("credentialsConfigured") is True
+        assert auth_after.get("remoteAccessEnabled") is True
+
+        dup_setup_status, _, _ = https_request("POST", web_port, "/api/password", setup_payload, headers=good_tok_headers)
+        assert dup_setup_status in (400, 401), f"Duplicate initial setup must be rejected, got {dup_setup_status}"
+
+        # 8. /play session scope isolation & immediate revocation (10)
+        login_payload = json.dumps({
+            "username": "smokeadmin",
+            "password": "SmokePassword!123",
+            "rememberMe": True,
+            "scope": "play",
+        })
+        play_login_status, play_login_headers, play_login_body = https_request(
+            "POST", web_port, "/api/login", login_payload, headers=csrf_json_headers
+        )
+        assert play_login_status == 200, (
+            f"POST /api/login (scope=play) expected 200, got {play_login_status}: {play_login_body!r}"
+        )
+        play_cookie = extract_session_cookie(play_login_headers)
+        assert len(play_cookie) == 64, f"Expected 64-char mizar_session cookie, got {play_cookie!r}"
+        play_cookie_headers = {**csrf_json_headers, "Cookie": f"mizar_session={play_cookie}"}
+
+        st_play_auth, _, body_play_auth = https_get(web_port, "/api/auth/status", headers=play_cookie_headers)
+        assert st_play_auth == 200
+        play_auth = json.loads(body_play_auth.decode("utf-8"))
+        assert play_auth.get("sessionScope") == "play", f"Unexpected play auth status: {play_auth}"
+        assert play_auth.get("canAdmin") is False and play_auth.get("canStream") is True
+
+        webrtc_cfg_status, _, _ = https_get(web_port, "/api/webrtc/config", headers=play_cookie_headers)
+        assert webrtc_cfg_status == 200, f"Play session GET /api/webrtc/config expected 200, got {webrtc_cfg_status}"
+
+        admin_cfg_status, _, _ = https_get(web_port, "/api/config", headers=play_cookie_headers)
+        assert admin_cfg_status == 403, f"Play session GET /api/config must be forbidden (403), got {admin_cfg_status}"
+
+        play_restart_status, _, _ = https_request("POST", web_port, "/api/restart", "{}", headers=play_cookie_headers)
+        assert play_restart_status == 403, f"Play session POST /api/restart must be forbidden (403), got {play_restart_status}"
+
+        revoke_status, _, _ = https_request("POST", web_port, "/api/auth/revoke-sessions", "{}", headers=good_tok_headers)
+        assert revoke_status == 200, f"POST /api/auth/revoke-sessions expected 200, got {revoke_status}"
+
+        post_revoke_status, _, _ = https_get(web_port, "/api/webrtc/config", headers=play_cookie_headers)
+        assert post_revoke_status == 401, f"Revoked play session must return 401, got {post_revoke_status}"
+
+        # 9. IPC restart lifecycle contract (03/09): cmd=restart returns structured metadata and exits with code 85
+        restart_reply = query_control_socket(sock_path, {"cmd": "restart"})
+        assert restart_reply.get("ok") is True, f"Unexpected IPC restart reply: {restart_reply}"
+        restart_data = restart_reply.get("data", {})
+        assert restart_data.get("restarting") is True, f"Unexpected IPC restart data: {restart_data}"
+        assert restart_data.get("instanceId") == f"smoke-{home_dir.name}"
+        assert restart_data.get("pid") == proc.pid
+        assert restart_data.get("generation") == 1
+        restart_rc = proc.wait(timeout=10.0)
+        assert restart_rc == 85, f"IPC cmd=restart expected exit code 85, got {restart_rc}"
 
         print(
             f"[smoke]   OK: admin HTML, {min(len(asset_paths), 6)} static assets, authorized /play, "
-            "first-run apps.json, PNG cover, and Unix IPC verified."
+            "first-run apps.json, PNG cover, initial-setup auth, /play session isolation & revocation, "
+            "and IPC status/restart(exit 85) verified."
         )
         return asset_paths
     except Exception:
@@ -386,7 +522,18 @@ def run_negative_missing_assets_seeded(known_asset_paths: list[str]) -> None:
                 f"Expected GET {known_asset_paths[0]} to return 404 when bundled web assets removed, got {asset_status}"
             )
 
-        print("[smoke]   OK: missing bundled HTML, /play, static asset, and cover returned explicit 500/404 without fallback.")
+        # Verify IPC cmd=shutdown returns structured metadata and exits cleanly with code 0 (distinct from restart=85)
+        shutdown_reply = query_control_socket(sock_path, {"cmd": "shutdown"})
+        assert shutdown_reply.get("ok") is True and shutdown_reply.get("data", {}).get("shuttingDown") is True, (
+            f"Unexpected IPC shutdown reply: {shutdown_reply}"
+        )
+        shutdown_rc = proc.wait(timeout=10.0)
+        assert shutdown_rc == 0, f"IPC cmd=shutdown expected exit code 0, got {shutdown_rc}"
+
+        print(
+            "[smoke]   OK: missing bundled HTML, /play, static asset, and cover returned explicit 500/404 "
+            "without fallback, and IPC shutdown exited cleanly (0)."
+        )
     except Exception:
         print(f"[smoke] Negative seeded test failed. Core log tail:\n{tail_log(log_path)}", file=sys.stderr)
         raise

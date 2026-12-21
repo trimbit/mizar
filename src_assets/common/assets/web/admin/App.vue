@@ -204,7 +204,7 @@ onMounted(() => {
     unsubHostEvent = mizarBridge.onHostEvent((event) => {
       if (event?.type === 'endpoints' || event?.type === 'endpointsChanged') {
         refreshNativeEndpoints();
-      } else if (event?.type === 'tokenRotated' || event?.type === 'lifecycle') {
+      } else if (event?.type === 'tokenRotated' || event?.type === 'lifecycleChanged' || event?.type === 'lifecycle') {
         checkAuth();
       }
     });

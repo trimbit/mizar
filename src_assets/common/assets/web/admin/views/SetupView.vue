@@ -108,7 +108,7 @@ onMounted(() => {
   window.addEventListener('focus', onWindowFocus);
   if (props.isNative) {
     unsubHostEvent = mizarBridge.onHostEvent((event) => {
-      if (event?.type === 'permissionsChanged' || event?.type === 'lifecycle') {
+      if (event?.type === 'permissionsChanged' || event?.type === 'lifecycleChanged' || event?.type === 'lifecycle') {
         refreshPermissions();
       }
     });

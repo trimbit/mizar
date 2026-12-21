@@ -1,3 +1,4 @@
+import Combine
 import Darwin
 import Foundation
 import XCTest
@@ -587,6 +588,74 @@ final class EngineLifecycleTests: XCTestCase {
         XCTAssertEqual(engine.status?.hostName, "Host-Gen-2", "Foreign status payload must never overwrite current status")
 
         engine.stop()
+    }
+
+    // MARK: - Task 12: Cross-Layer Token Rotation & Host Events Across Restart
+
+    func testRestartRotatesLocalTokenAndEmitsHostEventsWithoutLeakingSecret() async {
+        let (engine, transport, getLaunched) = makeHarness()
+        var recordedEvents: [MizarHostEvent] = []
+        let cancellable = engine.hostEvents.sink { event in
+            recordedEvents.append(event)
+        }
+        defer { cancellable.cancel() }
+
+        transport.statusHandler = {
+            guard let proc = getLaunched().last else {
+                throw ControlSocketError.connectFailed(ECONNREFUSED)
+            }
+            return self.makeStatus(proc: proc)
+        }
+        transport.restartHandler = {
+            guard let proc = getLaunched().last else {
+                throw ControlSocketError.connectFailed(ECONNREFUSED)
+            }
+            proc.simulateExit(code: CoreExitCode.restartRequested)
+            return RestartResult(
+                restarting: true,
+                instanceId: proc.instanceId,
+                pid: proc.processIdentifier,
+                generation: proc.generation
+            )
+        }
+
+        engine.start()
+        await assertEventually { engine.lifecycle == .running && engine.tokenReady && engine.tokenGeneration == 1 }
+        let gen1Token = try! XCTUnwrap(engine.currentLocalAuthToken)
+        XCTAssertTrue(gen1Token.contains("/tmp/mock-token-1"))
+
+        engine.restart()
+        await assertEventually { engine.lifecycle == .running && engine.currentGeneration == 2 && engine.tokenGeneration == 2 }
+        let gen2Token = try! XCTUnwrap(engine.currentLocalAuthToken)
+        XCTAssertTrue(gen2Token.contains("/tmp/mock-token-2"))
+        XCTAssertNotEqual(gen1Token, gen2Token)
+
+        // Verify lifecycleChanged and tokenRotated events were emitted for both generations.
+        let tokenEvents = recordedEvents.filter { $0.type == "tokenRotated" }
+        XCTAssertEqual(tokenEvents.count, 2)
+        XCTAssertEqual(tokenEvents.last?.data["generation"] as? Int, 2)
+        XCTAssertEqual(tokenEvents.last?.data["coreGeneration"] as? UInt64, 2)
+        XCTAssertEqual(tokenEvents.last?.data["webPort"] as? Int, 47990)
+
+        let lifecycleEvents = recordedEvents.filter { $0.type == "lifecycleChanged" }
+        XCTAssertTrue(lifecycleEvents.contains { ($0.data["lifecycle"] as? String) == "running" && ($0.data["generation"] as? UInt64) == 2 })
+
+        // Verify neither secret token ever appears in any emitted event JSON or recentLogs.
+        for event in recordedEvents {
+            let serialized = MizarBridgeScriptBuilder.jsJSONLiteral(event.data)
+            XCTAssertFalse(serialized.contains(gen1Token), "gen1 secret leaked in event \(event.type)")
+            XCTAssertFalse(serialized.contains(gen2Token), "gen2 secret leaked in event \(event.type)")
+        }
+        for line in engine.recentLogs {
+            XCTAssertFalse(line.contains(gen1Token), "gen1 secret leaked in logs")
+            XCTAssertFalse(line.contains(gen2Token), "gen2 secret leaked in logs")
+        }
+
+        // Stopping clears local auth token immediately.
+        engine.stop()
+        await assertEventually { engine.lifecycle == .stopped }
+        XCTAssertFalse(engine.tokenReady)
+        XCTAssertNil(engine.currentLocalAuthToken)
     }
 
     // MARK: - Task 04: Socket, Lock & Port Occupation Conflicts (No Crash Loop, No pkill)
