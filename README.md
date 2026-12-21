@@ -64,6 +64,14 @@ make deploy
 
 ---
 
+## Host Console
+
+Open **Mizar Console** from the menu bar. Use the sidebar to manage the host or launch Web Play. The top-right menu contains language, appearance and sign-out controls.
+
+**Overview** lists active streams and addresses. Expand a stream to see its encoder, measured video bitrate and frame rate, encode time, round-trip time and loss. Disconnecting a single stream leaves other sessions running. Restart and disconnect-all actions are in the host’s More menu.
+
+Charts cover the last minute while the console is visible. Video rates exclude audio, error correction and transport overhead. Network counters cover the Mac’s Ethernet and Wi-Fi traffic across all apps. A dash means no usable sample, including when a client has stopped reporting network conditions or the GPU driver supplies no counter.
+
 ## Runtime Data & Configuration
 
 All runtime files live in `~/Library/Application Support/Mizar/`:

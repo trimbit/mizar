@@ -196,8 +196,8 @@ export const api = {
     });
     return data;
   },
-  async getStatus(): Promise<ServerStatus> {
-    const { data } = await requestJson<ServerStatus>('/api/status');
+  async getStatus(signal?: AbortSignal): Promise<ServerStatus> {
+    const { data } = await requestJson<ServerStatus>('/api/status', { signal });
     return data;
   },
   async disconnectSession(id: string): Promise<void> {
@@ -210,8 +210,8 @@ export const api = {
     });
     return data;
   },
-  async getDoctor(): Promise<DoctorReport> {
-    const { data } = await requestJson<DoctorReport>('/api/doctor');
+  async getDoctor(signal?: AbortSignal): Promise<DoctorReport> {
+    const { data } = await requestJson<DoctorReport>('/api/doctor', { signal });
     return data;
   },
   async getDiagnostics(): Promise<Record<string, unknown>> {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppShell from './components/AppShell.vue';
 import QrModal from './components/QrModal.vue';
@@ -15,7 +15,8 @@ import DiagnosticsView from './views/DiagnosticsView.vue';
 import LogsView from './views/LogsView.vue';
 
 const PlayApp = defineAsyncComponent(() => import('../play/PlayApp.vue'));
-import { api, type AuthStatus, type HostEndpoint, type ServerStatus } from './lib/api';
+import { api, type AuthStatus, type HostEndpoint } from './lib/api';
+import { useHostStatus } from './lib/useHostStatus';
 import { mizarBridge } from './lib/mizarBridge';
 import {
   readRemoteSetupDeferred,
@@ -32,10 +33,6 @@ const playStreaming = ref(false);
 const auth = ref<AuthStatus | null>(null);
 const authLoading = ref(true);
 const remoteSetupDeferred = ref(readRemoteSetupDeferred());
-const engineState = ref('running');
-const activeSessionCount = ref(0);
-const version = ref('');
-const serverEndpoints = ref<HostEndpoint[]>([]);
 const nativeEndpoints = ref<HostEndpoint[]>([]);
 
 const qrOpen = ref(false);
@@ -58,9 +55,14 @@ const gate = computed(() =>
 const credentialsConfigured = computed(() => Boolean(auth.value?.credentialsConfigured));
 const remoteAccessEnabled = computed(() => gate.value.remoteAccessReady);
 
+const monitorEnabled = computed(() =>
+  !authLoading.value && !!auth.value?.authenticated && gate.value.view === 'console' && !playStreaming.value,
+);
+const { status, samples, stale, refreshing, refresh } = useHostStatus(monitorEnabled, checkAuth);
+
 const allEndpoints = computed<HostEndpoint[]>(() => {
   const map = new Map<string, HostEndpoint>();
-  for (const ep of [...serverEndpoints.value, ...nativeEndpoints.value]) {
+  for (const ep of [...(status.value?.endpoints ?? []), ...nativeEndpoints.value]) {
     if (ep?.address && !map.has(ep.address)) map.set(ep.address, ep);
   }
   return Array.from(map.values());
@@ -98,10 +100,6 @@ async function copyText(text: string) {
   pushToast({ tone: ok ? 'ok' : 'danger', message: ok ? t('common.copied') : t('common.copyFailed') });
 }
 
-function openPlay() {
-  navigate('play');
-}
-
 function openExternal(url: string) {
   mizarBridge.openExternal(url);
 }
@@ -115,18 +113,14 @@ function openNativeQr(url: string) {
   mizarBridge.openQRCode(url);
 }
 
-function onStatusUpdate(st: ServerStatus) {
-  if (auth.value) {
+watch(status, (st) => {
+  if (st && auth.value) {
     auth.value.credentialsConfigured = st.credentialsConfigured;
     auth.value.remoteAccessEnabled = st.remoteAccessEnabled;
     auth.value.remoteAccessAllowed = st.remoteAccessAllowed;
     auth.value.networkListening = st.networkListening;
   }
-  engineState.value = st.state || 'running';
-  activeSessionCount.value = Array.isArray(st.activeSessions) ? st.activeSessions.length : 0;
-  version.value = st.version || '';
-  serverEndpoints.value = Array.isArray(st.endpoints) ? st.endpoints : [];
-}
+});
 
 async function refreshNativeEndpoints() {
   if (!isNative.value) return;
@@ -261,9 +255,9 @@ onBeforeUnmount(() => {
     :locale="currentLocale"
     :is-native="isNative"
     :can-sign-out="canSignOut"
-    :engine-state="engineState"
-    :active-session-count="activeSessionCount"
-    :version="version"
+    :status="status"
+    :stale="stale"
+    @refresh="refresh"
     :play-only="gate.view === 'play'"
     :immersive="currentRoute === 'play' && playStreaming"
     @navigate="navigate($event)"
@@ -273,15 +267,18 @@ onBeforeUnmount(() => {
     <OverviewView
       v-if="gate.view === 'console' && currentRoute === 'overview'"
       :locale="currentLocale"
-      :native-endpoints="nativeEndpoints"
+      :endpoints="allEndpoints"
+      :status="status"
+      :samples="samples"
+      :stale="stale"
+      :refreshing="refreshing"
       :credentials-configured="credentialsConfigured"
       :remote-access-enabled="remoteAccessEnabled"
       @navigate="navigate($event)"
-      @open-play="openPlay"
       @open-qr="openQr"
       @copy="copyText"
       @toast="pushToast"
-      @status-update="onStatusUpdate"
+      @refresh="refresh"
     />
     <PlayApp
       v-else-if="currentRoute === 'play' || gate.view === 'play'"
