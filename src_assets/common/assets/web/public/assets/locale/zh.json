@@ -1030,7 +1030,22 @@
     "custom_dock_empty": "在编辑器中可将按键分配到此侧栏",
     "custom_dock_handle_hint": "点击展开/收起 · 按住可拖到任意位置 · 长按编辑",
     "custom_docks_empty": "暂无折叠侧栏，点击「新建侧栏」即可添加。",
-    "custom_docks_title": "折叠侧栏"
+    "custom_docks_title": "折叠侧栏",
+    "custom_tab_edit": "编辑",
+    "custom_tab_add": "添加",
+    "custom_collapse_editor": "折叠为悬浮条",
+    "custom_expand_editor": "展开编辑面板",
+    "custom_canvas_settings": "画布与全局设置",
+    "custom_section_style": "外观与尺寸",
+    "custom_section_position": "微调与层级",
+    "custom_back_to_canvas": "返回画布设置",
+    "custom_back_to_profiles": "返回方案列表",
+    "custom_batch_align": "对齐与分布",
+    "custom_batch_actions": "批量操作",
+    "custom_orient_auto_arrange_short": "自动整理",
+    "custom_orient_copy_short": "复制{orient}布局",
+    "custom_select_hint": "点选画布上的任意按键可编辑属性，拖动按键可直接调整位置。",
+    "custom_empty_canvas_hint": "当前方案还没有按键，可新建空白按键或从添加库快速放入。"
   },
   "login": {
     "title": "登录",

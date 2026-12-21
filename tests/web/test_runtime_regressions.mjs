@@ -936,8 +936,12 @@ test('PlayHudBar floats attachments out-of-flow for bottom flip-up and CustomBut
   const editorSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsEditor.vue'), 'utf8');
   assert.match(
     editorSrc,
-    /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.cb-top-toolbar\s*\{[\s\S]*?top:\s*max\(60px,\s*calc\(env\(safe-area-inset-top\)\s*\+\s*52px\)\);/,
-    'Mobile .cb-top-toolbar must clear the 45px mobile HUD pill cleanly'
+    /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.cb-editor-window\s*\{[\s\S]*?top:\s*max\(60px,\s*calc\(env\(safe-area-inset-top\)\s*\+\s*52px\)\);/,
+    'Mobile .cb-editor-window must clear the 45px mobile HUD pill cleanly'
+  );
+  assert.ok(
+    !editorSrc.includes('cb-top-toolbar') && !editorSrc.includes('cb-context-bar'),
+    'CustomButtonsEditor must consolidate all controls into one unified window without stacked top toolbars'
   );
 });
 
@@ -957,10 +961,9 @@ test('Custom buttons editor and streaming stage block accidental browser page zo
   );
 
   const modalSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsTransferModal.vue'), 'utf8');
-  assert.match(
-    modalSrc,
-    /\.cb-modal-backdrop\s*\{[\s\S]*?touch-action:\s*none;/,
-    '.cb-modal-backdrop must set touch-action: none'
+  assert.ok(
+    !modalSrc.includes('cb-modal-backdrop'),
+    'CustomButtonsTransferModal must render inline inside the unified editor window without a separate backdrop modal'
   );
   assert.match(
     modalSrc,

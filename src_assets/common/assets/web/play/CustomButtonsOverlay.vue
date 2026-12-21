@@ -176,16 +176,15 @@
         <span class="cb-dock-count">{{ activeButtons.length }}</span>
       </button>
 
-      <!-- Lazy-Loaded Editor Shell (mounted ONLY in edit mode) -->
+      <!-- Lazy-Loaded Unified Editor Window (mounted ONLY in edit mode) -->
       <CustomButtonsEditor
         v-if="editing"
         :state="state"
         :profiles="visibleProfiles"
         :active-profile="activeProfile"
         :host-platform="hostPlatform"
-        :drawer-open="editorDrawerOpen"
-        v-model:drawer-tab="editorDrawerTab"
-        v-model:inspector-tab="inspectorTab"
+        v-model:collapsed="editorCollapsed"
+        v-model:active-tab="editorTab"
         :transfer-modal="transferModal"
         :multi-select-mode="multiSelectMode"
         :all-buttons-locked="allButtonsLocked"
@@ -194,12 +193,9 @@
         :selected-count="selectedIds.size"
         :single-selected-button="singleSelectedButton"
         :single-selected-geometry="singleSelectedGeometry"
-        :opened-via-quick-right-hold="openedViaQuickRightHold"
         :active-orientation="activeOrientation"
         :is-orientation-preview="isOrientationPreview"
         :has-buttons="activeButtons.length > 0"
-        @open-drawer-tab="openEditorTab"
-        @close-drawer="closeEditorDrawer"
         @select-profile="selectProfile"
         @toggle-edit-orientation="toggleEditOrientation"
         @auto-arrange-orientation="autoArrangeActiveOrientation"
@@ -218,7 +214,6 @@
         @clear-control-undo="clearPendingControlUndo"
         @cancel-editing="cancelEditing"
         @finish-editing="finishEditing"
-        @cycle-trigger-mode="cycleTriggerMode"
         @toggle-selected-lock="toggleSelectedLock"
         @assign-selected-dock="assignSelectedToDock"
         @create-dock="createNewDock"
@@ -235,8 +230,6 @@
         @clear-selection="clearSelection"
         @update-geometry="updateSelectedGeometry"
         @set-sync-orientation-size="setSelectedSyncOrientationSize"
-        @cancel-inspector="cancelInspector"
-        @confirm-inspector="confirmInspector"
         @push-undo="pushProfileUndoSnapshot()"
         @nudge="nudgeSelected"
         @move-layer="moveButtonLayer"
@@ -367,7 +360,6 @@ import {
   computeResizedDimensions,
   computeSnapDragDeltas,
   computeSwitcherBarPlacement,
-  getNextTriggerMode,
   getOppositeOrientation,
   getViewportOrientation,
   groupProfileButtonsByDock,
@@ -458,13 +450,11 @@ function orientationDisplayName(orient) {
 const rootRef = ref(null);
 const selectedIds = reactive(new Set());
 const multiSelectMode = ref(false);
-const editorDrawerOpen = ref(false);
-const editorDrawerTab = ref('palette'); // 'inspector' | 'palette' | 'profiles'
-const inspectorTab = ref('action');
+const editorCollapsed = ref(false);
+const editorTab = ref('edit'); // 'edit' | 'add' | 'profiles'
 const guideX = ref(null);
 const guideY = ref(null);
 const rightHoldingBtnId = ref(null);
-const openedViaQuickRightHold = ref(false);
 
 let rightHoldState = null;
 let pendingInspectBtnId = null;
@@ -473,7 +463,6 @@ let pendingOpenAction = null; // { kind: 'profiles' } | { kind: 'transfer', mode
 const undoStack = ref([]);
 const redoStack = ref([]);
 let editSessionBaseline = null;
-let inspectorSession = null;
 let pendingControlUndoSnapshot = null;
 
 const transferModal = reactive({
@@ -818,7 +807,7 @@ function redo() {
   restoreEditState(next);
 }
 
-/* ---------- Drawer & Inspector Session Coordination ---------- */
+/* ---------- Unified Editor Window Coordination ---------- */
 
 function clearRightHold() {
   if (rightHoldState?.timer) {
@@ -828,45 +817,15 @@ function clearRightHold() {
   rightHoldingBtnId.value = null;
 }
 
-function beginInspectorSession() {
-  inspectorSession = {
-    baseline: snapshotActiveProfile(),
-    undoLen: undoStack.value.length,
-  };
-}
-
-function clearInspectorSession() {
-  inspectorSession = null;
-}
-
-function openEditorTab(tab) {
-  openedViaQuickRightHold.value = false;
-  if (tab === 'inspector' && singleSelectedButton.value && !(editorDrawerOpen.value && editorDrawerTab.value === 'inspector')) {
-    beginInspectorSession();
-  }
-  if (editorDrawerOpen.value && editorDrawerTab.value === tab) {
-    editorDrawerOpen.value = false;
-    return;
-  }
-  editorDrawerTab.value = tab;
-  editorDrawerOpen.value = true;
-}
-
-function closeEditorDrawer() {
-  clearInspectorSession();
-  editorDrawerOpen.value = false;
-}
-
 function openButtonEditorDirectly(btn) {
   if (!btn) return;
   vibrateTap();
   if (props.editing) {
-    openedViaQuickRightHold.value = false;
     selectedIds.clear();
     selectedIds.add(btn.id);
-    beginInspectorSession();
-    editorDrawerTab.value = 'inspector';
-    editorDrawerOpen.value = true;
+    transferModal.open = false;
+    editorTab.value = 'edit';
+    editorCollapsed.value = false;
   } else {
     pendingInspectBtnId = btn.id;
     emit('update:editing', true);
@@ -904,8 +863,9 @@ function initEditModeSession() {
   redoStack.value = [];
   pendingControlUndoSnapshot = null;
   editSessionBaseline = snapshotFullEditState();
-  clearInspectorSession();
-  openedViaQuickRightHold.value = false;
+  transferModal.open = false;
+  editorCollapsed.value = false;
+  editorTab.value = 'edit';
 
   if (pendingInspectBtnId) {
     const targetId = pendingInspectBtnId;
@@ -913,23 +873,14 @@ function initEditModeSession() {
     if (activeButtons.value.some((b) => b.id === targetId)) {
       selectedIds.clear();
       selectedIds.add(targetId);
-      beginInspectorSession();
-      openedViaQuickRightHold.value = true;
-      editorDrawerTab.value = 'inspector';
-      editorDrawerOpen.value = true;
-    } else {
-      editorDrawerOpen.value = false;
     }
-  } else {
-    editorDrawerOpen.value = false;
   }
 
   if (pendingOpenAction) {
     const act = pendingOpenAction;
     pendingOpenAction = null;
     if (act.kind === 'profiles') {
-      editorDrawerTab.value = 'profiles';
-      editorDrawerOpen.value = true;
+      editorTab.value = 'profiles';
     } else if (act.kind === 'transfer') {
       openTransferModal(act.mode || 'export');
     }
@@ -954,9 +905,6 @@ function pruneSelection() {
   const valid = new Set(activeButtons.value.map((b) => b.id));
   for (const id of Array.from(selectedIds)) {
     if (!valid.has(id)) selectedIds.delete(id);
-  }
-  if (selectedIds.size !== 1) {
-    clearInspectorSession();
   }
 }
 
@@ -1143,16 +1091,19 @@ function onButtonPointerDown(btn, e) {
 
   if (props.editing) {
     e.preventDefault();
-    openedViaQuickRightHold.value = false;
 
     const addMode = multiSelectMode.value || e.shiftKey;
     if (addMode) {
       if (selectedIds.has(btn.id)) selectedIds.delete(btn.id);
       else selectedIds.add(btn.id);
-      if (selectedIds.size !== 1) clearInspectorSession();
     } else if (!selectedIds.has(btn.id)) {
       selectedIds.clear();
       selectedIds.add(btn.id);
+    }
+
+    if (selectedIds.size > 0 && editorTab.value !== 'edit') {
+      transferModal.open = false;
+      editorTab.value = 'edit';
     }
 
     const movable = activeButtons.value.filter((b) => selectedIds.has(b.id));
@@ -1443,12 +1394,11 @@ function onButtonClick(btn) {
 
 function onButtonDblClick(btn) {
   if (!props.editing) return;
-  openedViaQuickRightHold.value = false;
   selectedIds.clear();
   selectedIds.add(btn.id);
-  beginInspectorSession();
-  editorDrawerTab.value = 'inspector';
-  editorDrawerOpen.value = true;
+  transferModal.open = false;
+  editorTab.value = 'edit';
+  editorCollapsed.value = false;
 }
 
 function onBackdropPointerDown() {
@@ -1582,7 +1532,6 @@ function onResizePointerUp(e) {
 function finishEditing() {
   const hadEdits = undoStack.value.length > 0;
   editSessionBaseline = null;
-  clearInspectorSession();
   emit('update:editing', false);
   if (hadEdits) emit('toast', t('play.custom_edit_saved'));
 }
@@ -1592,35 +1541,10 @@ function cancelEditing() {
     restoreEditState(editSessionBaseline);
     editSessionBaseline = null;
   }
-  clearInspectorSession();
   undoStack.value = [];
   redoStack.value = [];
   emit('update:editing', false);
   emit('toast', t('play.custom_edit_cancelled'));
-}
-
-function cancelInspector() {
-  if (openedViaQuickRightHold.value) {
-    cancelEditing();
-    return;
-  }
-  if (inspectorSession) {
-    const { baseline, undoLen } = inspectorSession;
-    clearInspectorSession();
-    pendingControlUndoSnapshot = null;
-    restoreEditState(baseline);
-    if (undoStack.value.length > undoLen) undoStack.value.length = undoLen;
-    redoStack.value = [];
-  }
-  editorDrawerOpen.value = false;
-}
-
-function confirmInspector() {
-  if (openedViaQuickRightHold.value) {
-    finishEditing();
-    return;
-  }
-  closeEditorDrawer();
 }
 
 function toggleSnapToGrid() {
@@ -1679,7 +1603,6 @@ function toggleShowFloatingBall(checked) {
 }
 
 function toggleMultiSelectMode() {
-  openedViaQuickRightHold.value = false;
   multiSelectMode.value = !multiSelectMode.value;
   if (!multiSelectMode.value && selectedIds.size > 1) {
     const first = selectedIds.values().next().value;
@@ -1691,7 +1614,6 @@ function toggleMultiSelectMode() {
 function selectProfile(id) {
   if (props.state.activeProfileId === id) return;
   if (props.state.profiles.some((p) => p.id === id)) {
-    openedViaQuickRightHold.value = false;
     pushFullUndoSnapshot();
     props.state.activeProfileId = id;
     clearSelection();
@@ -1714,7 +1636,6 @@ function addButtonFromTemplate(tpl) {
 
 function addBlankCustomButton() {
   if (!activeProfile.value) return;
-  beginInspectorSession();
   addButtonFromTemplate({
     label: 'Key',
     type: 'key',
@@ -1723,9 +1644,9 @@ function addBlankCustomButton() {
     width: 54,
     height: 42,
   });
-  inspectorTab.value = 'action';
-  editorDrawerTab.value = 'inspector';
-  editorDrawerOpen.value = true;
+  transferModal.open = false;
+  editorTab.value = 'edit';
+  editorCollapsed.value = false;
 }
 
 function toggleLockAll() {
@@ -1907,11 +1828,6 @@ function moveButtonLayer(btn, dir) {
   else arr.unshift(item);
 }
 
-function cycleTriggerMode(btn) {
-  pushProfileUndoSnapshot();
-  btn.trigger = getNextTriggerMode(btn.type, btn.trigger);
-}
-
 /* ---------- Profile Management ---------- */
 
 function commitProfileRename({ profileId, name }) {
@@ -1925,7 +1841,6 @@ function commitProfileRename({ profileId, name }) {
 }
 
 function createBlankProfile(rawName = '') {
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   const customName = String(rawName || '').trim().slice(0, 40);
   const p = {
@@ -1937,14 +1852,14 @@ function createBlankProfile(rawName = '') {
   props.state.profiles.push(p);
   props.state.activeProfileId = p.id;
   clearSelection();
-  editorDrawerTab.value = 'palette';
-  editorDrawerOpen.value = true;
+  transferModal.open = false;
+  editorTab.value = 'add';
+  editorCollapsed.value = false;
   emit('toast', t('play.custom_profile_created', { name: p.name }));
 }
 
 function saveCurrentAsNewProfile(rawName = '') {
   if (!activeProfile.value) return;
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   const customName = String(rawName || '').trim().slice(0, 40);
   const copy = {
@@ -1964,7 +1879,6 @@ function saveCurrentAsNewProfile(rawName = '') {
 function duplicateProfileById(profileId) {
   const src = props.state.profiles.find((p) => p.id === profileId);
   if (!src) return;
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   const copy = {
     id: createProfileId(),
@@ -1982,7 +1896,6 @@ function deleteProfileById(profileId) {
   if (props.state.profiles.length <= 1) return;
   const idx = props.state.profiles.findIndex((p) => p.id === profileId);
   if (idx < 0) return;
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   props.state.profiles.splice(idx, 1);
   if (!props.state.profiles.some((p) => p.id === props.state.activeProfileId)) {
@@ -1992,7 +1905,6 @@ function deleteProfileById(profileId) {
 }
 
 function resetPresets() {
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   const builtins = createBuiltinProfiles();
   const customOnly = props.state.profiles.filter((p) => !p.builtin);
@@ -2012,7 +1924,8 @@ function resetPresets() {
 }
 
 function openTransferModal(mode = 'export', targetId = null) {
-  openedViaQuickRightHold.value = false;
+  editorTab.value = 'profiles';
+  editorCollapsed.value = false;
   transferModal.mode = mode;
   transferModal.targetId = targetId;
   transferModal.open = true;
@@ -2084,9 +1997,6 @@ useEscapeKey(
     if (isEditableEl(e.target)) return false;
     if (transferModal.open) {
       transferModal.open = false;
-    } else if (editorDrawerOpen.value) {
-      if (editorDrawerTab.value === 'inspector') cancelInspector();
-      else editorDrawerOpen.value = false;
     } else if (selectedIds.size > 0) {
       clearSelection();
     } else {
@@ -2296,12 +2206,11 @@ watch(
       pendingInspectBtnId = null;
       pendingOpenAction = null;
       editSessionBaseline = null;
-      clearInspectorSession();
       pendingControlUndoSnapshot = null;
-      openedViaQuickRightHold.value = false;
       clearRightHold();
       clearSelection();
-      editorDrawerOpen.value = false;
+      editorCollapsed.value = false;
+      editorTab.value = 'edit';
       multiSelectMode.value = false;
       transferModal.open = false;
       dragState.value = null;
@@ -2354,8 +2263,8 @@ function containsNode(node) {
 
 function openProfileManager() {
   if (props.editing) {
-    editorDrawerTab.value = 'profiles';
-    editorDrawerOpen.value = true;
+    editorTab.value = 'profiles';
+    editorCollapsed.value = false;
     transferModal.open = false;
   } else {
     pendingOpenAction = { kind: 'profiles' };

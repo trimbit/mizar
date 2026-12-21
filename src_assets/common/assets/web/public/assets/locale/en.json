@@ -1030,7 +1030,22 @@
     "custom_dock_empty": "Assign buttons to this dock in editor",
     "custom_dock_handle_hint": "Tap to expand/fold · Drag anywhere to move · Long-press to edit",
     "custom_docks_empty": "No collapsible docks yet. Tap Add Dock to create one.",
-    "custom_docks_title": "Collapsible Docks"
+    "custom_docks_title": "Collapsible Docks",
+    "custom_tab_edit": "Edit",
+    "custom_tab_add": "Add",
+    "custom_collapse_editor": "Collapse to pill",
+    "custom_expand_editor": "Expand editor",
+    "custom_canvas_settings": "Canvas & Global Settings",
+    "custom_section_style": "Appearance & Size",
+    "custom_section_position": "Fine Position & Layer",
+    "custom_back_to_canvas": "Back to canvas settings",
+    "custom_back_to_profiles": "Back to profiles",
+    "custom_batch_align": "Align & Distribute",
+    "custom_batch_actions": "Batch Actions",
+    "custom_orient_auto_arrange_short": "Auto Arrange",
+    "custom_orient_copy_short": "Copy {orient}",
+    "custom_select_hint": "Tap any button on canvas to edit its properties, or drag to reposition.",
+    "custom_empty_canvas_hint": "No buttons in this profile yet. Add a blank key or pick from widgets."
   },
   "login": {
     "title": "Sign In",

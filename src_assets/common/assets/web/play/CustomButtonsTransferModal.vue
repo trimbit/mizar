@@ -1,158 +1,150 @@
 <template>
-  <!-- JSON Import / Export Modal (Single Profile & All Profiles Bundle) -->
-  <div v-if="open" class="cb-modal-backdrop" @pointerdown.stop @click.stop="emit('close')">
-    <div class="cb-modal" data-play-ui-surface="custom-buttons-modal" @click.stop>
-      <div class="cb-ins-header">
-        <span class="cb-ins-title">
-          <span>{{ $t('play.custom_import_export') }}</span>
-        </span>
-        <button type="button" class="cb-tbtn" @click="emit('close')">
-          <X :size="14" />
-        </button>
+  <!-- Embedded JSON Import / Export Panel (rendered inline inside unified editor Profiles tab) -->
+  <div v-if="open" class="cb-transfer-inline">
+    <div class="cb-transfer-head">
+      <button type="button" class="cb-tbtn" @click="emit('close')">
+        <ChevronLeft :size="13" />
+        <span>{{ $t('play.custom_back_to_profiles') }}</span>
+      </button>
+      <span class="cb-transfer-title">{{ $t('play.custom_import_export') }}</span>
+    </div>
+
+    <div class="cb-transfer-body">
+      <div class="cb-modal-toolbar">
+        <div class="cb-seg">
+          <button
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: mode === 'export' }"
+            @click="switchTransferMode('export')"
+          >
+            <Download :size="12" />
+            <span>{{ $t('play.custom_export_json') }}</span>
+          </button>
+          <button
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: mode === 'import' }"
+            @click="switchTransferMode('import')"
+          >
+            <Upload :size="12" />
+            <span>{{ $t('play.custom_import_json') }}</span>
+          </button>
+        </div>
+
+        <div v-if="mode === 'export'" class="cb-seg">
+          <button
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: exportScope === 'current' }"
+            @click="setExportScope('current')"
+          >
+            {{ $t('play.custom_export_current') }}
+          </button>
+          <button
+            type="button"
+            class="cb-seg-btn"
+            :class="{ active: exportScope === 'all' }"
+            @click="setExportScope('all')"
+          >
+            {{ $t('play.custom_export_all') }}
+          </button>
+        </div>
       </div>
-      <div class="cb-modal-body">
-        <div class="cb-modal-toolbar">
-          <div class="cb-seg">
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: mode === 'export' }"
-              @click="switchTransferMode('export')"
-            >
-              <Download :size="12" />
-              <span>{{ $t('play.custom_export_json') }}</span>
-            </button>
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: mode === 'import' }"
-              @click="switchTransferMode('import')"
-            >
-              <Upload :size="12" />
-              <span>{{ $t('play.custom_import_json') }}</span>
-            </button>
-          </div>
 
-          <div v-if="mode === 'export'" class="cb-seg">
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: exportScope === 'current' }"
-              @click="setExportScope('current')"
-            >
-              {{ $t('play.custom_export_current') }}
-            </button>
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: exportScope === 'all' }"
-              @click="setExportScope('all')"
-            >
-              {{ $t('play.custom_export_all') }}
-            </button>
-          </div>
+      <div v-if="mode === 'export'" class="cb-modal-summary">
+        {{ exportSummaryText }}
+      </div>
+
+      <div
+        class="cb-dropzone"
+        :class="{ 'cb-dropzone-over': dragOver }"
+        @dragover.prevent="mode === 'import' && (dragOver = true)"
+        @dragleave="dragOver = false"
+        @drop.prevent="onImportFileDrop"
+      >
+        <textarea
+          class="cb-textarea"
+          v-model="text"
+          :readonly="mode === 'export'"
+          :placeholder="$t('play.custom_import_placeholder')"
+          rows="7"
+        ></textarea>
+      </div>
+
+      <!-- Import live preview & options -->
+      <template v-if="mode === 'import'">
+        <div v-if="importPreview.ok" class="cb-modal-preview">
+          {{ importPreview.summary }}
+        </div>
+        <div v-else-if="text.trim()" class="cb-modal-error">
+          {{ importPreview.error }}
         </div>
 
-        <div v-if="mode === 'export'" class="cb-modal-summary">
-          {{ exportSummaryText }}
-        </div>
-
-        <div
-          class="cb-dropzone"
-          :class="{ 'cb-dropzone-over': dragOver }"
-          @dragover.prevent="mode === 'import' && (dragOver = true)"
-          @dragleave="dragOver = false"
-          @drop.prevent="onImportFileDrop"
-        >
-          <textarea
-            class="cb-textarea"
-            v-model="text"
-            :readonly="mode === 'export'"
-            :placeholder="$t('play.custom_import_placeholder')"
-            rows="8"
-          ></textarea>
-        </div>
-
-        <!-- Import live preview & options -->
-        <template v-if="mode === 'import'">
-          <div v-if="importPreview.ok" class="cb-modal-preview">
-            {{ importPreview.summary }}
+        <div v-if="importPreview.ok && importPreview.profiles.length === 1" class="cb-import-options">
+          <div class="cb-ins-row">
+            <label class="cb-ins-label">{{ $t('play.custom_profile_name') }}</label>
+            <input
+              type="text"
+              class="cb-input"
+              v-model="importName"
+              maxlength="40"
+              :placeholder="importPreview.profiles[0].name"
+            />
           </div>
-          <div v-else-if="text.trim()" class="cb-modal-error">
-            {{ importPreview.error }}
-          </div>
-
-          <div v-if="importPreview.ok && importPreview.profiles.length === 1" class="cb-import-options">
-            <div class="cb-ins-row">
-              <label class="cb-ins-label">{{ $t('play.custom_profile_name') }}</label>
-              <input
-                type="text"
-                class="cb-input"
-                v-model="importName"
-                maxlength="40"
-                :placeholder="importPreview.profiles[0].name"
-              />
-            </div>
-            <div class="cb-ins-row">
-              <span class="cb-ins-label">{{ $t('play.custom_import_strategy') }}</span>
-              <div class="cb-seg">
-                <button
-                  type="button"
-                  class="cb-seg-btn"
-                  :class="{ active: importStrategy === 'new' }"
-                  @click="importStrategy = 'new'"
-                >
-                  {{ $t('play.custom_import_as_new') }}
-                </button>
-                <button
-                  type="button"
-                  class="cb-seg-btn"
-                  :class="{ active: importStrategy === 'replace' }"
-                  @click="importStrategy = 'replace'"
-                >
-                  {{ $t('play.custom_import_replace_current') }}
-                </button>
-              </div>
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_import_strategy') }}</span>
+            <div class="cb-seg">
+              <button
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: importStrategy === 'new' }"
+                @click="importStrategy = 'new'"
+              >
+                {{ $t('play.custom_import_as_new') }}
+              </button>
+              <button
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: importStrategy === 'replace' }"
+                @click="importStrategy = 'replace'"
+              >
+                {{ $t('play.custom_import_replace_current') }}
+              </button>
             </div>
           </div>
+        </div>
+      </template>
+
+      <div v-if="error" class="cb-modal-error">{{ error }}</div>
+
+      <div class="cb-modal-footer">
+        <template v-if="mode === 'export'">
+          <button type="button" class="cb-tbtn cb-tbtn-accent" @click="copyExportJson">
+            <Copy :size="13" />
+            <span>{{ $t('play.custom_copy_json') }}</span>
+          </button>
+          <button type="button" class="cb-tbtn cb-tbtn-done" @click="downloadExportJson">
+            <Download :size="13" />
+            <span>{{ $t('play.custom_download_json') }}</span>
+          </button>
         </template>
-
-        <div v-if="error" class="cb-modal-error">{{ error }}</div>
-
-        <div class="cb-modal-footer">
-          <template v-if="mode === 'export'">
-            <button type="button" class="cb-tbtn" @click="emit('close')">
-              {{ $t('play.custom_close') }}
-            </button>
-            <button type="button" class="cb-tbtn cb-tbtn-accent" @click="copyExportJson">
-              <Copy :size="13" />
-              <span>{{ $t('play.custom_copy_json') }}</span>
-            </button>
-            <button type="button" class="cb-tbtn cb-tbtn-done" @click="downloadExportJson">
-              <Download :size="13" />
-              <span>{{ $t('play.custom_download_json') }}</span>
-            </button>
-          </template>
-          <template v-else>
-            <label class="cb-tbtn" style="margin: 0; margin-right: auto">
-              <Upload :size="13" />
-              <span>{{ $t('play.custom_load_file') }}</span>
-              <input type="file" accept=".json,application/json" style="display: none" @change="onImportFileChange" />
-            </label>
-            <button type="button" class="cb-tbtn" @click="emit('close')">
-              {{ $t('play.custom_cancel_edit') }}
-            </button>
-            <button
-              type="button"
-              class="cb-tbtn cb-tbtn-done"
-              :disabled="!importPreview.ok"
-              @click="commitImportJson"
-            >
-              <Check :size="13" />
-              <span>{{ $t('play.custom_apply_import') }}</span>
-            </button>
-          </template>
-        </div>
+        <template v-else>
+          <label class="cb-tbtn cb-file-label">
+            <Upload :size="13" />
+            <span>{{ $t('play.custom_load_file') }}</span>
+            <input type="file" accept=".json,application/json" style="display: none" @change="onImportFileChange" />
+          </label>
+          <button
+            type="button"
+            class="cb-tbtn cb-tbtn-done"
+            :disabled="!importPreview.ok"
+            @click="commitImportJson"
+          >
+            <Check :size="13" />
+            <span>{{ $t('play.custom_apply_import') }}</span>
+          </button>
+        </template>
       </div>
     </div>
   </div>
@@ -161,7 +153,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Check, Copy, Download, Upload, X } from 'lucide-vue-next';
+import { Check, ChevronLeft, Copy, Download, Upload } from 'lucide-vue-next';
 import {
   MAX_IMPORT_JSON_BYTES,
   exportAllProfilesJson,
@@ -389,117 +381,116 @@ function commitImportJson() {
 </script>
 
 <style scoped>
-.cb-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--play-surface-backdrop);
-  z-index: var(--play-z-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  pointer-events: auto;
-  touch-action: none;
-}
-
-.cb-modal {
-  width: min(500px, calc(100vw - 24px));
-  max-height: calc(100vh - 36px);
+.cb-transfer-inline {
   display: flex;
   flex-direction: column;
-  border-radius: var(--play-radius-drawer);
-  background: rgba(16, 19, 27, 0.95);
-  border: 1px solid var(--play-border-strong);
-  color: var(--play-text);
-  box-shadow: var(--play-shadow-drawer);
-  overflow: hidden;
-  touch-action: manipulation;
+  gap: 10px;
 }
 
-.cb-modal-body {
-  padding: 10px 12px 12px;
+.cb-transfer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.cb-transfer-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--play-text);
+}
+
+.cb-transfer-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-y: auto;
 }
 
 .cb-modal-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .cb-modal-summary {
   font-size: 11px;
-  color: #93c5fd;
-  background: rgba(59, 130, 246, 0.14);
-  border: 1px solid rgba(96, 165, 250, 0.3);
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 7px;
-  padding: 5px 8px;
+  padding: 6px 8px;
 }
 
 .cb-dropzone {
-  border-radius: 8px;
-  transition: box-shadow 120ms ease;
+  border-radius: 9px;
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .cb-dropzone-over {
-  box-shadow: 0 0 0 2px #38bdf8;
+  border-color: var(--play-accent);
+  background: var(--play-accent-subtle);
 }
 
 .cb-textarea {
   width: 100%;
-  min-height: 150px;
-  padding: 8px;
+  box-sizing: border-box;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(2, 6, 23, 0.72);
+  border: none;
+  background: rgba(2, 6, 23, 0.55);
   color: #e2e8f0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
   line-height: 1.45;
+  padding: 8px;
   resize: vertical;
   outline: none;
-  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .cb-modal-preview {
   font-size: 11px;
   color: #86efac;
-  background: rgba(22, 163, 74, 0.16);
-  border: 1px solid rgba(74, 222, 128, 0.35);
+  background: rgba(22, 163, 74, 0.14);
+  border: 1px solid rgba(134, 239, 172, 0.35);
   border-radius: 7px;
-  padding: 5px 8px;
+  padding: 6px 8px;
 }
 
 .cb-import-options {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 7px 8px;
+  gap: 8px;
+  padding: 8px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .cb-modal-error {
-  font-size: 11px;
   color: #fca5a5;
-  background: rgba(220, 38, 38, 0.18);
-  border: 1px solid rgba(248, 113, 113, 0.35);
+  font-size: 11px;
+  background: rgba(220, 38, 38, 0.14);
+  border: 1px solid rgba(252, 165, 165, 0.35);
   border-radius: 7px;
-  padding: 5px 8px;
+  padding: 6px 8px;
 }
 
 .cb-modal-footer {
   display: flex;
-  align-items: center;
   justify-content: flex-end;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.cb-file-label {
+  margin: 0;
+  margin-right: auto;
 }
 
 @media (max-width: 768px), (pointer: coarse) {
