@@ -1,6 +1,7 @@
 "The console renderer stopped unexpectedly. Try reconnecting." = "The console renderer stopped unexpectedly. Try reconnecting.";
 "OK" = "OK";
 "Cancel" = "Cancel";
+"Export Mizar Settings" = "Export Mizar Settings";
 "Export Mizar Diagnostics" = "Export Mizar Diagnostics";
 "Grant Screen Recording and Accessibility access to enable all streaming features." = "Grant Screen Recording and Accessibility access to enable all streaming features.";
 "Start Core" = "Start Core";

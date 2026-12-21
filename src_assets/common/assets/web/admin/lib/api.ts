@@ -53,6 +53,8 @@ export interface HostMetrics {
 }
 
 export interface ServerStatus {
+  runningAppId?: string;
+  runningAppName?: string;
   hostMetrics?: HostMetrics;
   product: string;
   version: string;
@@ -282,10 +284,11 @@ export const api = {
     });
     return data;
   },
-  async getApps(): Promise<{ apps: StreamApp[]; etag: string | null }> {
-    const { data, headers } = await requestJson<{ apps: StreamApp[] }>('/api/apps');
+  async getApps(): Promise<{ apps: StreamApp[]; appIds: string[]; etag: string | null }> {
+    const { data, headers } = await requestJson<{ apps: StreamApp[]; appIds?: string[] }>('/api/apps');
     return {
       apps: Array.isArray(data?.apps) ? data.apps : [],
+      appIds: Array.isArray(data?.appIds) ? data.appIds : [],
       etag: headers.get('ETag'),
     };
   },
@@ -308,10 +311,20 @@ export const api = {
     });
     return data;
   },
-  async closeApp(): Promise<{ status: boolean }> {
+  async reorderApps(order: number[], etag: string): Promise<void> {
+    await requestJson('/api/apps/reorder', {
+      method: 'POST', headers: { 'If-Match': etag }, body: JSON.stringify({ order }),
+    });
+  },
+  async launchApp(index: number, id: string, restart: boolean, etag: string): Promise<void> {
+    await requestJson('/api/apps/launch', {
+      method: 'POST', headers: { 'If-Match': etag }, body: JSON.stringify({ index, id, restart }),
+    });
+  },
+  async closeApp(id: string): Promise<{ status: boolean }> {
     const { data } = await requestJson<{ status: boolean }>('/api/apps/close', {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ id }),
     });
     return data;
   },

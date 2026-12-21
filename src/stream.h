@@ -50,6 +50,7 @@ namespace stream {
    * @brief Total active streaming sessions across Moonlight (RTSP) and WebRTC.
    */
   int total_active_session_count();
+  int test_launch_app(int app_id, bool restart);
 
   /**
    * @brief Prepare host display, probe encoders, create virtual display, and optionally execute app.

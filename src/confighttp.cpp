@@ -2571,8 +2571,15 @@ namespace confighttp {
     print_req(request);
 
     try {
+      std::lock_guard lock(apps_mutex);
       std::string content = file_handler::read_file(config::stream.file_apps.c_str());
       nlohmann::json file_tree = nlohmann::json::parse(content);
+      file_tree["appIds"] = nlohmann::json::array();
+      std::istringstream input(content);
+      const auto catalog = proc::parse_catalog(input);
+      for (const auto &entry : catalog.apps) {
+        file_tree["appIds"].push_back(entry.id);
+      }
 
       // Legacy versions of Sunshine used strings for boolean and integers, let's convert them
       // List of keys to convert to boolean
@@ -2779,10 +2786,6 @@ namespace confighttp {
       }
 
       // Sort the apps array by name
-      std::sort(apps_node.begin(), apps_node.end(), [](const nlohmann::json &a, const nlohmann::json &b) {
-        return a["name"].get<std::string>() < b["name"].get<std::string>();
-      });
-
       commit_apps(file_tree);
 
       output_tree["status"] = true;
@@ -2805,6 +2808,17 @@ namespace confighttp {
    */
   void closeApp(resp_https_t response, req_https_t request) {
     print_req(request);
+    const auto raw = request->content.string();
+    if (!raw.empty()) {
+      const auto body = nlohmann::json::parse(raw, nullptr, false);
+      if (!body.is_object()) return bad_request(response, request, "Invalid application");
+      if (body.contains("id")) {
+        const auto running = proc::proc.running();
+        if (running <= 0 || body.at("id") != std::to_string(running)) {
+          return response->write(SimpleWeb::StatusCode::client_error_conflict, R"({"error":"app_changed"})", make_json_security_headers());
+        }
+      }
+    }
 
     terminate_all_host_sessions();
 
@@ -4134,6 +4148,7 @@ namespace confighttp {
     const bool credentials_configured = !http::get_user_creds().username.empty();
     const auto remote = remote_access(credentials_configured);
     auto active_sessions = build_active_sessions_json();
+    const auto running_app = proc::proc.running();
     const auto paired_clients = nvhttp::get_all_clients();
     const std::size_t paired_count = paired_clients.is_array() ? paired_clients.size() : 0;
     const std::size_t app_count = proc::proc.get_apps().size();
@@ -4161,6 +4176,8 @@ namespace confighttp {
       {"pairedClientCount", paired_count},
       {"pairingPending", nvhttp::pairing_pending()},
       {"appCount", app_count},
+      {"runningAppId", running_app > 0 ? std::to_string(running_app) : ""},
+      {"runningAppName", resolve_running_app_name(running_app)},
       {"endpoints", discover_endpoints(web_port)},
     };
 #ifdef __APPLE__
@@ -4186,6 +4203,70 @@ namespace confighttp {
     }
 #endif
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
+  }
+
+  void reorderApps(resp_https_t response, req_https_t request) {
+    try {
+      const auto body = nlohmann::json::parse(request->content.string());
+      std::lock_guard lock(apps_mutex);
+      const auto file = file_handler::read_file(config::stream.file_apps.c_str());
+      if (apps_changed(response, request, file)) return;
+      auto tree = nlohmann::json::parse(file);
+      auto &apps = tree.at("apps");
+      const auto &order = body.at("order");
+      if (request->header.find("If-Match") == request->header.end() || !order.is_array() ||
+          !apps.is_array() || order.size() != apps.size()) {
+        return bad_request(response, request, "Invalid application order");
+      }
+      std::vector<bool> seen(apps.size());
+      nlohmann::json arranged = nlohmann::json::array();
+      for (const auto &i : order) {
+        if (!i.is_number_unsigned() || i >= apps.size() || seen[i.get<std::size_t>()]) {
+          return bad_request(response, request, "Expected each application exactly once");
+        }
+        const auto index = i.get<std::size_t>();
+        seen[index] = true;
+        arranged.push_back(std::move(apps[index]));
+      }
+      apps = std::move(arranged);
+      commit_apps(tree);
+      response->write(SimpleWeb::StatusCode::success_ok, R"({"status":true})", make_json_security_headers());
+    } catch (const std::exception &) {
+      bad_request(response, request, "Unable to save application order");
+    }
+  }
+
+  void launchApp(resp_https_t response, req_https_t request) {
+    try {
+      const auto body = nlohmann::json::parse(request->content.string());
+      std::lock_guard lock(apps_mutex);
+      const auto file = file_handler::read_file(config::stream.file_apps.c_str());
+      if (apps_changed(response, request, file)) return;
+      std::istringstream input(file);
+      auto catalog = proc::parse_catalog(input);
+      const auto index = body.at("index");
+      if (request->header.find("If-Match") == request->header.end() || !index.is_number_unsigned() ||
+          index >= catalog.apps.size() || !body.at("restart").is_boolean()) {
+        return bad_request(response, request, "Invalid application selection");
+      }
+      const auto &entry = catalog.apps[index.get<std::size_t>()];
+      if (entry.id != body.at("id").get<std::string>() || std::stoi(entry.id) <= 0) {
+        return bad_request(response, request, "Application ID changed");
+      }
+      // A manually edited apps.json can differ from the engine's in-memory catalog.
+      const int id = std::stoi(entry.id);
+      proc::proc.replace_catalog(std::move(catalog));
+      const int result = stream::test_launch_app(id, body.at("restart").get<bool>());
+      if (result == 409) {
+        return response->write(SimpleWeb::StatusCode::client_error_conflict, R"({"error":"busy"})", make_json_security_headers());
+      }
+      if (result) {
+        return response->write(SimpleWeb::StatusCode::server_error_internal_server_error, R"({"error":"launch_failed"})", make_json_security_headers());
+      }
+      response->write(SimpleWeb::StatusCode::success_ok, R"({"status":true})", make_json_security_headers());
+    } catch (const std::exception &) {
+      bad_request(response, request, "Unable to launch application");
+    }
   }
 
   void updateClient(resp_https_t response, req_https_t request) {
@@ -5067,6 +5148,8 @@ namespace confighttp {
     server.resource["^/api/clients/update$"]["POST"] = with_route_guard(kSmallJsonMutate, updateClient);
     server.resource["^/api/clients/scale$"]["POST"] = with_route_guard(kSmallJsonMutate, setClientScale);
     server.resource["^/api/clients/unpair$"]["POST"] = with_route_guard(kSmallJsonMutate, unpair);
+    server.resource["^/api/apps/reorder$"]["POST"] = with_route_guard(kLargeJsonMutate, reorderApps);
+    server.resource["^/api/apps/launch$"]["POST"] = with_route_guard(kSmallJsonMutate, launchApp);
     server.resource["^/api/apps/close$"]["POST"] = with_route_guard(kSmallJsonMutate, closeApp);
     server.resource["^/api/covers/upload$"]["POST"] = with_route_guard(kCoverMutate, uploadCover);
     server.resource["^/api/covers/([0-9]+)$"]["GET"] = getCover;

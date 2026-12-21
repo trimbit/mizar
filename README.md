@@ -78,6 +78,8 @@ Charts cover the last minute while the console is visible. Video rates exclude a
 
 Backup & restore keeps up to five snapshots in the current browser. JSON exports include typed switches, numeric fields, selections and the resolution limit. Keep a separate copy of any commands, credentials and paths. These are intentionally excluded from portable backups.
 
+**Apps** supports grid and list layouts. Drag the grip or use the arrows to reorder entries. In the native console, choose a Mac application to fill in its executable, name and icon. Review the command before saving. Test launch runs saved commands on this Mac without starting capture. Test launch and restart are blocked while a client is starting or streaming. Stopping the running app ends all hosted streams.
+
 ## Runtime Data & Configuration
 
 All runtime files live in `~/Library/Application Support/Mizar/`:

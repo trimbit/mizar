@@ -323,6 +323,14 @@ test('mizarBridge.ts + Swift bootstrap script roundtrip RPC payloads, errors, an
             });
             break;
           case 'pickFile':
+            if (msg.params?.allowedExtensions?.[0] === 'app') {
+              assert.equal(msg.params.defaultPath, '/Applications');
+              ctx.dispatchBridgeResponse({ id: msg.id, ok: true, result: {
+                path: '/Applications/Test.app', cancelled: false,
+                application: { name: 'Test', executablePath: '/Applications/Test.app/Contents/MacOS/Test', iconPNG: 'png' },
+              } });
+              break;
+            }
             ctx.dispatchBridgeResponse({
               id: msg.id,
               ok: true,
@@ -369,6 +377,7 @@ test('mizarBridge.ts + Swift bootstrap script roundtrip RPC payloads, errors, an
 
   assert.equal(await bridge.pickDirectory({ title: 'Select' }), '/Users/alice/Downloads/Mizar');
   assert.equal(await bridge.pickFile(), null);
+  assert.equal((await bridge.pickApplication('Select application')).executablePath, '/Applications/Test.app/Contents/MacOS/Test');
   assert.equal(await bridge.restartEngine(), true);
   await assert.rejects(() => bridge.openExternal('javascript:alert(1)'), /Invalid external URL/);
 

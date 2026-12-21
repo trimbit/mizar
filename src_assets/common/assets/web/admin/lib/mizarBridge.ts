@@ -38,6 +38,12 @@ export interface PickDialogOptions {
   multiple?: boolean;
 }
 
+export interface PickedApplication {
+  name: string;
+  executablePath: string;
+  iconPNG?: string;
+}
+
 export interface MizarNativeApi {
   isNative: boolean;
   platform?: string;
@@ -49,7 +55,7 @@ export interface MizarNativeApi {
   openPermissionSettings?: (kind: string) => Promise<unknown>;
   getLoginItem?: () => Promise<boolean | { enabled?: boolean; status?: string; [key: string]: unknown }>;
   setLoginItem?: (enabled: boolean) => Promise<boolean | { enabled?: boolean; status?: string; [key: string]: unknown }>;
-  pickFile?: (options?: PickDialogOptions) => Promise<string | string[] | { path?: string; paths?: string[]; cancelled?: boolean } | null>;
+  pickFile?: (options?: PickDialogOptions) => Promise<string | string[] | { path?: string; paths?: string[]; cancelled?: boolean; application?: PickedApplication } | null>;
   pickDirectory?: (options?: PickDialogOptions) => Promise<string | { path?: string; cancelled?: boolean } | null>;
   exportDiagnostics?: (payload: unknown) => Promise<{ saved?: boolean; path?: string; cancelled?: boolean } | boolean>;
   getNetworkEndpoints?: () => Promise<NativeEndpoint[] | { endpoints?: NativeEndpoint[] }>;
@@ -224,6 +230,12 @@ export function createMizarBridge(win: { __MIZAR__?: MizarNativeApi } | undefine
     async pickFile(options?: PickDialogOptions): Promise<string | null> {
       if (!native?.pickFile) return null;
       return unwrapPickedPath(await native.pickFile(options));
+    },
+    async pickApplication(title: string): Promise<PickedApplication | null> {
+      const result = await native?.pickFile?.({ title, allowedExtensions: ['app'], defaultPath: '/Applications' });
+      if (!result || typeof result !== 'object' || Array.isArray(result) || result.cancelled) return null;
+      if (result.path && !result.application?.executablePath) throw new Error(title);
+      return result.application ?? null;
     },
     async pickDirectory(options?: PickDialogOptions): Promise<string | null> {
       if (!native?.pickDirectory) return null;

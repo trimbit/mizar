@@ -4540,6 +4540,21 @@ namespace stream {
     return combined_session_count(rtsp_stream::session_count(), webrtc::session_count());
   }
 
+  int test_launch_app(int app_id, bool restart) {
+    // Test a saved catalog entry without changing display or capture state.
+    std::lock_guard lock {g_host_prepare_mutex};
+    if (!has_no_active_or_pending_sessions_locked(std::chrono::steady_clock::now())) return 409;
+    const int running = proc::proc.running();
+    if ((restart && running != app_id) || (!restart && running > 0)) return 409;
+    auto launch = std::make_shared<rtsp_stream::launch_session_t>();
+    launch->appid = app_id;
+    launch->width = 1920;
+    launch->height = 1080;
+    launch->fps = 60;
+    launch->surround_info = 2;
+    return proc::proc.execute(app_id, std::move(launch));
+  }
+
   host_session_prepare_result_t prepare_host_session(
     std::shared_ptr<rtsp_stream::launch_session_t> launch_session,
     int appid,

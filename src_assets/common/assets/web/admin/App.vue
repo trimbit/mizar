@@ -313,7 +313,7 @@ onBeforeUnmount(() => {
       @streaming-change="playStreaming = $event"
     />
     <DevicesView v-else-if="currentRoute === 'devices'" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
-    <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" @toast="pushToast" />
+    <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
     <SettingsView
       v-else-if="isSettings(currentRoute)"
       :network="currentRoute === 'network'"

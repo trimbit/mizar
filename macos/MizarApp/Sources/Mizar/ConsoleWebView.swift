@@ -476,6 +476,32 @@ struct MizarWKWebView: NSViewRepresentable {
             }
         }
 
+        private func selectedApplication(at url: URL) -> [String: Any]? {
+            guard url.pathExtension.lowercased() == "app",
+                  let bundle = Bundle(url: url),
+                  let executable = bundle.executableURL,
+                  FileManager.default.isExecutableFile(atPath: executable.path) else { return nil }
+            var result: [String: Any] = [
+                "name": (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                    ?? url.deletingPathExtension().lastPathComponent,
+                "executablePath": executable.path
+            ]
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            if let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 192, pixelsHigh: 192, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0
+            ), let context = NSGraphicsContext(bitmapImageRep: bitmap) {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                icon.draw(in: NSRect(x: 0, y: 0, width: 192, height: 192))
+                NSGraphicsContext.restoreGraphicsState()
+                result["iconPNG"] = bitmap.representation(using: .png, properties: [:])?.base64EncodedString()
+            }
+            return result
+        }
+
         private func presentOpenPanel(req: BridgeRPCRequest, directoriesOnly: Bool) {
             let panel = NSOpenPanel()
             panel.canChooseFiles = !directoriesOnly
@@ -501,11 +527,16 @@ struct MizarWKWebView: NSViewRepresentable {
                 guard let self else { return }
                 if response == .OK {
                     let paths = panel.urls.map(\.path)
-                    self.sendRPCResponse(id: req.id, ok: true, result: [
+                    var result: [String: Any] = [
                         "cancelled": false,
                         "path": paths.first as Any,
                         "paths": paths
-                    ], error: nil)
+                    ]
+                    if !directoriesOnly, (req.params["allowedExtensions"] as? [String]) == ["app"],
+                       let url = panel.urls.first {
+                        result["application"] = self.selectedApplication(at: url)
+                    }
+                    self.sendRPCResponse(id: req.id, ok: true, result: result, error: nil)
                 } else {
                     self.sendRPCResponse(id: req.id, ok: true, result: [
                         "cancelled": true,
@@ -524,7 +555,8 @@ struct MizarWKWebView: NSViewRepresentable {
 
         private func presentDiagnosticsSavePanel(req: BridgeRPCRequest) {
             let panel = NSSavePanel()
-            panel.title = MizarStrings.text("Export Mizar Diagnostics")
+            let isSettings = (req.params["payload"] as? [String: Any])?["format"] as? String == "mizar-settings-v1"
+            panel.title = isSettings ? MizarStrings.text("Export Mizar Settings") : MizarStrings.text("Export Mizar Diagnostics")
             panel.canCreateDirectories = true
 
             let formatter = DateFormatter()
@@ -535,7 +567,7 @@ struct MizarWKWebView: NSViewRepresentable {
             if isTextReport {
                 panel.nameFieldStringValue = "mizar-diagnostics-\(stamp).txt"
             } else {
-                panel.nameFieldStringValue = "mizar-diagnostics-\(stamp).json"
+                panel.nameFieldStringValue = isSettings ? "mizar-settings-\(stamp).json" : "mizar-diagnostics-\(stamp).json"
                 panel.allowedContentTypes = [.json]
             }
 

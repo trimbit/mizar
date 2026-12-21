@@ -239,6 +239,31 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
   };
 }  // namespace
 
+TEST_F(ConfigHttpTest, AppOrderingRequiresCurrentCatalogAndValidPermutation) {
+  ScopedSaveAppAppsFile apps_file("app_order");
+  std::ofstream(config::stream.file_apps) << R"({"env":{},"apps":[{"name":"A"},{"name":"Z"}]})";
+  proc::refresh(config::stream.file_apps);
+  auto headers = authenticated_json_headers();
+  const auto list = client->request("GET", "/api/apps", "", headers);
+  const auto tag = list->header.find("ETag");
+  ASSERT_NE(tag, list->header.end());
+  const auto ids = nlohmann::json::parse(list->content.string()).at("appIds");
+  ASSERT_EQ(ids.size(), 2u);
+  const auto order = R"({"order":[1,0]})";
+  EXPECT_EQ(client->request("POST", "/api/apps/reorder", order, headers)->status_code, "400 Bad Request");
+  headers.emplace("If-Match", tag->second);
+  for (const auto *bad : {R"({"order":[0,0]})", R"({"order":[1]})", R"({"order":[2,0]})"}) {
+    EXPECT_EQ(client->request("POST", "/api/apps/reorder", bad, headers)->status_code, "400 Bad Request");
+  }
+  EXPECT_EQ(client->request("POST", "/api/apps/launch", R"({"index":0,"id":"invalid","restart":false})", headers)->status_code, "400 Bad Request");
+  const auto restart = nlohmann::json {{"index", 0}, {"id", ids[0]}, {"restart", true}}.dump();
+  EXPECT_EQ(client->request("POST", "/api/apps/launch", restart, headers)->status_code, "409 Conflict");
+  EXPECT_EQ(client->request("POST", "/api/apps/close", R"({"id":"stale"})", headers)->status_code, "409 Conflict");
+  EXPECT_EQ(client->request("POST", "/api/apps/reorder", order, headers)->status_code, "200 OK");
+  EXPECT_EQ(proc::proc.get_apps().front().name, "Z");
+  EXPECT_EQ(client->request("POST", "/api/apps/reorder", order, headers)->status_code, "412 Precondition Failed");
+}
+
 TEST_F(ConfigHttpTest, AppEditsRejectStaleVersionsAndKeepExistingSnapshots) {
   ScopedSaveAppAppsFile apps_file("stale_app_edits");
   std::ofstream(config::stream.file_apps) << R"({"env":{},"apps":[{"name":"Desktop"}]})";
@@ -360,7 +385,8 @@ TEST_F(ConfigHttpTest, SaveAppOmitsNullOptionalFieldsAndPreservesConfiguredValue
     ASSERT_EQ(saved.at("apps").size(), 2U);
     json expected = configured;
     expected.erase("index");
-    EXPECT_EQ(saved.at("apps").at(0), expected);
+    EXPECT_EQ(saved.at("apps").at(0).at("name"), "Null optional");
+    EXPECT_EQ(saved.at("apps").at(1), expected);
   }
 
   json nested_null_prep {
@@ -1982,6 +2008,8 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
            "/api/clients/update",
            "/api/apps",
            "/api/apps/close",
+           "/api/apps/launch",
+           "/api/apps/reorder",
            "/api/files/config",
            "/api/password",
            "/api/restart",

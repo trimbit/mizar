@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
+  ArrowDown, ArrowUp, Copy, Grid2X2, GripVertical, List, Monitor, Play, RotateCw,
   Edit3,
   FolderOpen,
   FileCode2,
@@ -17,14 +18,16 @@ import {
 } from 'lucide-vue-next';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
-import { api, type StreamApp } from '../lib/api';
+import { api, ApiError, type ServerStatus, type StreamApp } from '../lib/api';
 import { mizarBridge } from '../lib/mizarBridge';
 
 const props = defineProps<{
   isNative: boolean;
+  status?: ServerStatus | null;
 }>();
 
 const emit = defineEmits<{
+  (e: 'refresh'): void;
   (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
 }>();
 
@@ -55,7 +58,82 @@ const uploadingCover = ref(false);
 const coverInput = ref<HTMLInputElement | null>(null);
 
 const deleteTarget = ref<{ index: number; name: string } | null>(null);
-const confirmCloseApp = ref(false);
+const closeTarget = ref<{ id: string; name: string } | null>(null);
+const launchTarget = ref<{ index: number; id: string; restart: boolean; name: string; etag: string } | null>(null);
+const appIds = ref<string[]>([]);
+const listLayout = ref(localStorage.getItem('mizar.apps.layout') === 'list');
+const dragging = ref<number | null>(null);
+const reordering = ref(false);
+const canOrder = computed(() => !!etag.value && !loading.value && !reordering.value && !query.value.trim());
+const running = computed(() => {
+  const id = props.status?.runningAppId;
+  return id ? { id, name: props.status?.runningAppName || apps.value[appIds.value.indexOf(id)]?.name || id } : null;
+});
+function isRunning(index: number) {
+  return !!running.value && running.value.id === appIds.value[index];
+}
+function canLaunch(index: number) {
+  return !!props.status && !props.status.activeSessions.length && !!appIds.value[index] &&
+    !!etag.value && !reordering.value && !loading.value && (!running.value || isRunning(index));
+}
+function selectLayout(list: boolean) {
+  listLayout.value = list;
+  localStorage.setItem('mizar.apps.layout', list ? 'list' : 'grid');
+}
+function duplicate(index: number) {
+  openEdit(index);
+  editingIndex.value = -1;
+  form.value.name = t('apps.copyName', { name: form.value.name });
+}
+function requestLaunch(index: number) {
+  if (!canLaunch(index) || !etag.value) return;
+  launchTarget.value = { index, id: appIds.value[index], name: apps.value[index].name, restart: isRunning(index), etag: etag.value };
+}
+async function catalogError(error: unknown) {
+  if (error instanceof ApiError && [409, 412].includes(error.status)) {
+    emit('toast', { tone: 'danger', message: t(error.status === 409 ? 'apps.busy' : 'apps.changed') });
+    await loadApps();
+    emit('refresh');
+  } else {
+    emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('common.unknownError') });
+  }
+}
+async function runLaunch() {
+  const target = launchTarget.value;
+  if (!target || busyModal.value) return;
+  busyModal.value = true;
+  try {
+    await api.launchApp(target.index, target.id, target.restart, target.etag);
+    emit('toast', { tone: 'ok', message: t('apps.launched', { name: target.name }) });
+    emit('refresh');
+  } catch (err) {
+    await catalogError(err);
+  } finally {
+    launchTarget.value = null;
+    busyModal.value = false;
+  }
+}
+async function move(from: number | null, to: number) {
+  dragging.value = null;
+  if (from == null || from === to || !canOrder.value || !etag.value || !apps.value[from] || !apps.value[to]) return;
+  const order = apps.value.map((_, i) => i);
+  order.splice(to, 0, ...order.splice(from, 1));
+  reordering.value = true;
+  try {
+    await api.reorderApps(order, etag.value);
+    await loadApps();
+  } catch (err) {
+    await catalogError(err);
+  } finally {
+    reordering.value = false;
+  }
+}
+function startDrag(event: DragEvent, index: number) {
+  if (!canOrder.value || !event.dataTransfer) return;
+  dragging.value = index;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', String(index));
+}
 const busyModal = ref(false);
 
 const filteredApps = computed(() => {
@@ -78,6 +156,7 @@ async function loadApps() {
   try {
     const res = await api.getApps();
     apps.value = res.apps;
+    appIds.value = res.appIds;
     etag.value = res.etag;
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
@@ -121,6 +200,27 @@ function openEdit(index: number) {
   copy.detached = Array.isArray(copy.detached) ? copy.detached : [];
   form.value = copy;
   editorOpen.value = true;
+}
+
+async function chooseApplication() {
+  try {
+    const picked = await mizarBridge.pickApplication(t('apps.chooseApp'));
+    if (!picked) return;
+    if (/["\r\n]/.test(picked.executablePath)) throw new Error(t('apps.invalidPath'));
+    openAdd();
+    form.value.name = picked.name;
+    form.value.cmd = `"${picked.executablePath}"`;
+    if (picked.iconPNG) {
+      uploadingCover.value = true;
+      const draft = form.value;
+      const cover = await api.uploadCover({ key: `mizar_${Date.now()}`, data: picked.iconPNG });
+      if (!draft['image-path']) draft['image-path'] = cover.path;
+    }
+  } catch (error) {
+    emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('apps.invalidPath') });
+  } finally {
+    uploadingCover.value = false;
+  }
 }
 
 async function pickCmdFile() {
@@ -186,6 +286,7 @@ function addDetached() {
 }
 
 async function saveApp() {
+  if (saving.value || uploadingCover.value) return;
   const name = String(form.value.name || '').trim();
   if (!name) {
     emit('toast', { tone: 'danger', message: t('apps.nameRequired') });
@@ -235,18 +336,20 @@ async function confirmDelete() {
 async function runCloseRunning() {
   busyModal.value = true;
   try {
-    await api.closeApp();
-    confirmCloseApp.value = false;
+    if (!closeTarget.value) return;
+    await api.closeApp(closeTarget.value.id);
+    emit('refresh');
     emit('toast', { tone: 'ok', message: t('apps.closedToast') });
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
   } finally {
+    closeTarget.value = null;
     busyModal.value = false;
   }
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && editorOpen.value && !saving.value) {
+  if (event.key === 'Escape' && editorOpen.value && !saving.value && !uploadingCover.value) {
     event.preventDefault();
     editorOpen.value = false;
   }
@@ -264,70 +367,88 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="mz-stack">
-    <section class="mz-card mz-card-tight">
+    <section class="mz-card mz-card-tight mz-stack">
       <div class="mz-row-between">
-        <div class="mz-input-group" style="flex: 1; min-width: 220px; max-width: 420px;">
-          <Search :size="15" style="color: var(--mz-text-muted); flex-shrink: 0;" />
-          <input v-model="query" class="mz-input" :placeholder="t('apps.searchPlaceholder')" />
+        <div class="mz-input-group app-search">
+          <Search :size="15" />
+          <input v-model="query" class="mz-input" type="search" :placeholder="t('apps.searchPlaceholder')" />
         </div>
         <div class="mz-row">
-          <button type="button" class="mz-btn mz-btn-sm" @click="loadApps">
+          <div class="app-layout">
+            <button v-for="list in [false, true]" :key="String(list)" type="button" class="mz-btn mz-btn-icon mz-btn-sm"
+              :aria-pressed="listLayout === list" :title="t(list ? 'apps.list' : 'apps.grid')" @click="selectLayout(list)">
+              <component :is="list ? List : Grid2X2" :size="15" />
+            </button>
+          </div>
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :disabled="loading || reordering"
+            :title="t('common.refresh')" @click="loadApps(); emit('refresh')">
             <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
-            {{ t('common.refresh') }}
           </button>
-          <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="confirmCloseApp = true">
-            <Square :size="13" />
-            {{ t('apps.closeRunning') }}
+          <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" :disabled="uploadingCover" @click="chooseApplication">
+            <FolderOpen :size="14" /> {{ t('apps.chooseApp') }}
           </button>
           <button type="button" class="mz-btn mz-btn-primary mz-btn-sm" @click="openAdd">
-            <Plus :size="15" />
-            {{ t('apps.addApp') }}
+            <Plus :size="15" /> {{ t('apps.addApp') }}
           </button>
         </div>
       </div>
+      <div v-if="running" class="mz-row-between running-app">
+        <span><strong>{{ t('apps.running') }}</strong> · {{ running.name }}</span>
+        <button type="button" class="mz-btn mz-btn-sm" @click="closeTarget = running">
+          <Square :size="13" /> {{ t('apps.stopName', { name: running.name }) }}
+        </button>
+      </div>
+      <div v-if="status?.activeSessions.length" class="mz-hint">{{ t('apps.streamingHint') }}</div>
     </section>
-
-    <div v-if="filteredApps.length === 0 && !loading" class="mz-card mz-empty">
+    <div v-if="!filteredApps.length && !loading" class="mz-card mz-empty">
       <Layers :size="30" />
-      <span>{{ t('apps.empty') }}</span>
+      <span>{{ t(query.trim() ? 'apps.noMatches' : 'apps.empty') }}</span>
     </div>
-
-    <div v-else class="mz-grid-auto">
-      <article v-for="{ app, index } in filteredApps" :key="`${app.name}-${index}`" class="mz-app-card">
+    <div v-else class="app-catalog" :class="{ 'as-list': listLayout }">
+      <article v-for="{ app, index } in filteredApps" :key="appIds[index] || index" class="mz-app-card"
+        :class="{ moving: dragging === index, running: isRunning(index) }"
+        @dragover.prevent @drop.prevent="move(dragging, index)">
         <div class="mz-app-poster">
-          <img
-            v-if="app['image-path'] && !failedCovers[index]"
-            :src="`/api/covers/${index}`"
-            :alt="app.name"
-            @error="failedCovers[index] = true"
-          />
-          <div v-else class="mz-app-poster-fallback">
-            {{ String(app.name || '?').charAt(0).toUpperCase() }}
-          </div>
+          <img v-if="app['image-path'] && !failedCovers[index]" :draggable="false"
+            :src="`/api/covers/${index}?v=${encodeURIComponent(etag || '')}`" :alt="app.name"
+            @error="failedCovers[index] = true" />
+          <Monitor v-else-if="!app.cmd && !app.detached?.length" :size="42" :stroke-width="1.45" />
+          <span v-else>{{ String(app.name || '?').charAt(0).toUpperCase() }}</span>
         </div>
-
         <div class="mz-app-body">
-          <div style="font-weight: 640; font-size: 14.5px;">{{ app.name }}</div>
-          <div v-if="app.cmd" class="mz-hint mono mz-truncate">
-            <Terminal :size="12" style="vertical-align: -1px; margin-right: 4px;" />
-            {{ app.cmd }}
+          <div class="app-meta">
+            <div class="app-name mz-truncate" :title="app.name">{{ app.name }}</div>
+            <div v-if="isRunning(index)" class="mz-hint is-running">{{ t('apps.running') }}</div>
+            <div v-else-if="app.cmd" class="mz-hint mono mz-truncate" :title="app.cmd">
+              <Terminal :size="12" /> {{ app.cmd }}
+            </div>
+            <div v-else class="mz-hint">{{ t(app.detached?.length ? 'apps.detachedCmds' : 'apps.desktop') }}</div>
           </div>
-          <div v-else class="mz-hint">{{ t('apps.cmdHint') }}</div>
-
-          <div class="mz-row" style="margin-top: auto; padding-top: 10px;">
-            <button type="button" class="mz-btn mz-btn-sm" style="flex: 1;" @click="openEdit(index)">
-              <Edit3 :size="13" />
-              {{ t('common.edit') }}
+          <div class="app-actions">
+            <button type="button" class="mz-btn mz-btn-sm" :disabled="!canLaunch(index)" @click="requestLaunch(index)">
+              <component :is="isRunning(index) ? RotateCw : Play" :size="13" />
+              {{ t(isRunning(index) ? 'apps.restartApp' : 'apps.testLaunch') }}
             </button>
-            <button
-              type="button"
-              class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon"
-              :title="t('common.delete')"
-              @click="deleteTarget = { index, name: app.name }"
-            >
+            <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.edit')" :disabled="reordering" @click="openEdit(index)">
+              <Edit3 :size="14" />
+            </button>
+            <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('apps.duplicate')" :disabled="reordering" @click="duplicate(index)">
+              <Copy :size="14" />
+            </button>
+            <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.delete')"
+              :disabled="isRunning(index) || reordering" @click="deleteTarget = { index, name: app.name }">
               <Trash2 :size="14" />
             </button>
           </div>
+        </div>
+        <div v-if="apps.length > 1 && !query.trim()" class="app-order">
+          <span class="drag-handle" :draggable="canOrder" :title="t('apps.drag')"
+            @dragstart="startDrag($event, index)" @dragend="dragging = null"><GripVertical :size="16" /></span>
+          <button v-for="step in [-1, 1]" :key="step" type="button" class="mz-btn mz-btn-sm mz-btn-ghost mz-btn-icon"
+            :title="t(step === -1 ? 'apps.moveUp' : 'apps.moveDown')" :disabled="!canOrder || !apps[index + step]"
+            @click="move(index, index + step)">
+            <component :is="step === -1 ? ArrowUp : ArrowDown" :size="13" />
+          </button>
         </div>
       </article>
     </div>
@@ -454,7 +575,7 @@ onBeforeUnmount(() => {
 
               <div class="mz-row" style="justify-content: flex-end; padding-top: 4px;">
                 <button type="button" class="mz-btn" :disabled="saving" @click="editorOpen = false">{{ t('common.cancel') }}</button>
-                <button type="submit" class="mz-btn mz-btn-primary" :disabled="saving">
+                <button type="submit" class="mz-btn mz-btn-primary" :disabled="saving || uploadingCover">
                   {{ saving ? t('common.saving') : t('common.save') }}
                 </button>
               </div>
@@ -475,69 +596,50 @@ onBeforeUnmount(() => {
       @cancel="deleteTarget = null"
     />
 
-    <ConfirmModal
-      :open="confirmCloseApp"
-      :title="t('apps.closeRunningConfirmTitle')"
-      :body="t('apps.closeRunningConfirmBody')"
-      :confirm-label="t('apps.closeRunning')"
-      :busy="busyModal"
-      danger
-      @confirm="runCloseRunning"
-      @cancel="confirmCloseApp = false"
-    />
+    <ConfirmModal :open="!!launchTarget"
+      :title="t(launchTarget?.restart ? 'apps.restartName' : 'apps.launchName', { name: launchTarget?.name })"
+      :body="t('apps.launchHint')" :busy="busyModal"
+      :confirm-label="t(launchTarget?.restart ? 'apps.restartApp' : 'apps.testLaunch')"
+      @confirm="runLaunch" @cancel="launchTarget = null" />
+    <ConfirmModal :open="!!closeTarget"
+      :title="t('apps.stopName', { name: closeTarget?.name })"
+      :body="t('apps.closeRunningConfirmBody')" :confirm-label="t('apps.closeRunning')"
+      :busy="busyModal" danger @confirm="runCloseRunning" @cancel="closeTarget = null" />
   </div>
 </template>
 
 <style scoped>
-.mz-app-card {
-  background: var(--mz-surface);
-  border: 1px solid var(--mz-border);
-  border-radius: var(--mz-radius-lg);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--mz-shadow-xs);
-  transition: transform 150ms var(--mz-ease), box-shadow 150ms var(--mz-ease);
+.app-search { flex: 1 1 180px; max-width: 380px; min-width: 0; color: var(--mz-text-muted); }
+.app-layout, .app-actions, .app-order { display: flex; align-items: center; gap: 4px; }
+.app-layout [aria-pressed="true"] { color: var(--mz-accent); background: var(--mz-accent-soft); border-color: var(--mz-accent-border); }
+.running-app { border-top: 1px solid var(--mz-border); padding-top: 12px; overflow-wrap: anywhere; }
+.running-app strong, .is-running { color: var(--mz-ok); }
+.app-catalog { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 242px), 1fr)); }
+.mz-app-card { min-width: 0; position: relative; border: 1px solid var(--mz-border); border-radius: 14px; background: var(--mz-surface); overflow: hidden; }
+.mz-app-card.moving { opacity: .45; }
+.mz-app-card.running { border-color: var(--mz-ok-border); }
+.mz-app-poster { display: grid; place-items: center; height: 136px; font-size: 38px; font-weight: 600; background: var(--mz-surface-subtle); color: var(--mz-accent); }
+.mz-app-poster img { width: 100%; height: 136px; object-fit: contain; }
+.mz-app-body { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 14px; }
+.app-meta { flex: 1; min-width: 0; }
+.app-name { font-size: 14px; font-weight: 640; margin-bottom: 4px; }
+.app-actions { flex-wrap: wrap; gap: 6px; }
+.app-actions > :first-child { flex: 1; }
+.app-order { position: absolute; top: 7px; right: 7px; padding: 2px; background: var(--mz-surface); border: 1px solid var(--mz-border); border-radius: 9px; gap: 0; }
+.drag-handle { cursor: grab; color: var(--mz-text-muted); padding: 4px; box-sizing: content-box; }
+.mz-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.as-list .mz-app-card { display: flex; align-items: center; padding: 12px; gap: 14px; }
+.as-list .mz-app-poster, .as-list .mz-app-poster img { height: 48px; width: 48px; border-radius: 10px; flex-shrink: 0; font-size: 21px; }
+.as-list .mz-app-poster svg { height: 26px; }
+.as-list .mz-app-body { padding: 0; flex: 1; flex-direction: row; align-items: center; }
+.as-list .app-order { position: static; border: 0; }
+@media (max-width: 840px) {
+  .as-list .mz-app-body { align-items: stretch; flex-direction: column; gap: 8px; }
+  .as-list .app-order { flex-direction: column; }
 }
-
-.mz-app-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--mz-shadow-sm);
-}
-
-.mz-app-poster {
-  height: 148px;
-  background: linear-gradient(135deg, #101b3d, #154d7a);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.mz-app-poster img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.mz-app-poster-fallback {
-  font-size: 40px;
-  font-weight: 700;
-  color: rgba(241, 248, 255, 0.9);
-  letter-spacing: -0.04em;
-}
-
-.mz-app-body {
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  flex: 1;
-}
-
-.mz-truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@media (max-width: 480px) {
+  .as-list .mz-app-poster { display: none; }
+  .as-list .mz-app-card { gap: 5px; padding: 8px; }
 }
 </style>
