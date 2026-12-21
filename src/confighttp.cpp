@@ -343,8 +343,8 @@ namespace confighttp {
       return std::string(value.substr(start, end - start));
     }
 
-    std::optional<std::string> extract_cookie(const req_https_t &request, std::string_view cookie_name) {
-      const auto range = request->header.equal_range("cookie");
+    std::optional<std::string> extract_cookie(const SimpleWeb::CaseInsensitiveMultimap &headers, std::string_view cookie_name) {
+      const auto range = headers.equal_range("cookie");
       for (auto it = range.first; it != range.second; ++it) {
         const std::string_view header_val = it->second;
         std::size_t pos = 0;
@@ -370,6 +370,10 @@ namespace confighttp {
         }
       }
       return std::nullopt;
+    }
+
+    std::optional<std::string> extract_cookie(const req_https_t &request, std::string_view cookie_name) {
+      return extract_cookie(request->header, cookie_name);
     }
 
     std::string make_session_set_cookie(const std::string &token, bool persistent) {
@@ -983,12 +987,12 @@ namespace confighttp {
       bool has_local_token_header = false;
     };
 
-    auth_inspection_t inspect_request_auth(const req_https_t &request, const std::string &address) {
+    auth_inspection_t inspect_request_auth(const SimpleWeb::CaseInsensitiveMultimap &headers, const std::string &address) {
       auth_inspection_t info;
       info.credentials_configured = !http::get_user_creds().username.empty();
       info.is_loopback = is_loopback_address(address);
 
-      const auto token_range = request->header.equal_range(std::string(local_auth_token::header_name));
+      const auto token_range = headers.equal_range(std::string(local_auth_token::header_name));
       const auto token_count = std::distance(token_range.first, token_range.second);
       if (token_count > 0) {
         info.has_local_token_header = true;
@@ -1003,8 +1007,8 @@ namespace confighttp {
         return info;
       }
 
-      const auto auth = request->header.find("authorization");
-      if (auth != request->header.end()) {
+      const auto auth = headers.find("authorization");
+      if (auth != headers.end()) {
         const auto &rawAuth = auth->second;
         if (!boost::istarts_with(rawAuth, "Basic "sv)) {
           return info;
@@ -1038,7 +1042,7 @@ namespace confighttp {
         return info;
       }
 
-      if (const auto session_token = extract_cookie(request, SESSION_COOKIE_NAME)) {
+      if (const auto session_token = extract_cookie(headers, SESSION_COOKIE_NAME)) {
         if (web_session_store().validate_session(*session_token)) {
           info.result = auth_check_result_e::ok;
           info.method = auth_method_e::cookie;
@@ -1048,7 +1052,19 @@ namespace confighttp {
 
       return info;
     }
+
+    auth_inspection_t inspect_request_auth(const req_https_t &request, const std::string &address) {
+      return inspect_request_auth(request->header, address);
+    }
   }  // namespace
+
+  bool is_request_authorized_for_initial_setup(
+    const SimpleWeb::CaseInsensitiveMultimap &headers,
+    const std::string &remote_address
+  ) {
+    const auto auth = inspect_request_auth(headers, remote_address);
+    return auth.result == auth_check_result_e::ok && auth.method == auth_method_e::local_token;
+  }
 
   /**
    * @brief Check if a request carries valid loopback local-token, Basic, or Session Cookie credentials.
@@ -4061,19 +4077,20 @@ namespace confighttp {
    * @api_examples{/api/password| POST| {"currentUsername":"admin","currentPassword":"admin","newUsername":"admin","newPassword":"admin","confirmNewPassword":"admin"}}
    */
   void savePassword(resp_https_t response, req_https_t request) {
-    const bool initial_setup = http::get_user_creds().username.empty();
     std::string address;
     try {
       address = net::addr_to_normalized_string(request->remote_endpoint().address());
     } catch (...) {
     }
     const auto auth = inspect_request_auth(request, address);
+    const bool initial_setup = !auth.credentials_configured;
     const bool via_local_token = (auth.result == auth_check_result_e::ok && auth.method == auth_method_e::local_token);
-    if (!initial_setup && !authenticate(response, request)) {
-      return;
-    }
-    if (initial_setup && auth.has_local_token_header && !via_local_token) {
-      send_unauthorized(response, request, false);
+    if (initial_setup) {
+      if (!via_local_token) {
+        send_unauthorized(response, request, false);
+        return;
+      }
+    } else if (auth.result != auth_check_result_e::ok && !authenticate(response, request)) {
       return;
     }
     if (!check_content_type(response, request, "application/json")) {
@@ -4089,6 +4106,10 @@ namespace confighttp {
       // TODO: Input Validation
       nlohmann::json output_tree;
       nlohmann::json input_tree = nlohmann::json::parse(ss);
+      if (!input_tree.is_object()) {
+        bad_request(response, request, "Invalid password payload");
+        return;
+      }
       std::string username = input_tree.value("currentUsername", "");
       std::string newUsername = input_tree.value("newUsername", "");
       std::string password = input_tree.value("currentPassword", "");
@@ -4097,13 +4118,16 @@ namespace confighttp {
       if (newUsername.empty()) {
         newUsername = username;
       }
-      static std::mutex save_password_mutex;
-      std::lock_guard<std::mutex> pw_lock(save_password_mutex);
+      std::lock_guard<std::mutex> pw_lock(http::user_creds_mutation_mutex());
       const auto creds = http::get_user_creds();
       const bool effective_initial_setup = creds.username.empty();
+      if (effective_initial_setup && !via_local_token) {
+        send_unauthorized(response, request, false);
+        return;
+      }
       if (initial_setup && !effective_initial_setup) {
         errors.emplace_back("Credentials are already configured");
-      } else if (newUsername.empty()) {
+      } else if (newUsername.empty() || newUsername.find_first_not_of(" \t\r\n") == std::string::npos) {
         errors.emplace_back("Invalid Username");
       } else {
         auto hash = util::hex(crypto::hash(password + creds.salt)).to_string();
@@ -4139,12 +4163,7 @@ namespace confighttp {
       headers.emplace("X-Frame-Options", "DENY");
       headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
       if (!via_local_token) {
-        if (effective_initial_setup) {
-          const std::string token = web_session_store().create_session(newUsername, true);
-          headers.emplace("Set-Cookie", make_session_set_cookie(token, true));
-        } else {
-          headers.emplace("Set-Cookie", make_clear_session_set_cookie());
-        }
+        headers.emplace("Set-Cookie", make_clear_session_set_cookie());
       }
       response->write(output_tree.dump(), headers);
     } catch (std::exception &e) {
@@ -4670,7 +4689,7 @@ namespace confighttp {
 
     const route_policy_t kLoginPostPolicy {route_auth_e::origin_only, true, "application/json"sv, kLoginBodyCap};
     const route_policy_t kLogoutPostPolicy {route_auth_e::origin_only, true, {}, kLoginBodyCap};
-    const route_policy_t kPasswordPostPolicy {route_auth_e::origin_only, true, {}, kSmallJsonCap};
+    const route_policy_t kPasswordPostPolicy {route_auth_e::session_api, true, "application/json"sv, kSmallJsonCap};
     const route_policy_t kSmallJsonMutate {route_auth_e::session_api, true, "application/json"sv, kSmallJsonCap};
     const route_policy_t kLargeJsonMutate {route_auth_e::session_api, true, "application/json"sv, kLargeJsonCap};
     const route_policy_t kCoverMutate {route_auth_e::session_api, true, "application/json"sv, kCoverUploadCap};

@@ -7,6 +7,7 @@
 // standard includes
 #include <cstdint>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -36,6 +37,7 @@ namespace http {
 
   int reload_user_creds(const std::string &file);
   user_creds_t get_user_creds();
+  std::mutex &user_creds_mutation_mutex();
   bool download_file(const std::string &url, const std::string &file, long ssl_version = CURL_SSLVERSION_TLSv1_2);
   std::string url_escape(const std::string &url);
   std::string url_get_host(const std::string &url);

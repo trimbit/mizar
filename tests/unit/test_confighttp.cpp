@@ -8,14 +8,25 @@
 
 // standard includes
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
+
+#ifdef __APPLE__
+  #include <sys/socket.h>
+  #include <sys/un.h>
+  #include <unistd.h>
+#endif
 
 // lib includes
 #include <nlohmann/json.hpp>
@@ -32,6 +43,9 @@
 #include <src/web_files/web_files.h>
 #include <src/httpcommon.h>
 #include <src/local_auth_token.h>
+#ifdef __APPLE__
+  #include <src/local_control.h>
+#endif
 #include <src/network.h>
 #include <src/process.h>
 #include <src/utility.h>
@@ -41,6 +55,10 @@ namespace confighttp {
   void clear_web_sessions();
   void reload_web_sessions();
   void reset_login_rate_limits();
+  bool is_request_authorized_for_initial_setup(
+    const SimpleWeb::CaseInsensitiveMultimap &headers,
+    const std::string &remote_address
+  );
 }  // namespace confighttp
 
 using namespace std::literals;
@@ -1440,6 +1458,389 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     const auto resp = client->request("GET", "/images/../index.html");
     EXPECT_TRUE(resp->status_code == "400 Bad Request" || resp->status_code == "404 Not Found");
   }
+}
+
+TEST_F(ConfigHttpTest, InitialAdminSetupRequiresTrustedLoopbackLocalToken) {
+  using json = nlohmann::json;
+
+  // Simulate a fresh unconfigured instance exposed to LAN/WAN so auth enforcement is tested independently of origin filter.
+  http::origin_web_ui_allowed = net::WAN;
+  config::sunshine.username.clear();
+  config::sunshine.password.clear();
+  config::sunshine.salt.clear();
+  std::error_code rm_ec;
+  std::filesystem::remove(config::sunshine.credentials_file, rm_ec);
+
+  const auto token_file = test_dir / "initial-setup-local-auth.token";
+  ::setenv("MIZAR_LOCAL_TOKEN_FILE", token_file.c_str(), 1);
+  ASSERT_TRUE(confighttp::local_auth_token::initialize());
+  auto cleanup_token = util::fail_guard([]() {
+    confighttp::local_auth_token::cleanup();
+    ::unsetenv("MIZAR_LOCAL_TOKEN_FILE");
+  });
+
+  std::ifstream token_in(token_file, std::ios::binary);
+  const std::string token((std::istreambuf_iterator<char>(token_in)), std::istreambuf_iterator<char>());
+  ASSERT_EQ(token.size(), 64u);
+
+  const std::string same_origin = std::format("https://localhost:{}", port);
+  const std::string setup_payload = json {
+    {"currentUsername", ""},
+    {"currentPassword", ""},
+    {"newUsername", "firstadmin"},
+    {"newPassword", "StrongPass!123"},
+    {"confirmNewPassword", "StrongPass!123"},
+  }
+                                      .dump();
+
+  // 1. Remote/LAN initial setup requests must be rejected regardless of missing token, spoofed forwarding headers, or even a leaked local token.
+  {
+    const SimpleWeb::CaseInsensitiveMultimap empty_hdrs;
+    const SimpleWeb::CaseInsensitiveMultimap spoofed_hdrs {{"X-Forwarded-For", "127.0.0.1"}};
+    const SimpleWeb::CaseInsensitiveMultimap valid_token_hdrs {{"X-Mizar-Local-Token", token}};
+    const SimpleWeb::CaseInsensitiveMultimap spoofed_with_token {
+      {"X-Forwarded-For", "127.0.0.1"},
+      {"X-Mizar-Local-Token", token},
+    };
+    for (const char *remote_ip : {"192.168.1.50", "10.0.0.25", "172.16.0.10", "203.0.113.10", "::ffff:192.168.1.50", "fe80::1"}) {
+      EXPECT_FALSE(confighttp::is_request_authorized_for_initial_setup(empty_hdrs, remote_ip)) << "remote_ip=" << remote_ip;
+      EXPECT_FALSE(confighttp::is_request_authorized_for_initial_setup(spoofed_hdrs, remote_ip)) << "remote_ip=" << remote_ip;
+      EXPECT_FALSE(confighttp::is_request_authorized_for_initial_setup(valid_token_hdrs, remote_ip)) << "remote_ip=" << remote_ip;
+      EXPECT_FALSE(confighttp::is_request_authorized_for_initial_setup(spoofed_with_token, remote_ip)) << "remote_ip=" << remote_ip;
+    }
+
+    // Loopback addresses only pass when a single valid X-Mizar-Local-Token header is present.
+    for (const char *loopback_ip : {"127.0.0.1", "::1", "::ffff:127.0.0.1"}) {
+      EXPECT_FALSE(confighttp::is_request_authorized_for_initial_setup(empty_hdrs, loopback_ip)) << "loopback_ip=" << loopback_ip;
+      EXPECT_TRUE(confighttp::is_request_authorized_for_initial_setup(valid_token_hdrs, loopback_ip)) << "loopback_ip=" << loopback_ip;
+    }
+  }
+
+  // 2. Loopback initial setup WITHOUT X-Mizar-Local-Token header must be rejected with 401.
+  {
+    SimpleWeb::CaseInsensitiveMultimap headers {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+    };
+    const auto resp = client->request("POST", "/api/password", setup_payload, headers);
+    EXPECT_EQ(resp->status_code, "401 Unauthorized");
+    EXPECT_EQ(resp->header.find("www-authenticate"), resp->header.end());
+    EXPECT_EQ(resp->header.find("set-cookie"), resp->header.end());
+    EXPECT_TRUE(http::get_user_creds().username.empty());
+  }
+
+  // 3. Loopback initial setup with WRONG X-Mizar-Local-Token header must be rejected with 401.
+  {
+    SimpleWeb::CaseInsensitiveMultimap headers {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+      {"X-Mizar-Local-Token", std::string(64, '0')},
+    };
+    const auto resp = client->request("POST", "/api/password", setup_payload, headers);
+    EXPECT_EQ(resp->status_code, "401 Unauthorized");
+    EXPECT_TRUE(http::get_user_creds().username.empty());
+  }
+
+  // 4. Loopback initial setup with DUPLICATE X-Mizar-Local-Token headers, query token, cookie token, or Basic auth must be rejected with 401.
+  {
+    SimpleWeb::CaseInsensitiveMultimap dup_headers {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+      {"X-Mizar-Local-Token", token},
+      {"X-Mizar-Local-Token", token},
+    };
+    EXPECT_EQ(client->request("POST", "/api/password", setup_payload, dup_headers)->status_code, "401 Unauthorized");
+
+    SimpleWeb::CaseInsensitiveMultimap query_headers {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+    };
+    EXPECT_EQ(client->request("POST", "/api/password?X-Mizar-Local-Token=" + token, setup_payload, query_headers)->status_code, "401 Unauthorized");
+
+    SimpleWeb::CaseInsensitiveMultimap cookie_headers {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+      {"Cookie", "X-Mizar-Local-Token=" + token},
+    };
+    EXPECT_EQ(client->request("POST", "/api/password", setup_payload, cookie_headers)->status_code, "401 Unauthorized");
+
+    SimpleWeb::CaseInsensitiveMultimap basic_headers {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+      {"Authorization", create_auth_header("firstadmin", "StrongPass!123")},
+    };
+    EXPECT_EQ(client->request("POST", "/api/password", setup_payload, basic_headers)->status_code, "401 Unauthorized");
+    EXPECT_TRUE(http::get_user_creds().username.empty());
+  }
+
+  // 5. Cross-origin POST with valid loopback local token must still be blocked by CSRF same-origin protection.
+  {
+    SimpleWeb::CaseInsensitiveMultimap xorigin_headers {
+      {"Content-Type", "application/json"},
+      {"Origin", "https://evil.example:47990"},
+      {"X-Mizar-Local-Token", token},
+    };
+    EXPECT_EQ(client->request("POST", "/api/password", setup_payload, xorigin_headers)->status_code, "403 Forbidden");
+    EXPECT_TRUE(http::get_user_creds().username.empty());
+  }
+
+  // 6. Whitespace-only username is rejected even with valid loopback local token.
+  {
+    SimpleWeb::CaseInsensitiveMultimap headers {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+      {"X-Mizar-Local-Token", token},
+    };
+    const std::string bad_user_payload = json {
+      {"currentUsername", ""},
+      {"currentPassword", ""},
+      {"newUsername", "   \t  "},
+      {"newPassword", "StrongPass!123"},
+      {"confirmNewPassword", "StrongPass!123"},
+    }
+                                           .dump();
+    EXPECT_EQ(client->request("POST", "/api/password", bad_user_payload, headers)->status_code, "400 Bad Request");
+    EXPECT_TRUE(http::get_user_creds().username.empty());
+  }
+
+  // 7. Loopback initial setup with valid X-Mizar-Local-Token succeeds without issuing a cookie.
+  SimpleWeb::CaseInsensitiveMultimap valid_headers {
+    {"Content-Type", "application/json"},
+    {"Origin", same_origin},
+    {"Sec-Fetch-Site", "same-origin"},
+    {"X-Mizar-Local-Token", token},
+  };
+  {
+    const auto resp = client->request("POST", "/api/password", setup_payload, valid_headers);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    EXPECT_EQ(resp->header.find("set-cookie"), resp->header.end());
+    const auto body = json::parse(resp->content.string());
+    EXPECT_TRUE(body.at("status").get<bool>());
+    EXPECT_EQ(http::get_user_creds().username, "firstadmin");
+  }
+
+  // 8. Duplicate initial setup attempts after credentials exist must be rejected (unauthenticated, local-token, and cookie).
+  const std::string attacker_payload = json {
+    {"currentUsername", ""},
+    {"currentPassword", ""},
+    {"newUsername", "attacker"},
+    {"newPassword", "HijackPass!999"},
+    {"confirmNewPassword", "HijackPass!999"},
+  }
+                                         .dump();
+  {
+    SimpleWeb::CaseInsensitiveMultimap unauth_headers {
+      {"Content-Type", "application/json"},
+      {"Origin", same_origin},
+      {"Sec-Fetch-Site", "same-origin"},
+    };
+    EXPECT_EQ(client->request("POST", "/api/password", attacker_payload, unauth_headers)->status_code, "401 Unauthorized");
+
+    const auto dup_local = client->request("POST", "/api/password", attacker_payload, valid_headers);
+    EXPECT_EQ(dup_local->status_code, "400 Bad Request");
+    EXPECT_EQ(http::get_user_creds().username, "firstadmin");
+
+    // Verify original admin credentials log in cleanly while attacker credentials fail.
+    const auto login_ok = client->request(
+      "POST",
+      "/api/login",
+      json {{"username", "firstadmin"}, {"password", "StrongPass!123"}, {"rememberMe", false}}.dump(),
+      unauth_headers
+    );
+    ASSERT_EQ(login_ok->status_code, "200 OK");
+    const std::string session_token = extract_session_cookie_value(login_ok->header);
+    ASSERT_EQ(session_token.size(), 64u);
+
+    SimpleWeb::CaseInsensitiveMultimap cookie_headers = unauth_headers;
+    cookie_headers.emplace("Cookie", "mizar_session=" + session_token);
+    EXPECT_EQ(client->request("POST", "/api/password", attacker_payload, cookie_headers)->status_code, "400 Bad Request");
+    EXPECT_EQ(http::get_user_creds().username, "firstadmin");
+
+    const auto login_attacker = client->request(
+      "POST",
+      "/api/login",
+      json {{"username", "attacker"}, {"password", "HijackPass!999"}, {"rememberMe", false}}.dump(),
+      unauth_headers
+    );
+    EXPECT_EQ(login_attacker->status_code, "401 Unauthorized");
+  }
+
+  // 9. Legitimate password change via loopback local token with valid current credentials still works.
+  {
+    const std::string rotate_payload = json {
+      {"currentUsername", "firstadmin"},
+      {"currentPassword", "StrongPass!123"},
+      {"newUsername", "firstadmin"},
+      {"newPassword", "RotatedPass!456"},
+      {"confirmNewPassword", "RotatedPass!456"},
+    }
+                                         .dump();
+    const auto resp = client->request("POST", "/api/password", rotate_payload, valid_headers);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    EXPECT_EQ(resp->header.find("set-cookie"), resp->header.end());
+  }
+}
+
+TEST_F(ConfigHttpTest, InitialAdminSetupConcurrentRaceAllowsExactlyOneWinner) {
+  using json = nlohmann::json;
+
+  config::sunshine.username.clear();
+  config::sunshine.password.clear();
+  config::sunshine.salt.clear();
+  std::error_code rm_ec;
+  std::filesystem::remove(config::sunshine.credentials_file, rm_ec);
+
+  const auto token_file = test_dir / "race-setup-local-auth.token";
+  ::setenv("MIZAR_LOCAL_TOKEN_FILE", token_file.c_str(), 1);
+  ASSERT_TRUE(confighttp::local_auth_token::initialize());
+  auto cleanup_token = util::fail_guard([]() {
+    confighttp::local_auth_token::cleanup();
+    ::unsetenv("MIZAR_LOCAL_TOKEN_FILE");
+  });
+
+  std::ifstream token_in(token_file, std::ios::binary);
+  const std::string token((std::istreambuf_iterator<char>(token_in)), std::istreambuf_iterator<char>());
+  ASSERT_EQ(token.size(), 64u);
+
+  const std::string same_origin = std::format("https://localhost:{}", port);
+  constexpr int kRacers = 6;
+
+  std::mutex start_mtx;
+  std::condition_variable start_cv;
+  int ready_count = 0;
+  bool go = false;
+
+  std::atomic<int> success_count {0};
+  std::atomic<int> rejected_count {0};
+  std::mutex winner_mtx;
+  std::string winning_user;
+  std::string winning_pass;
+
+  std::vector<std::thread> workers;
+  workers.reserve(kRacers);
+  for (int i = 0; i < kRacers; ++i) {
+    workers.emplace_back([&, i]() {
+      SimpleWeb::Client<SimpleWeb::HTTPS> local_client(std::format("localhost:{}", port), false);
+      const std::string user = std::format("racer_{}", i);
+      const std::string pass = std::format("Pass_{}_!234", i);
+      const std::string payload = json {
+        {"currentUsername", ""},
+        {"currentPassword", ""},
+        {"newUsername", user},
+        {"newPassword", pass},
+        {"confirmNewPassword", pass},
+      }
+                                    .dump();
+      SimpleWeb::CaseInsensitiveMultimap headers {
+        {"Content-Type", "application/json"},
+        {"Origin", same_origin},
+        {"Sec-Fetch-Site", "same-origin"},
+        {"X-Mizar-Local-Token", token},
+      };
+
+      {
+        std::unique_lock<std::mutex> lk(start_mtx);
+        ++ready_count;
+        start_cv.notify_all();
+        start_cv.wait(lk, [&]() {
+          return go;
+        });
+      }
+
+      const auto resp = local_client.request("POST", "/api/password", payload, headers);
+      if (resp && resp->status_code == "200 OK") {
+        const auto body = json::parse(resp->content.string());
+        if (body.value("status", false)) {
+          ++success_count;
+          std::lock_guard<std::mutex> lk(winner_mtx);
+          winning_user = user;
+          winning_pass = pass;
+        }
+      } else if (resp && resp->status_code == "400 Bad Request") {
+        ++rejected_count;
+      }
+    });
+  }
+
+  {
+    std::unique_lock<std::mutex> lk(start_mtx);
+    start_cv.wait(lk, [&]() {
+      return ready_count == kRacers;
+    });
+    go = true;
+    start_cv.notify_all();
+  }
+
+  for (auto &t : workers) {
+    t.join();
+  }
+
+  EXPECT_EQ(success_count.load(), 1);
+  EXPECT_EQ(rejected_count.load(), kRacers - 1);
+  ASSERT_FALSE(winning_user.empty());
+  EXPECT_EQ(http::get_user_creds().username, winning_user);
+
+  // Confirm the winning credentials authenticate cleanly over /api/login.
+  SimpleWeb::CaseInsensitiveMultimap login_headers {
+    {"Content-Type", "application/json"},
+    {"Origin", same_origin},
+    {"Sec-Fetch-Site", "same-origin"},
+  };
+  const auto login_resp = client->request(
+    "POST",
+    "/api/login",
+    json {{"username", winning_user}, {"password", winning_pass}, {"rememberMe", false}}.dump(),
+    login_headers
+  );
+  EXPECT_EQ(login_resp->status_code, "200 OK");
+
+#ifdef __APPLE__
+  // Verify Unix socket IPC setup_credentials also rejects duplicate initial setup via the shared mutation lock.
+  char dir_tpl[] = "/tmp/mizar-05a-ipc.XXXXXX";
+  ASSERT_NE(::mkdtemp(dir_tpl), nullptr);
+  const std::filesystem::path ipc_dir(dir_tpl);
+  const std::string sock_path = (ipc_dir / "control.sock").string();
+  auto cleanup_ipc = util::fail_guard([&]() {
+    std::error_code ec;
+    std::filesystem::remove_all(ipc_dir, ec);
+  });
+
+  auto ctrl_server = local_control::start_default(sock_path, "0.3.0-test", nullptr);
+  ASSERT_NE(ctrl_server, nullptr);
+
+  const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  ASSERT_GE(fd, 0);
+  struct sockaddr_un addr {};
+  addr.sun_family = AF_UNIX;
+  std::memcpy(addr.sun_path, sock_path.c_str(), sock_path.size() + 1);
+  ASSERT_EQ(::connect(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)), 0);
+  const std::string ipc_req = R"({"cmd":"setup_credentials","username":"ipc_attacker","password":"ipc_password"})" "\n";
+  ASSERT_EQ(::send(fd, ipc_req.data(), ipc_req.size(), 0), static_cast<ssize_t>(ipc_req.size()));
+  std::string ipc_raw;
+  char buf[512];
+  for (;;) {
+    const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+    if (n <= 0) {
+      break;
+    }
+    ipc_raw.append(buf, static_cast<std::size_t>(n));
+    if (ipc_raw.find('\n') != std::string::npos) {
+      break;
+    }
+  }
+  ::close(fd);
+  ASSERT_FALSE(ipc_raw.empty());
+  const auto ipc_reply = json::parse(ipc_raw);
+  EXPECT_FALSE(ipc_reply.at("ok").get<bool>());
+  EXPECT_EQ(http::get_user_creds().username, winning_user);
+#endif
 }
 
 TEST(AssetsDirResolutionTest, BundledExecutableAlwaysUsesBundleResourcesWithoutFallback) {

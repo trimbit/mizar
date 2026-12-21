@@ -257,6 +257,11 @@ namespace http {
     };
   }
 
+  std::mutex &user_creds_mutation_mutex() {
+    static std::mutex mutation_mutex;
+    return mutation_mutex;
+  }
+
   int create_creds(const std::string &pkey, const std::string &cert) {
     fs::path pkey_path = pkey;
     fs::path cert_path = cert;

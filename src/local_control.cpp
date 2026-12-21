@@ -753,7 +753,6 @@ namespace local_control {
     const std::string &project_version,
     std::shared_ptr<safe::event_t<bool>> shutdown_event
   ) {
-    auto cred_mutex = std::make_shared<std::mutex>();
     auto stopping_flag = std::make_shared<std::atomic<bool>>(false);
     const instance_info_t instance = resolve_instance_info();
 
@@ -840,8 +839,8 @@ namespace local_control {
       return nvhttp::pin(pin, name);
     };
 
-    cbs.setup_credentials = [cred_mutex](const std::string &username, const std::string &password) -> nlohmann::json {
-      std::lock_guard<std::mutex> lg(*cred_mutex);
+    cbs.setup_credentials = [](const std::string &username, const std::string &password) -> nlohmann::json {
+      std::lock_guard<std::mutex> lg(http::user_creds_mutation_mutex());
       if (!http::get_user_creds().username.empty()) {
         return make_error("conflict", "Credentials are already configured");
       }
