@@ -15,6 +15,7 @@
 // local includes
 #include "audio.h"
 #include "crypto.h"
+#include "stream_metrics.h"
 #include "video.h"
 
 namespace webrtc {
@@ -118,6 +119,8 @@ namespace stream {
       std::string id;
       std::int64_t started_at_ms;
       std::int64_t elapsed_ms;
+      int video_format;
+      metrics_snapshot_t metrics;
       std::string client_name;
       std::string client_address;
       std::string transport;
@@ -136,6 +139,7 @@ namespace stream {
 
     std::vector<running_session_summary_t> list_running_sessions();
     bool disconnect(std::string_view id);
+    void report_network(session_t &session, double rtt_ms, double loss_pct);
 
     std::optional<active_session_info_t> find_running_session_by_address(const std::string &normalized_address);
     std::optional<active_session_info_t> find_running_session_by_client_or_address(

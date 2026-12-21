@@ -1179,6 +1179,10 @@ namespace video {
       packet->supports_ref_frames_invalidation = false;
       packet->after_ref_frame_invalidation = false;
       packet->frame_timestamp = ctx->frame_timestamp;
+      packet->encoder = "VideoToolbox";
+      if (submit_us >= 0 && done_us >= submit_us) {
+        packet->encode_us = done_us - submit_us;
+      }
 
       ctx->packets->raise(std::move(packet));
 

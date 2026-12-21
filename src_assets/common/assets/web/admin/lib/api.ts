@@ -22,6 +22,14 @@ export interface ActiveSession {
   startedAt?: number;
   elapsedMs?: number;
   targetKbps?: number;
+  codec?: string;
+  encoder?: string;
+  videoFrames?: number;
+  videoBytes?: number;
+  timedFrames?: number;
+  encodeUs?: number;
+  rttMs?: number;
+  lossPct?: number;
 }
 
 export interface HostEndpoint {
@@ -33,7 +41,18 @@ export interface HostEndpoint {
   isPrimary?: boolean;
 }
 
+export interface HostMetrics {
+  sampledAtMs: number;
+  cpuBusy?: number;
+  cpuIdle?: number;
+  gpuPercent?: number;
+  usedBytes?: number;
+  memoryBytes?: number;
+  interfaces?: Record<string, { sent: number; received: number }>;
+}
+
 export interface ServerStatus {
+  hostMetrics?: HostMetrics;
   product: string;
   version: string;
   hostName: string;

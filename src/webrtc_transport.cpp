@@ -1431,6 +1431,9 @@ namespace webrtc {
               return;
             }
             const auto stats = parse_control_stats_object(msg);
+            stream::session::report_network(
+              *ss, stats.rtt_ms, msg.contains("lossPct") && msg["lossPct"].is_number() ? stats.loss_pct : -1.0
+            );
             if (stats.fps > 0.0) {
               last_stats_fps_.store(stats.fps, std::memory_order_relaxed);
             }

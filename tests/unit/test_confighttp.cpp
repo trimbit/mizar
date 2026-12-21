@@ -1395,6 +1395,23 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     EXPECT_EQ(body.at("platform").get<std::string>(), "macos");
     EXPECT_TRUE(body.contains("webPort") && body.contains("httpsPort") && body.contains("rtspPort"));
     EXPECT_TRUE(body.contains("activeSessions") && body.at("activeSessions").is_array());
+#ifdef __APPLE__
+    const auto &host = body.at("hostMetrics");
+    EXPECT_GT(host.at("sampledAtMs").get<std::int64_t>(), 0);
+    EXPECT_GT(host.at("cpuBusy").get<std::uint64_t>() + host.at("cpuIdle").get<std::uint64_t>(), 0u);
+    EXPECT_GT(host.at("memoryBytes").get<std::uint64_t>(), 0u);
+    EXPECT_GT(host.at("usedBytes").get<std::uint64_t>(), 0u);
+    if (host.contains("gpuPercent")) {
+      EXPECT_GE(host.at("gpuPercent").get<double>(), 0);
+      EXPECT_LE(host.at("gpuPercent").get<double>(), 100);
+    }
+    if (host.contains("interfaces")) {
+      for (const auto &iface : host.at("interfaces")) {
+        EXPECT_TRUE(iface.at("sent").is_number_unsigned());
+        EXPECT_TRUE(iface.at("received").is_number_unsigned());
+      }
+    }
+#endif
     EXPECT_TRUE(body.contains("endpoints") && body.at("endpoints").is_array());
     EXPECT_GE(body.at("endpoints").size(), 1u);
   }

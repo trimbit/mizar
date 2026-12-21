@@ -58,6 +58,7 @@ set(MACOS_OBJC_SOURCES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/clipboard.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/input.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/microphone.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/host_metrics.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/misc.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/vt_encoder.mm")
 

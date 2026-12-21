@@ -41,6 +41,7 @@
 #endif
 #ifdef __APPLE__
   #include <mach-o/dyld.h>
+  #include "platform/macos/host_metrics.h"
   #include "platform/macos/misc.h"
 #endif
 
@@ -3567,7 +3568,22 @@ namespace confighttp {
           {"startedAt", s.started_at_ms},
           {"elapsedMs", s.elapsed_ms},
           {"targetKbps", s.total_bitrate_kbps},
+          {"codec", s.video_format == 2 ? "AV1" : s.video_format == 1 ? "HEVC" : "H.264"},
+          {"videoFrames", s.metrics.video_frames},
+          {"videoBytes", s.metrics.video_bytes},
+          {"timedFrames", s.metrics.timed_frames},
+          {"encodeUs", s.metrics.encode_us},
         });
+        auto &row = sessions.back();
+        if (s.metrics.encoder) {
+          row["encoder"] = s.metrics.encoder;
+        }
+        if (s.metrics.rtt_ms) {
+          row["rttMs"] = *s.metrics.rtt_ms;
+        }
+        if (s.metrics.loss_pct) {
+          row["lossPct"] = *s.metrics.loss_pct;
+        }
       }
       return sessions;
     }
@@ -4070,6 +4086,28 @@ namespace confighttp {
       {"appCount", app_count},
       {"endpoints", discover_endpoints(web_port)},
     };
+#ifdef __APPLE__
+    const auto metrics = platf::sample_host_metrics();
+    auto &host = out["hostMetrics"];
+    host["sampledAtMs"] = metrics.sampled_at_ms;
+    if (metrics.cpu_busy || metrics.cpu_idle) {
+      host["cpuBusy"] = metrics.cpu_busy;
+      host["cpuIdle"] = metrics.cpu_idle;
+    }
+    if (metrics.memory_bytes && metrics.used_bytes) {
+      host["usedBytes"] = metrics.used_bytes;
+      host["memoryBytes"] = metrics.memory_bytes;
+    }
+    if (metrics.gpu_percent) {
+      host["gpuPercent"] = *metrics.gpu_percent;
+    }
+    for (const auto &[index, traffic] : metrics.interfaces) {
+      host["interfaces"][std::to_string(index)] = {
+        {"sent", traffic.sent},
+        {"received", traffic.received},
+      };
+    }
+#endif
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
   }
 

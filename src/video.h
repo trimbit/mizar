@@ -440,6 +440,9 @@ namespace video {
 
     std::shared_ptr<const std::vector<replace_t>> replacements;
     void *channel_data = nullptr;
+    // Set by the encoder on output, before packetization or transport pacing.
+    const char *encoder = nullptr;
+    std::int64_t encode_us = -1;
     bool after_ref_frame_invalidation = false;
     bool supports_ref_frames_invalidation = false;
     std::optional<std::chrono::steady_clock::time_point> frame_timestamp;

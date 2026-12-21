@@ -435,6 +435,7 @@ namespace stream {
   };
 
   struct session_t: std::enable_shared_from_this<session_t> {
+    session::metrics_t metrics;
     std::string admin_id;
     std::int64_t started_at_ms = 0;
     config_t config;
@@ -1756,6 +1757,12 @@ namespace stream {
         << "---end stats---";
 
       const auto sent = session->packets_sent_since_loss_stats.exchange(0, std::memory_order_relaxed);
+      const auto *peer = session->control.peer;
+      session::report_network(
+        *session,
+        peer && peer->lastReceiveTime ? peer->roundTripTime : 0,
+        count >= 0 && sent ? std::min(100.0, 100.0 * count / sent) : -1.0
+      );
       const auto now = std::chrono::steady_clock::now();
       const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
 
@@ -3018,6 +3025,7 @@ namespace stream {
         }
       }
 
+      session->metrics.frame(payload.size(), packet->encoder, packet->encode_us);
       if (session->webrtc) {
         session->webrtc->send_video(
           reinterpret_cast<const std::uint8_t *>(payload.data()),
@@ -3782,6 +3790,10 @@ namespace stream {
       begin_stop(session);
     }
 
+    void report_network(session_t &session, double rtt_ms, double loss_pct) {
+      session.metrics.network(rtt_ms, loss_pct, std::chrono::steady_clock::now());
+    }
+
     bool disconnect(std::string_view id) {
       // Keep the selected session alive without holding the registry lock during
       // transport shutdown. Never resolve a stale selection by address or index.
@@ -4147,12 +4159,15 @@ namespace stream {
         if (st != state_e::RUNNING && st != state_e::STARTING) {
           continue;
         }
+        const auto now = std::chrono::steady_clock::now();
         out.push_back(running_session_summary_t {
           .id = session->admin_id,
           .started_at_ms = session->started_at_ms,
           .elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - session->started_at
+            now - session->started_at
           ).count(),
+          .video_format = session->config.monitor.videoFormat,
+          .metrics = session->metrics.snapshot(now),
           .client_name = session->client_name,
           .client_address = session->client_address,
           .transport = session->webrtc ? "webrtc" : "moonlight",

@@ -651,7 +651,11 @@ namespace video {
     // inject sps/vps data into idr pictures
     int inject;
 
-    std::map<int64_t, std::chrono::steady_clock::time_point> pts_to_timestamp;
+    struct frame_timing_t {
+      std::optional<std::chrono::steady_clock::time_point> captured;
+      std::chrono::steady_clock::time_point submitted;
+    };
+    std::map<int64_t, frame_timing_t> pts_to_timestamp;
   };
 
   struct capture_ctx_t {
@@ -1232,9 +1236,7 @@ namespace video {
     auto &frame = session.device->frame;
     frame->pts = frame_nr;
 
-    if (frame_timestamp) {
-      session.pts_to_timestamp[frame_nr] = *frame_timestamp;
-    }
+    session.pts_to_timestamp[frame_nr] = {frame_timestamp, std::chrono::steady_clock::now()};
 
     auto &ctx = session.avcodec_ctx;
 
@@ -1298,7 +1300,10 @@ namespace video {
       if (av_packet) {
         auto ts_it = session.pts_to_timestamp.find(av_packet->pts);
         if (ts_it != session.pts_to_timestamp.end()) {
-          packet->frame_timestamp = ts_it->second;
+          packet->frame_timestamp = ts_it->second.captured;
+          packet->encode_us = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - ts_it->second.submitted
+          ).count();
           session.pts_to_timestamp.erase(ts_it);
         } else if (av_packet->pts == frame_nr) {
           packet->frame_timestamp = frame_timestamp;
@@ -1316,6 +1321,7 @@ namespace video {
         );
       }
 
+      packet->encoder = "FFmpeg";
       packet->replacements = session.replacements;
       packet->channel_data = channel_data;
       packets->raise(std::move(packet));
