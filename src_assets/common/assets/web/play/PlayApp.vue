@@ -542,6 +542,12 @@ function showHudToast(text) {
   }, 2200);
 }
 
+function clearHudToast() {
+  clearTimeout(toastTimer);
+  toastTimer = null;
+  hudToast.value = '';
+}
+
 function clampHudPosition() {
   hudBarRef.value?.clampPosition?.();
 }
@@ -842,6 +848,7 @@ streamCtx = useStreamSession({
   closeDrawer,
   clampHudPosition,
   showHudToast,
+  clearHudToast,
   errorMsg,
   warningMsg,
   clipboardController,

@@ -421,7 +421,7 @@ test('shouldBypassWebGlForVideoProfile bypasses 8-bit WebGL2 for 10-bit, HDR, an
   assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 10, colorSpace: 'bt2020', hdrMode: 'hlg' }), true);
 });
 
-function createTestStream(t, { hasTurnRelay = false } = {}) {
+function createTestStream(t, { hasTurnRelay = false, showHudToast, clearHudToast } = {}) {
   const scope = effectScope();
   const state = createStreamState();
   const noop = () => {};
@@ -435,7 +435,7 @@ function createTestStream(t, { hasTurnRelay = false } = {}) {
   });
   const stream = scope.run(() => useStreamSession({
     streamState: state, form, serverConfig: { hasTurnRelay, capabilities: {} },
-    showHudToast: noop, closeActiveDrawer: noop, clampHudPosition: noop,
+    showHudToast: showHudToast || noop, clearHudToast: clearHudToast || noop, closeActiveDrawer: noop, clampHudPosition: noop,
     stageRef: ref(null), hudState: ref('expanded'),
     isUnmounted: () => false, isStatsUiVisible: ref(false), videoRef: ref(null),
     errorMsg: ref(''), warningMsg: ref(''), activeDrawer: ref(null), customOverlayRef: ref(null),
@@ -533,6 +533,33 @@ test('stream readiness and background FPS follow host events, including a reject
 
   await stream.disconnectStream();
   assert.equal(state.phase.value, 'idle');
+});
+
+test('in-stream ICE disconnect error does not emit stale HUD toast and clears previous toasts on recovery/cleanup', async (t) => {
+  const toasts = [];
+  let clearCount = 0;
+  const { stream, state } = createTestStream(t, {
+    showHudToast: (msg) => toasts.push(msg),
+    clearHudToast: () => { clearCount += 1; },
+  });
+  t.mock.method(WebRtcStreamSession.prototype, 'connect', async () => ({ negotiated: { fps: 60 } }));
+  t.mock.method(StreamInputHandler.prototype, 'attach', () => {});
+  t.mock.method(StreamInputHandler.prototype, 'detach', () => {});
+
+  const connected = await stream.startStream();
+  assert.equal(connected.ok, true, connected.error);
+  const session = stream.getSession();
+  session.callbacks.onStateChange('connected');
+  assert.equal(state.phase.value, 'streaming');
+  assert.equal(clearCount, 1);
+
+  session.callbacks.onError('WebRTC ICE connection failed');
+  assert.equal(state.phase.value, 'recovering');
+  assert.equal(stream.reconnectState.lastError, 'WebRTC ICE connection failed');
+  assert.deepEqual(toasts, []);
+
+  await stream.disconnectStream();
+  assert.equal(clearCount, 2);
 });
 
 test('fetchWebRtcConfig works without AbortSignal.any/timeout and forwards external abort', async (t) => {

@@ -70,6 +70,7 @@ export function useStreamSession({
   closeDrawer,
   clampHudPosition,
   showHudToast,
+  clearHudToast = () => {},
   errorMsg,
   warningMsg,
   clipboardController,
@@ -425,6 +426,7 @@ export function useStreamSession({
 
   function onStreamReady() {
     phase.value = 'streaming';
+    clearHudToast();
     reconnectController.onConnected();
     syncBackgroundFpsCap({ immediate: true });
   }
@@ -666,7 +668,6 @@ export function useStreamSession({
       onError: guard((msg) => {
         if (isStreaming.value) {
           handleUnexpectedDisconnect(msg);
-          showHudToast(msg);
         } else {
           errorMsg.value = msg;
         }
@@ -888,6 +889,7 @@ export function useStreamSession({
     clearTimeout(abrPulseTimer);
     abrPulseTimer = null;
     abrPulse.value = false;
+    clearHudToast();
     displaysCtx.resetDisplayState();
     clipboardController.resetSessionState();
     dismissClipboardFileOffer();
