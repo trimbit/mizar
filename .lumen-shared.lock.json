@@ -357,7 +357,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/use_stream_session.js",
       "win_path": "src_assets/common/play/src/use_stream_session.js",
-      "sha256": "d2fe526b6fc2665688cc5915265ffd96771794dfe6c4c07a6195ceaf96c4a60e"
+      "sha256": "a75292de6d672536befb21a774dc76a5f85c2fad4a753cffbd5b4a5c7d18737c"
     },
     {
       "group": "web_play",
@@ -558,7 +558,7 @@
       "mode": "rewrite",
       "mac_path": "tests/web/test_runtime_regressions.mjs",
       "win_path": "tests/web/test_runtime_regressions.mjs",
-      "mac_sha256": "7915598e4cbc7bb7de517dd32de69d847b923c736c22860b20311e3649d61eba",
+      "mac_sha256": "c4f64a4dda62c9fbb272c736a3c66d0d2284ab059663b02dd89ffb9874bd2740",
       "win_sha256": "e5aec23a2e48351050c51c4d995130443902d40b24c46c282569211ed7a85333",
       "replacements": [
         [

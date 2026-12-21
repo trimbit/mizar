@@ -445,7 +445,7 @@ function createTestStream(t, { hasTurnRelay = false } = {}) {
       viewport: {}, keyboardLiftY: ref(0), syncBaselineViewportHeight: noop,
       syncWindowMetrics: noop, resetViewportState: noop,
     },
-    displaysCtx: { resetDisplayState: noop, refreshHostDisplays: noop }, clipboardController: { resetSessionState: noop },
+    displaysCtx: { resetDisplayState: noop, refreshHostDisplays: noop }, clipboardController: { resetSessionState: noop, cancelPendingPaste: noop },
     clearFileOfferDownloadTimers: noop, resetClipboardFileOffersMuted: noop,
     dismissClipboardFileOffer: noop, resetStickyMods: noop, loadConfig: noop,
   }));
@@ -479,8 +479,9 @@ test('stream readiness and background FPS follow host events, including a reject
   const connected = await stream.startStream();
   assert.equal(connected.ok, true, connected.error);
   const session = stream.getSession();
-  session.callbacks.onStateChange('connected');
   assert.equal(state.phase.value, 'waiting');
+  session.callbacks.onStateChange('connected');
+  assert.equal(state.phase.value, 'streaming');
 
   const sent = [];
   session.sendControlJson = (msg) => { sent.push(msg); return true; };
@@ -492,21 +493,39 @@ test('stream readiness and background FPS follow host events, including a reject
   session.callbacks.onStreamReady();
   assert.equal(state.phase.value, 'streaming');
   assert.deepEqual(caps(), [10, 10]);
-  session._handleControlMessage('{"type":"fps_cap","fps":10,"ok":true}');
+
+  // Unexpected disconnect followed by reconnect clears the disconnect overlay as soon as
+  // signaling succeeds and confirms connected on WebRTC 'connected' without waiting for first frame.
+  document.visibilityState = 'visible';
+  session.callbacks.onStateChange('failed');
+  assert.equal(state.phase.value, 'recovering');
+  assert.equal(state.connectionLost.value, true);
+  await stream.reconnectStream();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(state.phase.value, 'waiting');
+  assert.equal(state.connectionLost.value, false);
+  const reconnected = stream.getSession();
+  reconnected.sendControlJson = (msg) => { sent.push(msg); return true; };
+  reconnected.callbacks.onStateChange('connected');
+  assert.equal(state.phase.value, 'streaming');
+  assert.equal(stream.reconnectState.attempt, 0);
+  document.visibilityState = 'hidden';
+  reconnected.callbacks.onChannelReady('control');
+  reconnected._handleControlMessage('{"type":"fps_cap","fps":10,"ok":true}');
   document.visibilityState = 'visible';
   stream.onVisibilityChange();
-  assert.deepEqual(caps(), [10, 10, 0]);
+  assert.deepEqual(caps().slice(-1), [0]);
 
   stream.toggleLiveAbr(true);
   assert.ok(!form.enableAbr);
-  session._handleControlMessage('{"type":"abr","enabled":true}');
+  reconnected._handleControlMessage('{"type":"abr","enabled":true}');
   assert.equal(form.enableAbr, true);
 
   // When ABR adjusts bitrate below form.bitrateMbps, a failed manual bitrate send rolls back to host-confirmed Mbps.
   form.bitrateMbps = 40;
-  session._handleControlMessage('{"type":"bitrate","ok":true,"bitrateKbps":12000,"reason":"abr"}');
+  reconnected._handleControlMessage('{"type":"bitrate","ok":true,"bitrateKbps":12000,"reason":"abr"}');
   assert.equal(stream.liveBitrateMbps.value, 12);
-  session.sendControlJson = () => false;
+  reconnected.sendControlJson = () => false;
   stream.liveBitrateMbps.value = 80;
   stream.commitLiveBitrate();
   assert.equal(stream.liveBitrateMbps.value, 12);

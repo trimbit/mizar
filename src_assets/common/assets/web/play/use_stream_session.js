@@ -460,7 +460,7 @@ export function useStreamSession({
       onStreamReady: guard(onStreamReady),
       onStateChange: guard((state) => {
         connectionState.value = state;
-        if (state === 'connected' && newSession.ready) {
+        if (state === 'connected') {
           onStreamReady();
         } else if (state === 'disconnected' && isStreaming.value) {
           reconnectController.onDisconnected();
@@ -715,7 +715,9 @@ export function useStreamSession({
       liveScale.value = snapScaleOption(result.negotiated?.scale ?? form.scale);
       scaleUpdating.value = false;
       if (newSession.getConnectionHealth() === 'dead') throw new Error('WebRTC connection failed');
-      if (phase.value === 'starting' || phase.value === 'restarting') phase.value = 'waiting';
+      if (phase.value === 'starting' || phase.value === 'restarting' || phase.value === 'recovering') {
+        phase.value = 'waiting';
+      }
       activeBackgroundFpsCap = 0;
       syncBackgroundFpsCap({ immediate: true });
       const adoptedActiveResolution = Boolean(resolvedDim.lockedToActive);
