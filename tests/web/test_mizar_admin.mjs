@@ -3,7 +3,8 @@ import test from 'node:test';
 
 import { makeBackup, readBackup, presets, selectedPreset } from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
 import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
-import { api, ApiError } from '../../src_assets/common/assets/web/admin/lib/api.ts';
+import { groupBrowsers, timeLeft } from '../../src_assets/common/assets/web/admin/lib/browserClients.ts';
+import { api, ApiError, browserKey } from '../../src_assets/common/assets/web/admin/lib/api.ts';
 
 import {
   createMizarBridge,
@@ -742,4 +743,43 @@ test('play-scoped session isolation and login scope resolution reject open redir
   assert.equal(playOnlyOnPlayRoute.view, 'play');
   assert.equal(playOnlyOnPlayRoute.redirectRoute, null);
   assert.equal(playOnlyOnPlayRoute.playSessionOnly, true);
+});
+
+test('browser groups use public device IDs, preserve each grant and keep legacy logins distinct', () => {
+  const sessions = [
+    { id: '1', browser: 'Chrome', deviceId: 'office', createdAt: 3, current: true },
+    { id: '2', browser: 'Chrome', createdAt: 7 },
+    { id: '3', browser: 'Chrome', deviceId: 'office', createdAt: 1, lastActiveAt: 5 },
+    { id: '4', browser: 'Chrome', createdAt: 6 },
+  ];
+  const groups = groupBrowsers(sessions);
+  assert.deepEqual(groups.map(g => g.id), ['office', '2', '4']);
+  assert.equal(groups[0].current, true);
+  assert.deepEqual(groups[0].grants.map(g => g.id), ['3', '1']);
+  assert.equal(sessions[0].id, '1');
+  assert.deepEqual(timeLeft(700, 700), { unit: 'expired', count: 0 });
+  assert.deepEqual(timeLeft(701, 700), { unit: 'minutes', count: 1 });
+  assert.deepEqual(timeLeft(86400000, 0), { unit: 'days', count: 1 });
+});
+
+test('login and auth status share a random display key while actions target public IDs only', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([url, options.body ? JSON.parse(options.body) : options.headers.get('X-Mizar-Browser-ID')]);
+    return Response.json({ status: true, revoked: 2 });
+  });
+  const key = browserKey();
+  assert.match(key, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i);
+  await api.getAuthStatus();
+  await api.login('', '', true, 'play', ' Tablet ');
+  await api.renameBrowser('device', 'Desk');
+  await api.revokeBrowser('grant');
+  assert.equal(await api.revokeOthers(), 2);
+  assert.deepEqual(calls, [
+    ['/api/auth/status', key],
+    ['/api/login', { username: '', password: '', rememberMe: true, scope: 'play', deviceName: 'Tablet', browserKey: key }],
+    ['/api/auth/rename-browser', { id: 'device', name: 'Desk' }],
+    ['/api/auth/revoke-session', { id: 'grant' }],
+    ['/api/auth/revoke-others', {}],
+  ]);
 });

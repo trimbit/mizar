@@ -145,7 +145,31 @@ export interface StreamApp {
   index?: number;
 }
 
+// A per-origin display hint only. Authentication always uses the session cookie.
+let memoryKey: string | undefined;
+export function browserKey(): string {
+  if (memoryKey) return memoryKey;
+  const storageKey = 'mizar.browser.uuid';
+  try {
+    const value = globalThis.localStorage.getItem(storageKey);
+    if (value && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)) return memoryKey = value;
+  } catch { /* Private browsing may block storage. */ }
+  if (!globalThis.crypto?.randomUUID) return '';
+  memoryKey = globalThis.crypto.randomUUID();
+  try { globalThis.localStorage.setItem(storageKey, memoryKey); } catch { /* Keep the page-local key. */ }
+  return memoryKey;
+}
+
 export interface BrowserSession {
+  deviceId?: string;
+  name?: string;
+  alias?: string;
+  browserVersion?: string;
+  platform?: string;
+  kind?: 'phone' | 'tablet' | 'computer' | '';
+  address?: string;
+  network?: 'loopback' | 'lan' | 'wan' | 'shared' | '';
+  lastActiveAt?: number;
   id: string;
   browser: string;
   scope: 'play' | 'admin';
@@ -220,7 +244,7 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<{
 
 export const api = {
   async getAuthStatus(): Promise<AuthStatus> {
-    const { data } = await requestJson<AuthStatus>('/api/auth/status');
+    const { data } = await requestJson<AuthStatus>('/api/auth/status', { headers: { 'X-Mizar-Browser-ID': browserKey() } });
     return data;
   },
   async login(
@@ -228,10 +252,11 @@ export const api = {
     password: string,
     rememberMe = true,
     scope: 'admin' | 'play' = 'admin',
+    deviceName = '',
   ): Promise<{ status: boolean; scope?: 'admin' | 'play' }> {
     const { data } = await requestJson<{ status: boolean; scope?: 'admin' | 'play' }>('/api/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password, rememberMe, scope }),
+      body: JSON.stringify({ username, password, rememberMe, scope, deviceName: deviceName.trim(), browserKey: browserKey() }),
     });
     return data;
   },
@@ -377,6 +402,13 @@ export const api = {
   async getClients() {
     const { data } = await requestJson<{ named_certs?: PairedClient[]; browserSessions?: BrowserSession[] }>('/api/clients/list');
     return { clients: data.named_certs ?? [], browsers: data.browserSessions ?? [] };
+  },
+  async renameBrowser(id: string, name: string): Promise<void> {
+    await requestJson('/api/auth/rename-browser', { method: 'POST', body: JSON.stringify({ id, name }) });
+  },
+  async revokeOthers(): Promise<number> {
+    const { data } = await requestJson<{ revoked: number }>('/api/auth/revoke-others', { method: 'POST', body: '{}' });
+    return data.revoked;
   },
   async revokeBrowser(id: string): Promise<void> {
     await requestJson('/api/auth/revoke-session', { method: 'POST', body: JSON.stringify({ id }) });

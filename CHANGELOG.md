@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Group web logins by browser profile, show device and activity details, and support optional names, administrator aliases, and separate login revocation and stream disconnection.
+
 - The menu bar shows engine activity, current clients and pairing requests. Optional local notifications cover pairing, streams, interruptions and automatic core recovery.
 - Local stream history supports retention controls, per-session log lookup and last connection details for paired devices and browsers.
 - Diagnostics prioritize failures and show local sockets, interfaces and WebRTC configuration. The log viewer can pause, filter by time, module and session, and export redacted results.

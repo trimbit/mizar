@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Globe, Hash, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next';
+import { Hash, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next';
+import BrowserClients from '../components/BrowserClients.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import DeviceProfileEditor from '../components/DeviceProfileEditor.vue';
 import { api, type HistoryEntry, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
 import { validatePin } from '../lib/validators';
 
-const props = defineProps<{ status?: ServerStatus }>();
+const props = defineProps<{ status?: ServerStatus; isNative: boolean }>();
 const emit = defineEmits<{
   (e: 'refresh'): void;
   (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
@@ -16,7 +17,6 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const pinInput = ref<HTMLInputElement>();
 const browsers = ref<BrowserSession[]>([]);
-const toRevoke = ref<BrowserSession>();
 const editing = ref<PairedClient>();
 async function savedProfile() {
   editing.value = undefined;
@@ -81,7 +81,7 @@ async function loadClients() {
   loading.value = true;
   try {
     const { clients: list, browsers: web } = await api.getClients();
-    browsers.value = web.sort((a, b) => b.createdAt - a.createdAt);
+    browsers.value = web;
     clients.value = list
       .slice()
       .sort((a, b) => String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase()))
@@ -173,21 +173,6 @@ async function runUnpairAll() {
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
   } finally {
-    busyAction.value = false;
-  }
-}
-
-async function revoke() {
-  if (!toRevoke.value || busyAction.value) return;
-  busyAction.value = true;
-  try {
-    await api.revokeBrowser(toRevoke.value.id);
-    emit('toast', { tone: 'ok', message: t('devices.revoked') });
-    await loadClients();
-  } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
-  } finally {
-    toRevoke.value = undefined;
     busyAction.value = false;
   }
 }
@@ -335,24 +320,13 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="mz-card">
-      <h2 class="mz-card-title"><Globe :size="16" />{{ t('devices.browsers') }}</h2>
-      <p class="mz-card-sub">{{ t('devices.browserHint') }}</p>
-      <p v-if="!browsers.length && !loading" class="mz-hint">{{ t('devices.noBrowsers') }}</p>
-      <div v-for="browser in browsers" :key="browser.id" class="mz-form-row">
-        <div>
-          <strong>{{ browser.browser || t('devices.browser') }}</strong> · {{ t('devices.' + browser.scope) }}
-          <span v-if="browser.current" class="mz-pill info">{{ t('devices.current') }}</span>
-          <span v-if="active(browser.id)" class="mz-pill ok">{{ t('devices.online') }}</span>
-          <div class="mz-hint">{{ recent(browser.id) }}</div>
-          <div class="mz-hint">{{ t('devices.signedIn', { time: date(browser.createdAt) }) }} · {{ t('devices.expires', { time: date(browser.expiresAt) }) }}</div>
-        </div>
-        <button v-if="!browser.current" class="mz-btn mz-btn-sm" @click="toRevoke = browser">{{ t('devices.revoke') }}</button>
-      </div>
-    </section>
+    <BrowserClients
+      :sessions="browsers" :loading="loading" :status="status" :is-native="isNative"
+      :recent="recent" :date="date" @toast="emit('toast', $event)" @refresh="emit('refresh')"
+      @update="browsers = $event"
+    />
+
     <DeviceProfileEditor v-if="editing" :device="editing" @close="editing = undefined" @saved="savedProfile" />
-    <ConfirmModal :open="!!toRevoke" :title="t('devices.revokeTitle', { name: toRevoke?.browser || t('devices.browser') })"
-      :body="t('devices.browserHint')" :confirm-label="t('devices.revoke')" :busy="busyAction" danger @confirm="revoke" @cancel="toRevoke = undefined" />
     <ConfirmModal
       :open="!!unpairTarget"
       :title="t('devices.unpairConfirmTitle')"
