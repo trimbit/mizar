@@ -3,115 +3,6 @@ import Combine
 import Darwin
 import Foundation
 
-public enum CoreTerminationReason: Equatable, Sendable {
-    case exit
-    case uncaughtSignal
-}
-
-public protocol ManagedCoreProcess: AnyObject, Sendable {
-    var processIdentifier: Int32 { get }
-    var isRunning: Bool { get }
-    func terminate()
-    func forceKill()
-}
-
-public struct CoreLaunchRequest: Sendable {
-    public let executableURL: URL
-    public let environment: [String: String]
-    public let generation: UInt64
-    public let instanceId: String
-
-    public init(
-        executableURL: URL,
-        environment: [String: String],
-        generation: UInt64,
-        instanceId: String
-    ) {
-        self.executableURL = executableURL
-        self.environment = environment
-        self.generation = generation
-        self.instanceId = instanceId
-    }
-}
-
-public typealias CoreProcessLauncher = (
-    _ request: CoreLaunchRequest,
-    _ onOutput: @escaping @Sendable (String) -> Void,
-    _ onExit: @escaping @Sendable (Int32, CoreTerminationReason) -> Void
-) throws -> ManagedCoreProcess
-
-private final class SystemManagedCoreProcess: ManagedCoreProcess, @unchecked Sendable {
-    private let process: Process
-    private let outputPipe: Pipe
-
-    init(
-        request: CoreLaunchRequest,
-        onOutput: @escaping @Sendable (String) -> Void,
-        onExit: @escaping @Sendable (Int32, CoreTerminationReason) -> Void
-    ) throws {
-        let proc = Process()
-        proc.executableURL = request.executableURL
-        proc.environment = request.environment
-
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = pipe
-
-        pipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
-                handle.readabilityHandler = nil
-                return
-            }
-            if let chunk = String(data: data, encoding: .utf8) {
-                onOutput(chunk)
-            }
-        }
-
-        proc.terminationHandler = { terminated in
-            pipe.fileHandleForReading.readabilityHandler = nil
-            let reason: CoreTerminationReason = terminated.terminationReason == .uncaughtSignal
-                ? .uncaughtSignal
-                : .exit
-            onExit(terminated.terminationStatus, reason)
-        }
-
-        do {
-            try proc.run()
-        } catch {
-            pipe.fileHandleForReading.readabilityHandler = nil
-            throw error
-        }
-
-        self.process = proc
-        self.outputPipe = pipe
-    }
-
-    var processIdentifier: Int32 {
-        process.processIdentifier
-    }
-
-    var isRunning: Bool {
-        process.isRunning
-    }
-
-    func terminate() {
-        if process.isRunning {
-            process.terminate()
-        }
-    }
-
-    func forceKill() {
-        if process.isRunning {
-            kill(process.processIdentifier, SIGKILL)
-        }
-    }
-
-    deinit {
-        outputPipe.fileHandleForReading.readabilityHandler = nil
-    }
-}
-
 @MainActor
 public final class EngineController: ObservableObject {
     private enum LifecycleIntent {
@@ -144,12 +35,10 @@ public final class EngineController: ObservableObject {
     public let hostEvents = PassthroughSubject<MizarHostEvent, Never>()
 
     private var process: ManagedCoreProcess?
-    private var pollTimer: Timer?
-    private var pollInterval: TimeInterval = 1.5
+    private let healthPoller = EngineHealthPoller()
     private var lifecycleIntent: LifecycleIntent = .idle
     private var lastLaunchDate: Date?
     private var hasEverBecomeReady = false
-    private var pollInFlightGeneration: UInt64?
     private var isShuttingDown = false
     private var delayedRestartWorkItem: DispatchWorkItem?
     private var generationLogs: [String] = []
@@ -182,9 +71,7 @@ public final class EngineController: ObservableObject {
         self.controlSocketPath = sockPath
         self.lockFilePath = lockFilePath
         self.client = transport ?? ControlSocketClient(socketPath: sockPath)
-        self.processLauncher = processLauncher ?? { request, onOutput, onExit in
-            try SystemManagedCoreProcess(request: request, onOutput: onOutput, onExit: onExit)
-        }
+        self.processLauncher = processLauncher ?? CoreProcessSupervisor.launch
         self.coreBinaryResolver = coreBinaryResolver ?? EngineController.resolveCoreBinaryURL
         self.tokenLoader = tokenLoader ?? { path in
             try LocalAuthTokenLoader.loadToken(from: path)
@@ -320,7 +207,7 @@ public final class EngineController: ObservableObject {
             return
         }
 
-        if let conflictMsg = checkPreFlightConflicts() {
+        if let conflictMsg = CoreProcessSupervisor.preflight(client: client, controlSocketPath: controlSocketPath, lockFilePath: lockFilePath) {
             lastError = conflictMsg
             setLifecycle(.error(conflictMsg))
             appendLog("[Mizar] ERROR: \(conflictMsg)")
@@ -400,7 +287,7 @@ public final class EngineController: ObservableObject {
     public func stop() {
         cancelPendingRestartTask()
         lifecycleIntent = .stopping
-        stopPolling()
+        healthPoller.stop()
         clearLocalToken(emitIfChanged: true)
 
         guard let proc = process else {
@@ -426,26 +313,11 @@ public final class EngineController: ObservableObject {
         isShuttingDown = true
         cancelPendingRestartTask()
         lifecycleIntent = .stopping
-        stopPolling()
+        healthPoller.stop()
         clearLocalToken(emitIfChanged: false)
 
         guard let proc = process, proc.isRunning else { return }
-        _ = try? client.requestShutdown()
-
-        let ipcGraceDeadline = Date().addingTimeInterval(min(0.4, healthPolicy.gracefulStopTimeoutSeconds))
-        while proc.isRunning && Date() < ipcGraceDeadline {
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-        if proc.isRunning {
-            proc.terminate()
-        }
-        let deadline = Date().addingTimeInterval(healthPolicy.gracefulStopTimeoutSeconds)
-        while proc.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.03)
-        }
-        if proc.isRunning {
-            proc.forceKill()
-        }
+        CoreProcessSupervisor.terminate(proc, client: client, restart: false, timeout: healthPolicy.gracefulStopTimeoutSeconds)
     }
 
     public func restart() {
@@ -459,7 +331,7 @@ public final class EngineController: ObservableObject {
         if lifecycleIntent == .restarting { return }
 
         lifecycleIntent = .restarting
-        stopPolling()
+        healthPoller.stop()
         clearLocalToken(emitIfChanged: true)
         lastError = nil
         lastPollError = nil
@@ -480,73 +352,49 @@ public final class EngineController: ObservableObject {
         }
 
         let pollGen = currentGeneration
-        guard pollInFlightGeneration != pollGen else { return }
-
-        pollInFlightGeneration = pollGen
         let expectedInstanceId = currentInstanceId
         let expectedPid = currentPid
-        let socketClient = self.client
-
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result: Result<EngineStatusPayload, Error>
-            do {
-                result = .success(try socketClient.fetchStatus())
-            } catch {
-                result = .failure(error)
-            }
-
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if self.pollInFlightGeneration == pollGen {
-                    self.pollInFlightGeneration = nil
-                }
-
-                // Strictly discard stale responses from previous generations or after stop/restart.
-                guard self.currentGeneration == pollGen,
-                      self.process != nil,
-                      self.lifecycleIntent == .running else {
-                    return
-                }
-
-                switch result {
-                case .success(let payload):
-                    if let expectedInstanceId, payload.instanceId != expectedInstanceId {
-                        self.appendLog(
-                            "[Mizar] WARN: Ignoring stale/mismatched status payload (expected id=\(expectedInstanceId), got id=\(payload.instanceId), pid=\(payload.pid))"
-                        )
-                        if let expectedPid, payload.pid != expectedPid {
-                            self.handlePollFailure(
-                                ControlSocketError.contractViolation(
-                                    "控制套接字返回了其他核心实例的状态 (expected PID \(expectedPid), got PID \(payload.pid))"
-                                ),
-                                generation: pollGen
-                            )
-                        }
-                        return
-                    }
-                    if payload.generation != 0 && payload.generation != pollGen {
-                        self.appendLog(
-                            "[Mizar] WARN: Ignoring stale status payload from generation \(payload.generation) (current \(pollGen))"
-                        )
-                        return
-                    }
-                    if let expectedPid, expectedPid > 0, payload.pid != expectedPid {
-                        self.appendLog(
-                            "[Mizar] WARN: Ignoring status payload with mismatched PID \(payload.pid) (expected \(expectedPid))"
-                        )
+        healthPoller.fetch(client: client, generation: pollGen) { [weak self] result in
+            guard let self, self.currentGeneration == pollGen, self.process != nil,
+                  self.lifecycleIntent == .running else { return }
+            switch result {
+            case .success(let payload):
+                if let expectedInstanceId, payload.instanceId != expectedInstanceId {
+                    self.appendLog(
+                        "[Mizar] WARN: Ignoring stale/mismatched status payload (expected id=\(expectedInstanceId), got id=\(payload.instanceId), pid=\(payload.pid))"
+                    )
+                    if let expectedPid, payload.pid != expectedPid {
                         self.handlePollFailure(
                             ControlSocketError.contractViolation(
-                                "控制套接字 PID 不匹配 (expected \(expectedPid), got \(payload.pid))"
+                                "控制套接字返回了其他核心实例的状态 (expected PID \(expectedPid), got PID \(payload.pid))"
                             ),
                             generation: pollGen
                         )
-                        return
                     }
-                    self.applyStatusPayload(payload, generation: pollGen)
-
-                case .failure(let error):
-                    self.handlePollFailure(error, generation: pollGen)
+                    return
                 }
+                if payload.generation != 0 && payload.generation != pollGen {
+                    self.appendLog(
+                        "[Mizar] WARN: Ignoring stale status payload from generation \(payload.generation) (current \(pollGen))"
+                    )
+                    return
+                }
+                if let expectedPid, expectedPid > 0, payload.pid != expectedPid {
+                    self.appendLog(
+                        "[Mizar] WARN: Ignoring status payload with mismatched PID \(payload.pid) (expected \(expectedPid))"
+                    )
+                    self.handlePollFailure(
+                        ControlSocketError.contractViolation(
+                            "控制套接字 PID 不匹配 (expected \(expectedPid), got \(payload.pid))"
+                        ),
+                        generation: pollGen
+                    )
+                    return
+                }
+                self.applyStatusPayload(payload, generation: pollGen)
+
+            case .failure(let error):
+                self.handlePollFailure(error, generation: pollGen)
             }
         }
     }
@@ -670,6 +518,14 @@ public final class EngineController: ObservableObject {
         )
     }
 
+    private func startPolling(interval: TimeInterval, generation: UInt64, pollImmediately: Bool = true) {
+        healthPoller.schedule(interval: interval) { [weak self] in
+            guard let self, self.currentGeneration == generation, self.lifecycleIntent == .running else { return }
+            self.pollNow()
+        }
+        if pollImmediately { pollNow() }
+    }
+
     // MARK: - Health State Machine
 
     private func applyStatusPayload(_ payload: EngineStatusPayload, generation: UInt64) {
@@ -728,7 +584,7 @@ public final class EngineController: ObservableObject {
             setLifecycle(newLifecycle)
 
             // Slow polling slightly once engine & token are ready to keep CPU usage minimal.
-            if pollInterval < healthPolicy.steadyPollInterval {
+            if healthPoller.interval < healthPolicy.steadyPollInterval {
                 startPolling(interval: healthPolicy.steadyPollInterval, generation: generation, pollImmediately: false)
             }
         }
@@ -775,68 +631,6 @@ public final class EngineController: ObservableObject {
             setLifecycle(.unresponsive(msg))
         }
         emitEvent("hostStateChanged", data: hostStateDictionary())
-    }
-
-    // MARK: - Pre-Flight & Conflict Classification
-
-    private func checkPreFlightConflicts() -> String? {
-        switch client.probeSocketOccupation() {
-        case .available:
-            break
-        case .occupiedByLiveCore(let pid, let instanceId):
-            return "控制套接字已被其他运行中的 Mizar 核心占用 (PID \(pid), 实例 \(instanceId))，请先退出该实例后再启动。"
-        case .occupiedByUnknownProcess:
-            return "控制套接字 \(controlSocketPath) 已被其他进程占用，请先关闭占用进程或使用隔离控制套接字路径。"
-        case .nonSocketPath:
-            return "控制套接字路径 \(controlSocketPath) 已被非套接字文件占用，请清理后重试。"
-        }
-
-        if let lockPath = lockFilePath, let holderPid = probeOccupiedLockFile(at: lockPath) {
-            return "Mizar 实例锁 (\(lockPath)) 已被其他进程占用 (PID \(holderPid))，请先退出已有实例。"
-        }
-
-        return nil
-    }
-
-    private func probeOccupiedLockFile(at path: String) -> String? {
-        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
-        defer { close(fd) }
-
-        if flock(fd, LOCK_EX | LOCK_NB) == 0 {
-            _ = flock(fd, LOCK_UN)
-            return nil
-        }
-        guard errno == EWOULDBLOCK else { return nil }
-
-        var buf = [CChar](repeating: 0, count: 64)
-        let n = read(fd, &buf, buf.count - 1)
-        if n > 0 {
-            let raw = String(cString: buf).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !raw.isEmpty {
-                return raw
-            }
-        }
-        return "unknown"
-    }
-
-    private func detectConflictErrorMessage(exitCode: Int32) -> String? {
-        if exitCode == CoreExitCode.instanceConflict {
-            return "控制套接字或实例锁已被其他 Mizar 实例占用 (code \(exitCode))，请先退出冲突实例后重试。"
-        }
-
-        for line in generationLogs.reversed() {
-            if line.contains("Another instance of ") && line.contains("is already running") {
-                return "检测到另一个 Mizar 实例正在运行（\(line)），请先退出已有实例，切勿强行覆盖运行中实例。"
-            }
-            if line.contains("Local control socket is already in use") {
-                return "控制套接字已被其他活跃进程占用，请先退出冲突实例或更换隔离套接字路径。"
-            }
-            if line.contains("Address already in use") || line.contains("address already in use") {
-                return "Mizar 监听端口已被其他进程占用（\(line)），请释放冲突端口或在配置中修改端口后重试。"
-            }
-        }
-        return nil
     }
 
     // MARK: - Token & Events
@@ -908,55 +702,10 @@ public final class EngineController: ObservableObject {
     ) {
         let actionLabel = sendRestartCommand ? "Restarting" : "Stopping"
         appendLog("[Mizar] \(actionLabel) mizar-core (PID \(proc.processIdentifier))...")
-        let socketClient = self.client
+        let socketClient = client
         DispatchQueue.global(qos: .userInitiated).async {
-            if sendRestartCommand {
-                _ = try? socketClient.requestRestart()
-            } else {
-                _ = try? socketClient.requestShutdown()
-            }
-
-            let ipcGraceDeadline = Date().addingTimeInterval(min(0.4, timeout))
-            while proc.isRunning && Date() < ipcGraceDeadline {
-                Thread.sleep(forTimeInterval: 0.02)
-            }
-            if proc.isRunning {
-                proc.terminate()
-            }
-            let deadline = Date().addingTimeInterval(timeout)
-            while proc.isRunning && Date() < deadline {
-                Thread.sleep(forTimeInterval: 0.03)
-            }
-            if proc.isRunning {
-                proc.forceKill()
-            }
+            CoreProcessSupervisor.terminate(proc, client: socketClient, restart: sendRestartCommand, timeout: timeout)
         }
-    }
-
-    private func startPolling(
-        interval: TimeInterval,
-        generation: UInt64,
-        pollImmediately: Bool = true
-    ) {
-        stopPolling()
-        pollInterval = interval
-        if pollImmediately {
-            pollNow()
-        }
-        pollTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] timer in
-            Task { @MainActor [weak self] in
-                guard let self, self.currentGeneration == generation, self.lifecycleIntent == .running else {
-                    timer.invalidate()
-                    return
-                }
-                self.pollNow()
-            }
-        }
-    }
-
-    private func stopPolling() {
-        pollTimer?.invalidate()
-        pollTimer = nil
     }
 
     private func cancelPendingRestartTask() {
@@ -979,8 +728,7 @@ public final class EngineController: ObservableObject {
         process = nil
         currentPid = nil
         status = nil
-        pollInFlightGeneration = nil
-        stopPolling()
+        healthPoller.stop()
         clearLocalToken(emitIfChanged: false)
 
         appendLog("[Mizar] mizar-core gen=\(generation) exited (code=\(exitCode), reason=\(reason == .exit ? "exit" : "signal"))")
@@ -1033,7 +781,7 @@ public final class EngineController: ObservableObject {
         }
 
         // 5. Resource / instance conflict -> actionable error, never crash-loop or pkill.
-        if let conflictMsg = detectConflictErrorMessage(exitCode: exitCode) {
+        if let conflictMsg = CoreProcessSupervisor.conflictMessage(exitCode: exitCode, generationLogs: generationLogs) {
             lifecycleIntent = .idle
             cancelPendingRestartTask()
             lastError = conflictMsg
