@@ -47,7 +47,7 @@
     <div class="play-drop-card">
       <FolderUp :size="30" />
       <div class="play-drop-title">{{ $t('play.ft_stage_drop_title') }}</div>
-      <div class="play-drop-sub">{{ $t('play.ft_stage_drop_sub', { dir: fileDefaultDirLabel }) }}</div>
+      <div v-if="fileDefaultDirLabel" class="play-drop-sub">{{ $t('play.ft_stage_drop_sub', { dir: fileDefaultDirLabel }) }}</div>
     </div>
   </div>
 

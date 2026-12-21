@@ -127,7 +127,7 @@ namespace config {
     std::string webrtc_turn_secret;
     std::string webrtc_port_range;
 
-    // Web (/play) file transfer default directory (defaults to ~/Downloads/mizar/webplay when empty)
+    // Web (/play) file transfer default directory (sandbox root by default, ~/Downloads/Mizar/webplay in Home mode)
     std::string web_file_transfer_dir;
   };
 

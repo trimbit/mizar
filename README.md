@@ -74,7 +74,7 @@ All runtime files live in `~/Library/Application Support/Mizar/`:
 - `mizar.lock` — Single-instance lock
 - `local-auth.token` — Owner-only (`0600`) loopback token for the native console
 
-Default `/play` file transfer sandbox: `~/Downloads/Mizar` (default upload subfolder `~/Downloads/mizar/webplay`).
+By default, `/play` uploads go directly to the sandbox root at `~/Downloads/Mizar`. With Home access enabled, the default upload folder is `~/Downloads/Mizar/webplay`.
 
 ---
 

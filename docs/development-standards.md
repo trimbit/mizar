@@ -14,7 +14,7 @@ a native macOS product rather than an ad-hoc prototype.
 | Executables inside App | `Contents/MacOS/Mizar` (SwiftUI shell), `mizar-core` (C++ engine), `vd_helper` |
 | User Data Directory | `~/Library/Application Support/Mizar/` |
 | Core Runtime Files | `mizar.conf`, `mizar_state.json`, `mizar.lock`, `mizar.log`, `local-auth.token` |
-| Default File Transfer Dir | `~/Downloads/Mizar` (`~/Downloads/mizar/webplay` default upload subfolder) |
+| Default File Transfer Dir | `~/Downloads/Mizar` (sandbox root) or `~/Downloads/Mizar/webplay` (Home access enabled) |
 | Web Session Cookie | `mizar_session` |
 | Control IPC Socket | `/tmp/mizar-<uid>/control.sock` |
 | Local Dev Codesign Cert | `Mizar Local Development` (self-signed, login keychain) |

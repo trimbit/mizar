@@ -31,7 +31,7 @@ namespace web_files {
   inline constexpr std::chrono::minutes UPLOAD_SESSION_TTL { 10 };
   inline constexpr std::chrono::minutes UPLOAD_SESSION_MAX_LIFETIME { 30 };
   inline constexpr std::size_t MAX_LIST_ENTRIES = 4000;
-  inline constexpr std::string_view DEFAULT_SUBDIR = "Downloads/mizar/webplay";
+  inline constexpr std::string_view DEFAULT_SUBDIR = "Downloads/Mizar/webplay";
   inline constexpr std::string_view DEFAULT_SANDBOX_ROOT_SUBDIR = "Downloads/Mizar";
 
   struct api_result_t {

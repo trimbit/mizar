@@ -138,7 +138,7 @@ TEST_F(WebFilesTest, ResolvesDefaultRootPrioritizingUserProfile) {
 }
 
 TEST_F(WebFilesTest, ListDirectoryDefaultsAndFiltersSensitiveAndHidden) {
-  const auto default_webplay = root_dir_ / "Downloads" / "mizar" / "webplay";
+  const auto default_webplay = root_dir_ / "Downloads" / "Mizar" / "webplay";
   fs::create_directories(default_webplay);
   write_text(default_webplay / "older.pdf", "old");
   const auto older_time = fs::file_time_type::clock::now() - 5min;
@@ -152,8 +152,8 @@ TEST_F(WebFilesTest, ListDirectoryDefaultsAndFiltersSensitiveAndHidden) {
   const auto res = svc.list_directory("", false);
   ASSERT_EQ(res.http_status, 200);
   EXPECT_TRUE(res.body["status"].get<bool>());
-  EXPECT_EQ(res.body["relPath"].get<std::string>(), "Downloads/mizar/webplay");
-  EXPECT_EQ(res.body["defaultUploadRelPath"].get<std::string>(), "Downloads/mizar/webplay");
+  EXPECT_EQ(res.body["relPath"].get<std::string>(), "Downloads/Mizar/webplay");
+  EXPECT_EQ(res.body["defaultUploadRelPath"].get<std::string>(), "Downloads/Mizar/webplay");
   EXPECT_FALSE(res.body["isCustomDefaultDir"].get<bool>());
 
   const auto &entries = res.body["entries"];
@@ -161,7 +161,7 @@ TEST_F(WebFilesTest, ListDirectoryDefaultsAndFiltersSensitiveAndHidden) {
   EXPECT_EQ(entries[0]["name"].get<std::string>(), "newer.docx");
   EXPECT_EQ(entries[1]["name"].get<std::string>(), "older.pdf");
 
-  const auto res_hidden = svc.list_directory("Downloads/mizar/webplay", true);
+  const auto res_hidden = svc.list_directory("Downloads/Mizar/webplay", true);
   ASSERT_EQ(res_hidden.http_status, 200);
   EXPECT_EQ(res_hidden.body["entries"].size(), 3u);
 
@@ -175,13 +175,13 @@ TEST_F(WebFilesTest, ListDirectoryDefaultsAndFiltersSensitiveAndHidden) {
 TEST_F(WebFilesTest, AutoCreatesDefaultSubdirAndSupportsCustomDefaultDir) {
   web_files::transfer_service_t svc(root_dir_);
 
-  const auto expected_default = root_dir_ / "Downloads" / "mizar" / "webplay";
+  const auto expected_default = root_dir_ / "Downloads" / "Mizar" / "webplay";
   EXPECT_FALSE(fs::exists(expected_default));
 
   const auto list_res = svc.list_directory("", false);
   ASSERT_EQ(list_res.http_status, 200);
   EXPECT_TRUE(fs::is_directory(expected_default));
-  EXPECT_EQ(list_res.body["relPath"].get<std::string>(), "Downloads/mizar/webplay");
+  EXPECT_EQ(list_res.body["relPath"].get<std::string>(), "Downloads/Mizar/webplay");
 
   EXPECT_EQ(svc.set_default_dir("../outside").http_status, 403);
   EXPECT_EQ(svc.set_default_dir(outside_dir_.string()).http_status, 403);
@@ -209,7 +209,7 @@ TEST_F(WebFilesTest, AutoCreatesDefaultSubdirAndSupportsCustomDefaultDir) {
 
   const auto reset_res = svc.set_default_dir("");
   ASSERT_EQ(reset_res.http_status, 200);
-  EXPECT_EQ(reset_res.body["defaultUploadRelPath"].get<std::string>(), "Downloads/mizar/webplay");
+  EXPECT_EQ(reset_res.body["defaultUploadRelPath"].get<std::string>(), "Downloads/Mizar/webplay");
   EXPECT_FALSE(reset_res.body["isCustomDefaultDir"].get<bool>());
 }
 
@@ -514,7 +514,7 @@ TEST_F(WebFilesTest, ConcurrencyLimitsChunkLimitsZeroByteHeartbeatAbsoluteTtlAnd
   EXPECT_EQ(post_abs.http_status, 404);
 
   // Orphaned .part file cleanup deletes untracked .part while preserving active & normal files
-  const auto default_dir = root_dir_ / "Downloads" / "mizar" / "webplay";
+  const auto default_dir = root_dir_ / "Downloads" / "Mizar" / "webplay";
   fs::create_directories(default_dir);
   write_text(default_dir / ".mizar_upload_orphaned_deadbeef.part", "stale");
   write_text(default_dir / "keep.txt", "keep");
@@ -548,6 +548,9 @@ TEST_F(WebFilesTest, DefaultRootTightenedToDownloadsMizarAndAllowHomeMode) {
   const auto listed = svc.list_directory("", false);
   ASSERT_EQ(listed.http_status, 200);
   EXPECT_TRUE(fs::is_directory(custom_mizar_root));
+  EXPECT_EQ(listed.body["root"], fs::canonical(custom_mizar_root).string());
+  EXPECT_EQ(listed.body["defaultUploadDir"], listed.body["root"]);
+  EXPECT_EQ(listed.body["path"], listed.body["root"]);
   EXPECT_EQ(listed.body["relPath"].get<std::string>(), "");
   EXPECT_EQ(listed.body["defaultUploadRelPath"].get<std::string>(), "");
 
@@ -560,7 +563,9 @@ TEST_F(WebFilesTest, DefaultRootTightenedToDownloadsMizarAndAllowHomeMode) {
   EXPECT_EQ(svc.root_dir(), fs::weakly_canonical(root_dir_));
   const auto switched = svc.list_directory("", false);
   ASSERT_EQ(switched.http_status, 200);
-  EXPECT_EQ(switched.body["relPath"].get<std::string>(), "Downloads/mizar/webplay");
+  EXPECT_EQ(switched.body["defaultUploadDir"], (fs::canonical(root_dir_) / "Downloads/Mizar/webplay").string());
+  EXPECT_EQ(switched.body["path"], switched.body["defaultUploadDir"]);
+  EXPECT_EQ(switched.body["relPath"].get<std::string>(), "Downloads/Mizar/webplay");
 }
 
 TEST_F(WebFilesTest, BlocksHomeModeLibraryShellDotfilesEnvAndConfigSecrets) {

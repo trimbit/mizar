@@ -74,7 +74,7 @@ make deploy
 - `mizar.lock`：单实例锁文件
 - `local-auth.token`：原生控制台专用本机回环令牌（`0600` 权限）
 
-网页 `/play` 文件传输默认沙盒目录为 `~/Downloads/Mizar`（默认上传子目录 `~/Downloads/mizar/webplay`）。
+网页 `/play` 默认直接上传到沙盒根目录 `~/Downloads/Mizar`。启用主目录访问后，默认上传到 `~/Downloads/Mizar/webplay`。
 
 ---
 

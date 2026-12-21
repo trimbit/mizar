@@ -14,7 +14,7 @@
       "mode": "exact",
       "mac_path": "src/web_files/web_files.h",
       "win_path": "src/web_files/web_files.h",
-      "sha256": "0bd1049e13c6dbae150ed2c13b4b3a73b5b158e9c82754c2b1f6411aa76495e6"
+      "sha256": "13891e976e90c3a0ab4ce0790329710c757f2a6d2cf4339a02bdbbd17ea82481"
     },
     {
       "group": "cpp",
@@ -84,7 +84,7 @@
       "mode": "exact",
       "mac_path": "tests/unit/test_web_files.cpp",
       "win_path": "tests/unit/test_web_files.cpp",
-      "sha256": "63cae03a899e8e3b6f29ede0858fad474d1a4c37e6c36f9baec985648bdef6e5"
+      "sha256": "ba33e9302a640ac02a2c6daddb1622ec5aecac5480107d4ee215943bb547dcf6"
     },
     {
       "group": "cpp",
@@ -140,7 +140,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/FileTransferDrawer.vue",
       "win_path": "src_assets/common/play/src/FileTransferDrawer.vue",
-      "sha256": "574a4df786bb39500ba0e061e9f676a663bce254a4a417b2741064229d8668cd"
+      "sha256": "ef481f865aabbb1c736b7196ec97f54d846d660d6753b1157250b356be4d7b2f"
     },
     {
       "group": "web_play",
@@ -161,7 +161,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayApp.vue",
       "win_path": "src_assets/common/play/src/PlayApp.vue",
-      "sha256": "42ae91661d3856d862203a24f0b358da48ed0633d2d9f666fafbaad1a7198fd7"
+      "sha256": "a8f0d12dc475c4eb47945c15add927c805b0299ccd2ea89736f505c01c727d35"
     },
     {
       "group": "web_play",
@@ -224,7 +224,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayStatusOverlays.vue",
       "win_path": "src_assets/common/play/src/PlayStatusOverlays.vue",
-      "sha256": "9a84f2b5341cb32e47b43ed8c8827feda4a234d1a23daf785c97b5780a5d4ea4"
+      "sha256": "8c8832314052426d871b3d129f406353f4fcf6c8a24046297068cc947d812745"
     },
     {
       "group": "web_play",
@@ -577,7 +577,7 @@
       "mac_path": "src_assets/common/assets/web/public/assets/locale/en.json",
       "win_path": "src_assets/common/play/src/locale/en.json",
       "json_key": "play",
-      "play_sha256": "9a5800e59f1ea73c62a97b73ad8cbf77a01ebda42db8a0ea67827d6af6a2cf93",
+      "play_sha256": "c5ea3f073c1ab904ee8020e87c46aecf08185de821bb4483199159bfa5acc18e",
       "key_count": 571
     },
     {
@@ -586,7 +586,7 @@
       "mac_path": "src_assets/common/assets/web/public/assets/locale/zh.json",
       "win_path": "src_assets/common/play/src/locale/zh.json",
       "json_key": "play",
-      "play_sha256": "ddb22a006e45382a7f37a8e6900fc9fe52d78bb019dd5508a8d7c70730db1a18",
+      "play_sha256": "a7f2f6f9332aaef396731be144dd7d056a16de0334a5d965dbe5646177812a47",
       "key_count": 571
     }
   ],

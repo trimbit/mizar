@@ -85,7 +85,7 @@
           v-model="defaultDirDraft"
           type="text"
           class="ft-dir-input"
-          placeholder="~/Downloads/mizar/webplay"
+          :placeholder="defaultUploadDir"
           autocomplete="off"
           spellcheck="false"
           @keydown.enter.prevent="saveDefaultDir"
@@ -183,7 +183,7 @@
         type="button"
         class="ft-chip"
         :class="{ active: currentPath === sc.path }"
-        :title="sc.key === 'default' ? defaultDisplayPath : sc.path"
+        :title="sc.key === 'default' ? defaultUploadDir : sc.path"
         @click="navigateTo(sc.path)"
       >
         {{ shortcutLabel(sc.key) }}
@@ -203,7 +203,7 @@
           <ArrowUp :size="14" />
         </button>
         <div class="ft-breadcrumb" :title="currentPath">
-          <span class="ft-crumb-root" @click="navigateTo(rootPath)">~</span>
+          <span class="ft-crumb-root" @click="navigateTo(rootPath)">{{ rootPath }}</span>
           <template v-for="(seg, idx) in breadcrumbs" :key="seg.path">
             <span class="ft-crumb-sep">/</span>
             <button
@@ -386,7 +386,6 @@ const currentPath = ref('');
 const relPath = ref('');
 const parentPath = ref('');
 const defaultUploadDir = ref('');
-const defaultUploadRelPath = ref('Downloads/mizar/webplay');
 const isCustomDefaultDir = ref(false);
 const dirConfigOpen = ref(false);
 const defaultDirDraft = ref('');
@@ -459,17 +458,7 @@ const breadcrumbs = computed(() => {
   return out;
 });
 
-const defaultDisplayPath = computed(() => {
-  if (defaultUploadRelPath.value) return `~/${defaultUploadRelPath.value}`;
-  if (defaultUploadDir.value && rootPath.value && defaultUploadDir.value === rootPath.value) return '~';
-  return '~/Downloads/mizar/webplay';
-});
-
-const displayTargetDir = computed(() => {
-  if (relPath.value) return `~/${relPath.value}`;
-  if (currentPath.value) return '~';
-  return defaultDisplayPath.value;
-});
+const displayTargetDir = computed(() => currentPath.value || defaultUploadDir.value);
 
 const filteredEntries = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
@@ -521,14 +510,11 @@ async function navigateTo(targetPath = '') {
     relPath.value = data.relPath || '';
     parentPath.value = data.parent || '';
     defaultUploadDir.value = data.defaultUploadDir || '';
-    defaultUploadRelPath.value = typeof data.defaultUploadRelPath === 'string'
-      ? data.defaultUploadRelPath
-      : 'Downloads/mizar/webplay';
     isCustomDefaultDir.value = Boolean(data.isCustomDefaultDir);
     if (!dirConfigOpen.value) {
-      defaultDirDraft.value = defaultDisplayPath.value;
+      defaultDirDraft.value = defaultUploadDir.value;
     }
-    emit('default-dir-change', defaultDisplayPath.value);
+    emit('default-dir-change', defaultUploadDir.value);
     if (Number(data.maxFileSize) > 0) {
       maxFileSize.value = Number(data.maxFileSize);
     }
@@ -557,7 +543,7 @@ function toggleHidden() {
 function toggleDirConfig() {
   dirConfigOpen.value = !dirConfigOpen.value;
   if (dirConfigOpen.value) {
-    defaultDirDraft.value = defaultDisplayPath.value;
+    defaultDirDraft.value = defaultUploadDir.value;
   }
 }
 
@@ -568,14 +554,11 @@ async function applyDefaultDir(rawDir) {
   try {
     const res = await setDefaultUploadDir(rawDir);
     defaultUploadDir.value = res.defaultUploadDir || '';
-    defaultUploadRelPath.value = typeof res.defaultUploadRelPath === 'string'
-      ? res.defaultUploadRelPath
-      : 'Downloads/mizar/webplay';
     isCustomDefaultDir.value = Boolean(res.isCustomDefaultDir);
-    defaultDirDraft.value = defaultDisplayPath.value;
+    defaultDirDraft.value = defaultUploadDir.value;
     dirConfigOpen.value = false;
-    emit('default-dir-change', defaultDisplayPath.value);
-    emit('toast', t('play.ft_default_dir_saved', { dir: defaultDisplayPath.value }));
+    emit('default-dir-change', defaultUploadDir.value);
+    emit('toast', t('play.ft_default_dir_saved', { dir: defaultUploadDir.value }));
     await navigateTo(res.defaultUploadDir || '');
   } catch (err) {
     errorMsg.value = err?.message || t('play.ft_default_dir_failed');
@@ -755,8 +738,8 @@ async function processQueue() {
         nextItem.status = 'done';
         nextItem.pct = 100;
         nextItem.savedName = res.filename || nextItem.name;
-        const savedRel = res.relPath ? `~/${res.relPath}` : nextItem.savedName;
-        emit('toast', t('play.ft_toast_uploaded', { path: savedRel }));
+        const savedPath = res.path || nextItem.savedName;
+        emit('toast', t('play.ft_toast_uploaded', { path: savedPath }));
         if (props.open && (!nextItem.dir || nextItem.dir === currentPath.value)) {
           navigateTo(currentPath.value);
         }

@@ -488,7 +488,7 @@ const drawerOpen = computed(() => activeDrawer.value === 'settings');
 const fileDrawerOpen = computed(() => activeDrawer.value === 'files');
 const hudCustomizerOpen = computed(() => activeDrawer.value === 'hud');
 const activeFileUploads = ref(0);
-const fileDefaultDirLabel = ref('~/Downloads/mizar/webplay');
+const fileDefaultDirLabel = ref('');
 const stageDragActive = ref(false);
 let stageDragDepth = 0;
 const showPerfOverlay = ref(false);

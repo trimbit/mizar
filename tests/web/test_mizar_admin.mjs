@@ -177,6 +177,18 @@ test('router normalizes paths and maps legacy aliases', () => {
   assert.equal(routeToPath('overview'), '/');
 });
 
+test('fresh settings omit defaults and saving all current keys twice is stable', () => {
+  assert.deepEqual(buildConfigPayload({ ...CONFIG_DEFAULTS }), {});
+  const existing = { ...CONFIG_DEFAULTS, locale: 'zh', port: '48089', stream_mic: 'disabled',
+    web_file_transfer_dir: '/Users/test/Downloads/Mizar', webrtc_turn_password: '********',
+    virtual_display_scale_clients: '{"client":1.5}', max_stream_resolution: '2560x1440' };
+  const saved = buildConfigPayload(existing, existing);
+  const reloaded = { ...CONFIG_DEFAULTS, ...saved, web_file_transfer_dir: existing.web_file_transfer_dir };
+  assert.deepEqual(reloaded, existing);
+  assert.deepEqual(buildConfigPayload(reloaded, reloaded), saved);
+  assert.equal(buildConfigPayload({ ...existing, web_file_transfer_dir: '' }, existing).web_file_transfer_dir, '');
+});
+
 test('presets apply cleanly and buildConfigPayload preserves full config + masked secrets', () => {
   const original = {
     sunshine_name: 'Mac Studio',
