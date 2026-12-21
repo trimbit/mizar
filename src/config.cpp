@@ -114,8 +114,6 @@ namespace config {
 
     2,  // min_threads
 
-    0,  // max_stream_width
-    0,  // max_stream_height
     {
       "superfast"s,  // preset
       "zerolatency"s,  // tune
@@ -146,7 +144,11 @@ namespace config {
     true,  // show_cursor
 
     0,  // max_bitrate
-    0,  // minimum_fps_target (0 = staged ramp-down to 0.25fps)
+    true,  // idle_fps_enabled
+    2.0,  // idle_stage1_delay (seconds)
+    5.0,  // idle_stage1_fps
+    10.0,  // idle_stage2_delay (seconds)
+    0.25,  // idle_stage2_fps
     64 * 1024  // video_pacing_threshold (bytes; protect small-queue paths from large frame bursts)
   };
 
@@ -852,62 +854,6 @@ namespace config {
     std::atomic_ref<int>(video.max_bitrate).store(std::max(0, kbps), std::memory_order_relaxed);
   }
 
-  bool cap_stream_resolution(int &width, int &height) {
-    if (video.max_stream_width <= 0 || video.max_stream_height <= 0 || width <= 0 || height <= 0 || (width <= video.max_stream_width && height <= video.max_stream_height)) {
-      return false;
-    }
-
-    // Scale by whichever dimension is further over its limit, in integer math so that dimension
-    // lands exactly on the cap.
-    const std::int64_t w = width;
-    const std::int64_t h = height;
-    const bool width_limited = w * video.max_stream_height >= h * video.max_stream_width;
-    const auto scaled_width = width_limited ? video.max_stream_width : static_cast<int>(w * video.max_stream_height / h);
-    const auto scaled_height = width_limited ? static_cast<int>(h * video.max_stream_width / w) : video.max_stream_height;
-    // Encoders and decoders expect even dimensions
-    const int capped_width = std::max(2, scaled_width & ~1);
-    const int capped_height = std::max(2, scaled_height & ~1);
-    BOOST_LOG(info) << "Capping stream resolution: "sv << width << 'x' << height
-                    << " -> "sv << capped_width << 'x' << capped_height;
-    width = capped_width;
-    height = capped_height;
-    return true;
-  }
-
-  /**
-   * @brief Parse a `<width>x<height>` resolution string.
-   *
-   * @param value Resolution text such as `2560x1440`.
-   * @param width Parsed width, written only on success.
-   * @param height Parsed height, written only on success.
-   * @return `true` when both dimensions are at least 2, the smallest even size the cap can produce.
-   */
-  bool parse_stream_resolution(const std::string_view &value, int &width, int &height) {
-    const auto separator = value.find('x');
-    if (separator == std::string::npos) {
-      return false;
-    }
-
-    const auto *const begin = value.data();
-    const auto *const end = begin + value.size();
-
-    int parsed_width = 0;
-    const auto [width_end, width_ec] = std::from_chars(begin, begin + separator, parsed_width);
-    if (width_ec != std::errc {} || width_end != begin + separator || parsed_width < 2) {
-      return false;
-    }
-
-    int parsed_height = 0;
-    const auto [height_end, height_ec] = std::from_chars(begin + separator + 1, end, parsed_height);
-    if (height_ec != std::errc {} || height_end != end || parsed_height < 2) {
-      return false;
-    }
-
-    width = parsed_width;
-    height = parsed_height;
-    return true;
-  }
-
   namespace {
     bool is_sensitive_config_key(std::string_view key) {
       std::string lower;
@@ -978,12 +924,6 @@ namespace config {
     int_between_f(vars, "av1_mode", video.av1_mode, {0, 3});
     int_f(vars, "min_threads", video.min_threads);
 
-    std::string max_stream_resolution;
-    string_f(vars, "max_stream_resolution", max_stream_resolution);
-    if (!max_stream_resolution.empty() && !parse_stream_resolution(max_stream_resolution, video.max_stream_width, video.max_stream_height)) {
-      BOOST_LOG(warning) << "max_stream_resolution must be formatted as <width>x<height>, e.g. 2560x1440: "sv << max_stream_resolution;
-    }
-
     string_f(vars, "sw_preset", video.sw.sw_preset);
     if (!video.sw.sw_preset.empty()) {
       video.sw.svtav1_preset = sw::svtav1_preset_from_view(video.sw.sw_preset);
@@ -1023,7 +963,11 @@ namespace config {
     bool_f(vars, "show_cursor", video.show_cursor);
 
     int_f(vars, "max_bitrate", video.max_bitrate, parse_max_bitrate);
-    double_between_f(vars, "minimum_fps_target", video.minimum_fps_target, {0.0, 1000.0});
+    bool_f(vars, "idle_fps_enabled", video.idle_fps_enabled);
+    double_between_f(vars, "idle_stage1_delay", video.idle_stage1_delay, {0.5, 60.0});
+    double_between_f(vars, "idle_stage1_fps", video.idle_stage1_fps, {0.1, 240.0});
+    double_between_f(vars, "idle_stage2_delay", video.idle_stage2_delay, {1.0, 300.0});
+    double_between_f(vars, "idle_stage2_fps", video.idle_stage2_fps, {0.1, 240.0});
     int_between_f(vars, "video_pacing_threshold", video.video_pacing_threshold, {0, 16 * 1024 * 1024});
 
     path_f(vars, "pkey", nvhttp.pkey);

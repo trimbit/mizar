@@ -3,10 +3,10 @@ import { normalizeToggleValue } from './configSchema.ts';
 
 export type Preset = 'game' | 'quality' | 'work' | 'limited';
 export const presets: Record<Preset, Record<string, string>> = {
-  game: { minimum_fps_target: '30', max_bitrate: '40000', max_stream_resolution: '2560x1440', auto_bitrate: 'enabled', auto_fec: 'enabled', dscp_tagging: 'enabled' },
-  quality: { minimum_fps_target: '0', max_bitrate: '80000', max_stream_resolution: '3840x2160', auto_bitrate: 'disabled', auto_fec: 'enabled', dscp_tagging: 'enabled' },
-  work: { minimum_fps_target: '0', max_bitrate: '15000', max_stream_resolution: '2560x1440', auto_bitrate: 'enabled', auto_fec: 'enabled', dscp_tagging: 'disabled' },
-  limited: { minimum_fps_target: '0', max_bitrate: '6000', max_stream_resolution: '1280x720', auto_bitrate: 'enabled', auto_fec: 'enabled', dscp_tagging: 'enabled' },
+  game: { idle_fps_enabled: 'disabled', max_bitrate: '40000', auto_bitrate: 'enabled', auto_fec: 'enabled', dscp_tagging: 'enabled' },
+  quality: { idle_fps_enabled: 'enabled', idle_stage2_fps: '0.25', max_bitrate: '80000', auto_bitrate: 'disabled', auto_fec: 'enabled', dscp_tagging: 'enabled' },
+  work: { idle_fps_enabled: 'enabled', idle_stage2_fps: '0.25', max_bitrate: '15000', auto_bitrate: 'enabled', auto_fec: 'enabled', dscp_tagging: 'disabled' },
+  limited: { idle_fps_enabled: 'enabled', idle_stage2_fps: '0.25', max_bitrate: '6000', auto_bitrate: 'enabled', auto_fec: 'enabled', dscp_tagging: 'enabled' },
 };
 
 export function selectedPreset(draft: Record<string, unknown>) {
@@ -21,15 +21,28 @@ export function privateField(field: ConfigSchemaField) {
 }
 
 function portable(field: ConfigSchemaField) {
-  // Only migrate typed options. Free-form fields can contain paths, commands,
-  // credentials, host addresses and machine-specific identifiers.
-  return !privateField(field) && (['bool', 'int', 'double', 'enum'].includes(field.type) || field.key === 'max_stream_resolution');
+  // Only migrate typed options. Free-form fields and machine-specific device selectors
+  // can contain paths, commands, credentials, host addresses and machine-specific identifiers.
+  if (['output_name', 'audio_sink', 'virtual_sink', 'bind_address'].includes(field.key)) return false;
+  return !privateField(field) && ['bool', 'int', 'double', 'enum', 'port_range'].includes(field.type);
 }
 
 export function validValue(field: ConfigSchemaField, value: string) {
   if (field.type === 'bool') return ['enabled', 'disabled'].includes(value);
   if (field.type === 'enum') return field.default === value || !!field.options?.some((o) => o.value === value);
-  if (field.key === 'max_stream_resolution') return !value || /^\d{1,5}x\d{1,5}$/.test(value) && value.split('x').every((d) => Number(d) >= 2);
+  if (field.type === 'port_range') {
+    if (!value) return true;
+    const match = /^(\d{1,5})-(\d{1,5})$/.exec(value.trim());
+    if (!match) return false;
+    const start = Number(match[1]);
+    const end = Number(match[2]);
+    return start >= 1024 && end <= 65535 && start <= end;
+  }
+  if (field.type === 'keybindings') {
+    if (!value.trim()) return true;
+    const tokens = value.match(/0x[0-9a-fA-F]+|\d+/g);
+    return !!tokens && tokens.length >= 2 && tokens.length % 2 === 0;
+  }
   if (field.type === 'int' || field.type === 'double') {
     if (value === '' && field.default === '') return true;
     if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(value)) return false;

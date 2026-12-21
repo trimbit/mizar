@@ -18,6 +18,7 @@ namespace config {
     std::string_view value;
     std::string_view label_key;
     std::string_view fallback_label;
+    bool recommended {false};
   };
 
   struct schema_dependency_t {
@@ -28,7 +29,7 @@ namespace config {
   struct schema_field_t {
     std::string_view key;
     std::string_view group;
-    std::string_view type;  ///< bool | string | password | int | double | enum | directory | prep_cmds | keybindings
+    std::string_view type;  ///< bool | string | password | int | double | enum | directory | prep_cmds | keybindings | port_range
     std::string_view default_value;
     bool advanced {false};
     bool sensitive {false};

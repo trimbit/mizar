@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -583,10 +584,6 @@ namespace nvhttp {
       }
       x++;
     }
-    // Cap the session resolution up front so downstream consumers (e.g. the display device
-    // configuration that switches the host display mode) target the actual streamed size
-    // instead of the uncapped client request.
-    config::cap_stream_resolution(launch_session->width, launch_session->height);
     launch_session->unique_id = (get_arg(args, "uniqueid", "unknown"));
     launch_session->appid = (int) util::from_view(get_arg(args, "appid", "unknown"));
     launch_session->enable_sops = util::from_view(get_arg(args, "sops", "0"));
@@ -915,11 +912,39 @@ namespace nvhttp {
     args_t::const_iterator it;
     if (it = args.find("phrase"); it != std::end(args)) {
       if (it->second == "getservercert"sv) {
+        auto sanitize_client_name = [](std::string raw) -> std::string {
+          raw.erase(std::remove_if(raw.begin(), raw.end(), [](unsigned char ch) {
+            return ch < 0x20 || ch == 0x7F;
+          }), raw.end());
+          const auto first = raw.find_first_not_of(" \t");
+          if (first == std::string::npos) {
+            return {};
+          }
+          const auto last = raw.find_last_not_of(" \t");
+          raw = raw.substr(first, last - first + 1);
+          if (raw.size() > 48) {
+            raw.resize(48);
+          }
+          std::string lower = raw;
+          std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) {
+            return static_cast<char>(std::tolower(ch));
+          });
+          if (lower == "roth" || lower == "unknown") {
+            return {};
+          }
+          return raw;
+        };
+
         auto make_session = [&]() {
           pair_session_t fresh_sess;
           fresh_sess.client.uniqueID = uniqID;
           fresh_sess.client.cert = util::from_hex_vec(get_arg(args, "clientcert"), true);
           fresh_sess.async_insert_pin.salt = get_arg(args, "salt");
+          std::string reported = sanitize_client_name(get_arg(args, "clientname", ""));
+          if (reported.empty()) {
+            reported = sanitize_client_name(get_arg(args, "devicename", ""));
+          }
+          fresh_sess.client.name = std::move(reported);
           BOOST_LOG(debug) << fresh_sess.client.cert;
           return fresh_sess;
         };
@@ -998,12 +1023,47 @@ namespace nvhttp {
     }
   }
 
+  namespace {
+    std::string generate_default_client_name() {
+      std::unordered_set<std::string> existing;
+      {
+        std::lock_guard lock {client_auth_mutex()};
+        for (const auto &dev : client_root.named_devices) {
+          existing.insert(dev.name);
+        }
+      }
+      for (int idx = 1; idx < 10000; ++idx) {
+        std::string candidate = std::format("Moonlight-{}", idx);
+        if (!existing.contains(candidate)) {
+          return candidate;
+        }
+      }
+      return "Moonlight";
+    }
+  }  // namespace
+
   bool pairing_pending() {
     std::scoped_lock lock {map_id_sess_mutex()};
     evict_expired_pair_sessions_locked(std::chrono::steady_clock::now());
     return std::ranges::any_of(map_id_sess, [](const auto &entry) {
       return entry.second.last_phase == PAIR_PHASE::NONE;
     });
+  }
+
+  std::string suggested_pairing_name() {
+    std::string reported;
+    {
+      std::scoped_lock lock {map_id_sess_mutex()};
+      evict_expired_pair_sessions_locked(std::chrono::steady_clock::now());
+      const auto sess_it = std::ranges::find_if(map_id_sess, [](const auto &entry) {
+        return entry.second.last_phase == PAIR_PHASE::NONE;
+      });
+      if (sess_it == map_id_sess.end()) {
+        return {};
+      }
+      reported = sess_it->second.client.name;
+    }
+    return reported.empty() ? generate_default_client_name() : reported;
   }
 
   bool pin(std::string pin, std::string name) {
@@ -1027,6 +1087,19 @@ namespace nvhttp {
       return false;
     }
 
+    const auto first_non_ws = name.find_first_not_of(" \t\r\n");
+    if (first_non_ws == std::string::npos) {
+      name.clear();
+    } else {
+      const auto last_non_ws = name.find_last_not_of(" \t\r\n");
+      name = name.substr(first_non_ws, last_non_ws - first_non_ws + 1);
+    }
+
+    std::string fallback_name;
+    if (name.empty()) {
+      fallback_name = generate_default_client_name();
+    }
+
     decltype(pair_session_t::async_insert_pin.response) async_response;
     {
       std::scoped_lock lock {map_id_sess_mutex()};
@@ -1039,7 +1112,11 @@ namespace nvhttp {
       }
 
       auto &sess = sess_it->second;
-      sess.client.name = std::move(name);
+      if (!name.empty()) {
+        sess.client.name = std::move(name);
+      } else if (sess.client.name.empty()) {
+        sess.client.name = std::move(fallback_name);
+      }
       async_response = std::move(sess.async_insert_pin.response);
       sess.async_insert_pin.response = std::decay_t<decltype(async_response.left())>();
       getservercert(sess, tree, pin);
@@ -1326,7 +1403,6 @@ namespace nvhttp {
     if (profile.width) {
       launch_session->width = profile.width;
       launch_session->height = profile.height;
-      config::cap_stream_resolution(launch_session->width, launch_session->height);
     }
     if (profile.fps) launch_session->fps = profile.fps;
     if (profile.virtual_display) launch_session->use_vdd = profile.virtual_display;

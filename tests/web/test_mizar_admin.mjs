@@ -192,11 +192,13 @@ const SAMPLE_SCHEMA = {
     { key: 'sunshine_name', group: 'general', type: 'string', default: '', advanced: false, sensitive: false, requiresRestart: true, scope: 'all' },
     { key: 'virtual_display', group: 'display', type: 'bool', default: 'enabled', advanced: false, sensitive: false, requiresRestart: true, scope: 'all' },
     { key: 'virtual_display_scale', group: 'display', type: 'double', default: '1.0', advanced: false, sensitive: false, requiresRestart: true, scope: 'moonlight', dependsOn: { key: 'virtual_display', equals: 'enabled' } },
-    { key: 'max_stream_resolution', group: 'display', type: 'string', default: '', advanced: true, sensitive: false, requiresRestart: true, scope: 'all' },
+    { key: 'idle_fps_enabled', group: 'display', type: 'bool', default: 'enabled', advanced: false, sensitive: false, requiresRestart: true, scope: 'all' },
+    { key: 'idle_stage2_fps', group: 'display', type: 'double', default: '0.25', advanced: false, sensitive: false, requiresRestart: true, scope: 'all', min: 0.1, max: 240, dependsOn: { key: 'idle_fps_enabled', equals: 'enabled' } },
     { key: 'web_file_transfer', group: 'transfer', type: 'bool', default: 'enabled', advanced: false, sensitive: false, requiresRestart: false, scope: 'play' },
     { key: 'web_file_transfer_dir', group: 'transfer', type: 'directory', default: '', advanced: false, sensitive: false, requiresRestart: false, scope: 'play', dependsOn: { key: 'web_file_transfer', equals: 'enabled' } },
     { key: 'port', group: 'network', type: 'int', default: '47989', advanced: false, sensitive: false, requiresRestart: true, scope: 'all' },
-    { key: 'max_bitrate', group: 'network', type: 'int', default: '0', advanced: true, sensitive: false, requiresRestart: false, scope: 'all' },
+    { key: 'webrtc_port_range', group: 'network', type: 'port_range', default: '', advanced: true, sensitive: false, requiresRestart: true, scope: 'play' },
+    { key: 'max_bitrate', group: 'encoding', type: 'int', default: '0', advanced: false, sensitive: false, requiresRestart: false, scope: 'all' },
     { key: 'webrtc_turn_password', group: 'network', type: 'password', default: '', advanced: true, sensitive: true, requiresRestart: true, scope: 'play' },
   ],
 };
@@ -238,12 +240,12 @@ test('portable settings exclude private fields and reject altered backups before
   const backup = makeBackup(SAMPLE_SCHEMA, draft);
   const values = readBackup(SAMPLE_SCHEMA, JSON.parse(JSON.stringify(backup)));
   assert.equal(values.max_bitrate, '40000');
-  assert.equal(values.max_stream_resolution, '2560x1440');
+  assert.equal(values.idle_fps_enabled, 'disabled');
   for (const key of ['webrtc_turn_password', 'web_file_transfer_dir', 'sunshine_name', 'global_prep_cmd', 'unknown']) {
     assert.equal(key in values, false);
     assert.throws(() => readBackup(SAMPLE_SCHEMA, { ...backup, settings: { ...values, [key]: 'injected' } }));
   }
-  for (const invalid of [{ max_bitrate: '1e8' }, { max_stream_resolution: '0x0' }, { virtual_display: 'sometimes' }]) {
+  for (const invalid of [{ max_bitrate: '1e8' }, { webrtc_port_range: '50000-40000' }, { webrtc_port_range: '80-90' }, { virtual_display: 'sometimes' }]) {
     assert.throws(() => readBackup(SAMPLE_SCHEMA, { ...backup, settings: invalid }));
   }
 });
@@ -266,7 +268,7 @@ test('schema-driven config payload omits defaults and round-trips stably', () =>
     port: '48089',
     web_file_transfer_dir: '/Users/test/Downloads/Mizar',
     webrtc_turn_password: '********',
-    max_stream_resolution: '2560x1440',
+    webrtc_port_range: '48100-48120',
   };
   const saved = buildConfigPayload(existing, existing, SAMPLE_SCHEMA);
   const reloaded = { ...defaults, ...saved, web_file_transfer_dir: existing.web_file_transfer_dir };

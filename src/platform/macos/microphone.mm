@@ -160,7 +160,7 @@ namespace platf {
       return AudioObjectSetPropertyData(kAudioObjectSystemObject, &addr, 0, nullptr, size, &device_id) == noErr;
     }
 
-    struct audio_device_info_t {
+    struct coreaudio_device_info_t {
       AudioDeviceID id {kAudioObjectUnknown};
       std::string name;
       std::string uid;
@@ -168,7 +168,7 @@ namespace platf {
       std::uint32_t output_channels {0};
     };
 
-    std::vector<audio_device_info_t> enumerate_audio_devices() {
+    std::vector<coreaudio_device_info_t> enumerate_coreaudio_devices() {
       AudioObjectPropertyAddress addr {
         kAudioHardwarePropertyDevices,
         kAudioObjectPropertyScopeGlobal,
@@ -183,10 +183,10 @@ namespace platf {
       if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, nullptr, &size, ids.data()) != noErr) {
         return {};
       }
-      std::vector<audio_device_info_t> devices;
+      std::vector<coreaudio_device_info_t> devices;
       devices.reserve(count);
       for (AudioDeviceID id : ids) {
-        audio_device_info_t info;
+        coreaudio_device_info_t info;
         info.id = id;
         info.name = get_audio_device_string_property(id, kAudioObjectPropertyName);
         info.uid = get_audio_device_string_property(id, kAudioDevicePropertyDeviceUID);
@@ -197,8 +197,8 @@ namespace platf {
       return devices;
     }
 
-    std::optional<audio_device_info_t> find_virtual_mic_device(std::string_view configured_virtual_sink) {
-      const auto devices = enumerate_audio_devices();
+    std::optional<coreaudio_device_info_t> find_virtual_mic_device(std::string_view configured_virtual_sink) {
+      const auto devices = enumerate_coreaudio_devices();
       if (!configured_virtual_sink.empty()) {
         for (const auto &dev : devices) {
           if (dev.output_channels > 0 && (dev.name == configured_virtual_sink || dev.uid == configured_virtual_sink)) {
@@ -572,7 +572,7 @@ namespace platf {
     }
 
     int init_mic_redirect_device() override {
-      std::optional<audio_device_info_t> target;
+      std::optional<coreaudio_device_info_t> target;
       std::shared_ptr<mic_ring_state_t> ring_state;
       std::shared_ptr<std::atomic<bool>> in_flight_flag;
       {
@@ -941,5 +941,23 @@ namespace platf {
 
   std::unique_ptr<audio_control_t> audio_control() {
     return std::make_unique<macos_audio_control_t>();
+  }
+
+  std::vector<audio_device_info_t> enumerate_audio_devices() {
+    const auto raw = enumerate_coreaudio_devices();
+    std::vector<audio_device_info_t> out;
+    out.reserve(raw.size());
+    for (const auto &dev : raw) {
+      if (dev.name.empty()) {
+        continue;
+      }
+      out.push_back(audio_device_info_t {
+        dev.name,
+        dev.uid,
+        dev.input_channels,
+        dev.output_channels,
+      });
+    }
+    return out;
   }
 }  // namespace platf

@@ -4397,7 +4397,6 @@ namespace stream {
       const int requested_h = (height_io > 0) ? height_io : session.config.monitor.height;
       int width = std::clamp(requested_w, 640, 7680) & ~1;
       int height = std::clamp(requested_h, 360, 4320) & ~1;
-      config::cap_stream_resolution(width, height);
 
       const double requested_scale = (std::isfinite(scale_io) && scale_io >= 1.0 && scale_io <= 2.0)
         ? scale_io
@@ -4463,7 +4462,6 @@ namespace stream {
       const int requested_h = (height_io > 0) ? height_io : session.config.monitor.height;
       int width = std::clamp(requested_w, 640, 7680) & ~1;
       int height = std::clamp(requested_h, 360, 4320) & ~1;
-      config::cap_stream_resolution(width, height);
 
       if (width == session.config.monitor.width && height == session.config.monitor.height) {
         width_io = width;

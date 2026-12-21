@@ -27,6 +27,7 @@ const active = (id: string) => props.status?.activeSessions.some((s) => s.device
 const date = (ms: number) => new Date(ms).toLocaleString(locale.value === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
 const pin = ref('');
 const clientName = ref('');
+const clientNameEdited = ref(false);
 const pairing = ref(false);
 const pairError = ref('');
 const clients = ref<Array<PairedClient & { scaleChoice: string; customScale: string }>>([]);
@@ -111,8 +112,9 @@ async function submitPin() {
     const res = await api.pairPin(check.pin, clientName.value.trim());
     if (res?.status === true) {
       pin.value = '';
-    emit('refresh');
+      emit('refresh');
       clientName.value = '';
+      clientNameEdited.value = false;
       emit('toast', { tone: 'ok', message: t('devices.pairSuccess') });
       await loadClients();
     } else {
@@ -177,7 +179,22 @@ async function runUnpairAll() {
   }
 }
 
-watch(() => props.status?.pairingPending, (pending) => { if (pending) pinInput.value?.focus(); });
+watch(() => props.status?.pairingPending, (pending) => {
+  if (pending) {
+    pinInput.value?.focus();
+    if (!clientNameEdited.value && props.status?.pendingPairingName) {
+      clientName.value = props.status.pendingPairingName;
+    }
+  } else {
+    if (!clientNameEdited.value) clientName.value = '';
+    clientNameEdited.value = false;
+  }
+});
+watch(() => props.status?.pendingPairingName, (suggested) => {
+  if (suggested && !clientNameEdited.value) {
+    clientName.value = suggested;
+  }
+}, { immediate: true });
 watch(() => props.status?.pairedClientCount, (count) => {
   if (count != null && !loading.value && clients.value.length !== count) void loadClients();
 });
@@ -224,8 +241,9 @@ onMounted(() => {
             id="pair-name"
             v-model="clientName"
             class="mz-input"
-            :placeholder="t('devices.namePlaceholder')"
-            required
+            maxlength="48"
+            :placeholder="status?.pendingPairingName || t('devices.namePlaceholder')"
+            @input="clientNameEdited = clientName.trim().length > 0"
           />
         </div>
 

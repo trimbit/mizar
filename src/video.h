@@ -539,6 +539,17 @@ namespace video {
   extern std::array<bool, 3> last_encoder_probe_supported_dynamic_range_yuv444_for_codec;  // 0 - H.264, 1 - HEVC, 2 - AV1
 
   /**
+   * @brief User-configurable static-screen idle framerate pacing settings.
+   */
+  struct idle_fps_config_t {
+    bool enabled {true};
+    double stage1_delay_sec {2.0};
+    double stage1_fps {5.0};
+    double stage2_delay_sec {10.0};
+    double stage2_fps {0.25};
+  };
+
+  /**
    * @brief Computed staged frame pacing parameters for minimum-FPS duplicate emission.
    */
   struct min_fps_pacing_t {
@@ -550,6 +561,7 @@ namespace video {
     std::chrono::duration<double, std::milli> active_timeout;
     std::chrono::duration<double, std::milli> half_timeout;
     std::chrono::duration<double, std::milli> deep_idle_timeout;
+    bool idle_enabled {true};
     std::chrono::milliseconds stage1_hold {2000};
     std::chrono::milliseconds stage2_hold {10000};
     std::chrono::milliseconds active_burst_window {250};
@@ -563,12 +575,12 @@ namespace video {
   /**
    * @brief Compute staged minimum-FPS pacing parameters for an encode session.
    *
-   * Keeps duplicate keep-alive responsive during active use (jitter-safe >=1.5x target period),
-   * steps down to a low transition rate (up to 5 FPS) after stage1_hold (2s) of idle time, and
-   * down to the deep-idle floor (0.25 FPS when configured_min_fps == 0, or configured_min_fps
-   * when > 0) after stage2_hold (10s).
+   * When idle_cfg.enabled is true, keeps duplicate keep-alive responsive during active use
+   * (jitter-safe >=1.5x target period), steps down to stage1_fps after stage1_delay_sec of
+   * idle time, and down to stage2_fps after stage2_delay_sec. When idle_cfg.enabled is false,
+   * disables staged idle reduction and keeps active_min_fps throughout.
    */
-  min_fps_pacing_t compute_min_fps_pacing(double configured_min_fps, int framerate, int framerateX100 = 0);
+  min_fps_pacing_t compute_min_fps_pacing(const idle_fps_config_t &idle_cfg, int framerate, int framerateX100 = 0);
 
   /**
    * @brief Compute the non-IDR P-frame byte ceiling for classifying micro-motion frames

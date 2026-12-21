@@ -661,6 +661,15 @@ namespace platf {
 
   std::unique_ptr<audio_control_t> audio_control();
 
+  struct audio_device_info_t {
+    std::string name;
+    std::string uid;
+    std::uint32_t input_channels {0};
+    std::uint32_t output_channels {0};
+  };
+
+  std::vector<audio_device_info_t> enumerate_audio_devices();
+
   /**
    * @brief Get the display_t instance for the given hwdevice_type.
    * If display_name is empty, use the first monitor that's compatible you can find

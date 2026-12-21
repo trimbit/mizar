@@ -91,7 +91,7 @@ export default {
     download: "导出 JSON",
     restore: "恢复到草稿",
     upload: "导入 JSON",
-    backupInfo: "保留最近 5 份本地快照。只包含开关、数值、选项和分辨率，不含账号、密钥、脚本、路径或配对资料。导入后请先核对变更。",
+    backupInfo: "保留最近 5 份本地快照。只包含开关、数值与选项，不含账号、密钥、脚本、路径、本机设备或配对资料。导入后请先核对变更。",
     backupDone: "快照已保存在当前浏览器",
     noSnapshots: "尚无本地快照",
     invalidBackup: "备份格式或某个设置值无效，未导入任何内容。",
@@ -216,6 +216,7 @@ export default {
     disabled: '已禁用',
     auto: '自动',
     primary: '推荐',
+    recommendedSuffix: '（推荐）',
     nativeApp: '原生桌面端',
     webBrowser: '浏览器会话',
     signOut: '退出登录',
@@ -394,8 +395,8 @@ export default {
     pinLabel: '4 位 PIN 码',
     pinPlaceholder: '0000',
     pinInvalid: '请输入 4 位数字 PIN 码',
-    nameLabel: '设备备注名',
-    namePlaceholder: '例如：客厅 Apple TV / iPad Pro',
+    nameLabel: '设备备注名（可选）',
+    namePlaceholder: '留空自动生成，例如：客厅 Apple TV / iPad Pro',
     pairSubmit: '完成配对',
     pairing: '正在配对…',
     pairSuccess: '设备配对成功',
@@ -501,7 +502,7 @@ export default {
       },
       encoding: {
         title: '编码',
-        sub: '硬件 VideoToolbox、HEVC/AV1 与软件编码参数。',
+        sub: '硬件 VideoToolbox、码率上限、HEVC/AV1 与软件编码参数。',
       },
       audio: {
         title: '声音',
@@ -517,7 +518,7 @@ export default {
       },
       network: {
         title: '网络',
-        sub: '服务端口、码率上限、WebRTC 穿透与 Moonlight 传输参数。',
+        sub: '服务端口、WebRTC 穿透与 Moonlight 传输参数。',
       },
       security: {
         title: '安全',
@@ -525,8 +526,50 @@ export default {
       },
     },
     options: {
-      codecAuto: '自动 (0)',
-      codecDisabled: '禁用 (1)',
+      logVerbose: '最详尽 (Verbose)',
+      logDebug: '调试 (Debug)',
+      logInfo: '常规信息 (Info)',
+      logWarning: '仅警告 (Warning)',
+      logError: '仅错误 (Error)',
+      logFatal: '仅致命错误 (Fatal)',
+      logNone: '关闭日志',
+      autoDisplay: '自动选择',
+      hdrSdr: '仅 SDR',
+      hdrLocal: 'HDR（本机色域）',
+      hdrCanonical: 'HDR（标准 Rec.2100）',
+      encoderVideoToolbox: 'VideoToolbox 硬件编码',
+      encoderSoftware: 'CPU 软件编码',
+      codecAuto: '自动',
+      codecDisabled: '禁用',
+      codec8bit: '8-bit (Main)',
+      codec10bitHdr: '10-bit HDR (Main10)',
+      vtSwAllowed: '允许软编回退',
+      vtSwForced: '强制软件编码',
+      systemAudio: '原生系统音频 (Core Audio)',
+      bindAll: '监听所有网卡',
+      encryptionOpportunistic: '按需加密',
+      encryptionMandatory: '强制加密',
+    },
+    portRange: {
+      start: '起始端口',
+      end: '结束端口',
+    },
+    keybindings: {
+      empty: '暂未配置自定义按键映射。',
+      from: '原始按键',
+      to: '目标按键',
+      add: '添加按键映射',
+      record: '录制',
+      pressKey: '请按键…',
+      recordHint: '点击后按下键盘上的任意按键自动填入',
+      groups: {
+        modifiers: '修饰键',
+        navigation: '导航与编辑',
+        function: '功能键',
+        letters: '字母键',
+        digits: '数字键',
+        punctuation: '标点符号',
+      },
     },
     securityTitle: '远程管理员凭据',
     securitySub: '修改远程浏览器登录与 /play 鉴权凭据；修改后会立即注销所有已有浏览器会话。',
@@ -550,7 +593,7 @@ export default {
       },
       min_log_level: {
         label: '最低日志级别',
-        desc: '级别越低记录越详细，日常建议使用 Info。',
+        desc: '级别越低记录越详细。',
       },
       global_prep_cmd: {
         label: '全局前置 / 恢复命令',
@@ -568,37 +611,49 @@ export default {
         label: 'HDR 动态范围',
         desc: '自动模式在客户端协商 HDR 时启用标准 Rec.2100 捕获，SDR 会话不受影响。',
       },
-      minimum_fps_target: {
-        label: '静态画面节能保底帧率',
-        desc: '0 表示启用自动阶梯节能（静止 2 秒降到 5 FPS，10 秒降到 0.25 FPS）；填大于 0 则固定最低发帧率。',
+      idle_fps_enabled: {
+        label: '启用静态画面节能',
+        desc: '画面持续静止时分两阶段自动降低发帧率以节省功耗与带宽，操作或画面变化时即时恢复。',
       },
-      max_stream_resolution: {
-        label: '最高分辨率上限',
-        desc: '例如 2560x1440；留空表示不限制，由各客户端自行决定。',
+      idle_stage1_delay: {
+        label: '轻度静止延迟 (秒)',
+        desc: '画面静止达到此时长后进入一阶段低帧率（默认 2 秒）。',
+      },
+      idle_stage1_fps: {
+        label: '轻度静止帧率 (FPS)',
+        desc: '一阶段静止时的保底发帧率（默认 5 FPS）。',
+      },
+      idle_stage2_delay: {
+        label: '深度静止延迟 (秒)',
+        desc: '画面持续静止达到此时长后进入深度节能阶段（默认 10 秒）。',
+      },
+      idle_stage2_fps: {
+        label: '深度静止保底帧率 (FPS)',
+        desc: '深度静止时的最低保底发帧率（默认 0.25 FPS）。',
       },
       output_name: {
         label: '指定物理显示器',
-        desc: '留空自动选择主显示器或虚拟显示器。',
+        desc: '选择要捕获的物理显示器；选自动则使用主显示器或虚拟显示器。',
       },
       hdr_max_luminance_macos: {
         label: 'HDR 最大亮度 (nits)',
-        desc: '留空或 -1 表示按屏幕 EDR 能力自动推导。',
+        desc: '留空表示按屏幕 EDR 能力自动推导。',
       },
       hdr_min_luminance_macos: {
         label: 'HDR 最小亮度 (nits)',
-        desc: '留空或 -1 表示使用默认 0.005 nits。',
+        desc: '留空表示使用默认 0.005 nits。',
       },
       hdr_max_cll_macos: {
         label: 'HDR MaxCLL (nits)',
-        desc: '留空或 -1 跟随最大亮度，0 表示不下发。',
+        desc: '留空跟随最大亮度，填 0 表示不下发。',
       },
       hdr_max_fall_macos: {
         label: 'HDR MaxFALL (nits)',
-        desc: '留空、-1 或 0 表示不下发。',
+        desc: '留空或填 0 表示不下发。',
       },
       encoder: {
         label: '视频编码器',
-        desc: 'macOS 推荐自动或 VideoToolbox 硬件编码；需要 CPU 软编时选 Software。',
+        desc: 'macOS 默认优先使用 VideoToolbox 硬件编码；需要 CPU 软编时选择软件编码。',
       },
       hevc_mode: {
         label: 'HEVC (H.265) 策略',
@@ -626,7 +681,7 @@ export default {
       },
       sw_tune: {
         label: '软编调优模式',
-        desc: '适用于 x264 / x265 软件编码，串流推荐 zerolatency。',
+        desc: '适用于 x264 / x265 软件编码。',
       },
       stream_audio: {
         label: '传输系统音频',
@@ -638,11 +693,11 @@ export default {
       },
       audio_sink: {
         label: '音频捕获设备',
-        desc: '留空使用 Core Audio 原生系统音频捕获。',
+        desc: '默认使用 Core Audio 原生系统音频捕获，也可指定本机其他音频输入设备。',
       },
       virtual_sink: {
         label: '虚拟音频设备',
-        desc: '可选，例如 BlackHole 2ch。',
+        desc: '用于客户端麦克风回传的虚拟音频设备（如 BlackHole 2ch）；选自动将自动检测。',
       },
       keyboard: {
         label: '键盘输入',
@@ -678,7 +733,7 @@ export default {
       },
       keybindings: {
         label: '自定义按键映射',
-        desc: '成对虚拟键码列表，格式如 [0x10, 0xA0]。',
+        desc: '将远程按下的指定键位重映射为另一个键位，支持下拉选择或直接按键录制。',
       },
       key_repeat_delay: {
         label: '按键连发延迟 (ms)',
@@ -690,7 +745,7 @@ export default {
       },
       back_button_timeout: {
         label: '手柄 Back 长按模拟 Home (ms)',
-        desc: '-1 表示禁用。',
+        desc: '开启后长按手柄 Back/Select 达到设定时长即可触发 Home/Guide 键。',
       },
       web_file_transfer: {
         label: '网页端文件传输 (/play)',
@@ -735,7 +790,7 @@ export default {
       },
       bind_address: {
         label: '绑定监听地址',
-        desc: '留空监听所有网卡。',
+        desc: '默认监听所有可用网卡，也可限定仅在指定本机 IP 上提供服务。',
       },
       external_ip: {
         label: '外部 / 公网地址',
@@ -782,15 +837,20 @@ export default {
       },
     },
     password: {
+      accountBadge: '当前账号：{user}',
+      changeBtn: '修改账号密码',
+      username: '管理员用户名',
+      pass: '管理员密码',
       currentUser: '当前用户名',
       currentPass: '当前密码',
+      currentRequired: '请输入当前密码以验证身份',
       newUser: '新用户名',
+      newUserHint: '不改用户名保持原样即可。',
       newPass: '新密码',
       confirmPass: '确认新密码',
-      updateBtn: '更新管理员凭据',
+      toggleVisibility: '显示或隐藏密码',
+      updateBtn: '保存新凭据',
       enableBtn: '创建凭据并启用远程访问',
-      revokeAllBtn: '立即注销全部远程浏览器会话',
-      revokedToast: '已撤销所有远程管理及 /play 浏览器会话',
       updatedToast: '凭据已更新，浏览器会话可能需要重新登录',
       enabledToast: '远程管理员凭据已创建，远程访问现已启用',
     },

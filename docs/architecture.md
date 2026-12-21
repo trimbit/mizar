@@ -175,10 +175,10 @@ HEVC 4:4:4 10-bit), player configuration, and HDCP/DRM limitations.
 
 ### 6. Idle Bandwidth & Power Optimizations
 
-- **Staged Idle FPS Ramp-Down & Micro-Motion Throttling:** With
-  `minimum_fps_target = 0`, static screens ramp down to 5 FPS after 2 seconds
-  and 0.25 FPS (1 frame every 4 seconds) after 10 seconds. Idle ScreenCaptureKit
-  callbacks without new content are ignored, and tiny non-interactive dirty
+- **Staged Idle FPS Ramp-Down & Micro-Motion Throttling:** Controlled by
+  `idle_fps_enabled`, `idle_stage1_delay` / `idle_stage1_fps` (default 2s / 5 FPS),
+  and `idle_stage2_delay` / `idle_stage2_fps` (default 10s / 0.25 FPS). Idle
+  ScreenCaptureKit callbacks without new content are ignored, and tiny non-interactive dirty
   regions (e.g., blinking carets or sidebar spinners) stay throttled until user
   input or substantial visual change arrives.
 - **FEC-Aligned Audio Silence Gate (`src/audio_silence_gate.h`):** Unless the

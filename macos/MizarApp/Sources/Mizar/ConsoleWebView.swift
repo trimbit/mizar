@@ -516,12 +516,41 @@ struct MizarWKWebView: NSViewRepresentable {
             if let defaultPath = req.params["defaultPath"] as? String, !defaultPath.isEmpty {
                 panel.directoryURL = URL(fileURLWithPath: (defaultPath as NSString).expandingTildeInPath)
             }
-            if !directoriesOnly, let exts = req.params["allowedExtensions"] as? [String], !exts.isEmpty {
-                let types = exts.compactMap { UTType(filenameExtension: $0.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
+            if !directoriesOnly {
+                var types: [UTType] = []
+                if let typeIDs = req.params["allowedTypes"] as? [String], !typeIDs.isEmpty {
+                    types.append(contentsOf: typeIDs.compactMap { UTType($0) })
+                }
+                if let exts = req.params["allowedExtensions"] as? [String], !exts.isEmpty {
+                    for rawExt in exts {
+                        let ext = rawExt.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+                        if ext == "app" {
+                            types.append(.applicationBundle)
+                        } else if let ut = UTType(filenameExtension: ext) {
+                            types.append(ut)
+                        }
+                    }
+                }
                 if !types.isEmpty {
                     panel.allowedContentTypes = types
                 }
+                if types.contains(.applicationBundle) || types.contains(.application) {
+                    panel.treatsFilePackagesAsDirectories = false
+                }
             }
+
+            let isAppPicker: Bool = {
+                if directoriesOnly { return false }
+                if let typeIDs = req.params["allowedTypes"] as? [String],
+                   typeIDs.contains(UTType.applicationBundle.identifier) || typeIDs.contains(UTType.application.identifier) {
+                    return true
+                }
+                if let exts = req.params["allowedExtensions"] as? [String],
+                   exts.map({ $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased() }) == ["app"] {
+                    return true
+                }
+                return false
+            }()
 
             let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
                 guard let self else { return }
@@ -532,8 +561,7 @@ struct MizarWKWebView: NSViewRepresentable {
                         "path": paths.first as Any,
                         "paths": paths
                     ]
-                    if !directoriesOnly, (req.params["allowedExtensions"] as? [String]) == ["app"],
-                       let url = panel.urls.first {
+                    if isAppPicker, let url = panel.urls.first {
                         result["application"] = self.selectedApplication(at: url)
                     }
                     self.sendRPCResponse(id: req.id, ok: true, result: result, error: nil)

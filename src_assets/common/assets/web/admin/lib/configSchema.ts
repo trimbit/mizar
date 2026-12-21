@@ -6,7 +6,9 @@ export type ConfigFieldType =
   | 'double'
   | 'enum'
   | 'directory'
-  | 'prep_cmds';
+  | 'prep_cmds'
+  | 'keybindings'
+  | 'port_range';
 
 export type ConfigFieldScope = 'all' | 'moonlight' | 'play';
 
@@ -14,6 +16,7 @@ export interface ConfigSchemaOption {
   value: string;
   labelKey?: string;
   fallbackLabel: string;
+  recommended?: boolean;
 }
 
 export interface ConfigSchemaDependency {

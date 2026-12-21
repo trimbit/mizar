@@ -8,6 +8,8 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  Eye,
+  EyeOff,
   FolderOpen,
   FolderUp,
   Gamepad2,
@@ -24,6 +26,7 @@ import {
   Volume2,
 } from 'lucide-vue-next';
 import ConfirmModal from '../components/ConfirmModal.vue';
+import KeybindingsEditor from '../components/KeybindingsEditor.vue';
 import SettingsBackup from '../components/SettingsBackup.vue';
 import StatusPill from '../components/StatusPill.vue';
 import { privateField, presets, selectedPreset, validValue, type Preset } from '../lib/configTools';
@@ -50,6 +53,7 @@ const props = defineProps<{
   sessions: ActiveSession[];
   isNative: boolean;
   credentialsConfigured: boolean;
+  adminUsername?: string;
   remoteAccessEnabled: boolean;
 }>();
 
@@ -80,7 +84,8 @@ const pwForm = ref({
   confirmNewPassword: '',
 });
 const pwBusy = ref(false);
-const revokeBusy = ref(false);
+const pwEditing = ref(false);
+const showPw = reactive({ current: false, next: false, confirm: false });
 
 const GROUP_ICONS: Record<string, unknown> = {
   general: Settings,
@@ -169,6 +174,10 @@ function display(field: ConfigSchemaField, raw: unknown) {
   if (privateField(field)) return t('prefs.secret');
   const value = String(raw ?? field.default);
   if (field.type === 'bool') return t(normalizeToggleValue(value, field.default) === 'enabled' ? 'common.enabled' : 'common.disabled');
+  if (field.key === 'back_button_timeout') {
+    const n = Number(value);
+    return !Number.isFinite(n) || n < 0 ? t('common.disabled') : `${n} ms`;
+  }
   const choice = field.options?.find((o) => o.value === value);
   return choice ? optionLabel(choice) : value || t('prefs.default');
 }
@@ -199,6 +208,33 @@ function setEnabled(key: string, on: boolean) {
   draft.value[key] = on ? 'enabled' : 'disabled';
 }
 
+function backHoldEnabled(): boolean {
+  const n = Number(str('back_button_timeout'));
+  return Number.isFinite(n) && n >= 0;
+}
+
+function setBackHoldEnabled(on: boolean) {
+  setStr('back_button_timeout', on ? '2000' : '-1');
+}
+
+function portRangePart(key: string, idx: 0 | 1): string {
+  const raw = str(key).trim();
+  if (!raw) return '';
+  const parts = raw.split('-');
+  return (parts[idx] ?? '').trim();
+}
+
+function setPortRangePart(key: string, idx: 0 | 1, rawInput: string) {
+  const clean = rawInput.replace(/\D/g, '').slice(0, 5);
+  const parts = [portRangePart(key, 0), portRangePart(key, 1)];
+  parts[idx] = clean;
+  if (!parts[0] && !parts[1]) {
+    setStr(key, '');
+  } else {
+    setStr(key, `${parts[0]}-${parts[1]}`);
+  }
+}
+
 function groupTitle(groupId: string): string {
   const key = `settings.groups.${groupId}.title`;
   return te(key) ? t(key) : groupId;
@@ -220,10 +256,8 @@ function fieldDesc(fieldKey: string): string {
 }
 
 function optionLabel(opt: ConfigSchemaOption): string {
-  if (opt.labelKey && te(opt.labelKey)) {
-    return t(opt.labelKey);
-  }
-  return opt.fallbackLabel;
+  const base = opt.labelKey && te(opt.labelKey) ? t(opt.labelKey) : opt.fallbackLabel;
+  return opt.recommended ? `${base}${t('common.recommendedSuffix')}` : base;
 }
 
 function scopeBadge(scope: ConfigSchemaField['scope']): string {
@@ -338,11 +372,36 @@ async function save(andRestart = false) {
   }
 }
 
+function openPasswordEditor() {
+  const user = props.adminUsername || '';
+  pwForm.value = {
+    currentUsername: user,
+    currentPassword: '',
+    newUsername: user,
+    newPassword: '',
+    confirmNewPassword: '',
+  };
+  showPw.current = false;
+  showPw.next = false;
+  showPw.confirm = false;
+  pwEditing.value = true;
+}
+
+function closePasswordEditor() {
+  pwEditing.value = false;
+  pwForm.value = { currentUsername: '', currentPassword: '', newUsername: '', newPassword: '', confirmNewPassword: '' };
+}
+
 async function updatePassword() {
   const isInitialRemoteSetup = !props.credentialsConfigured;
-  const targetUser = (pwForm.value.newUsername || (isInitialRemoteSetup ? 'admin' : pwForm.value.currentUsername)).trim();
-  if (isInitialRemoteSetup && !targetUser) {
+  const currentUser = (props.adminUsername || pwForm.value.currentUsername).trim();
+  const targetUser = (pwForm.value.newUsername || (isInitialRemoteSetup ? 'admin' : currentUser)).trim();
+  if (!targetUser) {
     emit('toast', { tone: 'danger', message: t('auth.passwordRequired') });
+    return;
+  }
+  if (!isInitialRemoteSetup && !pwForm.value.currentPassword) {
+    emit('toast', { tone: 'danger', message: t('settings.password.currentRequired') });
     return;
   }
   if (!pwForm.value.newPassword || pwForm.value.newPassword !== pwForm.value.confirmNewPassword) {
@@ -360,14 +419,20 @@ async function updatePassword() {
             newPassword: pwForm.value.newPassword,
             confirmNewPassword: pwForm.value.confirmNewPassword,
           }
-        : pwForm.value,
+        : {
+            currentUsername: currentUser,
+            currentPassword: pwForm.value.currentPassword,
+            newUsername: targetUser,
+            newPassword: pwForm.value.newPassword,
+            confirmNewPassword: pwForm.value.confirmNewPassword,
+          },
     );
     if (res?.status) {
       emit('toast', {
         tone: 'ok',
         message: isInitialRemoteSetup ? t('settings.password.enabledToast') : t('settings.password.updatedToast'),
       });
-      pwForm.value = { currentUsername: '', currentPassword: '', newUsername: '', newPassword: '', confirmNewPassword: '' };
+      closePasswordEditor();
       emit('credentials-updated');
     } else {
       emit('toast', { tone: 'danger', message: res?.error || t('common.unknownError') });
@@ -376,23 +441,6 @@ async function updatePassword() {
     emit('toast', { tone: 'danger', message: err instanceof ApiError ? err.message : t('common.unknownError') });
   } finally {
     pwBusy.value = false;
-  }
-}
-
-async function revokeAllBrowserSessions() {
-  revokeBusy.value = true;
-  try {
-    const res = await api.revokeAllSessions();
-    if (res?.status) {
-      emit('toast', { tone: 'ok', message: t('settings.password.revokedToast') });
-      emit('credentials-updated');
-    } else {
-      emit('toast', { tone: 'danger', message: t('common.unknownError') });
-    }
-  } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof ApiError ? err.message : t('common.unknownError') });
-  } finally {
-    revokeBusy.value = false;
   }
 }
 
@@ -501,6 +549,21 @@ onMounted(() => {
               </div>
             </div>
 
+            <!-- Keybindings Visual Editor -->
+            <div v-else-if="field.type === 'keybindings'" class="mz-field" style="padding: 10px 0;">
+              <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
+                <span class="mz-label">{{ fieldLabel(field.key) }}</span>
+                <i v-if="changeKeys.includes(field.key)" class="edited" :title="t('prefs.changed')" />
+                <span v-if="pendingRestart.has(field.key)" class="mz-pill warn">{{ t('prefs.restart') }}</span>
+                <button v-if="str(field.key) !== field.default" type="button" class="reset"
+                  :title="t('prefs.reset')" :aria-label="t('prefs.reset') + ' ' + fieldLabel(field.key)" @click="resetField(field)">
+                  <RotateCcw :size="12" />
+                </button>
+              </div>
+              <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
+              <KeybindingsEditor :model-value="str(field.key)" @update:model-value="setStr(field.key, $event)" />
+            </div>
+
             <div v-else class="mz-form-row">
               <div class="mz-form-row-meta">
                 <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
@@ -551,6 +614,49 @@ onMounted(() => {
                 </select>
               </div>
 
+              <div v-else-if="field.key === 'back_button_timeout'" class="mz-form-row-control back-hold-ctl">
+                <ToggleSwitch
+                  :label="fieldLabel(field.key)"
+                  :model-value="backHoldEnabled()"
+                  @update:model-value="setBackHoldEnabled"
+                />
+                <input
+                  v-if="backHoldEnabled()"
+                  type="number"
+                  class="mz-input tabular back-hold-ms"
+                  min="100"
+                  max="10000"
+                  step="100"
+                  :aria-label="fieldLabel(field.key)"
+                  :value="str(field.key)"
+                  @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+
+              <div v-else-if="field.type === 'port_range'" class="mz-form-row-control port-range-ctl">
+                <input
+                  type="number"
+                  class="mz-input tabular"
+                  min="1024"
+                  max="65535"
+                  :placeholder="t('settings.portRange.start')"
+                  :aria-label="t('settings.portRange.start')"
+                  :value="portRangePart(field.key, 0)"
+                  @input="setPortRangePart(field.key, 0, ($event.target as HTMLInputElement).value)"
+                />
+                <span class="mz-hint">–</span>
+                <input
+                  type="number"
+                  class="mz-input tabular"
+                  min="1024"
+                  max="65535"
+                  :placeholder="t('settings.portRange.end')"
+                  :aria-label="t('settings.portRange.end')"
+                  :value="portRangePart(field.key, 1)"
+                  @input="setPortRangePart(field.key, 1, ($event.target as HTMLInputElement).value)"
+                />
+              </div>
+
               <div v-else-if="field.type === 'int' || field.type === 'double'" class="mz-form-row-control">
                 <input
                   type="number"
@@ -558,7 +664,7 @@ onMounted(() => {
                   :min="field.min"
                   :max="field.max"
                   :step="field.step ?? (field.type === 'int' ? 1 : 0.1)"
-                  :placeholder="field.placeholder"
+                  :placeholder="field.placeholder || (field.default === '' ? t('common.auto') : undefined)"
                   :aria-label="fieldLabel(field.key)" :value="str(field.key)"
                   @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
                 />
@@ -596,56 +702,77 @@ onMounted(() => {
 
       <!-- Admin Credentials inside Security -->
       <div v-if="group.id === 'security' && !search" class="mz-security-block">
-        <div style="margin-bottom: 12px;">
-          <div class="mz-card-title" style="font-size: 13.5px;">
-            <KeyRound :size="15" style="color: var(--mz-accent);" />
-            {{ credentialsConfigured ? t('settings.securityTitle') : t('settings.securitySetupTitle') }}
+        <div class="mz-row-between" style="gap: 12px; flex-wrap: wrap;">
+          <div>
+            <div class="mz-card-title" style="font-size: 13.5px;">
+              <KeyRound :size="15" style="color: var(--mz-accent);" />
+              {{ credentialsConfigured ? t('settings.securityTitle') : t('settings.securitySetupTitle') }}
+            </div>
+            <p class="mz-card-sub" style="margin-top: 3px;">
+              {{ credentialsConfigured ? t('settings.securitySub') : t('settings.securitySetupSub') }}
+            </p>
           </div>
-          <p class="mz-card-sub" style="margin-top: 3px;">
-            {{ credentialsConfigured ? t('settings.securitySub') : t('settings.securitySetupSub') }}
-          </p>
+          <div v-if="credentialsConfigured && !pwEditing" class="mz-row" style="gap: 10px;">
+            <span v-if="adminUsername" class="mz-pill neutral">{{ t('settings.password.accountBadge', { user: adminUsername }) }}</span>
+            <button type="button" class="mz-btn mz-btn-sm" @click="openPasswordEditor">
+              {{ t('settings.password.changeBtn') }}
+            </button>
+          </div>
         </div>
 
-        <form class="mz-stack" style="gap: 12px;" @submit.prevent="updatePassword">
+        <form v-if="!credentialsConfigured || pwEditing" class="mz-stack pw-form" @submit.prevent="updatePassword">
+          <div v-if="credentialsConfigured && !adminUsername" class="mz-field">
+            <label class="mz-label">{{ t('settings.password.currentUser') }}</label>
+            <input v-model="pwForm.currentUsername" class="mz-input" autocomplete="username" required />
+          </div>
+
+          <div v-if="credentialsConfigured" class="mz-field">
+            <label class="mz-label">{{ t('settings.password.currentPass') }}</label>
+            <div class="pw-input-wrap">
+              <input v-model="pwForm.currentPassword" :type="showPw.current ? 'text' : 'password'" class="mz-input" autocomplete="current-password" required />
+              <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon pw-eye" :aria-label="t('settings.password.toggleVisibility')" @click="showPw.current = !showPw.current">
+                <EyeOff v-if="showPw.current" :size="15" /><Eye v-else :size="15" />
+              </button>
+            </div>
+          </div>
+
+          <div class="mz-field">
+            <label class="mz-label">{{ credentialsConfigured ? t('settings.password.newUser') : t('settings.password.username') }}</label>
+            <input
+              v-model="pwForm.newUsername"
+              class="mz-input"
+              :placeholder="credentialsConfigured ? (adminUsername || '') : 'admin'"
+              autocomplete="username"
+            />
+            <span v-if="credentialsConfigured" class="mz-hint">{{ t('settings.password.newUserHint') }}</span>
+          </div>
+
           <div class="mz-grid-2">
-            <div v-if="credentialsConfigured" class="mz-field">
-              <label class="mz-label">{{ t('settings.password.currentUser') }}</label>
-              <input v-model="pwForm.currentUsername" class="mz-input" autocomplete="username" />
-            </div>
-            <div v-if="credentialsConfigured" class="mz-field">
-              <label class="mz-label">{{ t('settings.password.currentPass') }}</label>
-              <input v-model="pwForm.currentPassword" type="password" class="mz-input" autocomplete="current-password" />
-            </div>
             <div class="mz-field">
-              <label class="mz-label">{{ t('settings.password.newUser') }}</label>
-              <input
-                v-model="pwForm.newUsername"
-                class="mz-input"
-                :placeholder="credentialsConfigured ? '' : 'admin'"
-                autocomplete="username"
-              />
-            </div>
-            <div class="mz-field">
-              <label class="mz-label">{{ t('settings.password.newPass') }}</label>
-              <input v-model="pwForm.newPassword" type="password" class="mz-input" autocomplete="new-password" required />
+              <label class="mz-label">{{ credentialsConfigured ? t('settings.password.newPass') : t('settings.password.pass') }}</label>
+              <div class="pw-input-wrap">
+                <input v-model="pwForm.newPassword" :type="showPw.next ? 'text' : 'password'" class="mz-input" autocomplete="new-password" required />
+                <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon pw-eye" :aria-label="t('settings.password.toggleVisibility')" @click="showPw.next = !showPw.next">
+                  <EyeOff v-if="showPw.next" :size="15" /><Eye v-else :size="15" />
+                </button>
+              </div>
             </div>
             <div class="mz-field">
               <label class="mz-label">{{ t('settings.password.confirmPass') }}</label>
-              <input v-model="pwForm.confirmNewPassword" type="password" class="mz-input" autocomplete="new-password" required />
+              <div class="pw-input-wrap">
+                <input v-model="pwForm.confirmNewPassword" :type="showPw.confirm ? 'text' : 'password'" class="mz-input" autocomplete="new-password" required />
+                <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon pw-eye" :aria-label="t('settings.password.toggleVisibility')" @click="showPw.confirm = !showPw.confirm">
+                  <EyeOff v-if="showPw.confirm" :size="15" /><Eye v-else :size="15" />
+                </button>
+              </div>
             </div>
           </div>
-          <div class="mz-row-between" style="gap: 10px; flex-wrap: wrap;">
-            <button
-              v-if="credentialsConfigured"
-              type="button"
-              class="mz-btn mz-btn-danger"
-              :disabled="revokeBusy || pwBusy"
-              @click="revokeAllBrowserSessions"
-            >
-              {{ t('settings.password.revokeAllBtn') }}
+
+          <div class="mz-row" style="justify-content: flex-end; gap: 8px;">
+            <button v-if="credentialsConfigured" type="button" class="mz-btn mz-btn-sm" :disabled="pwBusy" @click="closePasswordEditor">
+              {{ t('common.cancel') }}
             </button>
-            <span v-else />
-            <button type="submit" class="mz-btn mz-btn-primary" :disabled="pwBusy">
+            <button type="submit" class="mz-btn mz-btn-primary mz-btn-sm" :disabled="pwBusy">
               {{ credentialsConfigured ? t('settings.password.updateBtn') : t('settings.password.enableBtn') }}
             </button>
           </div>
@@ -739,6 +866,14 @@ onMounted(() => {
 .apply { display: flex; margin: 16px 0 0 auto; }
 .mz-form-row-meta { min-width: 0; overflow-wrap: anywhere; }
 .mz-form-row-control { min-width: 0; }
+.back-hold-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.back-hold-ms { width: 112px; }
+.port-range-ctl { display: flex; align-items: center; gap: 6px; max-width: 240px; }
+.port-range-ctl .mz-input { width: 104px; min-width: 0; }
+.pw-form { margin-top: 14px; gap: 12px; max-width: 520px; }
+.pw-input-wrap { position: relative; display: flex; align-items: center; }
+.pw-input-wrap .mz-input { width: 100%; padding-right: 36px; }
+.pw-eye { position: absolute; right: 4px; width: 28px; height: 28px; padding: 0; }
 @media(max-width: 540px) {
   .search { flex-basis: 100%; }
   .category-tabs .mz-btn { padding-inline: 8px; }

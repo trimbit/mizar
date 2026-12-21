@@ -5,6 +5,7 @@ export interface AuthStatus {
   canAdmin?: boolean;
   canStream?: boolean;
   credentialsConfigured: boolean;
+  adminUsername?: string;
   remoteAccessAllowed: boolean;
   networkListening: boolean;
   remoteAccessEnabled: boolean;
@@ -84,6 +85,7 @@ export interface ServerStatus {
   rtspPort?: number;
   state: string;
   credentialsConfigured: boolean;
+  adminUsername?: string;
   remoteAccessAllowed: boolean;
   networkListening: boolean;
   remoteAccessEnabled: boolean;
@@ -92,6 +94,7 @@ export interface ServerStatus {
   activeSessions: ActiveSession[];
   pairedClientCount: number;
   pairingPending?: boolean;
+  pendingPairingName?: string;
   appCount: number;
   endpoints: HostEndpoint[];
 }

@@ -3280,6 +3280,10 @@ namespace confighttp {
    *
    * @api_examples{/api/config| GET| null}
    */
+  namespace {
+    nlohmann::json discover_endpoints(std::uint16_t web_port);
+  }  // namespace
+
   void getConfig(resp_https_t response, req_https_t request) {
     if (!authenticate(response, request)) {
       return;
@@ -3307,6 +3311,88 @@ namespace confighttp {
       {"hevc", encoder.hevc_mode}, {"av1", encoder.av1_mode},
       {"hevcDisabled", config::video.hevc_mode == 1}, {"av1Disabled", config::video.av1_mode == 1},
     };
+
+    // Enrich machine-specific enum fields with live detected displays, audio devices, and network interfaces.
+    if (output_tree["schema"].contains("fields") && output_tree["schema"]["fields"].is_array()) {
+      auto append_unique_opt = [](nlohmann::json &opts, const std::string &value, const std::string &label) {
+        if (value.empty()) {
+          return;
+        }
+        for (const auto &existing : opts) {
+          if (existing.value("value", std::string {}) == value) {
+            return;
+          }
+        }
+        opts.push_back({
+          {"value", value},
+          {"fallbackLabel", label.empty() ? value : label},
+        });
+      };
+
+      const auto displays = platf::enumerate_displays(platf::mem_type_e::unknown);
+      const auto audio_devices = platf::enumerate_audio_devices();
+      const auto endpoints = discover_endpoints(net::map_port(PORT_HTTPS));
+
+      for (auto &field : output_tree["schema"]["fields"]) {
+        const auto key = field.value("key", std::string {});
+        if (key == "output_name") {
+          auto &opts = field["options"];
+          std::unordered_map<std::string, int> name_counts;
+          for (const auto &d : displays) {
+            ++name_counts[d.friendly_name.empty() ? d.display_name : d.friendly_name];
+          }
+          for (const auto &d : displays) {
+            std::string label = d.friendly_name.empty() ? d.display_name : d.friendly_name;
+            if (name_counts[label] > 1 && d.display_name != label) {
+              label += " (" + d.display_name + ")";
+            }
+            if (d.is_primary) {
+              label += " · Main";
+            }
+            append_unique_opt(opts, d.display_name, label);
+          }
+          if (const auto it = vars.find("output_name"); it != vars.end() && !it->second.empty()) {
+            append_unique_opt(opts, it->second, it->second);
+          }
+        } else if (key == "audio_sink") {
+          auto &opts = field["options"];
+          for (const auto &dev : audio_devices) {
+            if (dev.input_channels > 0) {
+              append_unique_opt(opts, dev.name, dev.name);
+            }
+          }
+          if (const auto it = vars.find("audio_sink"); it != vars.end() && !it->second.empty()) {
+            append_unique_opt(opts, it->second, it->second);
+          }
+        } else if (key == "virtual_sink") {
+          auto &opts = field["options"];
+          for (const auto &dev : audio_devices) {
+            if (dev.output_channels > 0 && dev.input_channels > 0) {
+              append_unique_opt(opts, dev.name, dev.name);
+            }
+          }
+          for (const auto &dev : audio_devices) {
+            if (dev.output_channels > 0 && dev.input_channels == 0) {
+              append_unique_opt(opts, dev.name, dev.name);
+            }
+          }
+          if (const auto it = vars.find("virtual_sink"); it != vars.end() && !it->second.empty()) {
+            append_unique_opt(opts, it->second, it->second);
+          }
+        } else if (key == "bind_address") {
+          auto &opts = field["options"];
+          for (const auto &ep : endpoints) {
+            const auto addr = ep.value("address", std::string {});
+            const auto iface = ep.value("name", std::string {});
+            const std::string label = (!iface.empty() && iface != addr) ? (addr + " (" + iface + ")") : addr;
+            append_unique_opt(opts, addr, label);
+          }
+          if (const auto it = vars.find("bind_address"); it != vars.end() && !it->second.empty()) {
+            append_unique_opt(opts, it->second, it->second);
+          }
+        }
+      }
+    }
     for (auto &[name, value] : vars) {
       if (is_masked_config_key(name) && !value.empty()) {
         output_tree[name] = std::string(CONFIG_SECRET_MASK);
@@ -4437,6 +4523,9 @@ namespace confighttp {
       {"remoteAccessEnabled", remote.enabled},
       {"isLoopback", auth.is_loopback},
     };
+    if (authenticated && auth.scope == session_scope_e::admin && auth.credentials_configured) {
+      out["adminUsername"] = http::get_user_creds().username;
+    }
     auto headers = make_json_security_headers();
     if (authenticated && auth.method == auth_method_e::cookie) {
       if (const auto token = extract_cookie(request, SESSION_COOKIE_NAME)) {
@@ -4456,13 +4545,15 @@ namespace confighttp {
     const std::uint16_t web_port = net::map_port(PORT_HTTPS);
     const std::uint16_t https_port = net::map_port(nvhttp::PORT_HTTPS);
     const std::uint16_t rtsp_port = net::map_port(rtsp_stream::RTSP_SETUP_PORT);
-    const bool credentials_configured = !http::get_user_creds().username.empty();
+    const auto user_creds = http::get_user_creds();
+    const bool credentials_configured = !user_creds.username.empty();
     const auto remote = remote_access(credentials_configured);
     auto active_sessions = build_active_sessions_json();
     const auto running_app = proc::proc.running();
     const auto paired_clients = nvhttp::get_all_clients();
     const std::size_t paired_count = paired_clients.is_array() ? paired_clients.size() : 0;
     const std::size_t app_count = proc::proc.get_apps().size();
+    const std::string pending_pairing_name = nvhttp::suggested_pairing_name();
 
     nlohmann::json out {
       {"product", "Mizar"},
@@ -4478,6 +4569,7 @@ namespace confighttp {
       {"rtspPort", static_cast<int>(rtsp_port)},
       {"state", active_sessions.empty() ? "idle" : "streaming"},
       {"credentialsConfigured", credentials_configured},
+      {"adminUsername", credentials_configured ? user_creds.username : ""},
       {"remoteAccessAllowed", remote.allowed},
       {"networkListening", remote.listening},
       {"remoteAccessEnabled", remote.enabled},
@@ -4486,6 +4578,7 @@ namespace confighttp {
       {"activeSessions", std::move(active_sessions)},
       {"pairedClientCount", paired_count},
       {"pairingPending", nvhttp::pairing_pending()},
+      {"pendingPairingName", pending_pairing_name},
       {"appCount", app_count},
       {"runningAppId", running_app > 0 ? std::to_string(running_app) : ""},
       {"runningAppName", resolve_running_app_name(running_app)},

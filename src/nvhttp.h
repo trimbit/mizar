@@ -300,6 +300,7 @@ namespace nvhttp {
    */
   bool pin(std::string pin, std::string name);
   bool pairing_pending();
+  std::string suggested_pairing_name();
 
   /**
    * @brief Remove single client.

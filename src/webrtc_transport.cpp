@@ -3164,7 +3164,6 @@ namespace webrtc {
     int height = std::clamp(req.height, 240, 4320);
     width &= ~1;
     height &= ~1;
-    config::cap_stream_resolution(width, height);
     const int fps = std::clamp(req.fps, 15, 240);
     const int bitrate_kbps = std::clamp(req.bitrate_kbps, dynamic_param::min_bitrate_kbps, 500000);
     double scale = (req.scale >= 1.0 && req.scale <= 2.0) ? req.scale : 1.0;
@@ -3179,7 +3178,6 @@ namespace webrtc {
         const int requested_h = height;
         width = std::clamp(primary.width, 320, 7680) & ~1;
         height = std::clamp(primary.height, 240, 4320) & ~1;
-        config::cap_stream_resolution(width, height);
         if (primary.scale >= 1.0 && primary.scale <= 2.0) {
           scale = primary.scale;
         }

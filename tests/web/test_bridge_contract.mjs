@@ -323,7 +323,7 @@ test('mizarBridge.ts + Swift bootstrap script roundtrip RPC payloads, errors, an
             });
             break;
           case 'pickFile':
-            if (msg.params?.allowedExtensions?.[0] === 'app') {
+            if (msg.params?.allowedTypes?.[0] === 'com.apple.application-bundle') {
               assert.equal(msg.params.defaultPath, '/Applications');
               ctx.dispatchBridgeResponse({ id: msg.id, ok: true, result: {
                 path: '/Applications/Test.app', cancelled: false,

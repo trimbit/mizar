@@ -232,7 +232,11 @@ export function createMizarBridge(win: { __MIZAR__?: MizarNativeApi } | undefine
       return unwrapPickedPath(await native.pickFile(options));
     },
     async pickApplication(title: string): Promise<PickedApplication | null> {
-      const result = await native?.pickFile?.({ title, allowedExtensions: ['app'], defaultPath: '/Applications' });
+      const result = await native?.pickFile?.({
+        title,
+        allowedTypes: ['com.apple.application-bundle'],
+        defaultPath: '/Applications',
+      });
       if (!result || typeof result !== 'object' || Array.isArray(result) || result.cancelled) return null;
       if (result.path && !result.application?.executablePath) throw new Error(title);
       return result.application ?? null;

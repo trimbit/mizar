@@ -78,33 +78,55 @@ namespace video {
     av_buffer_unref(&ref);
   }
 
-  min_fps_pacing_t compute_min_fps_pacing(double configured_min_fps, int framerate, int framerateX100) {
+  min_fps_pacing_t compute_min_fps_pacing(const idle_fps_config_t &idle_cfg, int framerate, int framerateX100) {
     double target_fps = (framerateX100 > 0) ? (static_cast<double>(framerateX100) / 100.0) : static_cast<double>(framerate);
     if (target_fps <= 0.0) {
       target_fps = 60.0;
     }
 
     const double target_frametime_ms = 1000.0 / target_fps;
+    const double clamped_stage1_fps = std::clamp(idle_cfg.stage1_fps, 0.1, target_fps);
+    const double clamped_stage2_fps = std::clamp(idle_cfg.stage2_fps, 0.1, target_fps);
     // Keep duplicate-frame timeouts at least 1.5x the target frame period, and at least
-    // 25ms (<=40 FPS) unless an explicit >40 FPS minimum_fps_target was requested. At
-    // 120/144Hz a 10.4-12.5ms duplicate timer injects fake frames between 60Hz real frames
-    // (16.67ms), causing encoder backpressure/JIT waits and extra WebRTC packets.
-    const double min_active_timeout_ms = (configured_min_fps > 40.0) ? (target_frametime_ms * 1.5) : 25.0;
+    // 25ms (<=40 FPS) unless idle power saving is disabled or an explicit >40 FPS floor was requested.
+    const bool high_floor = !idle_cfg.enabled || clamped_stage2_fps > 40.0 || clamped_stage1_fps > 40.0;
+    const double min_active_timeout_ms = high_floor ? (target_frametime_ms * 1.5) : 25.0;
     const double active_timeout_ms = std::max(target_frametime_ms * 1.5, min_active_timeout_ms);
     const double active_min_fps = 1000.0 / active_timeout_ms;
 
-    // Default (0) ramps down to 0.25 FPS (1 frame / 4s) in deep idle; explicit > 0 sets the deep-idle floor.
-    const double requested_deep_fps = (configured_min_fps > 0.0) ?
-                                        std::clamp(configured_min_fps, 0.1, target_fps) :
-                                        std::min(0.25, target_fps);
-    const double deep_idle_timeout_ms = std::max(1000.0 / requested_deep_fps, active_timeout_ms);
+    if (!idle_cfg.enabled) {
+      min_fps_pacing_t pacing {
+        target_fps,
+        active_min_fps,
+        active_min_fps,
+        active_min_fps,
+        std::chrono::duration<double, std::milli> {target_frametime_ms},
+        std::chrono::duration<double, std::milli> {active_timeout_ms},
+        std::chrono::duration<double, std::milli> {active_timeout_ms},
+        std::chrono::duration<double, std::milli> {active_timeout_ms},
+      };
+      pacing.idle_enabled = false;
+      return pacing;
+    }
+
+    const auto stage1_ms = std::chrono::milliseconds {
+      static_cast<std::int64_t>(std::llround(std::clamp(idle_cfg.stage1_delay_sec, 0.5, 60.0) * 1000.0))
+    };
+    const auto stage2_ms = std::max(
+      stage1_ms,
+      std::chrono::milliseconds {
+        static_cast<std::int64_t>(std::llround(std::clamp(idle_cfg.stage2_delay_sec, 1.0, 300.0) * 1000.0))
+      }
+    );
+
+    const double deep_idle_timeout_ms = std::max(1000.0 / clamped_stage2_fps, active_timeout_ms);
     const double deep_idle_min_fps = 1000.0 / deep_idle_timeout_ms;
 
-    const double requested_half_fps = std::max(std::min(5.0, target_fps / 2.0), deep_idle_min_fps);
+    const double requested_half_fps = std::max(clamped_stage1_fps, deep_idle_min_fps);
     const double half_timeout_ms = std::max(1000.0 / requested_half_fps, active_timeout_ms);
     const double half_min_fps = 1000.0 / half_timeout_ms;
 
-    return min_fps_pacing_t {
+    min_fps_pacing_t pacing {
       target_fps,
       active_min_fps,
       half_min_fps,
@@ -114,6 +136,10 @@ namespace video {
       std::chrono::duration<double, std::milli> {half_timeout_ms},
       std::chrono::duration<double, std::milli> {deep_idle_timeout_ms},
     };
+    pacing.idle_enabled = true;
+    pacing.stage1_hold = stage1_ms;
+    pacing.stage2_hold = stage2_ms;
+    return pacing;
   }
 
   std::size_t compute_micro_pframe_byte_threshold(int width, int height, int bitrate_kbps, double target_fps) noexcept {
@@ -161,7 +187,7 @@ namespace video {
   std::chrono::duration<double, std::milli> duplicate_frame_pacer_t::current_stage_timeout(
     std::chrono::steady_clock::time_point now
   ) const {
-    if (!_last_active_time) {
+    if (!_pacing.idle_enabled || !_last_active_time) {
       return _pacing.active_timeout;
     }
 
@@ -334,7 +360,7 @@ namespace video {
   }
 
   bool duplicate_frame_pacer_t::is_micro_update_frame(float dirty_area_ratio, bool input_active) const noexcept {
-    if (input_active) {
+    if (!_pacing.idle_enabled || input_active) {
       return false;
     }
     if (dirty_area_ratio >= 0.0f && dirty_area_ratio <= _pacing.micro_dirty_area_threshold) {
@@ -1734,7 +1760,14 @@ namespace video {
     }
 
     // set max frame time based on client-requested target framerate.
-    const auto pacing = compute_min_fps_pacing(config::video.minimum_fps_target, config.framerate, config.framerateX100);
+    const idle_fps_config_t idle_cfg {
+      config::video.idle_fps_enabled,
+      config::video.idle_stage1_delay,
+      config::video.idle_stage1_fps,
+      config::video.idle_stage2_delay,
+      config::video.idle_stage2_fps,
+    };
+    const auto pacing = compute_min_fps_pacing(idle_cfg, config.framerate, config.framerateX100);
     duplicate_frame_pacer_t pacer {pacing};
     BOOST_LOG(info) << "Minimum FPS pacing: active ~"sv << pacing.active_min_fps
                     << "fps ("sv << pacing.active_timeout.count() << "ms) -> "sv

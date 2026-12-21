@@ -329,6 +329,7 @@ onBeforeUnmount(() => {
       @dirty="settingsDirty = $event"
       :is-native="isNative"
       :credentials-configured="credentialsConfigured"
+      :admin-username="status?.adminUsername || auth?.adminUsername || ''"
       :remote-access-enabled="remoteAccessEnabled"
       @navigate="navigate($event)"
       @credentials-updated="onCredentialsUpdated"

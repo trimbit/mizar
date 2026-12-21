@@ -25,9 +25,6 @@ namespace config {
 
     int min_threads;  // Minimum number of threads/slices for CPU encoding
 
-    int max_stream_width;  ///< Maximum streamed video width; larger client requests are downscaled. 0 disables the cap.
-    int max_stream_height;  ///< Maximum streamed video height; larger client requests are downscaled. 0 disables the cap.
-
     struct {
       std::string sw_preset;
       std::string sw_tune;
@@ -86,7 +83,11 @@ namespace config {
     bool show_cursor;  ///< Whether to show the cursor in the captured stream.
 
     int max_bitrate;  // Maximum bitrate, sets ceiling in kbps for bitrate requested from client
-    double minimum_fps_target;  ///< Deep-idle minimum framerate (0 = staged ramp-down: active hold -> 5 FPS after 2s -> 0.25 FPS after 10s). Range 0-1000.
+    bool idle_fps_enabled;  ///< Enable staged idle framerate reduction when the screen is static.
+    double idle_stage1_delay;  ///< Seconds of idle time before stepping down to stage 1 framerate.
+    double idle_stage1_fps;  ///< Stage 1 (light idle) minimum framerate.
+    double idle_stage2_delay;  ///< Seconds of idle time before stepping down to deep idle framerate.
+    double idle_stage2_fps;  ///< Stage 2 (deep idle) minimum framerate.
     int video_pacing_threshold;  ///< Minimum encoded frame size in bytes for UDP video pacing (0 disables pacing).
   };
 
@@ -251,15 +252,4 @@ namespace config {
   int parse_max_bitrate(std::string_view value);
   int host_max_bitrate_kbps();
   void set_host_max_bitrate_kbps(int kbps);
-
-  /**
-   * @brief Apply the configured stream resolution cap to a client-requested resolution.
-   *
-   * The result preserves the aspect ratio of the request and is rounded down to even
-   * dimensions as required by encoders and decoders.
-   * @param width Client-requested width, updated in place when the cap applies.
-   * @param height Client-requested height, updated in place when the cap applies.
-   * @return `true` when the resolution was capped.
-   */
-  bool cap_stream_resolution(int &width, int &height);
 }  // namespace config

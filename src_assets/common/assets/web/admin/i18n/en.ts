@@ -91,7 +91,7 @@ export default {
     download: "Export JSON",
     restore: "Restore to draft",
     upload: "Import JSON",
-    backupInfo: "Keeps the five most recent local snapshots. Only switches, numbers, selections and resolution are included. Accounts, credentials, commands, paths and pairings are excluded. Review changes before saving.",
+    backupInfo: "Keeps the five most recent local snapshots. Only switches, numbers and options are included. Accounts, credentials, commands, paths, local devices and pairings are excluded. Review changes before saving.",
     backupDone: "Snapshot saved in this browser",
     noSnapshots: "No snapshots yet",
     invalidBackup: "Invalid backup format or value. No settings were imported.",
@@ -216,6 +216,7 @@ export default {
     disabled: 'Disabled',
     auto: 'Auto',
     primary: 'Primary',
+    recommendedSuffix: ' (Recommended)',
     nativeApp: 'Native App',
     webBrowser: 'Browser Session',
     signOut: 'Sign Out',
@@ -394,8 +395,8 @@ export default {
     pinLabel: '4-Digit PIN',
     pinPlaceholder: '0000',
     pinInvalid: 'Enter a valid 4-digit PIN',
-    nameLabel: 'Client Name',
-    namePlaceholder: 'e.g. Living Room Apple TV / iPad Pro',
+    nameLabel: 'Client Name (Optional)',
+    namePlaceholder: 'Auto-generated if left blank, e.g. Living Room TV',
     pairSubmit: 'Pair Device',
     pairing: 'Pairing…',
     pairSuccess: 'Device paired successfully',
@@ -501,7 +502,7 @@ export default {
       },
       encoding: {
         title: 'Encoding',
-        sub: 'VideoToolbox hardware encoding, HEVC/AV1 policies, and software fallback options.',
+        sub: 'VideoToolbox hardware encoding, bitrate cap, HEVC/AV1 policies, and software fallback.',
       },
       audio: {
         title: 'Audio',
@@ -517,7 +518,7 @@ export default {
       },
       network: {
         title: 'Network',
-        sub: 'Ports, bitrate ceiling, WebRTC traversal, and Moonlight transport tuning.',
+        sub: 'Ports, WebRTC traversal, and Moonlight transport tuning.',
       },
       security: {
         title: 'Security',
@@ -525,8 +526,50 @@ export default {
       },
     },
     options: {
-      codecAuto: 'Auto (0)',
-      codecDisabled: 'Disabled (1)',
+      logVerbose: 'Verbose',
+      logDebug: 'Debug',
+      logInfo: 'Info',
+      logWarning: 'Warning',
+      logError: 'Error',
+      logFatal: 'Fatal',
+      logNone: 'None',
+      autoDisplay: 'Auto',
+      hdrSdr: 'SDR Only',
+      hdrLocal: 'HDR Local',
+      hdrCanonical: 'HDR Canonical (Rec.2100)',
+      encoderVideoToolbox: 'VideoToolbox Hardware',
+      encoderSoftware: 'CPU Software',
+      codecAuto: 'Auto',
+      codecDisabled: 'Disabled',
+      codec8bit: '8-bit (Main)',
+      codec10bitHdr: '10-bit HDR (Main10)',
+      vtSwAllowed: 'Allow Software Fallback',
+      vtSwForced: 'Force Software Encoding',
+      systemAudio: 'System Audio (Core Audio)',
+      bindAll: 'All Interfaces',
+      encryptionOpportunistic: 'Opportunistic',
+      encryptionMandatory: 'Mandatory',
+    },
+    portRange: {
+      start: 'Start port',
+      end: 'End port',
+    },
+    keybindings: {
+      empty: 'No custom keybindings configured.',
+      from: 'Source key',
+      to: 'Target key',
+      add: 'Add Keybinding',
+      record: 'Record',
+      pressKey: 'Press key…',
+      recordHint: 'Click and press any key on your keyboard',
+      groups: {
+        modifiers: 'Modifiers',
+        navigation: 'Navigation & Editing',
+        function: 'Function Keys',
+        letters: 'Letters',
+        digits: 'Digits',
+        punctuation: 'Punctuation',
+      },
     },
     securityTitle: 'Remote Admin Credentials',
     securitySub: 'Rotate credentials used for remote browser login and /play. Updating credentials immediately revokes all active browser sessions.',
@@ -550,7 +593,7 @@ export default {
       },
       min_log_level: {
         label: 'Minimum Log Level',
-        desc: 'Lower levels produce more verbose output (Info recommended).',
+        desc: 'Lower levels produce more verbose output.',
       },
       global_prep_cmd: {
         label: 'Global Prep / Undo Commands',
@@ -568,37 +611,49 @@ export default {
         label: 'HDR Dynamic Range',
         desc: 'Auto captures canonical Rec.2100 HDR whenever a client negotiates HDR while keeping SDR untouched.',
       },
-      minimum_fps_target: {
-        label: 'Idle Minimum FPS Target',
-        desc: '0 enables automatic staged ramp-down (5 FPS after 2s, 0.25 FPS after 10s). Values > 0 enforce a minimum floor.',
+      idle_fps_enabled: {
+        label: 'Static Screen Power Saving',
+        desc: 'Automatically step down framerate in two stages when the screen is idle, waking instantly on input or motion.',
       },
-      max_stream_resolution: {
-        label: 'Max Stream Resolution',
-        desc: 'e.g. 2560x1440. Leave empty for no limit.',
+      idle_stage1_delay: {
+        label: 'Light Idle Delay (s)',
+        desc: 'Seconds of inactivity before entering stage 1 framerate (default 2s).',
+      },
+      idle_stage1_fps: {
+        label: 'Light Idle FPS',
+        desc: 'Minimum framerate during stage 1 idle (default 5 FPS).',
+      },
+      idle_stage2_delay: {
+        label: 'Deep Idle Delay (s)',
+        desc: 'Seconds of inactivity before entering deep idle (default 10s).',
+      },
+      idle_stage2_fps: {
+        label: 'Deep Idle Floor FPS',
+        desc: 'Minimum framerate during deep idle (default 0.25 FPS).',
       },
       output_name: {
         label: 'Capture Physical Display',
-        desc: 'Leave blank to use the primary or virtual display.',
+        desc: 'Select a specific physical display, or Auto to use the primary/virtual display.',
       },
       hdr_max_luminance_macos: {
         label: 'HDR Max Luminance (nits)',
-        desc: 'Leave blank or -1 to derive from display EDR headroom.',
+        desc: 'Leave blank to derive automatically from display EDR headroom.',
       },
       hdr_min_luminance_macos: {
         label: 'HDR Min Luminance (nits)',
-        desc: 'Leave blank or -1 for the default 0.005 nits.',
+        desc: 'Leave blank for the default 0.005 nits.',
       },
       hdr_max_cll_macos: {
         label: 'HDR MaxCLL (nits)',
-        desc: 'Leave blank or -1 to follow max luminance; 0 omits MaxCLL.',
+        desc: 'Leave blank to follow max luminance; 0 omits MaxCLL.',
       },
       hdr_max_fall_macos: {
         label: 'HDR MaxFALL (nits)',
-        desc: 'Leave blank, -1, or 0 to omit MaxFALL.',
+        desc: 'Leave blank or 0 to omit MaxFALL.',
       },
       encoder: {
         label: 'Video Encoder',
-        desc: 'Auto or VideoToolbox is recommended on macOS; select Software for CPU encoding.',
+        desc: 'Defaults to VideoToolbox hardware encoding on macOS; choose CPU Software only when needed.',
       },
       hevc_mode: {
         label: 'HEVC (H.265) Policy',
@@ -626,7 +681,7 @@ export default {
       },
       sw_tune: {
         label: 'Software Tune',
-        desc: 'Tuning profile for x264 / x265 software encoders (zerolatency recommended).',
+        desc: 'Tuning profile for x264 / x265 software encoders.',
       },
       stream_audio: {
         label: 'Stream System Audio',
@@ -638,11 +693,11 @@ export default {
       },
       audio_sink: {
         label: 'Audio Capture Device',
-        desc: 'Leave blank to use native Core Audio system tap.',
+        desc: 'Defaults to native Core Audio system tap, or select another input device.',
       },
       virtual_sink: {
-        label: 'Virtual Audio Sink',
-        desc: 'Optional virtual device, e.g. BlackHole 2ch.',
+        label: 'Virtual Audio Device',
+        desc: 'Virtual audio device used for client microphone passthrough (e.g. BlackHole 2ch).',
       },
       keyboard: {
         label: 'Keyboard Input',
@@ -678,7 +733,7 @@ export default {
       },
       keybindings: {
         label: 'Custom Keybindings',
-        desc: 'Even list of virtual keycode pairs, e.g. [0x10, 0xA0].',
+        desc: 'Remap incoming remote keys to different target keys using the picker or key recorder.',
       },
       key_repeat_delay: {
         label: 'Key Repeat Delay (ms)',
@@ -690,7 +745,7 @@ export default {
       },
       back_button_timeout: {
         label: 'Back Hold to Guide/Home (ms)',
-        desc: 'Hold duration to emulate Guide/Home on a controller (-1 disables).',
+        desc: 'Enable to emulate Guide/Home when holding Back/Select for the configured duration.',
       },
       web_file_transfer: {
         label: 'Web Play File Transfer (/play)',
@@ -735,7 +790,7 @@ export default {
       },
       bind_address: {
         label: 'Bind Address',
-        desc: 'Leave blank to listen on all interfaces.',
+        desc: 'Defaults to listening on all interfaces, or select a specific host IP.',
       },
       external_ip: {
         label: 'External IP / Hostname',
@@ -782,15 +837,20 @@ export default {
       },
     },
     password: {
+      accountBadge: 'Current user: {user}',
+      changeBtn: 'Change Credentials',
+      username: 'Admin Username',
+      pass: 'Admin Password',
       currentUser: 'Current Username',
       currentPass: 'Current Password',
+      currentRequired: 'Enter your current password to verify your identity',
       newUser: 'New Username',
+      newUserHint: 'Leave unchanged to keep the current username.',
       newPass: 'New Password',
       confirmPass: 'Confirm New Password',
-      updateBtn: 'Update Credentials',
+      toggleVisibility: 'Toggle password visibility',
+      updateBtn: 'Save Credentials',
       enableBtn: 'Create Credentials & Enable Remote Access',
-      revokeAllBtn: 'Revoke All Remote Browser Sessions',
-      revokedToast: 'Revoked all remote admin and /play browser sessions',
       updatedToast: 'Credentials updated. Browser sessions may need to sign in again.',
       enabledToast: 'Remote credentials created. Remote browser access is now enabled.',
     },
