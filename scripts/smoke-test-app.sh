@@ -50,6 +50,12 @@ case "$SMOKE_ROOT" in
         ;;
 esac
 
+for language in en zh-Hans; do
+    for table in Localizable InfoPlist; do
+        plutil -lint -s "$APP_PATH/Contents/Resources/$language.lproj/$table.strings"
+    done
+done
+
 echo "[smoke] Copying $APP_PATH to isolated directory $SMOKE_ROOT ..."
 STANDALONE_APP="$SMOKE_ROOT/standalone/Mizar.app"
 BROKEN_APP="$SMOKE_ROOT/broken/Mizar.app"
@@ -388,6 +394,46 @@ def run_positive_smoke() -> list[str]:
         assert auth_after.get("remoteAccessEnabled") is True
         assert auth_after["remoteAccessAllowed"] and auth_after["networkListening"]
         assert query_control_socket(sock_path, {"cmd": "status"})["data"]["remoteAccessEnabled"]
+
+        # Exercise the same routes and optimistic edits as the admin console.
+        def admin_json(method, path, data=None, etag=None):
+            headers = dict(good_tok_headers)
+            if etag:
+                headers["If-Match"] = etag
+            status, reply_headers, body = https_request(
+                method, web_port, path, json.dumps(data) if data is not None else None, headers
+            )
+            assert status == 200, f"{method} {path} returned {status}"
+            return json.loads(body), {k.lower(): v for k, v in reply_headers}
+
+        devices, _ = admin_json("GET", "/api/clients/list")
+        assert not devices["named_certs"]
+        # A fresh instance has no pending pairing and cannot revoke a nonexistent client.
+        assert admin_json("POST", "/api/pin", {"pin": "0000", "name": "Smoke"})[0]["status"] is False
+        assert admin_json("POST", "/api/clients/unpair", {"uuid": "missing"})[0]["status"] is False
+
+        def app_list():
+            listing, headers = admin_json("GET", "/api/apps")
+            return [entry["name"] for entry in listing["apps"]], headers["etag"]
+
+        original, etag = app_list()
+        admin_json("POST", "/api/apps", {"index": -1, "name": "Smoke"}, etag)
+        added, etag = app_list()
+        assert sorted(added) == sorted(original + ["Smoke"])
+        index = added.index("Smoke")
+        admin_json("POST", "/api/apps", {"index": index, "name": "Edited"}, etag)
+        edited, etag = app_list()
+        assert sorted(edited) == sorted(original + ["Edited"])
+        admin_json("DELETE", f"/api/apps/{edited.index('Edited')}", etag=etag)
+        assert sorted(app_list()[0]) == sorted(original)
+
+        logs, _ = admin_json("GET", "/api/logs?format=json&tail=10")
+        assert isinstance(logs["lines"], list)
+        diagnostics, _ = admin_json("GET", "/api/diagnostics")
+        assert diagnostics["product"] == "Mizar"
+        report = json.dumps(diagnostics)
+        assert token not in report and json.loads(setup_payload)["newPassword"] not in report
+        print("[smoke] Admin pairing guards, app edits, logs and diagnostics verified.")
 
         # Exercise the actual worker, not just the persisted preference.
         def capabilities():

@@ -3645,23 +3645,23 @@ namespace confighttp {
     std::string redact_diagnostic_text(std::string_view text) {
       std::string out = local_auth_token::redact(text);
       out = redact_home_path(out);
-      static const std::regex kHeaderSecretRe(
-        R"(\b(authorization|cookie|set-cookie|x-mizar-local-token)\s*:\s*[^\r\n]+)",
+      // Keep the useful prefix, but never guess where a quoted value or header ends.
+      static const std::regex secret(
+        R"((password|passwd|secret|token|authorization|cookie|credential|api[_-]?key|pkey|private[_-]?key|salt|mizar_session|webrtc_ice_servers)["']?\s*[:=]|\bbearer\s+|\b(https?://|turns?:|stun:)[^\s/]*@)",
         std::regex::ECMAScript | std::regex::icase
       );
-      out = std::regex_replace(out, kHeaderSecretRe, "$1: [REDACTED]");
-      static const std::regex kSessionCookieRe(R"(mizar_session=[^;\s]+)");
-      out = std::regex_replace(out, kSessionCookieRe, "mizar_session=[REDACTED]");
+      std::smatch match;
+      if (std::regex_search(out, match, secret)) {
+        out.replace(match.position(), std::string::npos, "[REDACTED]");
+      }
       return out;
     }
 
     bool is_sensitive_diagnostic_config_key(std::string_view key) {
-      if (key == "credentials_file"sv || key == "webrtc_ice_servers"sv) {
-        return false;
-      }
       std::string lower(key);
       boost::algorithm::to_lower(lower);
-      for (const auto needle : {"password"sv, "salt"sv, "secret"sv, "token"sv, "pkey"sv, "private_key"sv, "cookie"sv, "credential"sv, "auth"sv}) {
+      for (const auto needle : {"password"sv, "passwd"sv, "salt"sv, "secret"sv, "token"sv, "pkey"sv, "private_key"sv,
+                                "cookie"sv, "credential"sv, "auth"sv, "api_key"sv, "apikey"sv, "webrtc_ice_servers"sv}) {
         if (lower.find(needle) != std::string::npos) {
           return true;
         }
@@ -3679,8 +3679,6 @@ namespace confighttp {
       for (const auto &[k, v] : vars) {
         if (is_sensitive_diagnostic_config_key(k)) {
           out[k] = std::string(CONFIG_SECRET_MASK);
-        } else if (k == "webrtc_ice_servers"sv && !v.empty()) {
-          out[k] = mask_webrtc_ice_servers(v);
         } else {
           out[k] = redact_diagnostic_text(v);
         }
@@ -4143,7 +4141,7 @@ namespace confighttp {
       {"platform", "unknown"},
 #endif
       {"generatedAt", iso_utc_now()},
-      {"hostName", resolve_host_display_name()},
+      {"hostName", redact_diagnostic_text(resolve_host_display_name())},
       {"hostManaged", is_host_managed()},
       {"uptimeSeconds", uptime_seconds()},
       {"ports", {

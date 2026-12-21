@@ -1310,7 +1310,12 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
   }
   {
     std::ofstream log_out(tmp_log);
-    log_out << "[2026-12-20 18:00:00.000]: Info: line 1\n"
+    const auto marker = std::string("sensitive-fixture-value");
+    log_out << "Authorization: Bearer " << marker << "\n"
+            << "https://example.org/?access_token=" << marker << "\n"
+            << "turn:user:" << marker << "@example.org\n"
+            << json{{"clientSecret", "two words " + marker}}.dump() << "\n"
+            << "[2026-12-20 18:00:00.000]: Info: line 1\n"
             << "[2026-12-20 18:00:01.000]: Info: X-Mizar-Local-Token: " << token << "\n"
             << "[2026-12-20 18:00:02.000]: Info: Cookie: mizar_session=deadbeef\n"
             << "[2026-12-20 18:00:03.000]: Info: line 4\n";
@@ -1404,6 +1409,7 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     ASSERT_EQ(resp->status_code, "200 OK");
     const std::string raw = resp->content.string();
     EXPECT_EQ(raw.find(token), std::string::npos);
+    EXPECT_EQ(raw.find("sensitive-fixture-value"), std::string::npos);
     EXPECT_EQ(raw.find("super-secret-turn-pw"), std::string::npos);
     EXPECT_EQ(raw.find("super-secret-hmac"), std::string::npos);
     EXPECT_EQ(raw.find("inline-turn-pw"), std::string::npos);

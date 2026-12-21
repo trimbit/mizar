@@ -456,6 +456,20 @@ final class MizarCoreTests: XCTestCase {
         XCTAssertNil(policy.delayForAttempt(0))
     }
 
+    func testDiagnosticsSanitizesStructuredExportsAndWholeHeaderValues() throws {
+        let marker = UUID().uuidString
+        let lines = ["Authorization: Bearer \(marker)", "Cookie: session=a; other=\(marker)",
+                     "{\"password\": \"two words \(marker)\"}", "turn:user:\(marker)@example.org",
+                     "https://host/?access_token=\(marker)", "normal log"]
+        let report: [String: Any] = ["logs": lines, "nested": [["apiKey": marker, "clientSecret": marker]]]
+        let clean = DiagnosticsExporter.sanitizedJSON(report, localToken: nil)
+        let data = try JSONSerialization.data(withJSONObject: clean)
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(text.contains(marker))
+        XCTAssertTrue(text.contains("normal log"))
+        XCTAssertFalse(DiagnosticsExporter.sanitize("unexpected \(marker)", localToken: marker).contains(marker))
+    }
+
     func testDiagnosticsSanitizerMasksHomeAndSecrets() {
         let raw = "Opening /Users/alice/Library/Application Support/Mizar/mizar.conf token=supersecret123 password: mypass"
         let clean = DiagnosticsExporter.sanitize(raw, homeDirectory: "/Users/alice")

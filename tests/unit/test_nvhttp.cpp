@@ -302,6 +302,23 @@ TEST_F(ClientAuthorizationTest, CanonicalizesCertificatesAndFailsClosedOnDuplica
   EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(paired_credentials.x509));
 }
 
+TEST_F(ClientAuthorizationTest, UnpairRevokesOnlySelectedCertificateAcrossRestart) {
+  const auto removed = crypto::gen_creds("Mizar Removed Client", 2048);
+  const auto retained = crypto::gen_creds("Mizar Retained Client", 2048);
+  const auto uuid = nvhttp::test_support::add_client("removed", removed.x509);
+  ASSERT_FALSE(uuid.empty());
+  ASSERT_FALSE(nvhttp::test_support::add_client("retained", retained.x509).empty());
+  ASSERT_TRUE(nvhttp::test_support::authorize_client_certificate(removed.x509));
+
+  ASSERT_TRUE(nvhttp::unpair_client(uuid));
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(removed.x509));
+  EXPECT_FALSE(nvhttp::unpair_client(uuid));
+  nvhttp::test_support::reset_client_state();
+  nvhttp::test_support::reload_client_state();
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(removed.x509));
+  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(retained.x509));
+}
+
 TEST_F(ClientAuthorizationTest, RePairingReplacesDuplicateCertificateIdentity) {
   const auto paired_credentials = crypto::gen_creds("Sunshine Paired Client", 2048);
   const auto other_credentials = crypto::gen_creds("Sunshine Other Client", 2048);

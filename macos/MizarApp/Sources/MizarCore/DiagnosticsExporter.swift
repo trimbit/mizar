@@ -1,23 +1,49 @@
 import Foundation
 
 public enum DiagnosticsExporter {
-    /// Masks usernames, home paths, and potential bearer/secret strings before sharing diagnostics.
-    public static func sanitize(_ text: String, homeDirectory: String = NSHomeDirectory()) -> String {
+    private static let sensitiveKey = #"password|passwd|secret|token|authorization|cookie|credential|api[_-]?key|pkey|private[_-]?key|salt|mizar_session|webrtc_ice_servers"#
+    // Drop the entire value, even for quoted JSON, spaces, or multiple cookies.
+    private static let secret = try! NSRegularExpression(
+        pattern: "(?i)(?:" + sensitiveKey
+            + #")["']?\s*[:=]|\bbearer\s+|\b(?:https?|turns?|stun)://?[^\s/]+@|\bturns?:[^\s/]+@"#
+    )
+
+    public static func sanitize(_ text: String, homeDirectory: String = NSHomeDirectory(), localToken: String? = nil) -> String {
         var result = text
+        if let localToken, !localToken.isEmpty {
+            result = result.replacingOccurrences(of: localToken, with: "<REDACTED>")
+        }
         if !homeDirectory.isEmpty {
             result = result.replacingOccurrences(of: homeDirectory, with: "~")
         }
-        let patterns = [
-            #"(?i)(password|passwd|secret|token|authorization|cookie)\s*[:=]\s*[^\s,;\"']+"#,
-            #"(?i)\"password\"\s*:\s*\"[^\"]*\""#
-        ]
-        for pattern in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                let range = NSRange(result.startIndex..., in: result)
-                result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "$1=<REDACTED>")
+        return result.components(separatedBy: "\n").map { line in
+            let range = NSRange(line.startIndex..., in: line)
+            guard let match = secret.firstMatch(in: line, range: range),
+                  let start = Range(match.range, in: line)?.lowerBound else { return line }
+            return String(line[..<start]) + "<REDACTED>"
+        }.joined(separator: "\n")
+    }
+
+    public static func sanitizedJSON(_ value: Any, localToken: String?) -> Any {
+        if let object = value as? [String: Any] {
+            var clean: [String: Any] = [:]
+            for (key, item) in object {
+                let name = sanitize(key, localToken: localToken)
+                if key.range(of: sensitiveKey, options: [.regularExpression, .caseInsensitive]) != nil {
+                    clean[name] = "<REDACTED>"
+                } else {
+                    clean[name] = sanitizedJSON(item, localToken: localToken)
+                }
             }
+            return clean
         }
-        return result
+        if let array = value as? [Any] {
+            return array.map { sanitizedJSON($0, localToken: localToken) }
+        }
+        if let string = value as? String {
+            return sanitize(string, localToken: localToken)
+        }
+        return value
     }
 
     public static func buildReport(
@@ -27,7 +53,8 @@ public enum DiagnosticsExporter {
         status: EngineStatusPayload?,
         permissions: PermissionSnapshot,
         endpoints: [NetworkEndpoint],
-        recentLogs: [String]
+        recentLogs: [String],
+        localToken: String? = nil
     ) -> String {
         let os = ProcessInfo.processInfo.operatingSystemVersionString
         var lines: [String] = [
@@ -65,9 +92,7 @@ public enum DiagnosticsExporter {
 
         lines.append("")
         lines.append("=== Recent Engine Logs (last \(recentLogs.count) lines) ===")
-        for line in recentLogs {
-            lines.append(sanitize(line))
-        }
-        return lines.joined(separator: "\n")
+        lines.append(contentsOf: recentLogs)
+        return sanitize(lines.joined(separator: "\n"), localToken: localToken)
     }
 }

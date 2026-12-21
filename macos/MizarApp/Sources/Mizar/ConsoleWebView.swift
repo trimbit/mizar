@@ -541,9 +541,12 @@ struct MizarWKWebView: NSViewRepresentable {
 
             let outputData: Data
             if let str = payload as? String {
-                outputData = Data(DiagnosticsExporter.sanitize(str).utf8)
+                outputData = Data(DiagnosticsExporter.sanitize(str, localToken: engine.currentLocalAuthToken).utf8)
             } else if let obj = payload, JSONSerialization.isValidJSONObject(obj),
-                      let jsonData = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
+                      let jsonData = try? JSONSerialization.data(
+                        withJSONObject: DiagnosticsExporter.sanitizedJSON(obj, localToken: engine.currentLocalAuthToken),
+                        options: [.prettyPrinted, .sortedKeys]
+                      ) {
                 outputData = jsonData
             } else {
                 outputData = Data(engine.buildDiagnosticReport().utf8)

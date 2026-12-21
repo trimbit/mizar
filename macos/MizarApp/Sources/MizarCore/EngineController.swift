@@ -514,7 +514,8 @@ public final class EngineController: ObservableObject {
             status: status,
             permissions: permissions,
             endpoints: endpoints,
-            recentLogs: recentLogs
+            recentLogs: recentLogs,
+            localToken: currentLocalAuthToken
         )
     }
 
