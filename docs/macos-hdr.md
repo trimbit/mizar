@@ -25,9 +25,9 @@ Implemented in `src/platform/macos/vd_helper.m`, `src/platform/macos/virtual_dis
    - Reference mode provides **`10x` (1000 cd/m²) EDR headroom** with a **100 cd/m² SDR white reference** across both Native 1x and HiDPI 2x modes.
    - When the client requests SDR (or on non-HDR-capable hosts), `vd_helper` uses the standard SDR descriptor and restores `potEDR = 1.0x`.
 2. **Stable ColorSync identity**:
-   - HDR flags never alter `(vendorID = 0xF0F0, productID, serialNum = 0x4C554E01)`, so switching between SDR and HDR on the same geometry reuses the same macOS display identity without accumulating duplicate ColorSync ICC profiles.
+   - HDR flags never alter `(vendorID = 0x4D5A, productID, serialNum = 0x4D5A5201)`, so switching between SDR and HDR on the same geometry reuses the same macOS display identity without accumulating duplicate ColorSync ICC profiles.
 3. **Three-tier fallback ladder**:
-   - `(HiDPI, HDR)` → `(1x, HDR, productID=0x5678)` → `(1x, SDR, productID=0x5678)`.
+   - `(HiDPI, HDR)` → `(1x, HDR, productID=0x4D01)` → `(1x, SDR, productID=0x4D01)`.
 4. **Headless-safe EDR reporting**:
    - `vd_helper` measures `maximumPotentialExtendedDynamicRangeColorComponentValue` directly and reports it back to `display.mm`, avoiding `[NSScreen screens]` refresh races right after display creation.
 

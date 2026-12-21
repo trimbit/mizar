@@ -3,7 +3,7 @@
  * @brief CGVirtualDisplay-based virtual display management for macOS 14+.
  *
  * Spawns a helper subprocess (vd_helper) to create and hold the virtual display.
- * This avoids process-level state in Sunshine (TCC, frameworks, etc.) that prevents
+ * This avoids process-level state in Mizar (TCC, frameworks, etc.) that prevents
  * CGVirtualDisplay from registering with WindowServer when created in-process.
  *
  * This file is compiled with ARC (-fobjc-arc). See macos.cmake.
@@ -69,7 +69,7 @@ static bool is_warm_display_healthy_locked(uint32_t displayID) {
   int status = 0;
   pid_t waited = waitpid(vd_helper_pid, &status, WNOHANG);
   if (waited != 0) {
-    NSLog(@"[Sunshine] Warm virtual display %u helper (pid=%d) already exited; will recreate",
+    NSLog(@"[Mizar] Warm virtual display %u helper (pid=%d) already exited; will recreate",
           displayID, vd_helper_pid);
     if (vd_ctrl_pipe_write != -1) {
       close(vd_ctrl_pipe_write);
@@ -99,7 +99,7 @@ static bool is_warm_display_healthy_locked(uint32_t displayID) {
     }
   }
   if (!found) {
-    NSLog(@"[Sunshine] Warm virtual display %u missing from CGGetActiveDisplayList; will recreate", displayID);
+    NSLog(@"[Mizar] Warm virtual display %u missing from CGGetActiveDisplayList; will recreate", displayID);
     return false;
   }
 
@@ -117,7 +117,7 @@ static bool is_warm_display_healthy_locked(uint32_t displayID) {
       logicalH != (size_t)vd_last_params.logical_height ||
       pixelW != (size_t)vd_last_params.backing_width ||
       pixelH != (size_t)vd_last_params.backing_height) {
-    NSLog(@"[Sunshine] Warm virtual display %u mode drifted (%zux%zu / %zux%zu); will recreate",
+    NSLog(@"[Mizar] Warm virtual display %u mode drifted (%zux%zu / %zux%zu); will recreate",
           displayID, logicalW, logicalH, pixelW, pixelH);
     return false;
   }
@@ -222,7 +222,7 @@ static ssize_t read_line_with_timeout(int fd, char *buf, size_t buf_size, int ti
   return pos > 0 ? (ssize_t)pos : 0;
 }
 
-// Get the path to the vd_helper binary (same directory as sunshine)
+// Get the path to the vd_helper binary (same directory as mizar-core)
 static NSString *helperPath(void) {
   NSString *mainExe = [[NSBundle mainBundle] executablePath];
   if (!mainExe) {
@@ -332,7 +332,7 @@ static void cleanup_stale_vd_helper_from_pid_file(void) {
         const char *slash = strrchr(proc_path, '/');
         const char *base = slash ? (slash + 1) : proc_path;
         if (strcmp(base, "vd_helper") == 0) {
-          NSLog(@"[Sunshine] Found tracked stale vd_helper (pid=%d), terminating with SIGKILL", p);
+          NSLog(@"[Mizar] Found tracked stale vd_helper (pid=%d), terminating with SIGKILL", p);
           kill(p, SIGKILL);
         }
       }
@@ -346,7 +346,7 @@ static void cleanup_stale_vd_helper_from_pid_file(void) {
 static void terminate_helper_process(pid_t pid, uint32_t display_id) {
   if (pid <= 0) return;
 
-  NSLog(@"[Sunshine] Destroying virtual display %u (terminating vd_helper pid=%d)", display_id, pid);
+  NSLog(@"[Mizar] Destroying virtual display %u (terminating vd_helper pid=%d)", display_id, pid);
 
   // Close stdin/stdout control pipes to signal EOF to vd_helper
   if (vd_ctrl_pipe_write != -1) {
@@ -372,12 +372,12 @@ static void terminate_helper_process(pid_t pid, uint32_t display_id) {
   }
 
   if (!exited) {
-    NSLog(@"[Sunshine] vd_helper (pid=%d) did not terminate within 1.5s, sending SIGKILL", pid);
+    NSLog(@"[Mizar] vd_helper (pid=%d) did not terminate within 1.5s, sending SIGKILL", pid);
     kill(pid, SIGKILL);
     waitpid(pid, &status, 0);
   }
 
-  NSLog(@"[Sunshine] Destroyed virtual display %u (vd_helper pid=%d exited)", display_id, pid);
+  NSLog(@"[Mizar] Destroyed virtual display %u (vd_helper pid=%d exited)", display_id, pid);
   remove_vd_helper_pid_file();
 }
 
@@ -400,30 +400,30 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
 
   NSString *helper = helperPath();
   if (!helper) {
-    NSLog(@"[Sunshine] Could not determine vd_helper path");
+    NSLog(@"[Mizar] Could not determine vd_helper path");
     return 0;
   }
 
   if (![[NSFileManager defaultManager] isExecutableFileAtPath:helper]) {
-    NSLog(@"[Sunshine] vd_helper not found at: %@", helper);
+    NSLog(@"[Mizar] vd_helper not found at: %@", helper);
     return 0;
   }
 
-  NSLog(@"[Sunshine] Spawning vd_helper: %@ stream=%dx%d logical=%dx%d backing=%dx%d fps=%d product=%u hdr=%s",
+  NSLog(@"[Mizar] Spawning vd_helper: %@ stream=%dx%d logical=%dx%d backing=%dx%d fps=%d product=%u hdr=%s",
         helper, stream_width, stream_height, logical_width, logical_height,
         backing_width, backing_height, fps, product_id, enable_hdr ? "yes" : "no");
 
   // Pipe for reading displayID from child's stdout
   int outpipe[2];
   if (pipe(outpipe) != 0) {
-    NSLog(@"[Sunshine] pipe() for stdout failed: %s", strerror(errno));
+    NSLog(@"[Mizar] pipe() for stdout failed: %s", strerror(errno));
     return 0;
   }
 
   // Pipe for monitoring parent lifecycle and sending resize commands via child's stdin
   int inpipe[2];
   if (pipe(inpipe) != 0) {
-    NSLog(@"[Sunshine] pipe() for stdin failed: %s", strerror(errno));
+    NSLog(@"[Mizar] pipe() for stdin failed: %s", strerror(errno));
     close(outpipe[0]);
     close(outpipe[1]);
     return 0;
@@ -431,7 +431,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
 
   // Suppress SIGPIPE on parent's write end so a crashed vd_helper returns EPIPE instead of killing Mizar.
   if (fcntl(inpipe[1], F_SETNOSIGPIPE, 1) != 0) {
-    NSLog(@"[Sunshine] fcntl(F_SETNOSIGPIPE) failed: %s", strerror(errno));
+    NSLog(@"[Mizar] fcntl(F_SETNOSIGPIPE) failed: %s", strerror(errno));
   }
 
   // Build argv
@@ -492,7 +492,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
   close(inpipe[0]);
 
   if (err != 0) {
-    NSLog(@"[Sunshine] posix_spawn failed: %s", strerror(err));
+    NSLog(@"[Mizar] posix_spawn failed: %s", strerror(err));
     close(outpipe[0]);
     close(inpipe[1]);
     return 0;
@@ -501,13 +501,13 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
   vd_ctrl_pipe_write = inpipe[1];
   vd_ctrl_pipe_read = outpipe[0];
   write_vd_helper_pid_file(pid);
-  NSLog(@"[Sunshine] vd_helper spawned (pid=%d)", pid);
+  NSLog(@"[Mizar] vd_helper spawned (pid=%d)", pid);
 
   // Read full displayID line from child's stdout (with 10s timeout via poll)
   char buf[160] = {0};
   ssize_t n = read_line_with_timeout(vd_ctrl_pipe_read, buf, sizeof(buf), 10000);
   if (n <= 0) {
-    NSLog(@"[Sunshine] vd_helper produced no output, killing");
+    NSLog(@"[Mizar] vd_helper produced no output, killing");
     terminate_helper_process(pid, 0);
     return 0;
   }
@@ -515,7 +515,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
   char *endptr = NULL;
   uint32_t displayID = (uint32_t)strtoul(buf, &endptr, 10);
   if (displayID == 0) {
-    NSLog(@"[Sunshine] vd_helper returned displayID=0, killing");
+    NSLog(@"[Mizar] vd_helper returned displayID=0, killing");
     terminate_helper_process(pid, 0);
     return 0;
   }
@@ -548,7 +548,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
 
   if (actual_logical_width != logical_width || actual_logical_height != logical_height ||
       actual_backing_width != backing_width || actual_backing_height != backing_height) {
-    NSLog(@"[Sunshine] Virtual display %u fell back from requested logical=%dx%d backing=%dx%d to actual logical=%dx%d backing=%dx%d (product=0x%x)",
+    NSLog(@"[Mizar] Virtual display %u fell back from requested logical=%dx%d backing=%dx%d to actual logical=%dx%d backing=%dx%d (product=0x%x)",
           displayID, logical_width, logical_height, backing_width, backing_height,
           actual_logical_width, actual_logical_height, actual_backing_width, actual_backing_height,
           actual_product_id);
@@ -570,7 +570,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
     .enable_hdr = enable_hdr,
   };
 
-  NSLog(@"[Sunshine] Virtual display %u created via vd_helper (pid=%d, edr_headroom=%.2fx)", displayID, pid, measuredEDR);
+  NSLog(@"[Mizar] Virtual display %u created via vd_helper (pid=%d, edr_headroom=%.2fx)", displayID, pid, measuredEDR);
 
   // Verify from parent process too
   CGDirectDisplayID activeDisplays[32];
@@ -580,7 +580,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
     for (uint32_t i = 0; i < displayCount; i++) {
       if (activeDisplays[i] == displayID) { found = YES; break; }
     }
-    NSLog(@"[Sunshine] Parent sees display %u: %@ in CGGetActiveDisplayList (%u total)",
+    NSLog(@"[Mizar] Parent sees display %u: %@ in CGGetActiveDisplayList (%u total)",
           displayID, found ? @"FOUND" : @"NOT found", displayCount);
   }
 
@@ -605,7 +605,7 @@ uint32_t virtual_display_create_ex(int stream_width, int stream_height, int fps,
                           backing_width, backing_height,
                           product_id, enable_hdr) &&
       is_warm_display_healthy_locked(existingID)) {
-    NSLog(@"[Sunshine] Reusing warm virtual display %u (%dx%d@%dHz, hdr=%s)",
+    NSLog(@"[Mizar] Reusing warm virtual display %u (%dx%d@%dHz, hdr=%s)",
           existingID, stream_width, stream_height, fps, enable_hdr ? "yes" : "no");
     if (out_reused) {
       *out_reused = true;
@@ -676,7 +676,7 @@ uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
             .product_id = product_id,
             .enable_hdr = enable_hdr,
           };
-          NSLog(@"[Sunshine] Resized virtual display %u in-place to %dx%d@%d",
+          NSLog(@"[Mizar] Resized virtual display %u in-place to %dx%d@%d",
                 newID, backing_width, backing_height, fps);
           pthread_mutex_unlock(&vd_mutex);
           return newID;
@@ -695,7 +695,7 @@ uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
                                                  backing_width, backing_height,
                                                  product_id, enable_hdr);
   if (newID == 0 && prev_params.valid) {
-    NSLog(@"[Sunshine] Virtual display resize recreate failed; restoring previous %dx%d@%d",
+    NSLog(@"[Mizar] Virtual display resize recreate failed; restoring previous %dx%d@%d",
           prev_params.stream_width, prev_params.stream_height, prev_params.fps);
     virtual_display_create_locked(prev_params.stream_width, prev_params.stream_height, prev_params.fps,
                                   prev_params.logical_width, prev_params.logical_height,
@@ -747,7 +747,7 @@ void virtual_display_schedule_destroy(int delay_seconds) {
   cancel_pending_destroy_locked();
   const uint64_t expected_gen = vd_destroy_gen;
   const uint32_t current_id = atomic_load_explicit(&vd_display_id, memory_order_relaxed);
-  NSLog(@"[Sunshine] Keeping virtual display %u alive for %ds for fast reconnect",
+  NSLog(@"[Mizar] Keeping virtual display %u alive for %ds for fast reconnect",
         current_id, delay_seconds);
 
   dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
@@ -768,7 +768,7 @@ void virtual_display_schedule_destroy(int delay_seconds) {
         }
         if (vd_helper_pid > 0) {
           const uint32_t expired_id = atomic_load_explicit(&vd_display_id, memory_order_relaxed);
-          NSLog(@"[Sunshine] Virtual display %u keep-alive (%ds) expired; destroying",
+          NSLog(@"[Mizar] Virtual display %u keep-alive (%ds) expired; destroying",
                 expired_id, delay_seconds);
           terminate_helper_process(vd_helper_pid, expired_id);
           vd_helper_pid = 0;

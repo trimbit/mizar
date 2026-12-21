@@ -2,7 +2,7 @@
  * @file src/platform/macos/vd_helper.m
  * @brief Helper process to create and hold a CGVirtualDisplay.
  *
- * Spawned by Sunshine to create virtual displays in a clean process context.
+ * Spawned by Mizar (mizar-core) to create virtual displays in a clean process context.
  * Usage: vd_helper <stream_width> <stream_height> <fps> <logical_width>
  *                    <logical_height> <backing_width> <backing_height> <product_id> [hdr:0|1]
  * Outputs: "<displayID> <potentialEDR>" on stdout (or "0" on failure)
@@ -159,18 +159,18 @@ static long long vdElapsedMs(void) {
 // System Settings > Displays, and BetterDisplay until the cache is deleted.
 //
 // Therefore serialNum MUST stay a fixed constant per logical slot
-// (lumen_vd_serial_for_slot(LUMEN_VD_PRIMARY_SLOT) == 0x4C554E01 today).
+// (mizar_vd_serial_for_slot(MIZAR_VD_PRIMARY_SLOT) == 0x4D5A5201 today).
 // productID stays deterministic per geometry (see virtual_display_geometry.cpp):
-// native 1x keeps legacy 0x5678, HiDPI gets a stable geometry hash, so the
-// same client resolution reuses the same device while different geometries
-// get isolated mode preferences. Same (vendor, product, serial) => same
-// macOS device. CGDirectDisplayID is a volatile runtime handle and is NOT
-// identity — never persist it, never compare it across connections.
+// native 1x uses MIZAR_VD_NATIVE_PRODUCT_ID (0x4D01), HiDPI gets a stable
+// geometry hash, so the same client resolution reuses the same device while
+// different geometries get isolated mode preferences. Same (vendor, product,
+// serial) => same macOS device. CGDirectDisplayID is a volatile runtime handle
+// and is NOT identity — never persist it, never compare it across connections.
 //
-// Lumen manages a single virtual display today, so the primary slot is the
+// Mizar manages a single virtual display today, so the primary slot is the
 // only one used. If concurrent virtual displays are ever added, give each
-// stable logical slot its own stable serial via lumen_vd_serial_for_slot()
-// (slot 1 -> 0x4C554E02, slot 2 -> 0x4C554E03, ...). Do NOT invent per-launch
+// stable logical slot its own stable serial via mizar_vd_serial_for_slot()
+// (slot 1 -> 0x4D5A5202, slot 2 -> 0x4D5A5203, ...). Do NOT invent per-launch
 // randomness to "avoid collisions".
 static void logDisplayIdentity(const char *stage, CGVirtualDisplayDescriptor *desc,
                                int maxWidth, int maxHeight) {
@@ -730,13 +730,13 @@ static CGVirtualDisplaySettings *makeSettings(int logicalWidth, int logicalHeigh
 
 static CGVirtualDisplayDescriptor *makeDescriptor(int maxWidth, int maxHeight, uint32_t productID, BOOL hdr) {
   CGVirtualDisplayDescriptor *desc = [[CGVirtualDisplayDescriptor alloc] init];
-  desc.name = @"Sunshine Virtual Display";
-  desc.vendorID = LUMEN_VD_VENDOR_ID;
+  desc.name = @MIZAR_VD_DISPLAY_NAME;
+  desc.vendorID = MIZAR_VD_VENDOR_ID;
   desc.productID = productID;
   // Stable serial — see the identity contract above. Do NOT replace with
-  // arc4random()/PID/time or incorporate HDR/depth flags. Lumen owns a single
+  // arc4random()/PID/time or incorporate HDR/depth flags. Mizar owns a single
   // display: primary slot only.
-  desc.serialNum = lumen_vd_serial_for_slot(LUMEN_VD_PRIMARY_SLOT);
+  desc.serialNum = mizar_vd_serial_for_slot(MIZAR_VD_PRIMARY_SLOT);
   desc.maxPixelsWide = (unsigned int)maxWidth;
   desc.maxPixelsHigh = (unsigned int)maxHeight;
   // Fixed 27" monitor physical size is metadata only. It prevents the
@@ -1020,7 +1020,7 @@ int main(int argc, const char *argv[]) {
                                            productID, hidpi, enableHDR,
                                            &resultID, &potEDR);
 
-    // Attempt 2: if HiDPI + HDR failed, try native 1x HDR on legacy productID 0x5678
+    // Attempt 2: if HiDPI + HDR failed, try native 1x HDR on MIZAR_VD_NATIVE_PRODUCT_ID
     if (!ok && hidpi && enableHDR) {
       fprintf(stderr, "[vd_helper] HiDPI HDR creation failed; falling back to native %dx%d 1x HDR\n",
               streamWidth, streamHeight);
@@ -1028,32 +1028,32 @@ int main(int argc, const char *argv[]) {
                                         streamWidth, streamHeight, fps,
                                         streamWidth, streamHeight,
                                         streamWidth, streamHeight,
-                                        0x5678, NO, YES,
+                                        MIZAR_VD_NATIVE_PRODUCT_ID, NO, YES,
                                         &resultID, &potEDR);
       if (ok) {
         actualLogicalW = streamWidth;
         actualLogicalH = streamHeight;
         actualBackingW = streamWidth;
         actualBackingH = streamHeight;
-        actualProductID = 0x5678;
+        actualProductID = MIZAR_VD_NATIVE_PRODUCT_ID;
       }
     }
 
-    // Attempt 3: if HiDPI or HDR failed, fall back to guaranteed native 1x SDR on 0x5678
+    // Attempt 3: if HiDPI or HDR failed, fall back to guaranteed native 1x SDR on MIZAR_VD_NATIVE_PRODUCT_ID
     if (!ok && (hidpi || enableHDR)) {
       fprintf(stderr, "[vd_helper] Falling back to native %dx%d 1x SDR\n", streamWidth, streamHeight);
       ok = tryCreateActivateAndValidate("fallback-1x-sdr",
                                         streamWidth, streamHeight, fps,
                                         streamWidth, streamHeight,
                                         streamWidth, streamHeight,
-                                        0x5678, NO, NO,
+                                        MIZAR_VD_NATIVE_PRODUCT_ID, NO, NO,
                                         &resultID, &potEDR);
       if (ok) {
         actualLogicalW = streamWidth;
         actualLogicalH = streamHeight;
         actualBackingW = streamWidth;
         actualBackingH = streamHeight;
-        actualProductID = 0x5678;
+        actualProductID = MIZAR_VD_NATIVE_PRODUCT_ID;
       }
     }
 

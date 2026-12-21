@@ -104,7 +104,7 @@ constraints. Spawning `vd_helper` isolates display ownership in a clean process:
 excessive pixel densities relative to declared physical size, so Mizar declares
 a fixed 27-inch equivalent (`597×336 mm`) purely as display metadata. To prevent
 macOS ColorSync from accumulating duplicate ICC profiles across sessions,
-native 1x modes share a single product ID (`0x5678`), while HiDPI modes derive
+native 1x modes share a single product ID (`0x4D01`), while HiDPI modes derive
 a deterministic product ID from `(logical, backing)` geometry alone (excluding
 refresh rate and HDR state).
 

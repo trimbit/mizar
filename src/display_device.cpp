@@ -99,7 +99,7 @@ namespace display_device {
         }
       }
 
-      const auto vd_identity = virtual_display::identity_for_geometry(*geometry, LUMEN_VD_PRIMARY_SLOT);
+      const auto vd_identity = virtual_display::identity_for_geometry(*geometry, MIZAR_VD_PRIMARY_SLOT);
       const auto requested_range = platf::macos_hdr::dynamic_range_from_view(video_config.vt.capture_dynamic_range_macos);
       const bool enable_hdr = platf::macos_hdr::virtual_display_should_enable_hdr({
         .range = requested_range,
@@ -214,7 +214,7 @@ namespace display_device {
                       << " (logical=" << geometry->logical_width << "x" << geometry->logical_height
                       << ", macOS minimum 800x525) for stream " << width << "x" << height;
     }
-    const auto vd_identity = virtual_display::identity_for_geometry(*geometry, LUMEN_VD_PRIMARY_SLOT);
+    const auto vd_identity = virtual_display::identity_for_geometry(*geometry, MIZAR_VD_PRIMARY_SLOT);
     const auto requested_range = platf::macos_hdr::dynamic_range_from_view(video_config.vt.capture_dynamic_range_macos);
     const bool effective_hdr = platf::macos_hdr::virtual_display_should_enable_hdr({
       .range = requested_range,
