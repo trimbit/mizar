@@ -1084,12 +1084,15 @@ export class WebRtcStreamSession {
     return this.sendControlJson({ type: 'set_host_cursor', enabled: Boolean(enabled) });
   }
 
-  setCursorMode(mode, syncShape = mode === 'local') {
+  setCursorMode(mode, syncShape = mode === 'local', cursorScale = 1) {
     const normalized = mode === 'local' ? 'local' : 'remote';
+    const rawScale = Number(cursorScale);
+    const scale = Number.isFinite(rawScale) ? Math.max(1, Math.min(3, Math.round(rawScale))) : 1;
     return this.sendControlJson({
       type: 'set_cursor_mode',
       mode: normalized,
       syncShape: Boolean(syncShape),
+      cursorScale: scale,
     });
   }
 

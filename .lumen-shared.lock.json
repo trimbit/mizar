@@ -161,7 +161,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayApp.vue",
       "win_path": "src_assets/common/play/src/PlayApp.vue",
-      "sha256": "727c17470f43a091f231ed043673a3ef2bed08a27d8945c061d7636c48901a07"
+      "sha256": "4a8bf1bc48fababe229497580c276c7f5445ddb266aeb35a09da04464a68c254"
     },
     {
       "group": "web_play",
@@ -357,7 +357,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/use_stream_session.js",
       "win_path": "src_assets/common/play/src/use_stream_session.js",
-      "sha256": "48d6b01870d8175e32c3895ba7cb8b04a4b472124585c5febc117a0534d33c7a"
+      "sha256": "d2fe526b6fc2665688cc5915265ffd96771794dfe6c4c07a6195ceaf96c4a60e"
     },
     {
       "group": "web_play",
@@ -371,7 +371,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/webrtc_session.js",
       "win_path": "src_assets/common/play/src/webrtc_session.js",
-      "sha256": "3c87b49ed222c26471c42687d2c152af34cfd3e4a108525977011c5329aab9dc"
+      "sha256": "10b3bd3a876dbc2c19640efdca141f1716a90931e68adfdddfb0691b83b2e0cf"
     },
     {
       "group": "web_tests",

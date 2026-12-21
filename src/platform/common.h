@@ -1001,9 +1001,9 @@ namespace platf {
    * @return A cursor shape update when the cursor changed, or `std::nullopt` when unchanged or unavailable.
    */
 #ifdef __APPLE__
-  std::optional<system_cursor_shape_t> capture_system_cursor(std::uint64_t &last_token);
+  std::optional<system_cursor_shape_t> capture_system_cursor(std::uint64_t &last_token, int pixel_scale = 1);
 #else
-  inline std::optional<system_cursor_shape_t> capture_system_cursor(std::uint64_t &) {
+  inline std::optional<system_cursor_shape_t> capture_system_cursor(std::uint64_t &, int = 1) {
     return std::nullopt;
   }
 #endif

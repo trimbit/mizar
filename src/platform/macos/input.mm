@@ -1982,7 +1982,7 @@ const KeyCodeMap kKeyCodesMap[] = {
 
   namespace {
     constexpr std::uint16_t kMaxCursorCssDimension = 64;
-    constexpr std::size_t kMaxCursorPngBytes = 24 * 1024;
+    constexpr std::size_t kMaxCursorPngBytes = 64 * 1024;
 
     std::uint64_t fnv1a_cursor_hash(
       std::uint16_t width,
@@ -2010,7 +2010,7 @@ const KeyCodeMap kKeyCodesMap[] = {
       return h;
     }
 
-    std::optional<system_cursor_shape_t> capture_cursor_on_main_thread() {
+    std::optional<system_cursor_shape_t> capture_cursor_on_main_thread(int pixel_scale) {
       @autoreleasepool {
         NSCursor *cursor = [NSCursor currentSystemCursor];
         if (!cursor) {
@@ -2025,10 +2025,13 @@ const KeyCodeMap kKeyCodesMap[] = {
           return std::nullopt;
         }
 
+        const int clamped_scale = std::clamp(pixel_scale, 1, 3);
         const double longest = std::max<double>(size.width, size.height);
-        const double scale = longest > kMaxCursorCssDimension ? (static_cast<double>(kMaxCursorCssDimension) / longest) : 1.0;
-        const int px_w = std::max(1, static_cast<int>(std::lround(size.width * scale)));
-        const int px_h = std::max(1, static_cast<int>(std::lround(size.height * scale)));
+        const double css_scale = longest > kMaxCursorCssDimension ? (static_cast<double>(kMaxCursorCssDimension) / longest) : 1.0;
+        const int css_w = std::max(1, static_cast<int>(std::lround(size.width * css_scale)));
+        const int css_h = std::max(1, static_cast<int>(std::lround(size.height * css_scale)));
+        const int px_w = std::max(1, css_w * clamped_scale);
+        const int px_h = std::max(1, css_h * clamped_scale);
 
         CGColorSpaceRef color_space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         if (!color_space) {
@@ -2057,6 +2060,7 @@ const KeyCodeMap kKeyCodesMap[] = {
         });
 
         CGContextClearRect(ctx, CGRectMake(0, 0, px_w, px_h));
+        CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
         CGContextScaleCTM(ctx, static_cast<CGFloat>(px_w) / size.width, static_cast<CGFloat>(px_h) / size.height);
 
         [NSGraphicsContext saveGraphicsState];
@@ -2113,10 +2117,10 @@ const KeyCodeMap kKeyCodesMap[] = {
 
         system_cursor_shape_t shape;
         shape.visible = true;
-        shape.width = static_cast<std::uint16_t>(px_w);
-        shape.height = static_cast<std::uint16_t>(px_h);
-        const double scaled_hx = std::clamp(hot.x * static_cast<double>(px_w) / size.width, 0.0, static_cast<double>(px_w - 1));
-        const double scaled_hy = std::clamp(hot.y * static_cast<double>(px_h) / size.height, 0.0, static_cast<double>(px_h - 1));
+        shape.width = static_cast<std::uint16_t>(css_w);
+        shape.height = static_cast<std::uint16_t>(css_h);
+        const double scaled_hx = std::clamp(hot.x * static_cast<double>(css_w) / size.width, 0.0, static_cast<double>(css_w - 1));
+        const double scaled_hy = std::clamp(hot.y * static_cast<double>(css_h) / size.height, 0.0, static_cast<double>(css_h - 1));
         shape.hot_x = static_cast<std::uint16_t>(std::lround(scaled_hx));
         shape.hot_y = static_cast<std::uint16_t>(std::lround(scaled_hy));
         const auto *bytes = CFDataGetBytePtr(png_data);
@@ -2127,10 +2131,11 @@ const KeyCodeMap kKeyCodesMap[] = {
     }
   }  // namespace
 
-  std::optional<system_cursor_shape_t> capture_system_cursor(std::uint64_t &last_token) {
+  std::optional<system_cursor_shape_t> capture_system_cursor(std::uint64_t &last_token, int pixel_scale) {
     static const auto read_seed_fn =
       reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT, "CGSCurrentCursorSeed"));
 
+    const int clamped_scale = std::clamp(pixel_scale, 1, 3);
     // Do not gate on CGCursorIsVisible(): typing on macOS triggers
     // setHiddenUntilMouseMoves and flips CGCursorIsVisible() to 0, while
     // synthetic CGEventPost/CGWarpMouseCursorPosition mouse moves do not clear
@@ -2138,14 +2143,14 @@ const KeyCodeMap kKeyCodesMap[] = {
     // local-cursor mode would leave both host and browser cursors hidden.
     // Gaming / pointer-lock sessions already force remote cursor mode.
     const std::uint64_t seed_token =
-      read_seed_fn ? (2ULL + static_cast<std::uint64_t>(static_cast<std::uint32_t>(read_seed_fn())) * 2ULL) : 0ULL;
+      read_seed_fn ? (2ULL + (static_cast<std::uint64_t>(static_cast<std::uint32_t>(read_seed_fn())) * 4ULL + static_cast<std::uint64_t>(clamped_scale)) * 2ULL) : 0ULL;
     if (seed_token != 0 && last_token == seed_token) {
       return std::nullopt;
     }
 
     std::optional<system_cursor_shape_t> captured;
     if ([NSThread isMainThread]) {
-      captured = capture_cursor_on_main_thread();
+      captured = capture_cursor_on_main_thread(clamped_scale);
     } else {
       // Avoid stalling 120ms/poll or queuing unbounded blocks on an unpumped main queue
       // in headless / --no-tray / test runs.
@@ -2173,7 +2178,7 @@ const KeyCodeMap kKeyCodesMap[] = {
       };
       auto state = std::make_shared<main_capture_state_t>();
       dispatch_async(dispatch_get_main_queue(), ^{
-        auto local = capture_cursor_on_main_thread();
+        auto local = capture_cursor_on_main_thread(clamped_scale);
         {
           std::lock_guard lg {state->mtx};
           state->result = std::move(local);

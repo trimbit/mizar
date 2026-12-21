@@ -1377,15 +1377,20 @@ namespace webrtc {
             const auto mode_str = msg.contains("mode") && msg["mode"].is_string() ? msg["mode"].get<std::string>() : std::string("remote");
             const bool local_mode = (mode_str == "local");
             const bool sync_shape = msg.contains("syncShape") ? json_bool_or(msg, "syncShape", local_mode) : local_mode;
+            int cursor_scale = 1;
+            if (msg.contains("cursorScale") && msg["cursorScale"].is_number()) {
+              cursor_scale = std::clamp(static_cast<int>(std::lround(msg["cursorScale"].get<double>())), 1, 3);
+            }
             const bool show = apply_session_host_cursor_pref(
               cfg_.session_id,
               local_mode ? session_cursor_pref_e::hide : session_cursor_pref_e::show
             );
-            set_cursor_shape_sync(local_mode && sync_shape);
+            set_cursor_shape_sync(local_mode && sync_shape, cursor_scale);
             BOOST_LOG(info) << "WebRTC ["sv << cfg_.session_id << "]: cursor mode="sv
                             << (local_mode ? "local"sv : "remote"sv)
                             << " host_cursor="sv << (show ? "on"sv : "off"sv)
-                            << " sync_shape="sv << ((local_mode && sync_shape) ? "on"sv : "off"sv);
+                            << " sync_shape="sv << ((local_mode && sync_shape) ? "on"sv : "off"sv)
+                            << " scale="sv << cursor_scale << 'x';
             send_control_json({
               {"type", "host_cursor"},
               {"enabled", show},
@@ -1395,6 +1400,7 @@ namespace webrtc {
               {"mode", local_mode ? "local" : "remote"},
               {"hostCursor", show},
               {"syncShape", local_mode && sync_shape},
+              {"cursorScale", cursor_scale},
             });
           } else if (type == "set_host_cursor") {
             bool requested = true;
@@ -2486,13 +2492,14 @@ namespace webrtc {
       adaptive_resolution_controller_t adaptive_res_;
       std::atomic<std::uint64_t> disconnect_gen_ {0};
 
-      void set_cursor_shape_sync(bool enabled) {
+      void set_cursor_shape_sync(bool enabled, int pixel_scale = 1) {
         {
           std::lock_guard lg {cursor_sync_mutex_};
           if (cursor_sync_stopping_ || closed_.load(std::memory_order_acquire)) {
             return;
           }
           cursor_sync_enabled_ = enabled;
+          cursor_sync_scale_ = std::clamp(pixel_scale, 1, 3);
           if (enabled) {
             ++cursor_sync_epoch_;
             if (!cursor_sync_thread_.joinable()) {
@@ -2513,6 +2520,7 @@ namespace webrtc {
 
         while (true) {
           std::uint64_t active_epoch = 0;
+          int active_scale = 1;
           {
             std::unique_lock lk {cursor_sync_mutex_};
             cursor_sync_cv_.wait(lk, [this]() {
@@ -2522,6 +2530,7 @@ namespace webrtc {
               return;
             }
             active_epoch = cursor_sync_epoch_;
+            active_scale = cursor_sync_scale_;
           }
 
           if (active_epoch != seen_epoch) {
@@ -2532,7 +2541,7 @@ namespace webrtc {
 
           auto dc = get_control_dc();
           if (dc && dc->isOpen()) {
-            if (auto shape = platf::capture_system_cursor(last_token)) {
+            if (auto shape = platf::capture_system_cursor(last_token, active_scale)) {
               if (!shape->visible) {
                 send_control_json({
                   {"type", "cursor_shape"},
@@ -2584,6 +2593,7 @@ namespace webrtc {
       std::condition_variable cursor_sync_cv_;
       bool cursor_sync_enabled_ {false};
       bool cursor_sync_stopping_ {false};
+      int cursor_sync_scale_ {1};
       std::uint64_t cursor_sync_epoch_ {0};
       std::thread cursor_sync_thread_;
 

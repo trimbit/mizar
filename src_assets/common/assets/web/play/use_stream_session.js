@@ -173,6 +173,15 @@ export function useStreamSession({
     })
   );
 
+  const desiredCursorScale = computed(() => {
+    if (!useVirtualTouchCursor.value) return 1;
+    const dpr =
+      typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? window.devicePixelRatio
+        : 1;
+    return Math.max(1, Math.min(3, Math.ceil(dpr)));
+  });
+
   function syncVirtualCursorScreenPos() {
     if (!useVirtualTouchCursor.value || !isStreaming.value || !videoRef.value) {
       virtualCursorPos.visible = false;
@@ -588,7 +597,11 @@ export function useStreamSession({
           localCursorShape.value = null;
           activeBackgroundFpsCap = 0;
           if (serverConfig.capabilities.localCursor) {
-            newSession.setCursorMode(effectiveCursorMode.value, cursorShapeSyncEnabled.value);
+            newSession.setCursorMode(
+              effectiveCursorMode.value,
+              cursorShapeSyncEnabled.value,
+              desiredCursorScale.value
+            );
           }
           if (useVirtualTouchCursor.value) {
             nextTick(() => {
@@ -1301,14 +1314,14 @@ export function useStreamSession({
     }
   );
 
-  watch([effectiveCursorMode, cursorShapeSyncEnabled], ([nextMode, nextSync]) => {
+  watch([effectiveCursorMode, cursorShapeSyncEnabled, desiredCursorScale], ([nextMode, nextSync, nextScale]) => {
     if (nextMode !== CURSOR_MODE_LOCAL || !nextSync) {
       cursorShapeCache.clear();
       localCursorCss.value = 'auto';
       localCursorShape.value = null;
     }
     if (isStreaming.value && activeSession.value && serverConfig.capabilities.localCursor) {
-      activeSession.value.setCursorMode(nextMode, nextSync);
+      activeSession.value.setCursorMode(nextMode, nextSync, nextScale);
     }
   });
 
