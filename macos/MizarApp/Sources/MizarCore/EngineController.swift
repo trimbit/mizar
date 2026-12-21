@@ -1016,6 +1016,17 @@ public final class EngineController: ObservableObject {
             return
         }
 
+        if reason == .exit && (exitCode == CoreExitCode.missingAsset || exitCode == CoreExitCode.invalidConfig) {
+            lifecycleIntent = .idle
+            cancelPendingRestartTask()
+            let message = exitCode == CoreExitCode.missingAsset
+                ? "应用资源缺失（apps.json），请重新安装完整的 Mizar.app。"
+                : "无法加载配置，请检查 mizar.conf、数据目录权限及启动日志。"
+            lastError = message
+            setLifecycle(.error(message))
+            return
+        }
+
         // 5. Resource / instance conflict -> actionable error, never crash-loop or pkill.
         if let conflictMsg = detectConflictErrorMessage(exitCode: exitCode) {
             lifecycleIntent = .idle

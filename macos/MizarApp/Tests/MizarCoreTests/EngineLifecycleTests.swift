@@ -658,6 +658,21 @@ final class EngineLifecycleTests: XCTestCase {
         XCTAssertNil(engine.currentLocalAuthToken)
     }
 
+    func testStartupErrorsAreActionableAndDoNotRetry() async {
+        for (code, hint) in [(CoreExitCode.missingAsset, "apps.json"), (CoreExitCode.invalidConfig, "mizar.conf")] {
+            let (engine, _, launched) = makeHarness()
+            engine.start()
+            launched().last?.simulateExit(code: code)
+            let failed = await waitUntil {
+                if case .error(let message) = engine.lifecycle { return message.contains(hint) }
+                return false
+            }
+            XCTAssertTrue(failed)
+            XCTAssertEqual(engine.crashBackoffAttempts, 0)
+            XCTAssertEqual(launched().count, 1)
+        }
+    }
+
     // MARK: - Task 04: Socket, Lock & Port Occupation Conflicts (No Crash Loop, No pkill)
 
     func testSocketAndPortConflictSurfaceActionableErrorsWithoutCrashLoop() async {

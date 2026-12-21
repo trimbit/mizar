@@ -467,6 +467,7 @@ def run_negative_missing_assets_fresh() -> None:
                 "mizar-core unexpectedly stayed running when bundled assets and apps.json were missing "
                 f"(possible fallback to repo/dev assets)\n--- log tail ---\n{tail_log(log_path)}"
             )
+        assert rc == 66, f"Missing bundled apps.json must exit 66, got {rc}"
         assert not (cfg_dir / "apps.json").exists(), (
             "apps.json was unexpectedly created despite Contents/Resources/assets being deleted (fallback leak!)"
         )

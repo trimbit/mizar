@@ -169,8 +169,15 @@ int main(int argc, char *argv[]) {
   mail::man = std::make_shared<safe::mail_raw_t>();
 
   // parse config file
-  if (config::parse(argc, argv)) {
-    return 0;
+  if (const int result = config::parse(argc, argv); result != 0) {
+    if (result > 0) {
+      return 0;  // --help
+    }
+#ifdef __APPLE__
+    return result == config::missing_apps_asset ? local_control::kExitCodeMissingAsset : local_control::kExitCodeInvalidConfig;
+#else
+    return EXIT_FAILURE;
+#endif
   }
 
   auto log_deinit_guard = logging::init(config::sunshine.min_log_level, config::sunshine.log_file);

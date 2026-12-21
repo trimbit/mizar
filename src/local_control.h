@@ -19,6 +19,8 @@ namespace local_control {
 
   /// Canonical process exit codes shared between mizar-core and the Mizar.app host shell.
   inline constexpr int kExitCodeCleanShutdown = 0;
+  inline constexpr int kExitCodeMissingAsset = 66;
+  inline constexpr int kExitCodeInvalidConfig = 78;
   inline constexpr int kExitCodeRestartRequested = 85;
   inline constexpr int kExitCodeInstanceConflict = 86;
 

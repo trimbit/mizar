@@ -2,6 +2,8 @@ import Foundation
 
 public enum CoreExitCode {
     public static let cleanShutdown: Int32 = 0
+    public static let missingAsset: Int32 = 66
+    public static let invalidConfig: Int32 = 78
     public static let restartRequested: Int32 = 85
     public static let instanceConflict: Int32 = 86
 }

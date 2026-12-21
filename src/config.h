@@ -251,6 +251,7 @@ namespace config {
   void clear_virtual_display_scale_overrides();
   std::size_t virtual_display_scale_override_count();
 
+  inline constexpr int missing_apps_asset = -2;
   int parse(int argc, char *argv[]);
   std::unordered_map<std::string, std::string> parse_config(const std::string_view &file_content);
   std::mutex &config_file_mutex();

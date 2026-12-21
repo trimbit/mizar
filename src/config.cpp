@@ -1115,7 +1115,11 @@ namespace config {
 
     path_f(vars, "file_apps", stream.file_apps);
     if (!fs::exists(stream.file_apps.c_str())) {
-      fs::copy_file(platf::assets_dir() / "apps.json", stream.file_apps);
+      const auto bundled_apps = platf::assets_dir() / "apps.json";
+      if (!fs::exists(bundled_apps)) {
+        throw fs::filesystem_error("Missing bundled application list", bundled_apps, std::make_error_code(std::errc::no_such_file_or_directory));
+      }
+      fs::copy_file(bundled_apps, stream.file_apps);
       fs::permissions(
         stream.file_apps,
         fs::perms::owner_read | fs::perms::owner_write,
@@ -1304,6 +1308,9 @@ namespace config {
       config_loaded = true;
     } catch (const std::filesystem::filesystem_error &err) {
       BOOST_LOG(fatal) << "Failed to apply config: "sv << err.what();
+      if (err.code() == std::errc::no_such_file_or_directory && err.path1() == platf::assets_dir() / "apps.json") {
+        return missing_apps_asset;
+      }
     } catch (const boost::filesystem::filesystem_error &err) {
       BOOST_LOG(fatal) << "Failed to apply config: "sv << err.what();
     }
