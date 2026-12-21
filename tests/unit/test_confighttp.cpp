@@ -39,6 +39,7 @@
 #include <src/clipboard_file_offer.h>
 #include <src/config.h>
 #include <src/confighttp.h>
+#include <src/browser_client.h>
 #include <src/session_history.h>
 #include <src/crypto.h>
 #include <src/web_files/web_files.h>
@@ -50,6 +51,7 @@
 #include <src/network.h>
 #include <src/process.h>
 #include <src/utility.h>
+#include <src/uuid.h>
 
 namespace confighttp {
   void register_routes(SimpleWeb::Server<SimpleWeb::HTTPS> &server);
@@ -894,6 +896,123 @@ namespace {
     return it->second.substr(start, end == std::string::npos ? std::string::npos : end - start);
   }
 }  // namespace
+
+TEST(WebBrowserClient, RecognizesCoarseBrowserHintsWithoutKeepingRawAgents) {
+  const auto ipad = browser_client::describe("Mozilla/5.0 (Macintosh) Version/18.3 Mobile/15 Safari/506");
+  EXPECT_EQ(ipad.label(), "iPadOS · Safari");
+  EXPECT_EQ(ipad.major, "18");
+  EXPECT_EQ(ipad.kind, "tablet");
+  const auto phone = browser_client::describe("Mozilla/5.0 (iPhone) CriOS/131.0 Safari/605");
+  EXPECT_EQ(phone.label(), "iOS · Chrome");
+  EXPECT_EQ(phone.kind, "phone");
+  const auto edge = browser_client::describe("Mozilla/5.0 (Windows NT 10.0) Chrome/129.0 Safari/537 Edg/130.1");
+  EXPECT_EQ(edge.label(), "Windows · Edge");
+  EXPECT_EQ(edge.major, "130");
+  EXPECT_EQ(browser_client::describe("unknown").label(), "WebRTC");
+}
+
+TEST_F(ConfigHttpTest, LegacyBrowserGrantRetainsItsAliasAfterIdentification) {
+  using json = nlohmann::json;
+  const auto key = uuid_util::uuid_t::generate().string();
+  SimpleWeb::CaseInsensitiveMultimap headers {
+    {"Origin", std::format("https://localhost:{}", port)}, {"Content-Type", "application/json"},
+    {"User-Agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/131.3 Safari/537"}
+  };
+  const auto login = [&](const std::string &device, const std::string &name, const std::string &scope) {
+    auto body = json {{"username", "testuser"}, {"password", "testpass"}, {"rememberMe", true}};
+    body["browserKey"] = device;
+    body["deviceName"] = name;
+    body["scope"] = scope;
+    return client->request("POST", "/api/login", body.dump(), headers);
+  };
+  const auto token = extract_session_cookie_value(login(key, "Original", "admin")->header);
+  ASSERT_FALSE(token.empty());
+  const auto path = confighttp::session_store_path();
+  auto old = json::parse(std::ifstream(path));
+  old["version"] = 1;
+  old.erase("devices");
+  ASSERT_EQ(old.at("sessions").size(), 1u);
+  for (auto field : {"public_id", "device_id", "browser", "browser_version", "platform", "kind", "address", "last_active"}) {
+    old["sessions"][0].erase(field);
+  }
+  std::ofstream(path) << old;
+  confighttp::reload_web_sessions();
+  headers.emplace("Cookie", "mizar_session=" + token);
+  const auto list = [&]() {
+    return json::parse(client->request("GET", "/api/clients/list", "", headers)->content.string()).at("browserSessions").at(0);
+  };
+  const auto id = list().at("deviceId");
+  ASSERT_EQ(client->request("POST", "/api/auth/rename-browser", json{{"id", id}, {"name", "Desk"}}.dump(), headers)->status_code, "200 OK");
+  confighttp::reload_web_sessions();
+  headers.emplace("X-Mizar-Browser-ID", key);
+  ASSERT_EQ(client->request("GET", "/api/auth/status", "", headers)->status_code, "200 OK");
+  confighttp::reload_web_sessions();
+  const auto identified = list();
+  EXPECT_EQ(identified.at("deviceId"), id);
+  EXPECT_EQ(identified.at("alias"), "Desk");
+  EXPECT_EQ(identified.at("platform"), "Windows");
+  EXPECT_EQ(identified.at("browserVersion"), "131");
+  EXPECT_TRUE(identified.at("current").get<bool>());
+  EXPECT_EQ(identified.dump().find(key), std::string::npos);
+}
+
+TEST_F(ConfigHttpTest, BrowserDevicesKeepAliasesAndSeparateGrantsThroughReloadAndRevocation) {
+  using json = nlohmann::json;
+  const auto key = uuid_util::uuid_t::generate().string();
+  const auto other = uuid_util::uuid_t::generate().string();
+  SimpleWeb::CaseInsensitiveMultimap headers {
+    {"Origin", std::format("https://localhost:{}", port)}, {"Content-Type", "application/json"},
+    {"User-Agent", "Mozilla/5.0 (Windows NT 10.0) Chrome/131.3 Safari/537"}
+  };
+  const auto login = [&](const std::string &device, const std::string &name, const std::string &scope) {
+    auto body = json {{"username", "testuser"}, {"password", "testpass"}, {"rememberMe", true}};
+    body["browserKey"] = device;
+    body["deviceName"] = name;
+    body["scope"] = scope;
+    return client->request("POST", "/api/login", body.dump(), headers);
+  };
+  const auto admin = extract_session_cookie_value(login(key, "Office", "admin")->header);
+  const auto play = extract_session_cookie_value(login(key, "", "play")->header);
+  const auto second = extract_session_cookie_value(login(other, "", "play")->header);
+  ASSERT_FALSE(admin.empty());
+  ASSERT_FALSE(play.empty());
+  ASSERT_FALSE(second.empty());
+  headers.emplace("Cookie", "mizar_session=" + admin);
+  const auto list = [&]() {
+    return json::parse(client->request("GET", "/api/clients/list", "", headers)->content.string()).at("browserSessions");
+  };
+  const auto grants = list();
+  ASSERT_EQ(grants.size(), 3u);
+  EXPECT_EQ(grants.dump().find(key), std::string::npos);
+  EXPECT_EQ(grants.dump().find("Mozilla"), std::string::npos);
+  EXPECT_EQ(grants[0]["deviceId"], grants[1]["deviceId"]);
+  EXPECT_NE(grants[0]["deviceId"], grants[2]["deviceId"]);
+  EXPECT_NE(grants[0]["id"], grants[1]["id"]);
+  EXPECT_EQ(grants[0]["name"], "Office");
+  EXPECT_EQ(grants[0]["network"], "loopback");
+  EXPECT_EQ(grants[0]["browserVersion"], "131");
+  EXPECT_GT(grants[0]["lastActiveAt"].get<std::int64_t>(), 0);
+  const auto id = grants[0]["deviceId"].get<std::string>();
+  const auto rename = [&](const std::string &name) {
+    return client->request("POST", "/api/auth/rename-browser", json{{"id", id}, {"name", name}}.dump(), headers)->status_code;
+  };
+  EXPECT_EQ(rename(std::string(193, 'x')), "400 Bad Request");
+  EXPECT_EQ(rename("办公电脑"), "200 OK");
+  confighttp::reload_web_sessions();
+  auto reloaded = list();
+  ASSERT_EQ(reloaded.size(), 3u);
+  EXPECT_EQ(reloaded[1]["alias"], "办公电脑");
+  EXPECT_EQ(reloaded[0]["id"], grants[0]["id"]);
+  EXPECT_EQ(reloaded[0]["deviceId"], id);
+  EXPECT_EQ(confighttp::browser_display_name(id, "fallback"), "办公电脑");
+  auto revoked = client->request("POST", "/api/auth/revoke-others", "{}", headers);
+  ASSERT_EQ(revoked->status_code, "200 OK");
+  EXPECT_EQ(json::parse(revoked->content.string())["revoked"], 2);
+  ASSERT_EQ(list().size(), 1u);
+  EXPECT_TRUE(list().at(0).at("current").get<bool>());
+  EXPECT_EQ(rename(""), "200 OK");
+  EXPECT_EQ(confighttp::browser_display_name(id, "fallback"), "Office");
+}
 
 TEST_F(ConfigHttpTest, SessionLoginPersistsAcrossReloadAndSupportsLogout) {
   using nlohmann::json;
@@ -2123,6 +2242,8 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
            "/api/sessions/disconnect-all",
            "/api/reset-display-device-persistence",
            "/api/auth/revoke-session",
+           "/api/auth/rename-browser",
+           "/api/auth/revoke-others",
            "/api/auth/revoke-sessions",
          }) {
       EXPECT_EQ(client->request("POST", admin_post, empty_json, play_headers)->status_code, "403 Forbidden") << "POST " << admin_post;

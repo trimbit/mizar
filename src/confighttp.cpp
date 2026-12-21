@@ -83,6 +83,7 @@
 #include "platform/common.h"
 #include "process.h"
 #include "rtsp.h"
+#include "browser_client.h"
 #include "stream.h"
 #include "utility.h"
 #include "uuid.h"
@@ -240,7 +241,7 @@ namespace confighttp {
     for (auto &[name, val] : request->header) {
       if (boost::iequals(name, "Authorization")) {
         BOOST_LOG(debug) << name << " -- CREDENTIALS REDACTED"sv;
-      } else if (boost::iequals(name, "Cookie")) {
+      } else if (boost::iequals(name, "Cookie") || boost::iequals(name, "X-Mizar-Browser-ID")) {
         BOOST_LOG(debug) << name << " -- COOKIE REDACTED"sv;
       } else if (boost::iequals(name, local_auth_token::header_name)) {
         BOOST_LOG(debug) << name << " -- LOCAL TOKEN REDACTED"sv;
@@ -493,6 +494,32 @@ namespace confighttp {
       return std::nullopt;
     }
 
+    struct browser_device_t {
+      std::string key;  // Random browser-local grouping key. Never used to authorize a request.
+      std::string id;   // Independent public ID for UI, streams and history.
+      std::string name;
+      std::string alias;
+    };
+
+    browser_client::agent_t browser_agent(const SimpleWeb::CaseInsensitiveMultimap &headers) {
+      const auto it = headers.find("user-agent");
+      return it == headers.end() ? browser_client::agent_t {} : browser_client::describe(it->second);
+    }
+
+    std::string browser_network(const std::string &address) {
+      if (address.empty()) return {};
+      boost::system::error_code ec;
+      const auto ip = boost::asio::ip::make_address(address, ec);
+      if (ec) return {};
+      if (ip.is_loopback()) return "loopback";
+      if (ip.is_v4() && (ip.to_v4().to_uint() & 0xffc00000U) == 0x64400000U) return "shared";
+      if (ip.is_v6()) {
+        const auto b = ip.to_v6().to_bytes();
+        if ((b[0] & 0xfe) == 0xfc || ip.to_v6().is_link_local()) return "lan";
+      }
+      return net::from_address(address) == net::LAN ? "lan" : "wan";
+    }
+
     struct web_session_entry_t {
       std::string token_hash;
       std::string username;
@@ -501,14 +528,18 @@ namespace confighttp {
       std::int64_t expires_at = 0;
       bool persistent = true;
       session_scope_e scope = session_scope_e::admin;
-      std::string browser;
-      // An opaque management handle, independent of the bearer cookie and its hash.
+      browser_client::agent_t agent;
       std::string public_id = uuid_util::uuid_t::generate().string();
+      std::string device_id;
+      std::string address;
+      std::int64_t last_active = 0;
     };
 
     class web_session_store_t {
     public:
-      std::string create_session(const std::string &username, bool persistent, session_scope_e scope, const std::string &browser) {
+      std::string create_session(const std::string &username, bool persistent, session_scope_e scope,
+                                 const browser_client::agent_t &agent, const std::string &address,
+                                 const std::string &key, const std::string &name) {
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
 
@@ -534,8 +565,12 @@ namespace confighttp {
           now + ttl,
           persistent,
           scope,
-          browser,
+          agent,
         });
+        auto &entry = sessions_.back();
+        entry.address = address;
+        entry.last_active = now;
+        entry.device_id = device_locked(key, name.empty() ? agent.label() : name, !name.empty()).id;
 
         while (sessions_.size() > MAX_WEB_SESSIONS) {
           sessions_.erase(sessions_.begin());
@@ -545,7 +580,8 @@ namespace confighttp {
         return raw_token;
       }
 
-      std::optional<session_scope_e> validate_session(std::string_view raw_token) {
+      std::optional<session_scope_e> validate_session(std::string_view raw_token, const std::string &address,
+                                                      const SimpleWeb::CaseInsensitiveMultimap &headers) {
         if (raw_token.size() != 64) {
           return std::nullopt;
         }
@@ -563,19 +599,31 @@ namespace confighttp {
         const bool pruned = prune_locked(now, fingerprint);
         std::optional<session_scope_e> matched_scope;
 
-        for (const auto &entry : sessions_) {
+        bool updated = false;
+        for (auto &entry : sessions_) {
           if (constant_time_equals(entry.token_hash, token_hash) &&
               boost::iequals(entry.username, creds.username) &&
               constant_time_equals(entry.creds_fingerprint, fingerprint) &&
               entry.expires_at > now) {
             matched_scope = entry.scope;
+            const auto key = headers.find("x-mizar-browser-id");
+            if (entry.device_id.empty() && key != headers.end() && browser_client::valid_key(key->second)) {
+              entry.device_id = device_locked(key->second, browser_agent(headers).label(), false, entry.public_id).id;
+              updated = true;
+            }
+            if (entry.address != address || now - entry.last_active >= 60 || !entry.last_active || updated) {
+              entry.address = address;
+              auto agent = browser_agent(headers);
+              if (!agent.browser.empty() || !agent.platform.empty()) entry.agent = std::move(agent);
+              updated = updated || !entry.last_active;
+            }
+            entry.last_active = now;
             break;
           }
         }
 
-        if (pruned) {
-          persist_locked();
-        }
+        // Browser activity updates in memory on each authenticated request. Bound disk writes.
+        if (pruned || updated || (matched_scope && now - last_write_ >= 300)) persist_locked();
         return matched_scope;
       }
 
@@ -588,9 +636,20 @@ namespace confighttp {
         }
         nlohmann::json rows = nlohmann::json::array();
         for (const auto &entry : sessions_) {
+          const auto &id = device_id(entry);
+          const auto *device = find_device_locked(id);
           rows.push_back({
             {"id", entry.public_id},
-            {"browser", entry.browser},
+            {"deviceId", id},
+            {"name", device ? device->name : entry.agent.label()},
+            {"alias", device ? device->alias : ""},
+            {"browser", entry.agent.browser},
+            {"browserVersion", entry.agent.major},
+            {"platform", entry.agent.platform},
+            {"kind", entry.agent.kind},
+            {"address", entry.address},
+            {"network", browser_network(entry.address)},
+            {"lastActiveAt", entry.last_active * 1000},
             {"scope", to_string(entry.scope)},
             {"createdAt", entry.created_at * 1000},
             {"expiresAt", entry.expires_at * 1000},
@@ -600,16 +659,55 @@ namespace confighttp {
         return rows;
       }
 
-      std::string public_id(std::string_view token) {
+      std::string device_for_session(std::string_view token) {
         const auto hash = util::hex(crypto::hash(token)).to_string();
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
         for (const auto &entry : sessions_) {
           if (constant_time_equals(entry.token_hash, hash)) {
-            return entry.public_id;
+            return device_id(entry);
           }
         }
         return {};
+      }
+
+      std::string display_name(const std::string &id, const std::string &fallback) {
+        if (id.empty()) return fallback;
+        std::lock_guard lock(mutex_);
+        ensure_loaded_locked();
+        const auto *device = find_device_locked(id);
+        if (device) return device->alias.empty() ? device->name : device->alias;
+        for (const auto &entry : sessions_) {
+          if (device_id(entry) == id) return entry.agent.label();
+        }
+        return fallback;
+      }
+
+      bool rename_device(const std::string &id, const std::string &name) {
+        std::lock_guard lock(mutex_);
+        ensure_loaded_locked();
+        prune_locked(unix_now_seconds(), current_creds_fingerprint());
+        const auto it = std::ranges::find_if(sessions_, [&](const auto &entry) { return device_id(entry) == id; });
+        if (it == sessions_.end()) return false;
+        auto *device = find_device_locked(id);
+        if (!device) device = &device_locked({}, it->agent.label(), false, id);
+        device->alias = name;
+        persist_locked();
+        return true;
+      }
+
+      std::optional<std::size_t> revoke_others(std::string_view token, bool local) {
+        std::lock_guard lock(mutex_);
+        ensure_loaded_locked();
+        prune_locked(unix_now_seconds(), current_creds_fingerprint());
+        const auto hash = util::hex(crypto::hash(token)).to_string();
+        const auto keep = [&](const auto &entry) {
+          return !token.empty() && constant_time_equals(entry.token_hash, hash);
+        };
+        if (!local && !std::ranges::any_of(sessions_, keep)) return std::nullopt;
+        const auto count = std::erase_if(sessions_, [&](const auto &entry) { return !keep(entry); });
+        if (count) persist_locked();
+        return count;
       }
 
       bool revoke_by_id(const std::string &id) {
@@ -659,6 +757,46 @@ namespace confighttp {
       }
 
     private:
+      static const std::string &device_id(const web_session_entry_t &entry) {
+        return entry.device_id.empty() ? entry.public_id : entry.device_id;
+      }
+
+      browser_device_t *find_device_locked(const std::string &id) {
+        for (auto &device : devices_) if (device.id == id) return &device;
+        return nullptr;
+      }
+
+      browser_device_t &device_locked(const std::string &key, const std::string &name, bool supplied,
+                                      const std::string &legacy = {}) {
+        // A legacy grant already renamed by the administrator keeps its alias when first identified.
+        if (!key.empty()) {
+          for (auto &device : devices_) {
+            if (device.key != key) continue;
+            if (supplied) device.name = name;
+            if (!legacy.empty() && device.alias.empty()) {
+              if (const auto *prev = find_device_locked(legacy)) device.alias = prev->alias;
+            }
+            return device;
+          }
+        }
+        if (!legacy.empty()) {
+          if (auto *device = find_device_locked(legacy)) {
+            device->key = key;
+            if (device->name == "WebRTC") device->name = name;
+            return *device;
+          }
+        }
+        // Retain a bounded number of names across sign-outs, without evicting live grants.
+        if (devices_.size() >= MAX_WEB_SESSIONS * 2) {
+          const auto old = std::ranges::find_if(devices_, [&](const auto &device) {
+            return std::ranges::none_of(sessions_, [&](const auto &s) { return device_id(s) == device.id; });
+          });
+          if (old != devices_.end()) devices_.erase(old);
+        }
+        devices_.push_back({key, legacy.empty() ? uuid_util::uuid_t::generate().string() : legacy, name, {}});
+        return devices_.back();
+      }
+
       bool prune_locked(std::int64_t now, const std::string &fingerprint) {
         const auto old_size = sessions_.size();
         sessions_.erase(
@@ -684,6 +822,8 @@ namespace confighttp {
         loaded_ = true;
         loaded_path_ = target_path;
         sessions_.clear();
+        devices_.clear();
+        last_write_ = 0;
 
         if (target_path.empty()) {
           return;
@@ -702,6 +842,20 @@ namespace confighttp {
           if (!doc.is_object() || !doc.contains("sessions") || !doc["sessions"].is_array()) {
             return;
           }
+          if (doc.contains("devices") && doc["devices"].is_array()) {
+            for (const auto &item : doc["devices"]) {
+              if (devices_.size() >= MAX_WEB_SESSIONS * 2) break;
+              if (!item.is_object() || !item.contains("id") || !item["id"].is_string()) continue;
+              const auto field = [&](const char *key) {
+                return item.contains(key) && item[key].is_string() ? item[key].get<std::string>() : std::string {};
+              };
+              browser_device_t device {field("key"), field("id"), field("name"), field("alias")};
+              if (browser_client::valid_key(device.id) && (device.key.empty() || browser_client::valid_key(device.key)) &&
+                  browser_client::valid_name(device.name) && browser_client::valid_name(device.alias)) {
+                devices_.push_back(std::move(device));
+              }
+            }
+          }
           for (const auto &item : doc["sessions"]) {
             if (!item.is_object()) {
               continue;
@@ -713,7 +867,16 @@ namespace confighttp {
             entry.created_at = item.value("created_at", std::int64_t {0});
             entry.expires_at = item.value("expires_at", std::int64_t {0});
             entry.persistent = item.value("persistent", true);
-            entry.browser = item.value("browser", std::string {});
+            entry.agent.browser = item.value("browser", std::string {});
+            entry.agent.major = item.value("browser_version", std::string {});
+            entry.agent.platform = item.value("platform", std::string {});
+            entry.agent.kind = item.value("kind", std::string {});
+            entry.address = item.value("address", std::string {});
+            entry.last_active = item.value("last_active", std::int64_t {0});
+            const auto id = item.value("public_id", std::string {});
+            if (browser_client::valid_key(id)) entry.public_id = id;
+            const auto device = item.value("device_id", std::string {});
+            if (find_device_locked(device)) entry.device_id = device;
             const auto parsed_scope = parse_session_scope(item.value("scope", std::string("admin")));
             entry.scope = parsed_scope.value_or(session_scope_e::admin);
             if (entry.token_hash.size() == 64 && !entry.username.empty() && !entry.creds_fingerprint.empty()) {
@@ -753,38 +916,32 @@ namespace confighttp {
               {"created_at", entry.created_at},
               {"expires_at", entry.expires_at},
               {"persistent", entry.persistent},
-              {"browser", entry.browser},
+              {"public_id", entry.public_id},
+              {"device_id", entry.device_id},
+              {"browser", entry.agent.browser},
+              {"browser_version", entry.agent.major},
+              {"platform", entry.agent.platform},
+              {"kind", entry.agent.kind},
+              {"address", entry.address},
+              {"last_active", entry.last_active},
               {"scope", to_string(entry.scope)},
             });
           }
 
+          nlohmann::json devices = nlohmann::json::array();
+          for (const auto &device : devices_) {
+            if (!device.key.empty() || !device.alias.empty() ||
+                std::ranges::any_of(sessions_, [&](const auto &s) { return s.persistent && device_id(s) == device.id; })) {
+              devices.push_back({{"key", device.key}, {"id", device.id}, {"name", device.name}, {"alias", device.alias}});
+            }
+          }
           const nlohmann::json doc {
-            {"version", 1},
+            {"version", 2},
             {"sessions", std::move(sessions_json)},
+            {"devices", std::move(devices)},
           };
-
-          const fs::path tmp_path = loaded_path_.string() + ".tmp";
-          {
-            std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
-            if (!out) {
-              BOOST_LOG(warning) << "Web UI: failed to open session store temp file ["sv << tmp_path.string() << "]"sv;
-              return;
-            }
-            out << doc.dump(2);
-            out.flush();
-            if (!out.good()) {
-              BOOST_LOG(warning) << "Web UI: failed to write session store temp file ["sv << tmp_path.string() << "]"sv;
-              return;
-            }
-          }
-#ifndef _WIN32
-          ::chmod(tmp_path.c_str(), S_IRUSR | S_IWUSR);
-#endif
-          fs::rename(tmp_path, loaded_path_, ec);
-          if (ec) {
-            BOOST_LOG(warning) << "Web UI: failed to replace session store ["sv << loaded_path_.string() << "]: "sv << ec.message();
-            fs::remove(tmp_path, ec);
-          }
+          file_handler::write_file_atomic(loaded_path_.string(), doc.dump(2));
+          last_write_ = unix_now_seconds();
         } catch (const std::exception &e) {
           BOOST_LOG(warning) << "Web UI: failed to persist session store ["sv << loaded_path_.string() << "]: "sv << e.what();
         }
@@ -794,6 +951,8 @@ namespace confighttp {
       bool loaded_ = false;
       fs::path loaded_path_;
       std::vector<web_session_entry_t> sessions_;
+      std::vector<browser_device_t> devices_;
+      std::int64_t last_write_ = 0;
     };
 
     class login_rate_limiter_t {
@@ -869,6 +1028,10 @@ namespace confighttp {
       return limiter;
     }
   }  // namespace
+
+  std::string browser_display_name(const std::string &id, const std::string &fallback) {
+    return web_session_store().display_name(id, fallback);
+  }
 
   std::filesystem::path session_store_path() {
     if (config::sunshine.flags[config::flag::FRESH_STATE]) {
@@ -1133,7 +1296,7 @@ namespace confighttp {
       }
 
       if (const auto session_token = extract_cookie(headers, SESSION_COOKIE_NAME)) {
-        if (const auto scope = web_session_store().validate_session(*session_token)) {
+        if (const auto scope = web_session_store().validate_session(*session_token, address, headers)) {
           info.result = auth_check_result_e::ok;
           info.method = auth_method_e::cookie;
           info.scope = *scope;
@@ -1826,7 +1989,7 @@ namespace confighttp {
 
     webrtc::offer_request_t offer_req {};
     if (const auto token = extract_cookie(request, SESSION_COOKIE_NAME)) {
-      offer_req.browser_id = web_session_store().public_id(*token);
+      offer_req.browser_id = web_session_store().device_for_session(*token);
     }
     try {
       offer_req.sdp = body.value("sdp", std::string {});
@@ -2255,15 +2418,18 @@ namespace confighttp {
       }
 
       login_rate_limiter().record_success(address);
-      std::string browser;
-      if (const auto it = request->header.find("user-agent"); it != request->header.end()) {
-        const std::string_view agent = it->second;
-        if (agent.find("Edg/") != agent.npos) browser = "Edge";
-        else if (agent.find("Firefox/") != agent.npos || agent.find("FxiOS/") != agent.npos) browser = "Firefox";
-        else if (agent.find("Chrome/") != agent.npos || agent.find("CriOS/") != agent.npos) browser = "Chrome";
-        else if (agent.find("Safari/") != agent.npos) browser = "Safari";
+      if ((body.contains("deviceName") && !body["deviceName"].is_string()) ||
+          (body.contains("browserKey") && !body["browserKey"].is_string())) {
+        return bad_request(response, request, "Invalid browser details");
       }
-      const std::string token = web_session_store().create_session(verified_username, remember_me, *parsed_scope, browser);
+      const auto key = body.value("browserKey", std::string {});
+      auto name = body.value("deviceName", std::string {});
+      boost::trim(name);
+      if ((!key.empty() && !browser_client::valid_key(key)) || !browser_client::valid_name(name)) {
+        return bad_request(response, request, "Invalid browser details");
+      }
+      const std::string token = web_session_store().create_session(
+        verified_username, remember_me, *parsed_scope, browser_agent(request->header), address, key, name);
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login succeeded (scope="sv << to_string(*parsed_scope)
                       << ", rememberMe="sv << (remember_me ? "true"sv : "false"sv) << ")"sv;
 
@@ -2304,6 +2470,30 @@ namespace confighttp {
       {"Content-Security-Policy", "frame-ancestors 'none';"},
     };
     response->write(SimpleWeb::StatusCode::success_ok, ok.dump(), headers);
+  }
+
+  void postRenameBrowser(resp_https_t response, req_https_t request) {
+    const auto body = nlohmann::json::parse(request->content.string(), nullptr, false);
+    if (!body.is_object() || !body.contains("id") || !body.at("id").is_string() ||
+        !body.contains("name") || !body.at("name").is_string()) {
+      return bad_request(response, request, "Missing browser details");
+    }
+    auto name = body.at("name").get<std::string>();
+    boost::trim(name);
+    if (!browser_client::valid_name(name)) return bad_request(response, request, "Invalid browser name");
+    if (!web_session_store().rename_device(body.at("id").get<std::string>(), name)) {
+      return not_found(response, request, "Browser session expired");
+    }
+    send_response(response, {{"status", true}});
+  }
+
+  void postRevokeOtherSessions(resp_https_t response, req_https_t request) {
+    const auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
+    const auto auth = inspect_request_auth(request, address);
+    const auto token = extract_cookie(request, SESSION_COOKIE_NAME).value_or("");
+    const auto count = web_session_store().revoke_others(token, auth.method == auth_method_e::local_token);
+    if (!count) return bad_request(response, request, "Current browser session required");
+    send_response(response, {{"status", true}, {"revoked", *count}});
   }
 
   void postRevokeSession(resp_https_t response, req_https_t request) {
@@ -3658,7 +3848,7 @@ namespace confighttp {
         sessions.push_back({
           {"id", s.id},
           {"type", s.transport},
-          {"clientName", s.client_name},
+          {"clientName", s.transport == "webrtc" ? browser_display_name(s.device_id, s.client_name) : s.client_name},
           {"deviceId", s.device_id},
           {"appName", running_app_name},
           {"width", s.width},
@@ -4314,7 +4504,14 @@ namespace confighttp {
     try {
       if (request->method == "GET") {
         if (!authenticate(response, request)) return;
-        return send_response(response, session_history::list());
+        auto history = session_history::list();
+        for (auto &row : history["entries"]) {
+          if (row.at("transport") == "webrtc") {
+            row["name"] = browser_display_name(row.at("deviceId").get_ref<const std::string &>(),
+                                               row.at("name").get_ref<const std::string &>());
+          }
+        }
+        return send_response(response, history);
       }
       const auto body = nlohmann::json::parse(request->content.string(), nullptr, false);
       if (!body.is_object() || !body.contains("enabled") || !body["enabled"].is_boolean() ||
@@ -5249,6 +5446,8 @@ namespace confighttp {
     const route_policy_t kPlayClipboardBlobMutate {route_auth_e::play_api, true, {}, 0};
 
     server.resource["^/api/auth/status$"]["GET"] = getAuthStatus;
+    server.resource["^/api/auth/rename-browser$"]["POST"] = with_route_guard(kSmallJsonMutate, postRenameBrowser);
+    server.resource["^/api/auth/revoke-others$"]["POST"] = with_route_guard(kSmallJsonMutate, postRevokeOtherSessions);
     server.resource["^/api/auth/revoke-session$"]["POST"] = with_route_guard(kSmallJsonMutate, postRevokeSession);
     server.resource["^/api/auth/revoke-sessions$"]["POST"] = with_route_guard(kEmptyBodyMutate, postRevokeAllSessions);
     server.resource["^/api/status$"]["GET"] = getStatus;

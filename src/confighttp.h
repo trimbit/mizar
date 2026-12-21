@@ -41,6 +41,7 @@ namespace confighttp {
    * @brief Return the path where persistent Web UI sessions are stored, or empty when FRESH_STATE is enabled.
    */
   std::filesystem::path session_store_path();
+  std::string browser_display_name(const std::string &id, const std::string &fallback);
 
   /**
    * @brief Strictly test whether a numeric IP string is loopback (`127.0.0.1`, `::1`, or `::ffff:127.0.0.1`).

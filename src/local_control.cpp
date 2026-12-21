@@ -786,7 +786,7 @@ namespace local_control {
       for (const auto &s : running_sessions) {
         sessions_json.push_back({
           {"id", s.id},
-          {"clientName", s.client_name},
+          {"clientName", s.transport == "webrtc" ? confighttp::browser_display_name(s.device_id, s.client_name) : s.client_name},
           {"address", s.client_address},
           {"appName", running_app_name},
           {"transport", s.transport},
