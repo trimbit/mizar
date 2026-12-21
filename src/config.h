@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <atomic>
 #include <bitset>
 #include <chrono>
 #include <mutex>
@@ -164,7 +165,7 @@ namespace config {
 
     bool high_resolution_scrolling;
     bool native_pen_touch;
-    bool clipboard_sync;
+    std::atomic_bool clipboard_sync;
   };
 
   namespace flag {
@@ -220,8 +221,8 @@ namespace config {
     std::string log_file;
     bool notify_pre_releases;
     bool system_tray;
-    bool web_file_transfer;
-    bool web_files_allow_home;
+    std::atomic_bool web_file_transfer;
+    std::atomic_bool web_files_allow_home;
     std::vector<prep_cmd_t> prep_cmds;
   };
 

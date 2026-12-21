@@ -380,11 +380,11 @@ int main(int argc, char *argv[]) {
   local_control_guard.reset();
 #endif
 
-  clipboard::stop();
-  clipboard_deinit_guard.disable();
-
   httpThread.join();
   configThread.join();
+  // No configuration writer can restart the clipboard worker after this point.
+  clipboard::stop();
+  clipboard_deinit_guard.disable();
   rtspThread.join();
 
   cancel_signal_sources();

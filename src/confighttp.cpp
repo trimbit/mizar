@@ -24,6 +24,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <numeric>
 #include <optional>
 #include <regex>
@@ -267,6 +268,10 @@ namespace confighttp {
   }
 
   bool check_same_origin(resp_https_t response, req_https_t request);
+  // Writers take config_file_mutex first. A file operation sees one root and
+  // permission policy from the enable check through the service call.
+  std::shared_mutex file_policy_mutex;
+  std::atomic<std::uint64_t> file_policy_generation {0};
   web_files::transfer_service_t &web_files_service();
 
   namespace {
@@ -1617,6 +1622,7 @@ namespace confighttp {
 
     const bool mic_enabled = config::audio.stream_mic;
     const bool clipboard_enabled = config::input.clipboard_sync && clipboard::available();
+    const bool file_transfer_enabled = config::sunshine.web_file_transfer.load();
 
     const int running_app_id = proc::proc.running();
     std::string running_app_name;
@@ -1670,7 +1676,7 @@ namespace confighttp {
       {"clipboardBlob", clipboard_enabled},
       {"clipboardAck", clipboard_enabled},
       {"clipboardFiles", clipboard_enabled},
-      {"fileTransfer", config::sunshine.web_file_transfer},
+      {"fileTransfer", file_transfer_enabled},
       {"disconnectAll", true},
       {"displayP3", true},
       {"tenBit", {
@@ -1711,7 +1717,7 @@ namespace confighttp {
       {"activeResolution", std::move(active_resolution)},
       {"micEnabled", mic_enabled},
       {"clipboardEnabled", clipboard_enabled},
-      {"fileTransferEnabled", config::sunshine.web_file_transfer},
+      {"fileTransferEnabled", file_transfer_enabled},
       {"defaultPacketsize", webrtc::kDefaultPacketsize},
       {"iceServers", std::move(ice_servers_json)},
       {"hasTurnRelay", has_turn_relay},
@@ -3106,6 +3112,7 @@ namespace confighttp {
         std::lock_guard<std::mutex> lock(config::config_file_mutex());
         const auto existing_vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
 
+        std::unique_lock policy_lock(file_policy_mutex);
         const bool update_dir = has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir;
         std::string effective_ft_dir = config::stream.web_file_transfer_dir;
         if (update_dir) {
@@ -3177,22 +3184,41 @@ namespace confighttp {
           }
           return fallback;
         };
-        if (auto it = input_tree.find("clipboard_sync"); it != input_tree.end() && !it->is_null()) {
-          config::input.clipboard_sync = parse_runtime_bool(*it, config::input.clipboard_sync);
-        }
         if (auto it = input_tree.find("web_file_transfer"); it != input_tree.end() && !it->is_null()) {
           const bool prev_ft = config::sunshine.web_file_transfer;
           config::sunshine.web_file_transfer = parse_runtime_bool(*it, prev_ft);
           if (prev_ft && !config::sunshine.web_file_transfer) {
+            ++file_policy_generation;
             web_files_service().cleanup_all();
           }
         }
         if (auto it = input_tree.find("web_files_allow_home"); it != input_tree.end() && !it->is_null()) {
-          config::sunshine.web_files_allow_home = parse_runtime_bool(*it, config::sunshine.web_files_allow_home);
+          const bool previous = config::sunshine.web_files_allow_home.load();
+          const bool next = parse_runtime_bool(*it, previous);
+          if (next != previous) {
+            ++file_policy_generation;
+            web_files_service().cleanup_all();
+            config::sunshine.web_files_allow_home = next;
+            web_files_service();  // Reinitialize the root before admitting new operations.
+          }
         }
         if (update_dir) {
           web_files_service().restore_configured_default_dir(effective_ft_dir);
           config::stream.web_file_transfer_dir = effective_ft_dir;
+        }
+        policy_lock.unlock();
+
+        // Serialize worker transitions with the persisted configuration. Publish
+        // disabled before draining, and enabled only once the worker is ready.
+        if (auto it = input_tree.find("clipboard_sync"); it != input_tree.end() && !it->is_null()) {
+          const bool enabled = parse_runtime_bool(*it, config::input.clipboard_sync);
+          if (!enabled && config::input.clipboard_sync) {
+            config::input.clipboard_sync = false;
+            clipboard::stop();
+          } else if (enabled && !config::input.clipboard_sync) {
+            clipboard::start();
+            config::input.clipboard_sync = true;
+          }
         }
         if (next_max_bitrate != config::host_max_bitrate_kbps()) {
           BOOST_LOG(info) << "Host bitrate ceiling updated: "sv << config::host_max_bitrate_kbps()
@@ -4506,10 +4532,12 @@ namespace confighttp {
   }
 
   void setFileTransferConfig(resp_https_t response, req_https_t request) {
-    if (!require_file_transfer_enabled(response)) {
-      return;
-    }
     try {
+      std::lock_guard<std::mutex> lock(config::config_file_mutex());
+      std::unique_lock policy_lock(file_policy_mutex);
+      if (!require_file_transfer_enabled(response)) {
+        return;
+      }
       std::stringstream ss;
       ss << request->content.rdbuf();
       const auto input = nlohmann::json::parse(ss);
@@ -4523,7 +4551,6 @@ namespace confighttp {
         return;
       }
 
-      std::lock_guard<std::mutex> lock(config::config_file_mutex());
       auto &svc = web_files_service();
       const auto res = svc.prepare_default_dir(requested_dir);
       if (res.http_status == 200) {
@@ -4553,6 +4580,7 @@ namespace confighttp {
   }
 
   void listFiles(resp_https_t response, req_https_t request) {
+    std::shared_lock policy_lock(file_policy_mutex);
     if (!require_file_transfer_enabled(response)) {
       return;
     }
@@ -4573,6 +4601,7 @@ namespace confighttp {
   }
 
   void downloadFile(resp_https_t response, req_https_t request) {
+    std::shared_lock policy_lock(file_policy_mutex);
     if (!require_file_transfer_enabled(response)) {
       return;
     }
@@ -4661,6 +4690,8 @@ namespace confighttp {
               << "\r\n";
 
     struct chunk_sender_t: std::enable_shared_from_this<chunk_sender_t> {
+      // Asynchronous sends outlive the request's shared policy lock.
+      const std::uint64_t policy_generation = file_policy_generation.load();
       std::weak_ptr<typename SimpleWeb::ServerBase<SimpleWeb::HTTPS>::Response> weak_response;
       std::shared_ptr<stream_state_t> state;
 
@@ -4669,7 +4700,7 @@ namespace confighttp {
         if (!resp) {
           return;
         }
-        if (ec) {
+        if (ec || policy_generation != file_policy_generation.load()) {
           resp->close_connection_after_response = true;
           return;
         }
@@ -4715,6 +4746,7 @@ namespace confighttp {
   }
 
   void initFileUpload(resp_https_t response, req_https_t request) {
+    std::shared_lock policy_lock(file_policy_mutex);
     if (!require_file_transfer_enabled(response)) {
       return;
     }
@@ -4737,6 +4769,7 @@ namespace confighttp {
   }
 
   void uploadFileChunk(resp_https_t response, req_https_t request) {
+    std::shared_lock policy_lock(file_policy_mutex);
     if (!require_file_transfer_enabled(response)) {
       return;
     }
@@ -4799,6 +4832,7 @@ namespace confighttp {
   }
 
   void finishFileUpload(resp_https_t response, req_https_t request) {
+    std::shared_lock policy_lock(file_policy_mutex);
     if (!require_file_transfer_enabled(response)) {
       return;
     }
@@ -4814,6 +4848,7 @@ namespace confighttp {
   }
 
   void abortFileUpload(resp_https_t response, req_https_t request) {
+    std::shared_lock policy_lock(file_policy_mutex);
     if (!require_file_transfer_enabled(response)) {
       return;
     }

@@ -624,7 +624,7 @@ namespace webrtc {
       }
 
       void send_clipboard(const clipboard::payload_t &wire_bytes) override {
-        if (closed_.load(std::memory_order_acquire) || !cfg_.enable_clipboard) {
+        if (closed_.load(std::memory_order_acquire) || !config::input.clipboard_sync || !cfg_.enable_clipboard) {
           return;
         }
         auto dc = get_control_dc();

@@ -86,13 +86,13 @@ security model centers on three explicit boundaries:
 
 ### 3. Clipboard Sync & Sandboxed File Transfer Controls
 - **Runtime-Enforced Feature Switches:**
-  - `clipboard_sync` (default `enabled`): disabling immediately takes effect
-    in-memory, strips clipboard capabilities from `/api/webrtc/config`, disables
-    clipboard negotiation in `/api/webrtc/offer`, and rejects all clipboard blob
+  - `clipboard_sync` (default `enabled`): disabling stops the macOS worker, drops pending output
+    and strips clipboard capabilities from `/api/webrtc/config`. It also disables
+    clipboard negotiation in `/api/webrtc/offer` and rejects all clipboard blob
     and clipboard file-offer downloads (`403 Forbidden`, `clipboard_sync_disabled`).
   - `web_file_transfer` (default `enabled`): disabling immediately takes effect
     in-memory, hides file transfer capabilities in `/api/webrtc/config`, aborts
-    active staging uploads, and rejects all `/api/files/*` endpoints
+    active staging uploads, stops subsequent download chunks, and rejects all `/api/files/*` endpoints
     (`403 Forbidden`, `file_transfer_disabled`).
 - **Sandboxed File Transfer (`web_files`):**
   - Confined by default to **`~/Downloads/Mizar`** (overridable within bounds

@@ -2024,6 +2024,7 @@ TEST_F(ConfigHttpTest, ClipboardAndFileTransferSwitchesEnforceImmediatelyAndBloc
     {"Sec-Fetch-Site", "same-origin"},
   };
 
+  clipboard::bridge_t::instance().enqueue_outbound(clipboard::broadcast_session, {1, 2, 3});
   // 1. Disabling clipboard_sync and web_file_transfer via POST /api/config takes effect immediately in-memory.
   {
     const auto resp = client->request(
@@ -2034,6 +2035,10 @@ TEST_F(ConfigHttpTest, ClipboardAndFileTransferSwitchesEnforceImmediatelyAndBloc
     );
     ASSERT_EQ(resp->status_code, "200 OK");
     EXPECT_FALSE(config::input.clipboard_sync);
+    EXPECT_FALSE(clipboard::available());
+    std::deque<clipboard::outbound_msg_t> pending;
+    clipboard::bridge_t::instance().drain_outbound(pending);
+    EXPECT_TRUE(pending.empty());
     EXPECT_FALSE(config::sunshine.web_file_transfer);
   }
 

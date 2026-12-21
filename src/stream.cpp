@@ -2089,6 +2089,9 @@ namespace stream {
         std::deque<clipboard::outbound_msg_t> clipboard_messages;
         clipboard::bridge_t::instance().drain_outbound(clipboard_messages);
         for (auto &message : clipboard_messages) {
+          if (!config::input.clipboard_sync) {
+            break;
+          }
           for (auto *session : *server->_sessions) {
             if (message.target != clipboard::broadcast_session && message.target != session->launch_session_id) {
               continue;

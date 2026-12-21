@@ -523,6 +523,12 @@ namespace config {
     input = to_bool(tmp);
   }
 
+  void bool_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, std::atomic_bool &input) {
+    bool value = input.load();
+    bool_f(vars, name, value);
+    input.store(value);
+  }
+
   void double_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, double &input) {
     std::string tmp;
     string_f(vars, name, tmp);
