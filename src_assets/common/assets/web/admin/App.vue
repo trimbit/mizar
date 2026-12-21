@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppShell from './components/AppShell.vue';
 import QrModal from './components/QrModal.vue';
@@ -13,6 +13,8 @@ import AppsView from './views/AppsView.vue';
 import SettingsView from './views/SettingsView.vue';
 import DiagnosticsView from './views/DiagnosticsView.vue';
 import LogsView from './views/LogsView.vue';
+
+const PlayApp = defineAsyncComponent(() => import('../play/PlayApp.vue'));
 import { api, type AuthStatus, type HostEndpoint, type ServerStatus } from './lib/api';
 import { mizarBridge } from './lib/mizarBridge';
 import {
@@ -26,6 +28,7 @@ import { persistLocale, type SupportedLocale } from './i18n';
 const { t, locale } = useI18n();
 
 const currentRoute = ref<AdminRouteName>(matchRoute(window.location.pathname));
+const playStreaming = ref(false);
 const auth = ref<AuthStatus | null>(null);
 const authLoading = ref(true);
 const remoteSetupDeferred = ref(readRemoteSetupDeferred());
@@ -76,6 +79,7 @@ function dismissToast(id: number) {
 }
 
 function navigate(name: AdminRouteName, replace = false) {
+  if (name !== 'play') playStreaming.value = false;
   currentRoute.value = name;
   const path = routeToPath(name);
   if (window.location.pathname !== path) {
@@ -95,7 +99,7 @@ async function copyText(text: string) {
 }
 
 function openPlay() {
-  mizarBridge.openPlay(`${window.location.origin}/play`);
+  navigate('play');
 }
 
 function openExternal(url: string) {
@@ -199,7 +203,9 @@ async function onSignOut() {
 }
 
 function onPopState() {
-  currentRoute.value = matchRoute(window.location.pathname);
+  const next = matchRoute(window.location.pathname);
+  if (next !== 'play') playStreaming.value = false;
+  currentRoute.value = next;
 }
 
 onMounted(() => {
@@ -258,13 +264,14 @@ onBeforeUnmount(() => {
     :engine-state="engineState"
     :active-session-count="activeSessionCount"
     :version="version"
+    :play-only="gate.view === 'play'"
+    :immersive="currentRoute === 'play' && playStreaming"
     @navigate="navigate($event)"
     @toggle-locale="toggleLocale"
-    @open-play="openPlay"
     @sign-out="onSignOut"
   >
     <OverviewView
-      v-if="currentRoute === 'overview'"
+      v-if="gate.view === 'console' && currentRoute === 'overview'"
       :locale="currentLocale"
       :native-endpoints="nativeEndpoints"
       :credentials-configured="credentialsConfigured"
@@ -275,6 +282,10 @@ onBeforeUnmount(() => {
       @copy="copyText"
       @toast="pushToast"
       @status-update="onStatusUpdate"
+    />
+    <PlayApp
+      v-else-if="currentRoute === 'play' || gate.view === 'play'"
+      @streaming-change="playStreaming = $event"
     />
     <DevicesView v-else-if="currentRoute === 'devices'" @toast="pushToast" />
     <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" @toast="pushToast" />

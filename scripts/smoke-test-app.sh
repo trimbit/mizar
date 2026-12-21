@@ -304,8 +304,8 @@ def run_positive_smoke() -> list[str]:
         play_status, play_headers, play_body = https_get(web_port, "/play", headers=auth_headers)
         assert play_status == 200, f"Authorized GET /play expected 200, got {play_status}"
         assert play_headers.get("content-type", "").startswith("text/html"), f"Unexpected /play content-type: {play_headers}"
-        expected_play = (assets_root / "web" / "play.html").read_bytes()
-        assert play_body == expected_play, "GET /play body did not match bundled play.html"
+        expected_play = (assets_root / "web" / "index.html").read_bytes()
+        assert play_body == expected_play, "GET /play body did not match bundled index.html"
 
         # 4. First-run apps.json generation & /api/apps
         generated_apps = cfg_dir / "apps.json"

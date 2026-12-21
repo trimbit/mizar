@@ -591,7 +591,8 @@ test('play-scoped session isolation and login scope resolution reject open redir
   assert.equal(sanitizeNextPath('https://evil.example/play'), null);
   assert.equal(sanitizeNextPath('/login?next=/play'), null);
 
-  // Browser holding a /play streaming-only session cookie cannot enter Admin Console.
+  // Browser holding a /play streaming-only session cookie cannot enter Admin Console,
+  // but CAN render the unified SPA Play view on /play without admin chrome.
   const playOnlyGate = resolveAdminGate({
     auth: {
       authenticated: true,
@@ -610,4 +611,27 @@ test('play-scoped session isolation and login scope resolution reject open redir
   assert.equal(playOnlyGate.view, 'login');
   assert.equal(playOnlyGate.redirectRoute, 'login');
   assert.equal(playOnlyGate.playSessionOnly, true);
+
+  assert.equal(matchRoute('/play'), 'play');
+  assert.equal(matchRoute('/play/'), 'play');
+  assert.equal(routeToPath('play'), '/play');
+
+  const playOnlyOnPlayRoute = resolveAdminGate({
+    auth: {
+      authenticated: true,
+      authMethod: 'cookie',
+      sessionScope: 'play',
+      canAdmin: false,
+      canStream: true,
+      credentialsConfigured: true,
+      remoteAccessEnabled: true,
+      isLoopback: false,
+    },
+    isNative: false,
+    currentRoute: 'play',
+    remoteSetupDeferred: false,
+  });
+  assert.equal(playOnlyOnPlayRoute.view, 'play');
+  assert.equal(playOnlyOnPlayRoute.redirectRoute, null);
+  assert.equal(playOnlyOnPlayRoute.playSessionOnly, true);
 });

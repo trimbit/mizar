@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { defineConfig } from 'vite';
-import { ViteEjsPlugin } from 'vite-plugin-ejs';
 import vue from '@vitejs/plugin-vue';
 
 let assetsSrcPath = 'src_assets/common/assets/web';
@@ -22,8 +21,6 @@ if (process.env.SUNSHINE_BUILD_HOMEBREW) {
   }
 }
 
-const header = fs.readFileSync(resolve(assetsSrcPath, 'template_header.html'));
-
 export default defineConfig({
   resolve: {
     alias: {
@@ -31,10 +28,7 @@ export default defineConfig({
     },
   },
   base: './',
-  plugins: [
-    vue(),
-    ViteEjsPlugin({ header }),
-  ],
+  plugins: [vue()],
   root: resolve(assetsSrcPath),
   build: {
     outDir: resolve(assetsDstPath),
@@ -42,7 +36,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: resolve(assetsSrcPath, 'index.html'),
-        play: resolve(assetsSrcPath, 'play.html'),
       },
     },
   },

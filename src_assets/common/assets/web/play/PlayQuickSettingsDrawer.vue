@@ -36,7 +36,7 @@
       <div class="play-drawer-section">
         <div class="play-drawer-row">
           <span>{{ $t('play.volume') }}: <strong>{{ form.volume }}%</strong></span>
-          <div class="d-flex gap-1">
+          <div class="play-drawer-inline">
             <button type="button" class="play-chip" :class="{ active: form.muteAudio }" @click="emit('toggle-audio-mute')">
               <VolumeX v-if="form.muteAudio" :size="13" />
               <Volume2 v-else :size="13" />
@@ -54,7 +54,7 @@
             </button>
           </div>
         </div>
-        <input type="range" class="form-range" min="0" max="100" step="2" v-model.number="form.volume" @input="emit('volume-change')" />
+        <input type="range" class="play-ui-range" min="0" max="100" step="2" v-model.number="form.volume" @input="emit('volume-change')" />
       </div>
 
       <!-- Bitrate & ABR -->
@@ -115,10 +115,10 @@
             {{ $t('play.perf_overlay') }}
           </button>
           <button type="button" class="play-chip" @click="emit('request-idr')">
-            <RefreshCw :size="12" class="me-1" />IDR
+            <RefreshCw :size="12" class="play-chip-icon" />IDR
           </button>
         </div>
-        <div v-if="form.scaleMode !== 'native'" class="mt-2">
+        <div v-if="form.scaleMode !== 'native'" class="play-drawer-sub">
           <div class="play-drawer-label">{{ $t('play.video_fit_mode') }}</div>
           <div class="play-drawer-chips">
             <button
@@ -147,20 +147,20 @@
             </button>
           </div>
         </div>
-        <div v-if="webglActive" class="play-drawer-row mt-2">
+        <div v-if="webglActive" class="play-drawer-row play-drawer-sub">
           <span>{{ $t('play.sharpness') }}: <strong>{{ Math.round(form.sharpness * 100) }}%</strong></span>
-          <input type="range" class="form-range w-50" min="0" max="0.75" step="0.05" v-model.number="form.sharpness" @input="emit('sharpness-change')" />
+          <input type="range" class="play-ui-range play-range-half" min="0" max="0.75" step="0.05" v-model.number="form.sharpness" @input="emit('sharpness-change')" />
         </div>
-        <div v-if="serverConfig.capabilities.hidpiScale" class="mt-2">
-          <div class="play-drawer-row mb-1">
+        <div v-if="serverConfig.capabilities.hidpiScale" class="play-drawer-sub">
+          <div class="play-drawer-row play-drawer-row-tight">
             <span>
               {{ $t('play.scale') }}: <strong>{{ formatScaleLabel(liveScale) }}</strong>
-              <span v-if="liveLogicalPreview" class="text-muted ms-1">
+              <span v-if="liveLogicalPreview" class="play-drawer-muted">
                 ({{ liveLogicalPreview.width }}×{{ liveLogicalPreview.height }})
               </span>
             </span>
-            <span v-if="scaleUpdating" class="small text-muted">…</span>
-            <span v-else-if="liveMaxHidpiScale < 1.995" class="small text-muted">
+            <span v-if="scaleUpdating" class="play-drawer-meta">…</span>
+            <span v-else-if="liveMaxHidpiScale < 1.995" class="play-drawer-meta">
               max {{ formatScaleLabel(liveMaxHidpiScale) }}
             </span>
           </div>
@@ -180,7 +180,7 @@
           </div>
         </div>
         <!-- Instant Hot-Switch: Jitter Buffer Mode -->
-        <div class="mt-2">
+        <div class="play-drawer-sub">
           <div class="play-drawer-label">{{ $t('play.jitter_mode') }}</div>
           <div class="play-drawer-chips">
             <button
@@ -213,11 +213,11 @@
 
       <!-- Color & Video Profile (applies via fast in-place reconnect) -->
       <div class="play-drawer-section">
-        <div class="play-drawer-row mb-1">
+        <div class="play-drawer-row play-drawer-row-tight">
           <span>{{ $t('play.video_profile_section') }}</span>
-          <strong v-if="liveVideoProfileLabel" class="small">{{ liveVideoProfileLabel }}</strong>
+          <strong v-if="liveVideoProfileLabel" class="play-drawer-val">{{ liveVideoProfileLabel }}</strong>
         </div>
-        <div class="play-drawer-chips mb-1">
+        <div class="play-drawer-chips play-drawer-row-tight">
           <button
             type="button"
             class="play-chip play-chip-compact"
@@ -243,7 +243,7 @@
             Rec.2020
           </button>
         </div>
-        <div class="play-drawer-chips mb-1">
+        <div class="play-drawer-chips play-drawer-row-tight">
           <button
             type="button"
             class="play-chip play-chip-compact"
@@ -319,9 +319,9 @@
             {{ $t('play.color_range_full_short') }}
           </button>
         </div>
-        <div v-if="streaming && videoProfilePendingReconnect" class="mt-2">
-          <button type="button" class="play-chip active w-100" @click="emit('apply-video-profile')">
-            <RefreshCw :size="12" class="me-1" />{{ $t('play.apply_and_reconnect') }}
+        <div v-if="streaming && videoProfilePendingReconnect" class="play-drawer-sub">
+          <button type="button" class="play-chip active play-chip-full" @click="emit('apply-video-profile')">
+            <RefreshCw :size="12" class="play-chip-icon" />{{ $t('play.apply_and_reconnect') }}
           </button>
         </div>
       </div>
@@ -351,7 +351,7 @@
             :title="d.label && d.name && d.label !== d.name ? `#${d.index + 1} ${d.label} (${d.name})` : (d.label || d.name || `#${d.index + 1}`)"
             @click="emit('switch-host-display', d.index)"
           >
-            <Monitor :size="12" class="me-1" />#{{ d.index + 1 }}<span v-if="d.label" class="play-chip-sub"> · {{ d.label }}</span>
+            <Monitor :size="12" class="play-chip-icon" />#{{ d.index + 1 }}<span v-if="d.label" class="play-chip-sub"> · {{ d.label }}</span>
           </button>
           <button
             v-if="streaming && serverConfig.displays.length === 0"
@@ -359,7 +359,7 @@
             class="play-chip"
             @click="emit('switch-host-display', 0)"
           >
-            <Monitor :size="12" class="me-1" />#1
+            <Monitor :size="12" class="play-chip-icon" />#1
           </button>
         </div>
       </div>
@@ -393,7 +393,7 @@
             {{ $t('play.background_fps_blur_short') }}
           </button>
         </div>
-        <div v-if="form.backgroundFpsMode !== 'off'" class="play-drawer-chips mt-2">
+        <div v-if="form.backgroundFpsMode !== 'off'" class="play-drawer-chips play-drawer-sub">
           <button
             v-for="fpsVal in BACKGROUND_FPS_OPTIONS"
             :key="fpsVal"
@@ -436,7 +436,7 @@
               :class="{ active: effectiveCursorMode === 'remote' }"
               @click="emit('select-cursor-mode', 'remote')"
             >
-              <MousePointer2 :size="12" class="me-1" />{{ $t('play.cursor_remote') }}
+              <MousePointer2 :size="12" class="play-chip-icon" />{{ $t('play.cursor_remote') }}
             </button>
             <button
               type="button"
@@ -445,7 +445,7 @@
               :title="localCursorSupported || form.touchMode === 'trackpad' ? '' : $t('play.cursor_local_touch_hint')"
               @click="emit('select-cursor-mode', 'local')"
             >
-              <MousePointer2 :size="12" class="me-1" />{{ $t('play.cursor_local_short') }}
+              <MousePointer2 :size="12" class="play-chip-icon" />{{ $t('play.cursor_local_short') }}
             </button>
           </template>
           <template v-else>
@@ -486,7 +486,7 @@
           </button>
         </div>
         <PlayTouchModePicker
-          class="mt-2"
+          class="play-drawer-sub"
           variant="drawer"
           :mode="form.touchMode"
           :sensitivity="form.trackpadSensitivity"
@@ -581,7 +581,7 @@
           <button type="button" class="play-chip" @click="emit('tap-key', 0x1b)">Esc</button>
           <button type="button" class="play-chip" @click="emit('tap-key', 0x09)">Tab</button>
           <button type="button" class="play-chip play-chip-danger" @click="emit('disconnect')">
-            <PhoneOff :size="12" class="me-1" />{{ $t('play.disconnect') }}
+            <PhoneOff :size="12" class="play-chip-icon" />{{ $t('play.disconnect') }}
           </button>
           <button
             type="button"
@@ -590,10 +590,10 @@
             @click="emit('disconnect-all')"
             :title="$t('play.disconnect_all_hint')"
           >
-            <Power :size="12" class="me-1" />{{ disconnectingAll ? $t('play.disconnecting_all') : $t('play.disconnect_all') }}
+            <Power :size="12" class="play-chip-icon" />{{ disconnectingAll ? $t('play.disconnecting_all') : $t('play.disconnect_all') }}
           </button>
         </div>
-        <div class="play-drawer-hint mt-2">
+        <div class="play-drawer-hint play-drawer-sub">
           Ctrl+Alt+Shift + Q(Quit) · S(Stats) · Z(Lock) · X(Full) · M(Mouse) · D(Menu)
         </div>
       </div>
@@ -604,7 +604,7 @@
       <div class="play-drawer-section">
         <div class="play-drawer-row">
           <span>{{ $t('play.custom_buttons') }}</span>
-          <div class="d-flex gap-1">
+          <div class="play-drawer-inline">
             <button
               type="button"
               class="play-chip"
@@ -639,7 +639,7 @@
             {{ p.name }}
           </button>
         </div>
-        <div class="play-drawer-chips mt-2">
+        <div class="play-drawer-chips play-drawer-sub">
           <button type="button" class="play-chip" @click="emit('open-custom-profile-manager')">
             {{ $t('play.custom_manage_profiles') }}
           </button>
@@ -655,7 +655,7 @@
         </div>
         <input
           type="range"
-          class="form-range"
+          class="play-ui-range"
           min="0.25"
           max="1"
           step="0.05"
@@ -1079,6 +1079,46 @@ defineExpose({
   font-size: 10px;
   color: #94a3b8;
   line-height: 1.4;
+}
+
+.play-drawer-inline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.play-drawer-sub {
+  margin-top: 8px;
+}
+
+.play-drawer-row-tight {
+  margin-bottom: 4px;
+}
+
+.play-drawer-muted {
+  color: var(--play-text-muted);
+  margin-left: 4px;
+}
+
+.play-drawer-meta {
+  font-size: 11px;
+  color: var(--play-text-muted);
+}
+
+.play-drawer-val {
+  font-size: 11px;
+}
+
+.play-range-half {
+  width: 50%;
+}
+
+.play-chip-full {
+  width: 100%;
+}
+
+.play-chip-icon {
+  margin-right: 4px;
 }
 
 /* ---------- Mobile Landscape & Coarse Pointer ---------- */

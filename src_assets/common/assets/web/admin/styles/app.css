@@ -204,6 +204,20 @@ a {
   gap: 10px;
 }
 
+.mz-topbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 10px;
+  border-right: 1px solid var(--mz-divider);
+}
+
+.mz-topbar-brand-name {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
 .mz-page-title {
   margin: 0;
   font-size: 16px;
@@ -217,6 +231,17 @@ a {
   max-width: 1220px;
   width: 100%;
   margin: 0 auto;
+}
+
+.mz-shell-immersive {
+  display: block;
+  min-height: 100vh;
+}
+
+.mz-content-immersive {
+  padding: 0;
+  max-width: none;
+  margin: 0;
 }
 
 .mz-menu-btn {

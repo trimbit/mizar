@@ -21,7 +21,7 @@
         </div>
         <input
           type="range"
-          class="form-range play-pop-range"
+          class="play-ui-range play-pop-range"
           min="0"
           max="100"
           step="2"
@@ -133,7 +133,7 @@
           </button>
         </div>
         <div v-if="visibleCustomProfiles.length" class="play-pop-sub">
-          <div class="play-pop-subtitle mb-1">{{ $t('play.custom_profile') }}</div>
+          <div class="play-pop-subtitle">{{ $t('play.custom_profile') }}</div>
           <div class="play-pop-chips">
             <button
               v-for="p in visibleCustomProfiles"
@@ -148,7 +148,7 @@
           </div>
         </div>
         <div v-if="customButtonsEnabled && activeProfileDocks.length > 0" class="play-pop-sub">
-          <div class="play-pop-subtitle mb-1">{{ $t('play.custom_docks_title') }}</div>
+          <div class="play-pop-subtitle">{{ $t('play.custom_docks_title') }}</div>
           <div class="play-pop-chips">
             <button
               v-for="dock in activeProfileDocks"
@@ -170,7 +170,7 @@
           </div>
           <input
             type="range"
-            class="form-range play-pop-range"
+            class="play-ui-range play-pop-range"
             min="0.25"
             max="1"
             step="0.05"

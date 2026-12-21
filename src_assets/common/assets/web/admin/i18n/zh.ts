@@ -5,12 +5,12 @@ export default {
   },
   nav: {
     overview: '概览',
+    play: '网页串流',
     devices: '设备与配对',
     apps: '应用',
     settings: '设置',
     diagnostics: '权限与自检',
     logs: '日志与维护',
-    openPlay: '打开网页串流',
     menu: '菜单',
   },
   common: {
@@ -68,6 +68,7 @@ export default {
     playLoginTitle: '登录 Mizar 网页串流',
     playLoginSubtitle: '本次登录仅授予 /play 串流会话权限，不会开放后台配置、设备配对或重启/停机控制。',
     playSignIn: '进入网页串流',
+    adminSignIn: '管理员登录',
     playScopeAdminNotice: '当前浏览器仅持有 /play 串流会话，无法访问管理后台。如需管理主机，请在此重新登录管理员会话。',
     username: '用户名',
     password: '密码',

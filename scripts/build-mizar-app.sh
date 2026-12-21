@@ -367,8 +367,7 @@ for required in \
     "$STAGE_APP/Contents/Resources/assets/apps.json" \
     "$STAGE_APP/Contents/Resources/assets/desktop.png" \
     "$STAGE_APP/Contents/Resources/assets/box.png" \
-    "$STAGE_APP/Contents/Resources/assets/web/index.html" \
-    "$STAGE_APP/Contents/Resources/assets/web/play.html"; do
+    "$STAGE_APP/Contents/Resources/assets/web/index.html"; do
     if [ ! -f "$required" ]; then
         echo "error: missing required bundle asset: $required" >&2
         exit 1

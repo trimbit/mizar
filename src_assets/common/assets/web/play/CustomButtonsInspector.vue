@@ -70,7 +70,7 @@
       <!-- TAB 1: ACTION -->
       <template v-if="tab === 'action'">
         <div class="cb-ins-section">
-          <div class="cb-ins-label mb-1">{{ $t('play.custom_action_type') }}</div>
+          <div class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_action_type') }}</div>
           <div class="cb-seg cb-seg-wrap">
             <button
               v-for="t in ACTION_TYPES"
@@ -87,7 +87,7 @@
 
         <!-- Key / Combo Physical Key Recorder -->
         <div v-if="button.type === 'key' || button.type === 'combo'" class="cb-ins-section">
-          <div class="cb-ins-label mb-1">{{ $t('play.custom_key_record') }}</div>
+          <div class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_key_record') }}</div>
           <input
             type="text"
             readonly
@@ -102,7 +102,7 @@
 
         <!-- Modifiers (for combo) -->
         <div v-if="button.type === 'combo'" class="cb-ins-section">
-          <div class="cb-ins-label mb-1">{{ $t('play.custom_modifiers') }}</div>
+          <div class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_modifiers') }}</div>
           <div class="cb-seg">
             <button
               v-for="m in modifierOptions"
@@ -170,7 +170,7 @@
 
         <!-- Text Snippet -->
         <div v-if="button.type === 'text'" class="cb-ins-section">
-          <label class="cb-ins-label mb-1">{{ $t('play.custom_text_payload') }}</label>
+          <label class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_text_payload') }}</label>
           <input
             type="text"
             class="cb-input"
@@ -182,7 +182,7 @@
 
         <!-- Macro Sequence Builder (VoidLink-style multi-step macro) -->
         <div v-if="button.type === 'macro'" class="cb-ins-section">
-          <div class="cb-ins-row mb-1">
+          <div class="cb-ins-row cb-ins-gap-b">
             <span class="cb-ins-label">{{ $t('play.custom_macro_steps') }} ({{ button.macroSteps.length }})</span>
             <div class="cb-seg">
               <button type="button" class="cb-seg-btn" @click="addMacroStep(button, 'combo')">+键</button>
@@ -249,7 +249,7 @@
 
         <!-- Trigger Mode (Tap / Hold / Toggle / Auto-Tap) -->
         <div v-if="supportsTriggerMode(button.type)" class="cb-ins-section">
-          <div class="cb-ins-label mb-1">{{ $t('play.custom_trigger_mode') }}</div>
+          <div class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_trigger_mode') }}</div>
           <div class="cb-seg cb-seg-wrap">
             <button
               type="button"
@@ -295,7 +295,7 @@
               {{ $t('play.custom_trigger_autotap') }}
             </button>
           </div>
-          <div v-if="button.trigger === 'switcher'" class="cb-ins-hint mt-1">
+          <div v-if="button.trigger === 'switcher'" class="cb-ins-hint cb-ins-gap-t">
             {{ $t('play.custom_switcher_hint') }}
           </div>
         </div>
@@ -447,7 +447,7 @@
             {{ $t('play.custom_btn_opacity') }}:
             <strong>{{ button.opacity === null ? $t('play.custom_inherit') : `${Math.round(button.opacity * 100)}%` }}</strong>
           </span>
-          <div class="d-flex align-items-center gap-1">
+          <div class="cb-ins-inline">
             <input
               type="range"
               class="cb-range"
@@ -1130,5 +1130,18 @@ function quickPlace(btn, where) {
   .cb-macro-grow {
     height: 36px;
   }
+}
+.cb-ins-gap-b {
+  margin-bottom: 4px;
+}
+
+.cb-ins-gap-t {
+  margin-top: 4px;
+}
+
+.cb-ins-inline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 </style>

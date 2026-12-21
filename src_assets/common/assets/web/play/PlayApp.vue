@@ -2,7 +2,6 @@
   <div ref="playRootRef" class="play-root" :style="playThemeVars">
     <!-- Pre-connect configuration view -->
     <template v-if="!isStreaming">
-      <slot name="navbar" />
       <PlayConnectForm
         :form="form"
         :server-config="serverConfig"
@@ -425,6 +424,7 @@ import {
   normalizeServerCapabilities,
 } from './webrtc_session.js';
 
+const emit = defineEmits(['streaming-change']);
 const { t } = useI18n();
 const isCoarsePointer = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 const isSafariBrowser =
@@ -468,6 +468,14 @@ let isUnmounted = false;
 
 const streamState = createStreamState();
 const { isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats } = streamState;
+
+watch(
+  isStreaming,
+  (active) => {
+    emit('streaming-change', Boolean(active));
+  },
+  { immediate: true }
+);
 
 const hudState = ref('expanded');
 const hudEdgeHidden = ref(false);
@@ -1385,6 +1393,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   isUnmounted = true;
+  emit('streaming-change', false);
   flushPendingUiSaves();
   configRequest?.abort();
   mountListenersAbort?.abort();

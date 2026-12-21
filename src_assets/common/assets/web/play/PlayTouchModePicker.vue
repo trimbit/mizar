@@ -25,7 +25,7 @@
         </div>
         <input
           type="range"
-          class="form-range play-touch-range"
+          class="play-ui-range play-touch-range"
           min="0.6"
           max="3.0"
           step="0.1"
@@ -52,7 +52,7 @@
         <span>{{ $t('play.trackpad_sensitivity') }}: <strong>{{ formattedSensitivity }}×</strong></span>
         <input
           type="range"
-          class="form-range w-50"
+          class="play-ui-range play-touch-range-half"
           min="0.6"
           max="3.0"
           step="0.1"
@@ -125,6 +125,10 @@ const formattedSensitivity = computed(() => Number(props.sensitivity || 1.5).toF
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.play-touch-range-half {
+  width: 50%;
 }
 
 .play-touch-option {

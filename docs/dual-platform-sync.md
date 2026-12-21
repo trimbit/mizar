@@ -73,8 +73,8 @@
 
 ### Platform-Specific Isolation Boundaries (Never Overwritten)
 
-- **macOS-only:** `src_assets/common/assets/web/play.html` (mounts the navbar
-  via `<template #navbar><navbar /></template>` for single-Vite `--web-only`
+- **macOS-only:** `src_assets/common/assets/web/index.html` and `admin/*` (unified
+  Vue 3 + TypeScript SPA hosting `/play` via lazy-loaded `PlayApp.vue` in single-Vite
   builds), `src/webrtc/webrtc_host.{h,cpp}`, and all macOS capture, virtual
   display, VideoToolbox, Core Audio, idle throttling, and ABR implementations.
 - **Windows-only (protected by sync script):**

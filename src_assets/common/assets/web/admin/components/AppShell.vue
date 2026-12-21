@@ -5,6 +5,7 @@ import {
   Activity,
   Home,
   Layers,
+  Lock,
   LogOut,
   Menu,
   MonitorPlay,
@@ -28,12 +29,13 @@ const props = defineProps<{
   engineState: string;
   activeSessionCount: number;
   version: string;
+  playOnly?: boolean;
+  immersive?: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'navigate', route: AdminRouteName): void;
   (e: 'toggle-locale', locale: 'zh' | 'en'): void;
-  (e: 'open-play'): void;
   (e: 'sign-out'): void;
 }>();
 
@@ -42,6 +44,7 @@ const mobileOpen = ref(false);
 
 const navItems: Array<{ name: AdminRouteName; labelKey: string; icon: unknown }> = [
   { name: 'overview', labelKey: 'nav.overview', icon: Home },
+  { name: 'play', labelKey: 'nav.play', icon: MonitorPlay },
   { name: 'devices', labelKey: 'nav.devices', icon: Smartphone },
   { name: 'apps', labelKey: 'nav.apps', icon: Layers },
   { name: 'settings', labelKey: 'nav.settings', icon: Settings },
@@ -68,10 +71,10 @@ function go(name: AdminRouteName) {
 </script>
 
 <template>
-  <div class="mz-shell">
-    <div v-if="mobileOpen" class="mz-mobile-scrim" @click="mobileOpen = false" />
+  <div class="mz-shell" :class="{ 'mz-shell-immersive': immersive }">
+    <div v-if="mobileOpen && !playOnly && !immersive" class="mz-mobile-scrim" @click="mobileOpen = false" />
 
-    <aside class="mz-sidebar" :class="{ open: mobileOpen }">
+    <aside v-if="!playOnly && !immersive" class="mz-sidebar" :class="{ open: mobileOpen }">
       <div class="mz-brand">
         <MizarLogo :size="32" />
         <div style="min-width: 0; flex: 1;">
@@ -107,13 +110,6 @@ function go(name: AdminRouteName) {
             {{ activeSessionCount }}
           </span>
         </button>
-
-        <div style="height: 1px; background: var(--mz-divider); margin: 10px 6px;" />
-
-        <button type="button" class="mz-nav-item" @click="emit('open-play')">
-          <MonitorPlay :size="17" style="flex-shrink: 0;" />
-          <span>{{ t('nav.openPlay') }}</span>
-        </button>
       </nav>
 
       <div class="mz-sidebar-foot">
@@ -137,9 +133,10 @@ function go(name: AdminRouteName) {
     </aside>
 
     <div class="mz-main">
-      <header class="mz-topbar">
+      <header v-if="!immersive" class="mz-topbar">
         <div class="mz-topbar-left">
           <button
+            v-if="!playOnly"
             type="button"
             class="mz-btn mz-btn-ghost mz-btn-icon mz-menu-btn"
             :aria-label="t('nav.menu')"
@@ -147,6 +144,10 @@ function go(name: AdminRouteName) {
           >
             <Menu :size="18" />
           </button>
+          <div v-else class="mz-topbar-brand">
+            <MizarLogo :size="24" />
+            <span class="mz-topbar-brand-name">{{ t('brand.name') }}</span>
+          </div>
           <h1 class="mz-page-title">{{ currentTitle }}</h1>
         </div>
 
@@ -199,10 +200,30 @@ function go(name: AdminRouteName) {
               <Moon :size="14" />
             </button>
           </div>
+
+          <template v-if="playOnly">
+            <button
+              type="button"
+              class="mz-btn mz-btn-sm"
+              @click="go('login')"
+            >
+              <Lock :size="13" />
+              <span>{{ t('auth.adminSignIn') }}</span>
+            </button>
+            <button
+              v-if="canSignOut"
+              type="button"
+              class="mz-btn mz-btn-ghost mz-btn-sm"
+              @click="emit('sign-out')"
+            >
+              <LogOut :size="13" />
+              <span>{{ t('common.signOut') }}</span>
+            </button>
+          </template>
         </div>
       </header>
 
-      <main class="mz-content">
+      <main class="mz-content" :class="{ 'mz-content-immersive': immersive }">
         <slot />
       </main>
     </div>

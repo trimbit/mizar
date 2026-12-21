@@ -3,7 +3,7 @@ import type { AdminRouteName } from './router';
 
 export const REMOTE_SETUP_DEFERRED_KEY = 'mizar.admin.remoteSetupDeferred';
 
-export type AdminGateView = 'setup' | 'remote-disabled' | 'login' | 'console';
+export type AdminGateView = 'setup' | 'remote-disabled' | 'login' | 'console' | 'play';
 
 export interface AdminGateResolution {
   view: AdminGateView;
@@ -127,13 +127,32 @@ export function resolveAdminGate(input: {
     };
   }
 
-  if (!auth.authenticated || playSessionOnly) {
+  if (playSessionOnly) {
+    if (currentRoute === 'play') {
+      return {
+        view: 'play',
+        redirectRoute: null,
+        remoteAccessReady,
+        canConfigureLocal: false,
+        playSessionOnly: true,
+      };
+    }
     return {
       view: 'login',
       redirectRoute: currentRoute === 'login' ? null : 'login',
       remoteAccessReady,
       canConfigureLocal: false,
-      playSessionOnly,
+      playSessionOnly: true,
+    };
+  }
+
+  if (!auth.authenticated) {
+    return {
+      view: 'login',
+      redirectRoute: currentRoute === 'login' ? null : 'login',
+      remoteAccessReady,
+      canConfigureLocal: false,
+      playSessionOnly: false,
     };
   }
 

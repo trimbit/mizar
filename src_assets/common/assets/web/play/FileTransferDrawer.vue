@@ -62,7 +62,7 @@
       ref="fileInputRef"
       type="file"
       multiple
-      class="d-none"
+      class="ft-hidden-input"
       @change="onFileInputChange"
     />
 
@@ -141,11 +141,11 @@
               <template v-if="item.status === 'uploading'">{{ item.pct }}%</template>
               <template v-else-if="item.status === 'queued'">{{ $t('play.ft_queued') }}</template>
               <template v-else-if="item.status === 'done'">
-                <CheckCircle2 :size="13" class="text-success" />
+                <CheckCircle2 :size="13" class="ft-status-ok" />
               </template>
               <template v-else-if="item.status === 'cancelled'">{{ $t('play.ft_cancelled') }}</template>
               <template v-else>
-                <AlertCircle :size="13" class="text-danger" :title="item.error" />
+                <AlertCircle :size="13" class="ft-status-err" :title="item.error" />
               </template>
             </span>
             <button
@@ -948,6 +948,18 @@ defineExpose({
 .ft-speed-label {
   font-size: 12px;
   color: var(--play-text-muted);
+}
+
+.ft-hidden-input {
+  display: none;
+}
+
+.ft-status-ok {
+  color: #34d399;
+}
+
+.ft-status-err {
+  color: #f87171;
 }
 
 .ft-speed-pills {

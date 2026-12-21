@@ -2,8 +2,8 @@
   <!-- Reconnect Overlay on Unexpected Disconnect -->
   <div v-if="connectionLost" ref="reconnectRef" class="play-reconnect-backdrop">
     <div class="play-reconnect-card">
-      <h5 class="mb-2">{{ $t('play.connection_lost') }}</h5>
-      <p class="small text-secondary mb-2">
+      <h5 class="play-reconnect-title">{{ $t('play.connection_lost') }}</h5>
+      <p class="play-reconnect-desc">
         <template v-if="reconnecting || reconnectState.status === 'attempting'">
           {{ $t('play.auto_reconnecting', { attempt: Math.max(1, reconnectState.attempt), max: reconnectState.maxAttempts }) }}
         </template>
@@ -29,13 +29,13 @@
           {{ $t('play.connection_lost_desc') }}
         </template>
       </p>
-      <p v-if="reconnectState.lastError" class="small text-warning mb-3">{{ reconnectState.lastError }}</p>
-      <div class="d-flex justify-content-center gap-2 mt-2">
-        <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" :disabled="reconnecting" @click="emit('reconnect')">
+      <p v-if="reconnectState.lastError" class="play-reconnect-warn">{{ reconnectState.lastError }}</p>
+      <div class="play-reconnect-actions">
+        <button type="button" class="play-overlay-btn play-overlay-btn-primary" :disabled="reconnecting" @click="emit('reconnect')">
           <RotateCcw :size="14" :class="{ 'spin-icon': reconnecting }" />
           <span>{{ reconnecting ? $t('play.reconnecting_now') : $t('play.reconnect') }}</span>
         </button>
-        <button type="button" class="btn btn-outline-light btn-sm" @click="emit('disconnect')">
+        <button type="button" class="play-overlay-btn" @click="emit('disconnect')">
           {{ $t('play.back_to_setup') }}
         </button>
       </div>
@@ -75,7 +75,7 @@
     <div class="play-file-offer-actions">
       <button
         type="button"
-        class="btn btn-primary btn-sm play-file-offer-btn"
+        class="play-overlay-btn play-overlay-btn-primary play-file-offer-btn"
         @click="emit('download-file-offer')"
       >
         <Download :size="13" />
@@ -83,7 +83,7 @@
       </button>
       <button
         type="button"
-        class="btn btn-outline-light btn-sm play-file-offer-btn"
+        class="play-overlay-btn play-file-offer-btn"
         @click="emit('dismiss-file-offer')"
       >
         {{ $t('play.cb_file_offer_dismiss') }}
@@ -170,6 +170,66 @@ defineExpose({
   color: var(--play-text);
   text-align: center;
   box-shadow: var(--play-shadow-drawer);
+}
+
+.play-reconnect-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 620;
+}
+
+.play-reconnect-desc {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--play-text-secondary);
+}
+
+.play-reconnect-warn {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: #fbbf24;
+}
+
+.play-reconnect-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.play-overlay-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: var(--play-radius-control);
+  border: 1px solid var(--play-border-strong);
+  background: var(--play-surface-control);
+  color: var(--play-text);
+  font-size: 12.5px;
+  font-weight: 560;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.play-overlay-btn:hover:not(:disabled) {
+  background: var(--play-surface-control-hover);
+}
+
+.play-overlay-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.play-overlay-btn-primary {
+  background: var(--play-accent-bg);
+  border-color: var(--play-accent-border);
+  color: var(--play-accent-fg);
+}
+
+.play-overlay-btn-primary:hover:not(:disabled) {
+  background: var(--play-accent-hover);
 }
 
 .spin-icon {

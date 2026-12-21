@@ -1,5 +1,6 @@
 export const ADMIN_ROUTES = [
   'overview',
+  'play',
   'devices',
   'apps',
   'settings',
@@ -13,6 +14,7 @@ export type AdminRouteName = (typeof ADMIN_ROUTES)[number];
 
 export const ROUTE_PATHS: Record<AdminRouteName, string> = {
   overview: '/',
+  play: '/play',
   devices: '/devices',
   apps: '/apps',
   settings: '/settings',
@@ -26,6 +28,7 @@ const PATH_ALIASES: Record<string, AdminRouteName> = {
   '/': 'overview',
   '/index.html': 'overview',
   '/overview': 'overview',
+  '/play': 'play',
   '/devices': 'devices',
   '/pin': 'devices',
   '/clients': 'devices',

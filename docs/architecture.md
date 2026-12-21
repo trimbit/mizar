@@ -71,7 +71,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 | `src/clipboard.*`, `src/clipboard_file_offer.*`, `src/clipboard_file_pull.*` | Foundation `0x5508` clipboard protocol and paired mTLS chunked file offer/pull endpoints |
 | `src/web_files/web_files.h` / `.cpp` | Zero-host-dependency sandboxed HTTPS `/api/files/*` transfer core (canonical path checks, symlink escape rejection, Windows reserved-name filtering, injected sensitive-path blacklist) |
 | `src/webrtc/webrtc_protocol.*`, `webrtc_rtp.*`, `webrtc_host.*`, `src/webrtc_transport.*` | `libdatachannel` WebRTC transport split into pure protocol/SDP/ICE/TURN and RTP/RTCP/RTX cores plus a macOS host session bridge |
-| `src_assets/common/assets/web/play/*` & `play.html` | Modular Vue 3 `/play` WebRTC client consuming `/api/webrtc/config` (`platform`, `apps`, `capabilities`) |
+| `src_assets/common/assets/web/admin/*` & `play/*` | Unified Vue 3 + TypeScript SPA (`index.html`, including lazy-loaded `/play` WebRTC client consuming `/api/webrtc/config`) |
 | `cmake/compile_definitions/macos.cmake` & `cmake/dependencies/common.cmake` | macOS frameworks (ScreenCaptureKit, VideoToolbox, Core Audio, Metal, MetalPerformanceShaders, IOKit), helper targets, and Opus include path fix |
 
 ---

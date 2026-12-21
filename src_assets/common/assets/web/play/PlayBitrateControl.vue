@@ -1,11 +1,11 @@
 <template>
   <div class="play-bitrate-ctl" :class="`play-bitrate-ctl-${variant}`">
-    <div v-if="variant === 'form'" class="d-flex justify-content-between align-items-center mb-1">
-      <label :for="inputId" class="form-label mb-0">{{ $t('play.bitrate') }}</label>
-      <div class="input-group input-group-sm" style="width: 118px;">
+    <div v-if="variant === 'form'" class="play-bitrate-form-head">
+      <label :for="inputId" class="mz-label">{{ $t('play.bitrate') }}</label>
+      <div class="play-bitrate-num-group">
         <input
           type="number"
-          class="form-control text-end"
+          class="mz-input play-bitrate-num-input tabular"
           :min="BITRATE_MIN_MBPS"
           :max="BITRATE_MAX_MBPS"
           step="1"
@@ -14,7 +14,7 @@
           @input="onNumericInput"
           @change="onCommitInput"
         />
-        <span class="input-group-text">Mbps</span>
+        <span class="play-bitrate-num-unit">Mbps</span>
       </div>
     </div>
 
@@ -46,7 +46,7 @@
     <input
       :id="inputId || undefined"
       type="range"
-      class="form-range play-bitrate-range"
+      class="play-ui-range play-bitrate-range"
       :min="BITRATE_MIN_MBPS"
       :max="BITRATE_MAX_MBPS"
       step="1"
@@ -56,7 +56,7 @@
       @change="onCommitInput"
     />
 
-    <div v-if="variant === 'form'" class="d-flex justify-content-between small text-muted">
+    <div v-if="variant === 'form'" class="play-bitrate-scale tabular">
       <span>{{ BITRATE_MIN_MBPS }} Mbps</span>
       <span>50 Mbps</span>
       <span>150 Mbps</span>
@@ -121,7 +121,49 @@ function selectPreset(mbps) {
 }
 
 .play-bitrate-ctl-form {
-  gap: 0;
+  gap: 6px;
+}
+
+.play-bitrate-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.play-bitrate-num-group {
+  display: inline-flex;
+  align-items: stretch;
+  width: 122px;
+}
+
+.play-bitrate-num-input {
+  padding: 4px 8px;
+  font-size: 12.5px;
+  text-align: right;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.play-bitrate-num-unit {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  font-size: 11.75px;
+  font-weight: 560;
+  color: var(--mz-text-muted);
+  background: var(--mz-surface-subtle);
+  border: 1px solid var(--mz-border-strong);
+  border-left: 0;
+  border-top-right-radius: var(--mz-radius-sm);
+  border-bottom-right-radius: var(--mz-radius-sm);
+}
+
+.play-bitrate-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--mz-text-muted);
 }
 
 .play-bitrate-head {
@@ -149,14 +191,12 @@ function selectPreset(mbps) {
   gap: 5px;
 }
 
-.play-bitrate-ctl-popover .play-bitrate-presets {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
+.play-bitrate-range {
+  width: 100%;
+  margin: 0;
 }
 
-.play-bitrate-ctl-popover .play-bitrate-range {
-  margin: 0;
-  height: 18px;
+.play-bitrate-ctl-form .play-bitrate-range {
+  accent-color: var(--mz-accent);
 }
 </style>

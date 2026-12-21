@@ -48,7 +48,7 @@
     <div class="hc-section-head">
       <span class="hc-section-title">{{ $t('play.hud_presets') }}</span>
       <button v-if="showResetButton" type="button" class="hc-link-btn" @click="emit('reset-defaults')">
-        <RotateCcw :size="11" class="me-1" />{{ $t('play.reset_defaults') }}
+        <RotateCcw :size="11" class="hc-icon-lead" />{{ $t('play.reset_defaults') }}
       </button>
     </div>
     <div class="hc-chips">
@@ -78,7 +78,7 @@
         {{ $t('play.hud_reset_position') }}
       </button>
     </div>
-    <div v-if="streaming" class="hc-chips mb-2">
+    <div v-if="streaming" class="hc-chips hc-mb">
       <button
         type="button"
         class="hc-chip"
@@ -121,7 +121,7 @@
       </div>
     </div>
 
-    <div class="hc-row mt-2">
+    <div class="hc-row hc-mt">
       <span>{{ $t('play.hud_edge_mode') }}</span>
       <div class="hc-mini-group" role="radiogroup" :aria-label="$t('play.hud_edge_mode')">
         <button
@@ -139,7 +139,7 @@
       </div>
     </div>
 
-    <div class="hc-row mt-2">
+    <div class="hc-row hc-mt">
       <span>{{ $t('play.perf_overlay_mode') }}</span>
       <div class="hc-mini-group">
         <button
@@ -155,7 +155,7 @@
       </div>
     </div>
 
-    <div class="hc-chips mt-2">
+    <div class="hc-chips hc-mt">
       <button
         type="button"
         class="hc-chip"
@@ -223,7 +223,7 @@
       </div>
       <input
         type="range"
-        class="form-range"
+        class="play-ui-range"
         :min="PANEL_OPACITY_MIN"
         :max="PANEL_OPACITY_MAX"
         :step="PANEL_OPACITY_STEP"
@@ -249,7 +249,7 @@
       </div>
       <input
         type="range"
-        class="form-range"
+        class="play-ui-range"
         :min="PANEL_BLUR_MIN"
         :max="PANEL_BLUR_MAX"
         :step="PANEL_BLUR_STEP"
@@ -276,7 +276,7 @@
       </div>
       <input
         type="range"
-        class="form-range"
+        class="play-ui-range"
         :min="HUD_SCALE_MIN"
         :max="HUD_SCALE_MAX"
         :step="HUD_SCALE_STEP"
@@ -302,7 +302,7 @@
       </div>
       <input
         type="range"
-        class="form-range"
+        class="play-ui-range"
         :min="HUD_OPACITY_MIN"
         :max="HUD_OPACITY_MAX"
         :step="HUD_OPACITY_STEP"
@@ -310,7 +310,7 @@
       />
     </div>
 
-    <div class="hc-chips mt-2">
+    <div class="hc-chips hc-mt">
       <button
         type="button"
         class="hc-chip"
@@ -1174,5 +1174,16 @@ onBeforeUnmount(() => {
     width: 28px;
     height: 28px;
   }
+}
+.hc-icon-lead {
+  margin-right: 4px;
+}
+
+.hc-mt {
+  margin-top: 8px;
+}
+
+.hc-mb {
+  margin-bottom: 8px;
 }
 </style>

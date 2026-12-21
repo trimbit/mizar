@@ -1463,7 +1463,7 @@ namespace confighttp {
     }
 
     print_req(request);
-    serve_html_asset(std::move(response), "play.html", false);
+    serve_html_asset(std::move(response), "index.html", true);
   }
 
   void redirectPlayTrailingSlash(resp_https_t response, req_https_t request) {
@@ -4999,7 +4999,7 @@ namespace confighttp {
     BOOST_LOG(info) << "Web UI assets directory: "sv << resolved_web_dir;
     {
       std::error_code ec;
-      for (const char *required : {"index.html", "play.html"}) {
+      for (const char *required : {"index.html"}) {
         const auto required_path = resolved_web_dir / required;
         if (!fs::is_regular_file(required_path, ec) || ec) {
           BOOST_LOG(error) << "Required Web UI asset missing at startup: "sv << required_path;

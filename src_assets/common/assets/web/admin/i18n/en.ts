@@ -5,12 +5,12 @@ export default {
   },
   nav: {
     overview: 'Overview',
+    play: 'Web Play',
     devices: 'Devices & Pairing',
     apps: 'Applications',
     settings: 'Settings',
     diagnostics: 'Doctor & Permissions',
     logs: 'Logs & Maintenance',
-    openPlay: 'Open Web Play',
     menu: 'Menu',
   },
   common: {
@@ -68,6 +68,7 @@ export default {
     playLoginTitle: 'Sign in to Mizar Web Play',
     playLoginSubtitle: 'This sign-in grants a streaming-only /play session and isolates admin config, pairing, and restart/shutdown endpoints.',
     playSignIn: 'Sign In to Web Play',
+    adminSignIn: 'Admin Sign In',
     playScopeAdminNotice: 'Your current browser cookie is limited to /play streaming and cannot access the Admin Console. Sign in here to start an admin session.',
     username: 'Username',
     password: 'Password',
