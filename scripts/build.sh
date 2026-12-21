@@ -8,6 +8,7 @@ MIZAR_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${MIZAR_BUILD_DIR:-$MIZAR_DIR/build}"
 RUNTIME_ASSETS_DIR="${MIZAR_RUNTIME_ASSETS_DIR:-$BUILD_DIR/assets}"
 BUILD_TESTS="${MIZAR_BUILD_TESTS:-ON}"
+MACOS_DEPLOYMENT_TARGET="${MIZAR_MACOS_DEPLOYMENT_TARGET:-${MACOSX_DEPLOYMENT_TARGET:-15.0}}"
 
 RECONFIGURE=false
 BUILD_WEB=true
@@ -128,6 +129,7 @@ CURRENT_STAMP="$(printf '%s\n' \
     "dir=$MIZAR_DIR" \
     "assets=$RUNTIME_ASSETS_DIR" \
     "tests=$BUILD_TESTS" \
+    "macos_target=$MACOS_DEPLOYMENT_TARGET" \
     "sdk=$SDK_PATH" \
     "openssl=$OPENSSL_PREFIX" \
     "gen=$CMAKE_GEN" \
@@ -162,6 +164,7 @@ if [ "$NEED_CONFIGURE" = true ]; then
       -DSUNSHINE_ENABLE_TRAY=ON \
       -DBOOST_USE_STATIC=OFF \
       -DCMAKE_OSX_SYSROOT="$SDK_PATH" \
+      -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET" \
       -DCMAKE_CXX_FLAGS="-nostdinc++ -cxx-isystem $CXX_HEADERS -std=gnu++2b -I$OPENSSL_PREFIX/include" \
       -DCMAKE_C_FLAGS="-I$OPENSSL_PREFIX/include"
     printf '%s\n' "$CURRENT_STAMP" > "$STAMP_FILE"

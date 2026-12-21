@@ -8,7 +8,7 @@ working in **Mizar** (`https://github.com/trimbit/mizar`).
 ## 1. Product Identity & Architecture
 
 - **Product:** **Mizar** (`Mizar.app`, Bundle ID `io.github.trimbit.mizar`)
-- **Platform:** Apple Silicon macOS 14+ (`arm64`)
+- **Platform:** Apple Silicon macOS 15+ (`arm64`)
 - **License:** **`GPL-3.0-only`** — never introduce AGPL or GPL-3.0-incompatible
   dependencies.
 - **Vendored Dependencies (No Submodules):** All C/C++ dependencies under
@@ -50,7 +50,8 @@ make check-all    # Full quality gate + Mizar.app packaging smoke test
 Underlying scripts:
 - `./scripts/build.sh` (`--no-web`, `--web-only`, `--no-tests`, `--reconfigure`)
 - `./scripts/test.sh` (runs `build/tests/test_mizar` inside an isolated `mktemp` `HOME`)
-- `./scripts/build-mizar-app.sh` (`--skip-core`, `--no-web`, `--version`, `--sign-identity`)
+- `./scripts/build-mizar-app.sh` (`--skip-core`, `--no-web`, `--version`, `--build-version`, `--channel`, `--git-commit`, `--strict-minos`, `--sign-identity`)
+- `./scripts/smoke-test-app.sh` (`--app`) — isolated standalone `Mizar.app` bundle smoke test
 - `./scripts/check.sh` (`--package`, `--gtest-filter`)
 - `./scripts/deploy-mizar-app.sh` — **Explicit deploy only** (see Section 3)
 

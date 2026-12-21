@@ -1,6 +1,6 @@
 # Mizar
 
-[![Platform](https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-000000?logo=apple)](https://github.com/trimbit/mizar)
+[![Platform](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-000000?logo=apple)](https://github.com/trimbit/mizar)
 [![Latest Release](https://img.shields.io/github/v/release/trimbit/mizar)](https://github.com/trimbit/mizar/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/trimbit/mizar/ci.yml?label=CI)](https://github.com/trimbit/mizar/actions/workflows/ci.yml)
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
@@ -18,8 +18,8 @@
 ## 核心特性
 
 - **原生 macOS 应用形态（`Mizar.app`）**：菜单栏托盘与控制台窗口、引导式系统权限检查、原生登录自启（`SMAppService`）、本地控制 IPC 与脱敏诊断包导出。
-- **无头虚拟显示器与硬件编码**：通过独立 `vd_helper` 按需创建匹配客户端分辨率、刷新率与 HiDPI 倍率的 `CGVirtualDisplay`（支持分数倍 HiDPI 的 Metal MPS Lanczos 下采样与 macOS 15+ HDR），零拷贝 IOSurface 直送 VideoToolbox（H.264 / HEVC / AV1）。
-- **原生系统音频捕获**：macOS 14.2+ 默认使用 Core Audio System Tap，无需安装第三方虚拟声卡，支持时钟漂移补偿、主机静音与静音门控。
+- **无头虚拟显示器与硬件编码**：通过独立 `vd_helper` 按需创建匹配客户端分辨率、刷新率与 HiDPI 倍率的 `CGVirtualDisplay`（支持分数倍 HiDPI 的 Metal MPS Lanczos 下采样与原生 HDR），零拷贝 IOSurface 直送 VideoToolbox（H.264 / HEVC / AV1）。
+- **原生系统音频捕获**：默认使用 Core Audio System Tap，无需安装第三方虚拟声卡，支持时钟漂移补偿、主机静音与静音门控。
 - **零安装网页串流（`/play`）**：浏览器直访 `https://<mac-ip>:47990/play`，支持 AV1 / HEVC / H.264、画面适配、自定义虚拟按键、双向剪贴板同步与沙盒文件传输。
 
 ---
@@ -28,7 +28,7 @@
 
 ### 运行环境
 - Apple Silicon Mac（`arm64`，M1 / M2 / M3 / M4）
-- macOS 14（Sonoma）及以上（HDR 虚拟显示器需 macOS 15+）
+- macOS 15（Sequoia）及以上
 - **网络说明**：纯自托管无中转服务器；支持局域网直连、VPN（Tailscale / WireGuard / ZeroTier / EasyTier）或自建 STUN/TURN。
 
 ### 方式一：下载预编译 Release（推荐）

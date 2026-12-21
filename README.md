@@ -1,6 +1,6 @@
 # Mizar
 
-[![Platform](https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-000000?logo=apple)](https://github.com/trimbit/mizar)
+[![Platform](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-000000?logo=apple)](https://github.com/trimbit/mizar)
 [![Latest Release](https://img.shields.io/github/v/release/trimbit/mizar)](https://github.com/trimbit/mizar/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/trimbit/mizar/ci.yml?label=CI)](https://github.com/trimbit/mizar/actions/workflows/ci.yml)
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
@@ -18,8 +18,8 @@ Connect from [Moonlight](https://moonlight-stream.org/) clients (including VoidL
 ## Key Capabilities
 
 - **Native macOS App Shell (`Mizar.app`)**: Menu bar & console window, guided TCC permission onboarding, Login Item management (`SMAppService`), local control IPC, and sanitized diagnostics export.
-- **Headless Virtual Displays & Hardware Encoding**: Spawns an isolated `vd_helper` subprocess to create a `CGVirtualDisplay` matching the client's resolution, refresh rate, and HiDPI scale on connect (with Metal MPS Lanczos downscaling for fractional HiDPI and HDR support on macOS 15+), feeding zero-copy IOSurfaces into VideoToolbox (H.264 / HEVC / AV1).
-- **Native System Audio**: Defaults to Core Audio System Tap on macOS 14.2+ (no virtual audio driver required) with clock drift compensation, host mute, and FEC-aligned silence gating.
+- **Headless Virtual Displays & Hardware Encoding**: Spawns an isolated `vd_helper` subprocess to create a `CGVirtualDisplay` matching the client's resolution, refresh rate, and HiDPI scale on connect (with Metal MPS Lanczos downscaling for fractional HiDPI and native HDR support), feeding zero-copy IOSurfaces into VideoToolbox (H.264 / HEVC / AV1).
+- **Native System Audio**: Defaults to Core Audio System Tap (no virtual audio driver required) with clock drift compensation, host mute, and FEC-aligned silence gating.
 - **Zero-Install WebRTC Client (`/play`)**: Stream directly in a browser at `https://<mac-ip>:47990/play` with AV1/HEVC/H.264, display fit presets, custom virtual buttons, bidirectional clipboard sync, and sandboxed file transfer.
 
 ---
@@ -28,7 +28,7 @@ Connect from [Moonlight](https://moonlight-stream.org/) clients (including VoidL
 
 ### Requirements
 - Apple Silicon Mac (`arm64`, M1 / M2 / M3 / M4)
-- macOS 14 (Sonoma) or later (macOS 15+ for HDR virtual displays)
+- macOS 15 (Sequoia) or later
 - **Networking**: Self-hosted only (no relay servers); connect over LAN, VPN (Tailscale / WireGuard / ZeroTier / EasyTier), or self-hosted STUN/TURN.
 
 ### Option 1: Prebuilt Release (Recommended)

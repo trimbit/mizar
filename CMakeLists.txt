@@ -8,6 +8,14 @@ cmake_minimum_required(VERSION 3.21)
 file(READ "${CMAKE_SOURCE_DIR}/VERSION.txt" MIZAR_BASE_VERSION)
 string(STRIP "${MIZAR_BASE_VERSION}" MIZAR_BASE_VERSION)
 
+if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    if(DEFINED ENV{MACOSX_DEPLOYMENT_TARGET} AND NOT "$ENV{MACOSX_DEPLOYMENT_TARGET}" STREQUAL "")
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "$ENV{MACOSX_DEPLOYMENT_TARGET}" CACHE STRING "Minimum macOS deployment version" FORCE)
+    else()
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS deployment version" FORCE)
+    endif()
+endif()
+
 project(Mizar VERSION ${MIZAR_BASE_VERSION}
         DESCRIPTION "Self-hosted low-latency streaming host for macOS"
         HOMEPAGE_URL "https://github.com/trimbit/mizar")
