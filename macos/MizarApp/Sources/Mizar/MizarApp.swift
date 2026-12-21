@@ -236,6 +236,7 @@ struct MizarApp: App {
         }
         .defaultSize(width: 1080, height: 720)
         .defaultPosition(.center)
+        .windowResizability(.contentMinSize)
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unifiedCompact(showsTitle: true))
         .commands {

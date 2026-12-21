@@ -56,7 +56,7 @@ struct ConsoleWindowView: View {
                     .transition(.opacity)
             }
         }
-        .frame(minWidth: 860, minHeight: 600)
+        .frame(minWidth: 600, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: .mizarReloadConsole)) { _ in
             triggerRetry()
