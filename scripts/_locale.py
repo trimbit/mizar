@@ -13,8 +13,8 @@ import os
 import subprocess
 
 project_name = 'Sunshine'
-copyright_holder = 'Lumen Contributors'
-msgid_bugs_address = 'https://github.com/trimbit/lumen/issues'
+copyright_holder = 'Mizar Contributors'
+msgid_bugs_address = 'https://github.com/trimbit/mizar/issues'
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 root_dir = os.path.dirname(script_dir)

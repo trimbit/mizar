@@ -239,7 +239,10 @@ static NSString *helperPath(void) {
 }
 
 static NSString *virtual_display_config_dir(void) {
-  const char *config_dir = getenv("LUMEN_CONFIG_DIR");
+  const char *config_dir = getenv("MIZAR_CONFIG_DIR");
+  if (!config_dir || config_dir[0] == '\0') {
+    config_dir = getenv("LUMEN_CONFIG_DIR");
+  }
   if (config_dir && config_dir[0] != '\0') {
     return [NSString stringWithUTF8String:config_dir];
   }
@@ -247,7 +250,7 @@ static NSString *virtual_display_config_dir(void) {
   if (!home || home[0] == '\0') {
     return nil;
   }
-  return [[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@".config/sunshine"];
+  return [[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@"Library/Application Support/Mizar"];
 }
 
 static NSString *virtual_display_pid_file_path(void) {
@@ -409,7 +412,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
     return 0;
   }
 
-  // Suppress SIGPIPE on parent's write end so a crashed vd_helper returns EPIPE instead of killing Lumen.
+  // Suppress SIGPIPE on parent's write end so a crashed vd_helper returns EPIPE instead of killing Mizar.
   if (fcntl(inpipe[1], F_SETNOSIGPIPE, 1) != 0) {
     NSLog(@"[Sunshine] fcntl(F_SETNOSIGPIPE) failed: %s", strerror(errno));
   }

@@ -1,6 +1,6 @@
 # macOS Virtual Display HDR / EDR Guide
 
-Lumen supports end-to-end HDR streaming on **Apple Silicon Macs running macOS 15 or newer**, combining an on-demand HDR/EDR `CGVirtualDisplay`, `ScreenCaptureKit` Rec.2100 capture, a zero-copy 2-pass Metal luminance analyzer, and native `VTCompressionSession` encoding.
+Mizar supports end-to-end HDR streaming on **Apple Silicon Macs running macOS 15 or newer**, combining an on-demand HDR/EDR `CGVirtualDisplay`, `ScreenCaptureKit` Rec.2100 capture, a zero-copy 2-pass Metal luminance analyzer, and native `VTCompressionSession` encoding.
 
 ---
 
@@ -33,9 +33,9 @@ Implemented in `src/platform/macos/vd_helper.m`, `src/platform/macos/virtual_dis
 
 ---
 
-## 3. Configuration (`sunshine.conf` / Web UI)
+## 3. Configuration (`mizar.conf` / Web UI)
 
-In `sunshine.conf` (or Web UI → Configuration → VideoToolbox Encoder):
+In `mizar.conf` (or Web UI → Settings → Video / Display):
 
 ```ini
 # Dynamic range mode:

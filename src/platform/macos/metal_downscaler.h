@@ -33,7 +33,7 @@ typedef enum macos_downscale_mode_e {
 } macos_downscale_mode_e;
 
 /**
- * @brief Optional runtime override (typically parsed from `LUMEN_MACOS_DOWNSCALE`).
+ * @brief Optional runtime override (typically parsed from `MIZAR_MACOS_DOWNSCALE`, falling back to `LUMEN_MACOS_DOWNSCALE`).
  */
 typedef enum macos_downscale_override_e {
   MACOS_DOWNSCALE_OVERRIDE_AUTO = 0,
@@ -54,12 +54,12 @@ typedef struct macos_metal_downscale_plan_t {
 } macos_metal_downscale_plan_t;
 
 /**
- * @brief Parse `LUMEN_MACOS_DOWNSCALE` override string (`auto`, `off`, `lanczos`, `bilinear`).
+ * @brief Parse `MIZAR_MACOS_DOWNSCALE` override string (`auto`, `off`, `lanczos`, `bilinear`).
  */
 macos_downscale_override_e macos_metal_downscale_parse_override(const char *value);
 
 /**
- * @brief Read `LUMEN_MACOS_DOWNSCALE` from the process environment.
+ * @brief Read `MIZAR_MACOS_DOWNSCALE` (or legacy `LUMEN_MACOS_DOWNSCALE`) from the process environment.
  */
 macos_downscale_override_e macos_metal_downscale_env_override(void);
 

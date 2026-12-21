@@ -14,21 +14,21 @@
       "mode": "exact",
       "mac_path": "src/web_files/web_files.h",
       "win_path": "src/web_files/web_files.h",
-      "sha256": "5ea3e002b8f9a8fe8e2555672d97a0b6ee316fd40244600cf70ee0f570a9b4e2"
+      "sha256": "0bd1049e13c6dbae150ed2c13b4b3a73b5b158e9c82754c2b1f6411aa76495e6"
     },
     {
       "group": "cpp",
       "mode": "exact",
       "mac_path": "src/web_files/web_files.cpp",
       "win_path": "src/web_files/web_files.cpp",
-      "sha256": "5a88ca257a6a14e197c268fe6e01868dfddf57f74affa8436dc4d2d394a18f20"
+      "sha256": "a1df7e61d489eba5cbb326e9c8b14921d9aff6d67ff682eb16a7b9d5d4b23efd"
     },
     {
       "group": "cpp",
       "mode": "exact",
       "mac_path": "src/webrtc/webrtc_protocol.h",
       "win_path": "src/webrtc/webrtc_protocol.h",
-      "sha256": "fb96bbea14f98f406cfbee2d083c1f4c80b87e6bc5aca52c490d74bef406739c"
+      "sha256": "b866939ae87e958bb79b85482df29a10dbd0bb2ac2911e9e1b063991b089d977"
     },
     {
       "group": "cpp",
@@ -84,14 +84,14 @@
       "mode": "exact",
       "mac_path": "tests/unit/test_web_files.cpp",
       "win_path": "tests/unit/test_web_files.cpp",
-      "sha256": "2dc412f645c89d06b0f8bd5314d5232a11d608fd90ff00e77e24e620d996e6d9"
+      "sha256": "63cae03a899e8e3b6f29ede0858fad474d1a4c37e6c36f9baec985648bdef6e5"
     },
     {
       "group": "cpp",
       "mode": "exact",
       "mac_path": "tests/unit/test_webrtc_protocol.cpp",
       "win_path": "tests/unit/test_webrtc_protocol.cpp",
-      "sha256": "5ba2141ca8e5aff7b7409668d596f88d22a664095bb88b40b071ac86dd3a6bb8"
+      "sha256": "c771ce59b257d0e6c268c6ed7f760f6693511f0e2abd021bc121cc9ea57fe9e3"
     },
     {
       "group": "web_play",
@@ -133,14 +133,14 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/CustomButtonsTransferModal.vue",
       "win_path": "src_assets/common/play/src/CustomButtonsTransferModal.vue",
-      "sha256": "ea9aae8484a79ddc29a635ddf42c3355052ebc0aaefc5e1e3629cec16fa0bf77"
+      "sha256": "ca99ee37987eedf8c55c92723003e3cde62631b2681fc7710539739bf5c805d7"
     },
     {
       "group": "web_play",
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/FileTransferDrawer.vue",
       "win_path": "src_assets/common/play/src/FileTransferDrawer.vue",
-      "sha256": "01c8205523425f908c0b41b6031424705b77523b19584812adba69d9b3c1a2e7"
+      "sha256": "299982f0c7de970f0582a7a0b666e2e1462c7400ca9b24eb42d0ea7329a66ad6"
     },
     {
       "group": "web_play",
@@ -161,7 +161,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayApp.vue",
       "win_path": "src_assets/common/play/src/PlayApp.vue",
-      "sha256": "4a8bf1bc48fababe229497580c276c7f5445ddb266aeb35a09da04464a68c254"
+      "sha256": "f88d4a951ff4208f635f1e9f0891e62e46684884af5cb27d1a6aaf7c4d85d404"
     },
     {
       "group": "web_play",
@@ -175,7 +175,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/PlayConnectForm.vue",
       "win_path": "src_assets/common/play/src/PlayConnectForm.vue",
-      "sha256": "f1483de0b2cebe8961d7a868aac8df55710fcd73ce61af601044634614a705e6"
+      "sha256": "0a9ee50f004c5f7561b58d2f2d161a2711aa172b7ecd998c785fb85f41c7ae2a"
     },
     {
       "group": "web_play",
@@ -322,7 +322,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/play_ui.css",
       "win_path": "src_assets/common/play/src/play_ui.css",
-      "sha256": "f5a1f7a4ae1e54bd13d55c3e8840ff952b54e1bb6b74c8446025809955ede0c5"
+      "sha256": "92347e9c3f076156e27ec42d1a261bcfd7914876256d60e55bb848f7090d8110"
     },
     {
       "group": "web_play",
@@ -364,7 +364,7 @@
       "mode": "exact",
       "mac_path": "src_assets/common/assets/web/play/webgl_renderer.js",
       "win_path": "src_assets/common/play/src/webgl_renderer.js",
-      "sha256": "fef82ca681a8568eb7ba517fb5bce7a57afe3ad43396aed5eca9b59d8b336379"
+      "sha256": "46f94316d286ae34852ea2d8b2627d05107a178fc764870c4a35b289821661cf"
     },
     {
       "group": "web_play",
@@ -379,7 +379,7 @@
       "mac_path": "tests/web/test_cursor_controller.mjs",
       "win_path": "tests/web/test_cursor_controller.mjs",
       "mac_sha256": "adaf1b20020dc2cb731c0dbc62bd358b7e7f32f8c764eeac4d1eee9da9e69199",
-      "win_sha256": "4c06729dd754ff9c44ae433380e87186cf477abb73c3f75f358965438d4ebf24",
+      "win_sha256": "b685d94167edaa6105e32681f89b51821a2c2cedabcda1a02874c287a5c50205",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -523,7 +523,7 @@
       "mac_path": "tests/web/test_play_settings.mjs",
       "win_path": "tests/web/test_play_settings.mjs",
       "mac_sha256": "a8d3fd3041bb3e17f543dcea7609dff6391b61f81d7037e87d6178e7a2e28409",
-      "win_sha256": "0c9ed451d8716fd62f4b34d82ea6cb18a534b319a61cc300b9ab61e660e44047",
+      "win_sha256": "0532b88a6c3afea819d8043d9bb202139e3e6d1799fec73c72dd555428dd3a08",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -559,7 +559,7 @@
       "mac_path": "tests/web/test_runtime_regressions.mjs",
       "win_path": "tests/web/test_runtime_regressions.mjs",
       "mac_sha256": "c4f64a4dda62c9fbb272c736a3c66d0d2284ab059663b02dd89ffb9874bd2740",
-      "win_sha256": "e5aec23a2e48351050c51c4d995130443902d40b24c46c282569211ed7a85333",
+      "win_sha256": "5b71978c86c150ad67cb59e44b738dbc508c3bfca7a61642ae1bb560da9dda96",
       "replacements": [
         [
           "../../src_assets/common/assets/web/play/",
@@ -577,7 +577,7 @@
       "mac_path": "src_assets/common/assets/web/public/assets/locale/en.json",
       "win_path": "src_assets/common/play/src/locale/en.json",
       "json_key": "play",
-      "play_sha256": "be4bd9802dbb3d11c3e98af7a28270f49bc8817b750780a7139f10c82106bb80",
+      "play_sha256": "9a5800e59f1ea73c62a97b73ad8cbf77a01ebda42db8a0ea67827d6af6a2cf93",
       "key_count": 571
     },
     {
@@ -586,7 +586,7 @@
       "mac_path": "src_assets/common/assets/web/public/assets/locale/zh.json",
       "win_path": "src_assets/common/play/src/locale/zh.json",
       "json_key": "play",
-      "play_sha256": "d3d7f5b32167314bf470b5d904fbf02e4aa102685d8c055d2b5df0b84ef044ce",
+      "play_sha256": "ddb22a006e45382a7f37a8e6900fc9fe52d78bb019dd5508a8d7c70730db1a18",
       "key_count": 571
     }
   ],

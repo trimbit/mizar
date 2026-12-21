@@ -1,6 +1,6 @@
 /**
  * @file src/webrtc_transport.h
- * @brief Native WebRTC media/input/clipboard/mic transport reusing Lumen's Moonlight pipeline.
+ * @brief Native WebRTC media/input/clipboard/mic transport reusing Mizar's Moonlight pipeline.
  */
 #pragma once
 

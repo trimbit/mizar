@@ -132,7 +132,7 @@ namespace logging {
         android_priority = ANDROID_LOG_UNKNOWN;
         break;
     }
-    __android_log_print(android_priority, "Lumen", "%s", message.c_str());
+    __android_log_print(android_priority, "Mizar", "%s", message.c_str());
   }
 
   // custom sink backend for android

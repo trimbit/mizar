@@ -69,7 +69,7 @@ its trust boundaries is essential when deploying it on your network:
   reserved filenames, and maintains a sensitive-path blacklist protecting
   `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/sunshine`,
   `Library/Keychains`, `Library/LaunchAgents`, shell history files, and active
-  TLS certificate/key and `sunshine_state.json` paths.
+  TLS certificate/key and `mizar_state.json` / `sunshine_state.json` paths.
 
 ### 4. Optional Virtual Gamepad & AMFI Boundary
 - Keyboard, mouse, audio, video, HDR virtual displays, and WebRTC streaming all
@@ -84,8 +84,8 @@ its trust boundaries is essential when deploying it on your network:
   that trade-off.
 
 ### 5. Local Credentials & Pairing State
-- Paired Moonlight client certificates, TLS keys, and Web UI credential hashes
-  are stored in `~/.config/sunshine/sunshine_state.json` and
-  `~/.config/sunshine/credentials/`. Protect `~/.config/sunshine/` with
-  user-only filesystem permissions and never include these files in bug reports
-  or commits.
+- Paired Moonlight client certificates, TLS keys, loopback auth token, and Web
+  UI credential hashes are stored in `~/Library/Application Support/Mizar/`
+  (`mizar_state.json`, `local-auth.token`, and `credentials/`). Protect
+  `~/Library/Application Support/Mizar/` with user-only filesystem permissions
+  and never include these files in bug reports or commits.

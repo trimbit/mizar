@@ -324,11 +324,11 @@ async function copyExportJson() {
 }
 
 function downloadExportJson() {
-  let baseName = 'lumen-layouts-all';
+  let baseName = 'mizar-layouts-all';
   if (exportScope.value === 'current') {
     const target =
       props.state.profiles.find((p) => p.id === exportProfileId.value) || props.activeProfile;
-    baseName = target?.name || 'lumen-layout';
+    baseName = target?.name || 'mizar-layout';
   }
   const safeName = baseName.replace(/[^\w\u4e00-\u9fa5-]+/g, '_');
   const blob = new Blob([text.value], { type: 'application/json' });

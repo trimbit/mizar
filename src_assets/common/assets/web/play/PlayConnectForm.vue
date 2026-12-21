@@ -1001,7 +1001,7 @@ function handleResetDefaults() {
 
 const hostDisplayName = computed(() => {
   const name = String(props.serverConfig?.hostName || '').trim();
-  return name || 'Lumen Host';
+  return name || 'Mizar Host';
 });
 
 const hostPlatformLabel = computed(() => {

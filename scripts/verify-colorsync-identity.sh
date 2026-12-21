@@ -28,8 +28,8 @@ set -euo pipefail
 # - Same-geometry repeats (any refresh): zero growth.
 # - New HiDPI geometry: +1 bounded entry, reused forever after.
 
-LUMEN_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VD_HELPER="$LUMEN_DIR/build/vd_helper"
+MIZAR_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+VD_HELPER="$MIZAR_DIR/build/vd_helper"
 CACHE_FILE="/Library/Caches/ColorSync/com.apple.colorsync.devices"
 PROFILE_DIR="/Library/ColorSync/Profiles/Displays"
 NATIVE_PRODUCT=22136 # 0x5678: single identity shared by ALL native geometries
@@ -39,7 +39,7 @@ if [ ! -x "$VD_HELPER" ]; then
   exit 1
 fi
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lumen-vd-verify.XXXXXX")"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mizar-vd-verify.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 VD_STDOUT="$TMP_DIR/vd_verify.stdout"
 VD_STDERR="$TMP_DIR/vd_verify.stderr"

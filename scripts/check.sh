@@ -47,6 +47,7 @@ if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -S warning scripts/*.sh
 fi
 python3 -B -m unittest tests/scripts/test_sync_mizar_shared.py
+python3 -B scripts/sync_mizar_shared.py --check-mac-only
 
 echo "[check] 2/5 Version consistency check..."
 python3 - <<'PY'

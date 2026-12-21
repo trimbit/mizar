@@ -3,7 +3,7 @@
 > **Maintainer-Only Tooling (Optional for External Contributors)**
 >
 > This document describes the maintainer workflow for synchronizing
-> platform-agnostic modules from this repository (macOS `lumen`) to a separate
+> platform-agnostic modules from this repository (macOS `mizar`) to a separate
 > downstream Windows repository (`foundation-sunshine`, branch `lumen-main`).
 >
 > **External contributors do NOT need a Windows checkout.** If you edit any of
@@ -19,7 +19,7 @@
 
 ## 1. Repository Roles & Sync Model
 
-- **Single Source of Truth (macOS `lumen`):**
+- **Single Source of Truth (macOS `mizar`):**
   All cross-platform shared modules are authored, tested, and committed in this
   repository first, then synchronized one-way to the downstream Windows tree.
 - **Lockfile-Verified Sync (No Submodules):**

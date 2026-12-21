@@ -84,7 +84,7 @@
           v-model="defaultDirDraft"
           type="text"
           class="ft-dir-input"
-          placeholder="~/Downloads/lumen/webplay"
+          placeholder="~/Downloads/mizar/webplay"
           autocomplete="off"
           spellcheck="false"
           @keydown.enter.prevent="saveDefaultDir"
@@ -384,7 +384,7 @@ const currentPath = ref('');
 const relPath = ref('');
 const parentPath = ref('');
 const defaultUploadDir = ref('');
-const defaultUploadRelPath = ref('Downloads/lumen/webplay');
+const defaultUploadRelPath = ref('Downloads/mizar/webplay');
 const isCustomDefaultDir = ref(false);
 const dirConfigOpen = ref(false);
 const defaultDirDraft = ref('');
@@ -460,7 +460,7 @@ const breadcrumbs = computed(() => {
 const defaultDisplayPath = computed(() => {
   if (defaultUploadRelPath.value) return `~/${defaultUploadRelPath.value}`;
   if (defaultUploadDir.value && rootPath.value && defaultUploadDir.value === rootPath.value) return '~';
-  return '~/Downloads/lumen/webplay';
+  return '~/Downloads/mizar/webplay';
 });
 
 const displayTargetDir = computed(() => {
@@ -521,7 +521,7 @@ async function navigateTo(targetPath = '') {
     defaultUploadDir.value = data.defaultUploadDir || '';
     defaultUploadRelPath.value = typeof data.defaultUploadRelPath === 'string'
       ? data.defaultUploadRelPath
-      : 'Downloads/lumen/webplay';
+      : 'Downloads/mizar/webplay';
     isCustomDefaultDir.value = Boolean(data.isCustomDefaultDir);
     if (!dirConfigOpen.value) {
       defaultDirDraft.value = defaultDisplayPath.value;
@@ -567,7 +567,7 @@ async function applyDefaultDir(rawDir) {
     defaultUploadDir.value = res.defaultUploadDir || '';
     defaultUploadRelPath.value = typeof res.defaultUploadRelPath === 'string'
       ? res.defaultUploadRelPath
-      : 'Downloads/lumen/webplay';
+      : 'Downloads/mizar/webplay';
     isCustomDefaultDir.value = Boolean(res.isCustomDefaultDir);
     defaultDirDraft.value = defaultDisplayPath.value;
     dirConfigOpen.value = false;

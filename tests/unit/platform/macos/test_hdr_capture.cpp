@@ -76,10 +76,19 @@ protected:
 
 private:
   /**
-   * @brief Unset every `LUMEN_HDR_*` variable the synthesiser reads.
+   * @brief Unset every `MIZAR_HDR_*` and legacy `LUMEN_HDR_*` variable the synthesiser reads.
    */
   static void clear() {
-    for (const auto *name : {"LUMEN_HDR_MAX_LUMINANCE", "LUMEN_HDR_MIN_LUMINANCE", "LUMEN_HDR_MAX_CLL", "LUMEN_HDR_MAX_FALL"}) {
+    for (const auto *name : {
+           "MIZAR_HDR_MAX_LUMINANCE",
+           "MIZAR_HDR_MIN_LUMINANCE",
+           "MIZAR_HDR_MAX_CLL",
+           "MIZAR_HDR_MAX_FALL",
+           "LUMEN_HDR_MAX_LUMINANCE",
+           "LUMEN_HDR_MIN_LUMINANCE",
+           "LUMEN_HDR_MAX_CLL",
+           "LUMEN_HDR_MAX_FALL",
+         }) {
       unsetenv(name);
     }
   }
@@ -328,7 +337,29 @@ TEST_F(MacosHdrDefaultsTest, ClampsContentLightLevelsToThePeak) {
 }
 
 /**
- * @brief Reads the `LUMEN_HDR_*` environment tunables.
+ * @brief Reads the `MIZAR_HDR_*` environment tunables and gives them precedence over legacy `LUMEN_HDR_*`.
+ */
+TEST_F(MacosHdrDefaultsTest, MizarEnvironmentTunablesTakePrecedenceOverLegacy) {
+  setenv("LUMEN_HDR_MAX_LUMINANCE", "4000", 1);
+  setenv("LUMEN_HDR_MIN_LUMINANCE", "0.01", 1);
+  setenv("LUMEN_HDR_MAX_CLL", "400", 1);
+  setenv("LUMEN_HDR_MAX_FALL", "200", 1);
+
+  setenv("MIZAR_HDR_MAX_LUMINANCE", "1800", 1);
+  setenv("MIZAR_HDR_MIN_LUMINANCE", "0.005", 1);
+  setenv("MIZAR_HDR_MAX_CLL", "600", 1);
+  setenv("MIZAR_HDR_MAX_FALL", "150", 1);
+
+  const mastering_defaults_t defaults = platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config());
+
+  EXPECT_DOUBLE_EQ(1800.0, defaults.max_luminance_nits);
+  EXPECT_DOUBLE_EQ(0.005, defaults.min_luminance_nits);
+  EXPECT_EQ(600, defaults.max_cll_nits);
+  EXPECT_EQ(150, defaults.max_fall_nits);
+}
+
+/**
+ * @brief Reads the legacy `LUMEN_HDR_*` environment tunables when `MIZAR_HDR_*` is unset.
  */
 TEST_F(MacosHdrDefaultsTest, ReadsTheEnvironmentTunables) {
   setenv("LUMEN_HDR_MAX_LUMINANCE", "4000", 1);

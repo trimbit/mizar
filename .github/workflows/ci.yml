@@ -34,6 +34,7 @@ jobs:
           bash -n scripts/*.sh
           shellcheck -S warning scripts/*.sh
           python3 -B -m unittest tests/scripts/test_sync_mizar_shared.py
+          python3 -B scripts/sync_mizar_shared.py --check-mac-only
 
       - name: Verify VERSION consistency
         run: |

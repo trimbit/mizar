@@ -1,6 +1,6 @@
-# Lumen Architecture & Technical Deep Dive
+# Mizar Architecture & Technical Deep Dive
 
-This document describes Lumen's macOS Apple Silicon streaming architecture,
+This document describes Mizar's macOS Apple Silicon streaming architecture,
 subsystem internals, and key source files. For installation and user
 configuration, see [README.md](../README.md).
 
@@ -54,7 +54,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 | `src/platform/macos/microphone.mm` | Unified audio capture backend (Core Audio Tap → AVFoundation explicit device) plus client-mic CoreAudio AUHAL output mixer |
 | `src/platform/macos/virtual_display.h` / `.m` & `vd_helper.m` | On-demand `CGVirtualDisplay` subprocess lifecycle, SkyLight activation, Retina/HiDPI geometry (`virtual_display_geometry.*`), and bounded ColorSync identity (`virtual_display_identity.h`) |
 | `src/platform/macos/display.mm` & `sc_capture.h` / `.m` | Virtual display detection, zero-copy `CVPixelBuffer` capture, 10-bit EDR/HDR10 capture, and idle frame / dirty-rect filtering |
-| `src/platform/macos/metal_downscaler.h` / `.mm` | Zero-copy Metal Performance Shaders (`MPSImageLanczosScale` luma + `MPSImageBilinearScale` 4:2:0 chroma) downscaler for fractional HiDPI (`1.25×`/`1.33×`/`1.5×`/`1.75×`) without `VTPixelTransfer`; bypassed on exact `1.0×`/`2.0×`, overrideable via `LUMEN_MACOS_DOWNSCALE` (`auto`/`lanczos`/`bilinear`/`off`) |
+| `src/platform/macos/metal_downscaler.h` / `.mm` | Zero-copy Metal Performance Shaders (`MPSImageLanczosScale` luma + `MPSImageBilinearScale` 4:2:0 chroma) downscaler for fractional HiDPI (`1.25×`/`1.33×`/`1.5×`/`1.75×`) without `VTPixelTransfer`; bypassed on exact `1.0×`/`2.0×`, overrideable via `MIZAR_MACOS_DOWNSCALE` (or legacy `LUMEN_MACOS_DOWNSCALE`: `auto`/`lanczos`/`bilinear`/`off`) |
 | `src/platform/macos/hdr_capture.h`, `hdr_dynamic_metadata.*`, `hdr_luminance_analyzer.*` | EDR mastering luminance derivation, zero-copy 2-pass Metal compute luminance analysis, HDR10+ ST 2094-40 Type-35 prefix SEI, and Dolby Vision 8.1/8.4 `UNSPEC62` RPU generation |
 | `src/platform/macos/input.mm`, `keyboard_input.h`, `unicode_input.h` | Dynamic virtual display targeting, native Caps Lock toggle/input-source switching, volume/media transport keys, and Unicode input |
 | `src/platform/macos/hid_gamepad.h` / `.m` | Optional virtual USB gamepad via `IOHIDUserDevice` with generic VID/PID for SDL IOKit HID compatibility |
@@ -80,7 +80,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 
 ### 1. Virtual Display System (`CGVirtualDisplay`)
 
-Lumen creates virtual displays on demand via Apple's private `CGVirtualDisplay`
+Mizar creates virtual displays on demand via Apple's private `CGVirtualDisplay`
 API (macOS 14+), eliminating third-party virtual display apps.
 
 **Why a dedicated subprocess (`vd_helper`)?** Creating a `CGVirtualDisplay`
@@ -97,11 +97,11 @@ constraints. Spawning `vd_helper` isolates display ownership in a clean process:
 4. Validates the resulting logical/pixel dimensions (`CGDisplaySetDisplayMode`
    is kept only as a native 1x fallback; HiDPI never relies on post-create mode
    switching).
-5. Writes `<displayID> <potentialEDR>` to stdout (consumed by Lumen).
+5. Writes `<displayID> <potentialEDR>` to stdout (consumed by Mizar).
 6. Stays alive holding the display reference until terminated with `SIGTERM`.
 
 **Physical Dimensions & ColorSync Identity:** `CGVirtualDisplay` rejects
-excessive pixel densities relative to declared physical size, so Lumen declares
+excessive pixel densities relative to declared physical size, so Mizar declares
 a fixed 27-inch equivalent (`597×336 mm`) purely as display metadata. To prevent
 macOS ColorSync from accumulating duplicate ICC profiles across sessions,
 native 1x modes share a single product ID (`0x5678`), while HiDPI modes derive
@@ -120,7 +120,7 @@ refresh rate and HDR state).
 
 ### 3. Native VideoToolbox Encoder & Parallel Pipeline
 
-Lumen encodes directly with Apple's native `VTCompressionSession` API
+Mizar encodes directly with Apple's native `VTCompressionSession` API
 (`src/platform/macos/vt_encoder.{h,mm}`), replacing FFmpeg's `videotoolboxenc`
 wrapper:
 
@@ -137,7 +137,7 @@ wrapper:
 - **Apple Silicon H.264 reference buffer fix:** Setting
   `kVTCompressionPropertyKey_ReferenceBufferCount = 1` on Apple Silicon H.264
   forces every frame to become an IDR (~10x frame size), whereas leaving it
-  unset can stall M1 after the initial IDR. Lumen sets
+  unset can stall M1 after the initial IDR. Mizar sets
   `ReferenceBufferCount = max(2, numRefFrames)` for H.264 and `1` for HEVC.
 
 ### 4. Adaptive Bitrate (ABR), Dynamic/Auto FEC & Video Pacing
@@ -188,7 +188,7 @@ HEVC 4:4:4 10-bit), player configuration, and HDCP/DRM limitations.
 
 ### 7. Virtual HID Gamepad (`IOHIDUserDevice`)
 
-When AMFI is disabled and `hid_entitlements.plist` is attached, Lumen exposes a
+When AMFI is disabled and `hid_entitlements.plist` is attached, Mizar exposes a
 generic virtual USB gamepad (`VID 0x1209` / `PID 0x5853`, 16 digital buttons,
 4 stick axes + 2 triggers). A generic VID/PID is chosen deliberately so SDL uses
 its IOKit HID backend directly instead of deferring to Apple's Game Controller
@@ -203,7 +203,7 @@ framework (which ignores `IOHIDEventDummyService`).
   [docs/webrtc-public-direct.md](webrtc-public-direct.md) for STUN/TURN and
   remote deployment details.
 - **Sandboxed File Transfer (`src/web_files/`):** Confined by default to
-  `~/Downloads/Lumen` (`web_file_transfer_dir`). Optional `$HOME` browsing
+  `~/Downloads/Mizar` (`web_file_transfer_dir`). Optional `$HOME` browsing
   requires explicit `web_files_allow_home = enabled` and enforces canonical path
   validation, symlink escape checks, and a sensitive-path blacklist.
 
@@ -214,7 +214,7 @@ working around several toolchain quirks (handled automatically by
 `scripts/build.sh`):
 
 1. **SDK C++ Headers:** `/Library/Developer/CommandLineTools/usr/include/c++/v1/`
-   may contain only a marker file; Lumen passes `-nostdinc++ -cxx-isystem "$SDK_PATH/usr/include/c++/v1"`
+   may contain only a marker file; Mizar passes `-nostdinc++ -cxx-isystem "$SDK_PATH/usr/include/c++/v1"`
    and `-DCMAKE_OSX_SYSROOT="$SDK_PATH"`.
 2. **OpenSSL 3 Headers:** Explicitly adds `$(brew --prefix openssl@3)/include`
    to C/C++ flags and sets `OPENSSL_ROOT_DIR`.

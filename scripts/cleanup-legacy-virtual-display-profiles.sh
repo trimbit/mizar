@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 #
-# One-time migration/repair for ColorSync data leaked by pre-fix Lumen builds
+# One-time migration/repair for ColorSync data leaked by pre-fix builds
 # (serialNum = arc4random(): one new display identity per connection).
 #
-# THIS IS NOT A RUNTIME WORKAROUND. Never run it from Lumen itself and never
+# THIS IS NOT A RUNTIME WORKAROUND. Never run it from Mizar itself and never
 # on every launch. Run once by hand after upgrading to the stable-identity
 # build, then delete nothing else.
 #
@@ -31,7 +31,7 @@ set -euo pipefail
 
 CACHE_FILE="/Library/Caches/ColorSync/com.apple.colorsync.devices"
 PROFILE_DIR="/Library/ColorSync/Profiles/Displays"
-BACKUP_DIR="$HOME/.local/share/lumen/colorsync-backup-$(date +%Y%m%d%H%M%S)"
+BACKUP_DIR="$HOME/.local/share/mizar/colorsync-backup-$(date +%Y%m%d%H%M%S)"
 DELETE_PROFILES=0
 
 if [ "${1:-}" = "--delete-profiles" ]; then

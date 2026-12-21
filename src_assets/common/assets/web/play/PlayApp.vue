@@ -487,7 +487,7 @@ const drawerOpen = computed(() => activeDrawer.value === 'settings');
 const fileDrawerOpen = computed(() => activeDrawer.value === 'files');
 const hudCustomizerOpen = computed(() => activeDrawer.value === 'hud');
 const activeFileUploads = ref(0);
-const fileDefaultDirLabel = ref('~/Downloads/lumen/webplay');
+const fileDefaultDirLabel = ref('~/Downloads/mizar/webplay');
 const stageDragActive = ref(false);
 let stageDragDepth = 0;
 const showPerfOverlay = ref(false);
@@ -1127,7 +1127,7 @@ function exportFullBackup() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `lumen-play-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `mizar-play-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

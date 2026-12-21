@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -316,40 +317,55 @@ namespace platf::macos_hdr {
    * @param fallback Value to use when the variable is unset, empty or not a number.
    * @return The parsed value when it is finite and non-negative, otherwise `fallback`.
    */
-  inline double env_number(std::string_view name, double fallback) {
+  inline std::optional<double> env_number_opt(std::string_view name) {
     const auto *value = std::getenv(std::string {name}.c_str());
     if (value == nullptr) {
-      return fallback;
+      return std::nullopt;
     }
 
     const std::string_view text {value};
     if (text.empty()) {
-      return fallback;
+      return std::nullopt;
     }
     const unsigned char first = static_cast<unsigned char>(text.front());
     if (first <= ' ' || first == '+') {
-      return fallback;
+      return std::nullopt;
     }
     const std::size_t hex_offset = (first == '-') ? 1 : 0;
     if (text.size() >= hex_offset + 2 && text[hex_offset] == '0' &&
         (text[hex_offset + 1] == 'x' || text[hex_offset + 1] == 'X')) {
-      return fallback;
+      return std::nullopt;
     }
     errno = 0;
     char *end = nullptr;
     const double parsed = std::strtod(value, &end);
     if (errno != 0 || end != value + text.size() || !std::isfinite(parsed) || parsed < 0.0) {
-      return fallback;
+      return std::nullopt;
     }
     return parsed;
+  }
+
+  inline double env_number(std::string_view name, double fallback) {
+    return env_number_opt(name).value_or(fallback);
+  }
+
+  inline double env_number_pref(std::string_view primary, std::string_view legacy, double fallback) {
+    if (const auto value = env_number_opt(primary); value.has_value()) {
+      return *value;
+    }
+    if (const auto value = env_number_opt(legacy); value.has_value()) {
+      return *value;
+    }
+    return fallback;
   }
 
   /**
    * @brief The HDR10 numbers to synthesise for a macOS screen.
    *
-   * All four are resolved from three sources, most specific first: the `LUMEN_HDR_*` environment
-   * variables, then the `hdr_*_macos` configuration values, then a value derived from the captured
-   * screen. The environment keeps the first word because it is the knob used while measuring a client.
+   * All four are resolved from three sources, most specific first: the `MIZAR_HDR_*` (or legacy
+   * `LUMEN_HDR_*`) environment variables, then the `hdr_*_macos` configuration values, then a value
+   * derived from the captured screen. The environment keeps the first word because it is the knob
+   * used while measuring a client.
    *
    * The derived peak is `kSdrWhiteNits` times the screen's EDR headroom, which is the brightest picture
    * the host can render and prevents over-declaring peak luminance.
@@ -370,16 +386,16 @@ namespace platf::macos_hdr {
     // here would only make the log line harder to read.
     const double derived_max_luminance = std::llround(kSdrWhiteNits * headroom);
 
-    const double max_luminance = env_number("LUMEN_HDR_MAX_LUMINANCE", config.max_luminance_nits >= 0.0 ? config.max_luminance_nits : derived_max_luminance);
-    const double min_luminance = env_number("LUMEN_HDR_MIN_LUMINANCE", config.min_luminance_nits >= 0.0 ? config.min_luminance_nits : kDefaultMasterBlackNits);
+    const double max_luminance = env_number_pref("MIZAR_HDR_MAX_LUMINANCE", "LUMEN_HDR_MAX_LUMINANCE", config.max_luminance_nits >= 0.0 ? config.max_luminance_nits : derived_max_luminance);
+    const double min_luminance = env_number_pref("MIZAR_HDR_MIN_LUMINANCE", "LUMEN_HDR_MIN_LUMINANCE", config.min_luminance_nits >= 0.0 ? config.min_luminance_nits : kDefaultMasterBlackNits);
 
     // Unset content statistics follow the peak or stay out of the stream; an explicit 0 stays 0, which
     // is how the side data is suppressed for a client that handles the metadata badly.
     const double configured_cll = config.max_cll_nits >= 0.0 ? config.max_cll_nits : max_luminance;
     const double configured_fall = config.max_fall_nits >= 0.0 ? config.max_fall_nits : 0.0;
 
-    const double max_cll = env_number("LUMEN_HDR_MAX_CLL", configured_cll);
-    const double max_fall = env_number("LUMEN_HDR_MAX_FALL", configured_fall);
+    const double max_cll = env_number_pref("MIZAR_HDR_MAX_CLL", "LUMEN_HDR_MAX_CLL", configured_cll);
+    const double max_fall = env_number_pref("MIZAR_HDR_MAX_FALL", "LUMEN_HDR_MAX_FALL", configured_fall);
 
     auto to_level = [max_luminance](double value) {
       if (value > max_luminance) {

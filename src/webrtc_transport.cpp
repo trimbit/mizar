@@ -1,6 +1,6 @@
 /**
  * @file src/webrtc_transport.cpp
- * @brief Native WebRTC media/input/clipboard/mic transport reusing Lumen's Moonlight pipeline.
+ * @brief Native WebRTC media/input/clipboard/mic transport reusing Mizar's Moonlight pipeline.
  */
 
 // standard includes
@@ -2651,9 +2651,9 @@ namespace webrtc {
       if (rtx_negotiated) {
         video_desc.addRtxCodec(video_rtx_pt, video_pt, 90000);
       }
-      video_desc.addSSRC(opts.video_ssrc, opts.cname, opts.msid, "lumen-video");
+      video_desc.addSSRC(opts.video_ssrc, opts.cname, opts.msid, "mizar-video");
       if (rtx_negotiated) {
-        video_desc.addSSRC(opts.video_rtx_ssrc, opts.cname, opts.msid, "lumen-video");
+        video_desc.addSSRC(opts.video_rtx_ssrc, opts.cname, opts.msid, "mizar-video");
         video_desc.addAttribute("ssrc-group:FID " + std::to_string(opts.video_ssrc) + " " + std::to_string(opts.video_rtx_ssrc));
       }
       if (video_info.playout_delay_ext_id > 0) {
@@ -3293,11 +3293,11 @@ namespace webrtc {
 
     // Use separate CNAME/MSID for video and audio so WebRTC RtpStreamsSynchronizer
     // does not force video jitter buffer to match high-latency OS audio sinks (e.g. Linux/UOS PulseAudio).
-    const std::string cname_base = "lumen-" + session_id.substr(0, std::min<std::size_t>(8, session_id.size()));
+    const std::string cname_base = "mizar-" + session_id.substr(0, std::min<std::size_t>(8, session_id.size()));
     const std::string video_cname = cname_base + "-v";
     const std::string audio_cname = cname_base + "-a";
-    const std::string video_msid = "lumen-video-stream";
-    const std::string audio_msid = "lumen-audio-stream";
+    const std::string video_msid = "mizar-video-stream";
+    const std::string audio_msid = "mizar-audio-stream";
     const std::uint32_t video_ssrc = random_u32() | 1u;
     const std::uint32_t video_rtx_ssrc = (video_ssrc + 1u) | 1u;
     const std::uint32_t audio_ssrc = (video_rtx_ssrc + 1u) | 1u;
@@ -3363,7 +3363,7 @@ namespace webrtc {
                                  rtc::Description::Direction::SendOnly;
         rtc::Description::Audio audio_desc(audio_info.mid, audio_dir);
         audio_desc.addOpusCodec(audio_info.opus_pt, std::string(kOpusFmtp));
-        audio_desc.addSSRC(audio_ssrc, audio_cname, audio_msid, "lumen-audio");
+        audio_desc.addSSRC(audio_ssrc, audio_cname, audio_msid, "mizar-audio");
         audio_track = pc->addTrack(audio_desc);
       }
     } catch (const std::exception &e) {
@@ -3373,7 +3373,7 @@ namespace webrtc {
       return resp;
     }
 
-    // Build standard stream::config_t reusing Lumen's Moonlight pipeline
+    // Build standard stream::config_t reusing Mizar's Moonlight pipeline
     stream::config_t stream_cfg {};
     stream_cfg.audio.channels = 2;
     stream_cfg.audio.mask = 0x3;
