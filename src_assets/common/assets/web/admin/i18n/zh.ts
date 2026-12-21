@@ -393,6 +393,7 @@ export default {
     unpairedAllToast: '已移除所有已配对设备',
   },
   apps: {
+    loadFailed: "无法加载应用列表，请刷新后再编辑。",
     list: "列表视图",
     grid: "网格视图",
     desktop: "桌面串流",
@@ -828,6 +829,7 @@ export default {
     lastChecked: '更新于 {time}',
   },
   logs: {
+    sessionEmpty: "当前日志范围内没有该会话的匹配记录。",
     module: "模块",
     allModules: "全部模块",
     session: "会话标识",

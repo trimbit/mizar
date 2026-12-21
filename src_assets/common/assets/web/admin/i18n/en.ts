@@ -393,6 +393,7 @@ export default {
     unpairedAllToast: 'All devices unpaired',
   },
   apps: {
+    loadFailed: "Could not load the app list. Reload it before editing.",
     list: "List view",
     grid: "Grid view",
     desktop: "Stream desktop",
@@ -828,6 +829,7 @@ export default {
     lastChecked: 'Checked at {time}',
   },
   logs: {
+    sessionEmpty: "No matching session records in the selected log tail.",
     module: "Module",
     allModules: "All modules",
     session: "Session ID",

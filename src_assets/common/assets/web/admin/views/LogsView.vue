@@ -64,6 +64,7 @@ const filtered = computed(() => filterLogs(rawLines.value, levelFilter.value, qu
 }));
 function showSession(id: string) {
   following.value = false;
+  if (viewer.value) viewer.value.scrollTop = 0;
   clearFilters();
   sessionFilter.value = id;
   tailCount.value = 2000;
@@ -114,10 +115,13 @@ async function fetchLogs(automatic = false) {
     redacted.value = typeof res !== 'string' && res.redacted === true;
     const parsed = parseLogPayload(res);
     activeHitIndex.value = -1;
-    nextTick(scrollToEnd);
     rawLines.value = parsed.lines;
-    if (parsed.logPath) logPath.value = parsed.logPath;
+    logPath.value = parsed.logPath;
+    await nextTick();
+    if (id === requestId) scrollToEnd();
   } catch (err) {
+    if (id !== requestId) return;
+    if (automatic) following.value = false;
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
   } finally {
     if (id === requestId) loading.value = false;
@@ -193,6 +197,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  ++requestId;
   if (timer !== null) clearInterval(timer);
 });
 </script>
@@ -285,7 +290,7 @@ onBeforeUnmount(() => {
         @wheel.passive="$event.deltaY < 0 && (following = false)"
         @touchmove.passive="following = false" @keydown.page-up="following = false" @keydown.home="following = false">
         <div v-if="filtered.length === 0" style="padding: 36px 16px; text-align: center; color: #8496af;">
-          {{ t('logs.empty') }}
+          {{ t(sessionFilter ? 'logs.sessionEmpty' : 'logs.empty') }}
         </div>
         <div
           v-for="(line, pos) in filtered"

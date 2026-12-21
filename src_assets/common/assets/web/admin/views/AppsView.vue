@@ -36,6 +36,7 @@ const apps = ref<StreamApp[]>([]);
 const etag = ref<string | null>(null);
 const query = ref('');
 const loading = ref(true);
+const loadFailed = ref(false);
 const failedCovers = ref<Record<number, boolean>>({});
 
 const editorOpen = ref(false);
@@ -64,7 +65,8 @@ const appIds = ref<string[]>([]);
 const listLayout = ref(localStorage.getItem('mizar.apps.layout') === 'list');
 const dragging = ref<number | null>(null);
 const reordering = ref(false);
-const canOrder = computed(() => !!etag.value && !loading.value && !reordering.value && !query.value.trim());
+const catalogBusy = computed(() => loading.value || loadFailed.value || reordering.value);
+const canOrder = computed(() => !!etag.value && !catalogBusy.value && !query.value.trim());
 const running = computed(() => {
   const id = props.status?.runningAppId;
   return id ? { id, name: props.status?.runningAppName || apps.value[appIds.value.indexOf(id)]?.name || id } : null;
@@ -74,7 +76,7 @@ function isRunning(index: number) {
 }
 function canLaunch(index: number) {
   return !!props.status && !props.status.activeSessions.length && !!appIds.value[index] &&
-    !!etag.value && !reordering.value && !loading.value && (!running.value || isRunning(index));
+    !!etag.value && !catalogBusy.value && (!running.value || isRunning(index));
 }
 function selectLayout(list: boolean) {
   listLayout.value = list;
@@ -158,7 +160,9 @@ async function loadApps() {
     apps.value = res.apps;
     appIds.value = res.appIds;
     etag.value = res.etag;
+    loadFailed.value = false;
   } catch (err) {
+    loadFailed.value = true;
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
   } finally {
     loading.value = false;
@@ -257,6 +261,8 @@ async function handleCoverUpload(event: Event) {
   }
   uploadingCover.value = true;
   try {
+    const draft = form.value;
+    const originalPath = draft['image-path'];
     const buffer = await file.arrayBuffer();
     const bytes = new Uint8Array(buffer);
     let binary = '';
@@ -264,8 +270,8 @@ async function handleCoverUpload(event: Event) {
     const base64 = btoa(binary);
     const key = `mizar_${Date.now()}_${(form.value.name || 'app').replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) || 'app'}`;
     const res = await api.uploadCover({ key, data: base64 });
-    if (res?.path) {
-      form.value['image-path'] = res.path;
+    if (res?.path && draft === form.value && originalPath === draft['image-path']) {
+      draft['image-path'] = res.path;
       emit('toast', { tone: 'ok', message: t('apps.coverUploaded') });
     }
   } catch (err) {
@@ -327,7 +333,8 @@ async function confirmDelete() {
     emit('toast', { tone: 'ok', message: t('apps.deletedToast') });
     await loadApps();
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    deleteTarget.value = null;
+    await catalogError(err);
   } finally {
     busyModal.value = false;
   }
@@ -341,7 +348,7 @@ async function runCloseRunning() {
     emit('refresh');
     emit('toast', { tone: 'ok', message: t('apps.closedToast') });
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    await catalogError(err);
   } finally {
     closeTarget.value = null;
     busyModal.value = false;
@@ -384,10 +391,10 @@ onBeforeUnmount(() => {
             :title="t('common.refresh')" @click="loadApps(); emit('refresh')">
             <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
           </button>
-          <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" :disabled="uploadingCover" @click="chooseApplication">
+          <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" :disabled="catalogBusy || uploadingCover" @click="chooseApplication">
             <FolderOpen :size="14" /> {{ t('apps.chooseApp') }}
           </button>
-          <button type="button" class="mz-btn mz-btn-primary mz-btn-sm" @click="openAdd">
+          <button type="button" class="mz-btn mz-btn-primary mz-btn-sm" :disabled="catalogBusy" @click="openAdd">
             <Plus :size="15" /> {{ t('apps.addApp') }}
           </button>
         </div>
@@ -400,7 +407,11 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="status?.activeSessions.length" class="mz-hint">{{ t('apps.streamingHint') }}</div>
     </section>
-    <div v-if="!filteredApps.length && !loading" class="mz-card mz-empty">
+    <div v-if="loadFailed" role="alert" class="mz-card mz-row-between">
+      {{ t('apps.loadFailed') }}
+      <button type="button" class="mz-btn mz-btn-sm" :disabled="loading" @click="loadApps">{{ t('common.retry') }}</button>
+    </div>
+    <div v-else-if="!filteredApps.length && !loading" class="mz-card mz-empty">
       <Layers :size="30" />
       <span>{{ t(query.trim() ? 'apps.noMatches' : 'apps.empty') }}</span>
     </div>
@@ -429,14 +440,14 @@ onBeforeUnmount(() => {
               <component :is="isRunning(index) ? RotateCw : Play" :size="13" />
               {{ t(isRunning(index) ? 'apps.restartApp' : 'apps.testLaunch') }}
             </button>
-            <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.edit')" :disabled="reordering" @click="openEdit(index)">
+            <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.edit')" :disabled="catalogBusy" @click="openEdit(index)">
               <Edit3 :size="14" />
             </button>
-            <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('apps.duplicate')" :disabled="reordering" @click="duplicate(index)">
+            <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('apps.duplicate')" :disabled="catalogBusy" @click="duplicate(index)">
               <Copy :size="14" />
             </button>
             <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.delete')"
-              :disabled="isRunning(index) || reordering" @click="deleteTarget = { index, name: app.name }">
+              :disabled="isRunning(index) || catalogBusy" @click="deleteTarget = { index, name: app.name }">
               <Trash2 :size="14" />
             </button>
           </div>
@@ -456,13 +467,13 @@ onBeforeUnmount(() => {
     <!-- Add/Edit Modal -->
     <Teleport to="body">
       <Transition name="mz-fade">
-        <div v-if="editorOpen" class="mz-modal-backdrop" role="dialog" aria-modal="true" @click.self="editorOpen = false">
+        <div v-if="editorOpen" class="mz-modal-backdrop" role="dialog" aria-modal="true" @click.self="!saving && !uploadingCover && (editorOpen = false)">
           <div class="mz-modal mz-modal-lg">
             <div class="mz-row-between">
               <h3 style="margin: 0; font-size: 17px; font-weight: 650;">
                 {{ editingIndex === -1 ? t('apps.addApp') : t('apps.editApp') }}
               </h3>
-              <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon" @click="editorOpen = false">
+              <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon" :disabled="saving || uploadingCover" @click="editorOpen = false">
                 <X :size="18" />
               </button>
             </div>
@@ -574,7 +585,7 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="mz-row" style="justify-content: flex-end; padding-top: 4px;">
-                <button type="button" class="mz-btn" :disabled="saving" @click="editorOpen = false">{{ t('common.cancel') }}</button>
+                <button type="button" class="mz-btn" :disabled="saving || uploadingCover" @click="editorOpen = false">{{ t('common.cancel') }}</button>
                 <button type="submit" class="mz-btn mz-btn-primary" :disabled="saving || uploadingCover">
                   {{ saving ? t('common.saving') : t('common.save') }}
                 </button>
