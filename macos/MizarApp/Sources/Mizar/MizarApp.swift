@@ -16,6 +16,9 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
     var onWillTerminate: (() -> Void)?
 
     private var signalSources: [DispatchSourceSignal] = []
+    private var windowObservers: [NSObjectProtocol] = []
+    private var pendingPolicySyncWorkItem: DispatchWorkItem?
+    private var windowPresentationGraceUntil: Date = .distantPast
     private var didRunTermination = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -40,7 +43,100 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         installTerminationSignalHandlers()
+        installWindowLifecycleObservers()
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    static func isManagedAppWindow(_ window: NSWindow) -> Bool {
+        if window is NSPanel {
+            return false
+        }
+        let className = NSStringFromClass(type(of: window))
+        if className.contains("StatusBar") || className.contains("MenuBarExtra") {
+            return false
+        }
+        return window.level == .normal
+            && window.styleMask.contains(.titled)
+            && window.canBecomeMain
+    }
+
+    func prepareForWindowPresentation() {
+        windowPresentationGraceUntil = Date().addingTimeInterval(0.4)
+        ensureRegularActivationPolicy()
+        scheduleActivationPolicySync(delay: 0.45)
+    }
+
+    func ensureRegularActivationPolicy() {
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+
+    func scheduleActivationPolicySync(excluding closingWindow: NSWindow? = nil, delay: TimeInterval = 0) {
+        pendingPolicySyncWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self, weak closingWindow] in
+            self?.syncActivationPolicy(excluding: closingWindow)
+        }
+        pendingPolicySyncWorkItem = workItem
+        if delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+        } else {
+            DispatchQueue.main.async(execute: workItem)
+        }
+    }
+
+    private func installWindowLifecycleObservers() {
+        let center = NotificationCenter.default
+        let showNames: [Notification.Name] = [
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didBecomeMainNotification,
+            NSWindow.didDeminiaturizeNotification,
+        ]
+        for name in showNames {
+            let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let window = note.object as? NSWindow, Self.isManagedAppWindow(window) else {
+                    return
+                }
+                self?.ensureRegularActivationPolicy()
+            }
+            windowObservers.append(observer)
+        }
+
+        let closeObserver = center.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let window = note.object as? NSWindow, Self.isManagedAppWindow(window) else {
+                return
+            }
+            self?.scheduleActivationPolicySync(excluding: window)
+        }
+        windowObservers.append(closeObserver)
+    }
+
+    private func syncActivationPolicy(excluding closingWindow: NSWindow? = nil) {
+        let hasActiveManagedWindow = NSApp.windows.contains { window in
+            guard window !== closingWindow, Self.isManagedAppWindow(window) else {
+                return false
+            }
+            return window.isVisible || window.isMiniaturized
+        }
+
+        if hasActiveManagedWindow {
+            ensureRegularActivationPolicy()
+            return
+        }
+
+        let remainingGrace = windowPresentationGraceUntil.timeIntervalSinceNow
+        if remainingGrace > 0 {
+            scheduleActivationPolicySync(delay: remainingGrace + 0.05)
+            return
+        }
+
+        if NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 
     private func installTerminationSignalHandlers() {
@@ -69,12 +165,30 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        onReopenRequested?()
+        if !flag {
+            if let miniaturized = sender.windows.first(where: { Self.isManagedAppWindow($0) && $0.isMiniaturized }) {
+                prepareForWindowPresentation()
+                miniaturized.deminiaturize(nil)
+                miniaturized.makeKeyAndOrderFront(nil)
+                sender.activate(ignoringOtherApps: true)
+            } else {
+                onReopenRequested?()
+            }
+        }
         return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        pendingPolicySyncWorkItem?.cancel()
+        for observer in windowObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        windowObservers.removeAll()
         runWillTerminateOnce()
     }
 }
@@ -116,6 +230,9 @@ struct MizarApp: App {
                 openQRCode: { openManagedWindow(MizarWindowID.qrCode) },
                 openPairing: { openManagedWindow(MizarWindowID.pairing) }
             )
+            .onDisappear {
+                appDelegate.scheduleActivationPolicySync()
+            }
         }
         .defaultSize(width: 1080, height: 720)
         .defaultPosition(.center)
@@ -141,18 +258,27 @@ struct MizarApp: App {
                 engine: engine,
                 onOpenConsole: { openManagedWindow(MizarWindowID.console) }
             )
+            .onDisappear {
+                appDelegate.scheduleActivationPolicySync()
+            }
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
         Window("连接二维码", id: MizarWindowID.qrCode) {
             QRCodeView(engine: engine)
+                .onDisappear {
+                    appDelegate.scheduleActivationPolicySync()
+                }
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
         Window("配对新设备", id: MizarWindowID.pairing) {
             PinPairingView(engine: engine)
+                .onDisappear {
+                    appDelegate.scheduleActivationPolicySync()
+                }
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
@@ -180,13 +306,25 @@ struct MizarApp: App {
     }
 
     private func openManagedWindow(_ id: String) {
-        NSApp.activate(ignoringOtherApps: true)
+        appDelegate.prepareForWindowPresentation()
         if id == MizarWindowID.console,
-           let existing = NSApp.windows.first(where: { $0.title == "Mizar" && $0.canBecomeMain }) {
+           let existing = NSApp.windows.first(where: {
+               MizarAppDelegate.isManagedAppWindow($0)
+                   && $0.title == "Mizar"
+                   && ($0.isVisible || $0.isMiniaturized)
+           }) {
+            if existing.isMiniaturized {
+                existing.deminiaturize(nil)
+            }
             existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
             return
         }
         openWindow(id: id)
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 }
 
