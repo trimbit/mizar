@@ -20,6 +20,11 @@ namespace confighttp {
   void start();
 
   /**
+   * @brief Return true once the loopback-reachable Admin HTTPS server is bound and accepting requests.
+   */
+  bool is_http_ready();
+
+  /**
    * @brief Return the resolved Web UI assets directory (`<assets_dir>/web`).
    */
   std::filesystem::path web_dir();

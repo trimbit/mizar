@@ -4,9 +4,12 @@
  */
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+
+#include <sys/types.h>
 
 #include <nlohmann/json.hpp>
 
@@ -14,7 +17,19 @@
 
 namespace local_control {
 
+  /// Canonical process exit codes shared between mizar-core and the Mizar.app host shell.
+  inline constexpr int kExitCodeCleanShutdown = 0;
+  inline constexpr int kExitCodeRestartRequested = 85;
+  inline constexpr int kExitCodeInstanceConflict = 86;
+
+  struct instance_info_t {
+    std::string instance_id;
+    int pid {0};
+    std::uint64_t generation {0};
+  };
+
   struct callbacks_t {
+    instance_info_t instance {};
     std::function<nlohmann::json()> status;
     std::function<bool(const std::string &pin, const std::string &name)> pin;
     std::function<nlohmann::json(const std::string &username, const std::string &password)> setup_credentials;
@@ -23,6 +38,11 @@ namespace local_control {
     std::function<void()> request_restart;
     std::function<void()> request_shutdown;
   };
+
+  /**
+   * @brief Resolve the process instance identity from environment variables or generate a unique fallback.
+   */
+  instance_info_t resolve_instance_info();
 
   /**
    * @brief Pure JSON command dispatcher for local control requests (also directly unit-testable).
@@ -39,8 +59,26 @@ namespace local_control {
   };
 
   /**
+   * @brief RAII handle for a macOS kqueue parent-process exit watcher.
+   */
+  class parent_watcher_t {
+  public:
+    virtual ~parent_watcher_t() = default;
+  };
+
+  /**
+   * @brief Watch `parent_pid` via kqueue EVFILT_PROC/NOTE_EXIT and invoke `on_parent_exit` once if it exits.
+   * Returns nullptr if `parent_pid <= 1` or kqueue initialization fails.
+   */
+  std::unique_ptr<parent_watcher_t> start_parent_exit_watcher(
+    pid_t parent_pid,
+    std::function<void()> on_parent_exit
+  );
+
+  /**
    * @brief Starts a local Unix domain socket control server at `socket_path` (mode 0600, peer UID verified).
-   * Returns nullptr if `socket_path` is invalid or binding fails.
+   * Refuses to unlink an actively listening socket or non-socket file.
+   * Returns nullptr if `socket_path` is invalid, occupied by a live server, or binding fails.
    */
   std::unique_ptr<server_t> start(const std::string &socket_path, callbacks_t callbacks);
 

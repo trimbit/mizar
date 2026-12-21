@@ -4218,8 +4218,21 @@ namespace confighttp {
   void restart(resp_https_t response, req_https_t request) {
     print_req(request);
 
-    // We may not return from this call
-    platf::restart();
+    nlohmann::json out {
+      {"status", true},
+      {"restarting", true},
+    };
+    response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
+
+    static std::atomic<bool> restart_scheduled {false};
+    if (restart_scheduled.exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+
+    std::thread([]() {
+      std::this_thread::sleep_for(150ms);
+      platf::restart();
+    }).detach();
   }
 
   SimpleWeb::StatusCode status_code_from_int(int code) {
@@ -4716,8 +4729,20 @@ namespace confighttp {
     server.resource["^/assets\\/.+$"]["GET"] = getNodeModules;
   }
 
+  namespace {
+    std::atomic<bool> g_http_ready {false};
+  }  // namespace
+
+  bool is_http_ready() {
+    return g_http_ready.load(std::memory_order_acquire);
+  }
+
   void start() {
     platf::set_thread_name("confighttp");
+    g_http_ready.store(false, std::memory_order_release);
+    auto http_ready_guard = util::fail_guard([]() {
+      g_http_ready.store(false, std::memory_order_release);
+    });
     const auto resolved_web_dir = web_dir();
     BOOST_LOG(info) << "Web UI assets directory: "sv << resolved_web_dir;
     {
@@ -4785,15 +4810,18 @@ namespace confighttp {
       configure_server(*loopback_server, sni_cert_manager, "127.0.0.1", 2);
     }
 
-    auto accept_and_run = [&](https_server_t *srv, std::string addr, const char *label, const char *thread_name) {
+    auto accept_and_run = [&](https_server_t *srv, std::string addr, const char *label, const char *thread_name, bool marks_http_ready) {
       platf::set_thread_name(thread_name);
       http::run_server_with_bind_retry(
         label,
         port_https,
-        [srv, addr]() {
-          srv->start([addr](unsigned short port) {
+        [srv, addr, marks_http_ready]() {
+          srv->start([addr, marks_http_ready](unsigned short port) {
             const auto url_host = addr.find(':') == std::string::npos ? addr : '[' + addr + ']';
             BOOST_LOG(info) << "Configuration UI listening at [https://"sv << url_host << ':' << port << ']';
+            if (marks_http_ready) {
+              g_http_ready.store(true, std::memory_order_release);
+            }
           });
         },
         [srv]() { srv->stop(); },
@@ -4801,14 +4829,15 @@ namespace confighttp {
         [&shutdown_event]() { shutdown_event->raise(true); }
       );
     };
-    std::thread tcp {accept_and_run, &server, bind_address, "Configuration HTTPS server", "confighttp::tcp"};
+    std::thread tcp {accept_and_run, &server, bind_address, "Configuration HTTPS server", "confighttp::tcp", !spawn_loopback};
     std::thread loopback_tcp;
     if (loopback_server) {
-      loopback_tcp = std::thread {accept_and_run, loopback_server.get(), std::string("127.0.0.1"), "Configuration loopback HTTPS server", "confighttp::lo"};
+      loopback_tcp = std::thread {accept_and_run, loopback_server.get(), std::string("127.0.0.1"), "Configuration loopback HTTPS server", "confighttp::lo", true};
     }
 
     // Wait for any event
     shutdown_event->view();
+    g_http_ready.store(false, std::memory_order_release);
 
     webrtc::terminate_sessions();
     if (g_web_files_init_mode.load(std::memory_order_acquire) >= 0) {

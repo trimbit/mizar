@@ -41,6 +41,7 @@
 #include "misc.h"
 #include "virtual_display.h"
 #include "src/entry_handler.h"
+#include "src/local_control.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
 
@@ -585,13 +586,14 @@ namespace platf {
   }
 
   void restart() {
-    // Mizar.app supervises mizar-core directly; exit cleanly so the host shell can relaunch it.
-    BOOST_LOG(info) << "Requesting Mizar engine restart"sv;
-    lifetime::exit_sunshine(0, true);
+    // Exit cleanly with the dedicated restart exit code so Mizar.app relaunches mizar-core
+    // without treating an intentional restart as a crash, while keeping standalone teardown clean.
+    BOOST_LOG(info) << "Requesting Mizar engine restart (exit code "sv << local_control::kExitCodeRestartRequested << ')';
+    lifetime::exit_sunshine(local_control::kExitCodeRestartRequested, true);
   }
 
   void quit() {
-    lifetime::exit_sunshine(0, true);
+    lifetime::exit_sunshine(local_control::kExitCodeCleanShutdown, true);
   }
 
   int set_env(const std::string &name, const std::string &value) {
