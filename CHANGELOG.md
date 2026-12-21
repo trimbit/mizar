@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Show Moonlight pairings and web logins in one Clients list with live stream details, per-client access controls and automatic PIN prompts for incoming pairings.
 - Remove time limits and the remember-me switch for web logins. Migrate valid saved logins and refresh the browser cookie when the console or player opens.
 - Settings now support grouped navigation, bilingual search, four stream presets, per-field resets, pending restart indicators, draft review and portable backups.
 - **Minimum macOS Baseline Aligned to macOS 15.0 (Sequoia)**: Aligned `CMakeLists.txt`, `scripts/build.sh`, `macos/MizarApp/Package.swift` (`.macOS(.v15)`), `Info.plist` (`LSMinimumSystemVersion = 15.0`), CI/Release gates, and documentation to Apple Silicon macOS 15.0+, enforcing `minos <= 15.0` on self-built binaries locally and on all bundled Mach-O binaries in CI/Release (`--strict-minos`).

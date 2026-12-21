@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { nextTick, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Hash, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next';
-import BrowserClients from '../components/BrowserClients.vue';
+import { Hash } from 'lucide-vue-next';
+import ClientList from '../components/ClientList.vue';
+import { clientKey, type ScaledClient } from '../lib/browserClients';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import DeviceProfileEditor from '../components/DeviceProfileEditor.vue';
 import { api, type HistoryEntry, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
@@ -16,6 +17,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 const pinInput = ref<HTMLInputElement>();
+const manualPairing = ref(false);
 const browsers = ref<BrowserSession[]>([]);
 const editing = ref<PairedClient>();
 async function savedProfile() {
@@ -23,19 +25,31 @@ async function savedProfile() {
   emit('toast', { tone: 'ok', message: t('devices.updated') });
   await loadClients();
 }
-const active = (id: string) => props.status?.activeSessions.some((s) => s.deviceId === id);
 const date = (ms: number) => new Date(ms).toLocaleString(locale.value === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
 const pin = ref('');
 const clientName = ref('');
 const clientNameEdited = ref(false);
 const pairing = ref(false);
 const pairError = ref('');
-const clients = ref<Array<PairedClient & { scaleChoice: string; customScale: string }>>([]);
+const clients = ref<ScaledClient[]>([]);
 const loading = ref(true);
+const loadFailed = ref(false);
 
 const unpairTarget = ref<PairedClient | null>(null);
 const confirmUnpairAll = ref(false);
 const busyAction = ref(false);
+
+function hidePairing() {
+  manualPairing.value = false;
+  pin.value = '';
+  pairError.value = '';
+  clientName.value = '';
+  clientNameEdited.value = false;
+}
+function showPairing() {
+  manualPairing.value = true;
+  void nextTick(() => pinInput.value?.focus());
+}
 
 const SCALE_PRESETS = ['0', '1.0', '1.25', '1.5', '1.75', '2.0'];
 
@@ -57,7 +71,8 @@ async function loadRecent() {
     if (id !== historyRequest) return;
     const byDevice = new Map<string, HistoryEntry>();
     for (const row of data.entries) {
-      if (row.deviceId && (byDevice.get(row.deviceId)?.startedAt ?? 0) < row.startedAt) byDevice.set(row.deviceId, row);
+      const key = clientKey(row.transport, row.deviceId);
+      if (row.deviceId && (byDevice.get(key)?.startedAt ?? 0) < row.startedAt) byDevice.set(key, row);
     }
     lastSessions.value = byDevice;
     historyState.value = data.enabled ? 'none' : 'off';
@@ -67,13 +82,6 @@ async function loadRecent() {
     historyState.value = 'failed';
   }
 }
-function recent(id: string) {
-  const row = props.status?.activeSessions.find((s) => s.deviceId === id) ?? lastSessions.value.get(id);
-  return row?.startedAt ? t('history.last', {
-    time: date(row.startedAt),
-    size: row.width && row.height ? row.width + ' × ' + row.height : '—',
-  }) : t('history.' + historyState.value);
-}
 watch(() => props.status?.activeSessions.map((s) => s.id).join(','), (current, previous) => {
   if (previous && current != null && previous !== current) void loadRecent();
 });
@@ -82,12 +90,11 @@ async function loadClients() {
   loading.value = true;
   try {
     const { clients: list, browsers: web } = await api.getClients();
+    loadFailed.value = false;
     browsers.value = web;
-    clients.value = list
-      .slice()
-      .sort((a, b) => String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase()))
-      .map((c) => ({ ...c, ...deriveScaleChoice(c.scale) }));
+    clients.value = list.map(c => ({ ...c, ...deriveScaleChoice(c.scale) }));
   } catch (err) {
+    loadFailed.value = true;
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
   } finally {
     loading.value = false;
@@ -112,6 +119,7 @@ async function submitPin() {
     const res = await api.pairPin(check.pin, clientName.value.trim());
     if (res?.status === true) {
       pin.value = '';
+      manualPairing.value = false;
       emit('refresh');
       clientName.value = '';
       clientNameEdited.value = false;
@@ -127,7 +135,7 @@ async function submitPin() {
   }
 }
 
-async function saveScale(client: PairedClient & { scaleChoice: string; customScale: string }, rawValue: number) {
+async function saveScale(client: ScaledClient, rawValue: number) {
   let scale = Number(rawValue) || 0;
   if (scale !== 0) {
     scale = Math.min(2.0, Math.max(1.0, scale));
@@ -145,7 +153,7 @@ async function saveScale(client: PairedClient & { scaleChoice: string; customSca
   }
 }
 
-function onScaleSelect(client: PairedClient & { scaleChoice: string; customScale: string }) {
+function onScaleSelect(client: ScaledClient) {
   if (client.scaleChoice === 'custom') return;
   saveScale(client, parseFloat(client.scaleChoice));
 }
@@ -154,7 +162,8 @@ async function confirmUnpairSingle() {
   if (!unpairTarget.value) return;
   busyAction.value = true;
   try {
-    await api.unpairClient(unpairTarget.value.uuid);
+    if (!(await api.unpairClient(unpairTarget.value.uuid)).status) throw new Error(t('devices.loadFailed'));
+    emit('refresh');
     emit('toast', { tone: 'ok', message: t('devices.unpairedToast') });
     unpairTarget.value = null;
     await loadClients();
@@ -168,7 +177,8 @@ async function confirmUnpairSingle() {
 async function runUnpairAll() {
   busyAction.value = true;
   try {
-    await api.unpairAllClients();
+    if (!(await api.unpairAllClients()).status) throw new Error(t('devices.loadFailed'));
+    emit('refresh');
     emit('toast', { tone: 'ok', message: t('devices.unpairedAllToast') });
     confirmUnpairAll.value = false;
     await loadClients();
@@ -181,13 +191,12 @@ async function runUnpairAll() {
 
 watch(() => props.status?.pairingPending, (pending) => {
   if (pending) {
-    pinInput.value?.focus();
+    void nextTick(() => pinInput.value?.focus());
     if (!clientNameEdited.value && props.status?.pendingPairingName) {
       clientName.value = props.status.pendingPairingName;
     }
-  } else {
-    if (!clientNameEdited.value) clientName.value = '';
-    clientNameEdited.value = false;
+  } else if (pending === false) {
+    hidePairing();
   }
 });
 watch(() => props.status?.pendingPairingName, (suggested) => {
@@ -207,7 +216,7 @@ onMounted(() => {
 <template>
   <div class="mz-stack">
     <div v-if="status?.pairingPending" class="mz-status-banner" role="status">{{ t('devices.pending') }}</div>
-    <section class="mz-card">
+    <section v-if="status?.pairingPending || manualPairing" class="mz-card">
       <div class="mz-card-head">
         <div>
           <h2 class="mz-card-title">
@@ -216,6 +225,7 @@ onMounted(() => {
           </h2>
           <p class="mz-card-sub">{{ t('devices.pairSub') }}</p>
         </div>
+        <button v-if="!status?.pairingPending" class="mz-btn mz-btn-sm" :disabled="pairing" @click="hidePairing">{{ t('common.cancel') }}</button>
       </div>
 
       <form class="mz-pin-form" @submit.prevent="submitPin">
@@ -255,101 +265,55 @@ onMounted(() => {
       <div v-if="pairError" class="mz-alert danger" style="margin-top: 12px;" role="alert">{{ pairError }}</div>
     </section>
 
-    <!-- Paired Clients -->
-    <section class="mz-card">
-      <div class="mz-card-head">
-        <div>
-          <h2 class="mz-card-title">
-            <Smartphone :size="16" style="color: var(--mz-accent);" />
-            {{ t('devices.pairedTitle') }}
-          </h2>
-          <p class="mz-card-sub">{{ t('devices.pairedSub') }}</p>
-        </div>
-
-        <div class="mz-row">
-          <button type="button" class="mz-btn mz-btn-sm" @click="loadClients">
-            <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
-            {{ t('common.refresh') }}
-          </button>
-          <button
-            v-if="clients.length > 0"
-            type="button"
-            class="mz-btn mz-btn-ghost mz-btn-sm"
-            @click="confirmUnpairAll = true"
+    <ClientList
+      :paired="clients" :sessions="browsers" :status="status" :loading="loading" :failed="loadFailed"
+      :history="lastSessions" :history-state="historyState" :date="date" :is-native="isNative"
+      :pairing-open="!!status?.pairingPending || manualPairing"
+      @pair="showPairing" @reload="loadClients" @update="browsers = $event"
+      @edit="editing = $event" @unpair="unpairTarget = $event" @unpair-all="confirmUnpairAll = true"
+      @toast="emit('toast', $event)" @refresh="emit('refresh')"
+    >
+      <template #scale="{ client }">
+        <div class="mz-row" style="gap: 8px;">
+          <label class="mz-hint" style="white-space: nowrap;">{{ t('devices.scaleLabel') }}</label>
+          <select
+          v-model="client.scaleChoice"
+          class="mz-select tabular" :aria-label="t('devices.scaleLabel')"
+          style="width: 148px; padding: 6px 9px;"
+          @change="onScaleSelect(client)"
           >
-            <Trash2 :size="14" />
-            {{ t('devices.unpairAll') }}
+          <option value="0">{{ t('devices.scaleAuto') }}</option>
+          <option value="1.0">1.0×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+          <option value="1.75">1.75×</option>
+          <option value="2.0">2.0×</option>
+          <option value="custom">{{ t('devices.scaleCustom') }}</option>
+          </select>
+          <template v-if="client.scaleChoice === 'custom'">
+          <input
+            v-model="client.customScale" :aria-label="t('devices.scaleCustom')"
+            type="number"
+            min="1"
+            max="2"
+            step="0.05"
+            class="mz-input tabular"
+            style="width: 82px; padding: 6px 8px;"
+          />
+          <button type="button" class="mz-btn mz-btn-sm" @click="saveScale(client, parseFloat(client.customScale))">
+            {{ t('common.save') }}
           </button>
+          </template>
         </div>
-      </div>
-
-      <div v-if="clients.length === 0 && !loading" class="mz-empty">
-        <Smartphone :size="28" />
-        <span>{{ t('devices.empty') }}</span>
-      </div>
-
-      <div v-else class="mz-stack-sm">
-        <div v-for="client in clients" :key="client.uuid" class="mz-list-item">
-          <div class="device-info">
-            <strong>{{ client.name || t('devices.unnamed') }}</strong>
-            <span v-if="status" class="mz-pill" :class="{ ok: active(client.uuid) }">{{ t(active(client.uuid) ? 'devices.online' : 'devices.idle') }}</span>
-            <div class="mz-hint">Moonlight <template v-if="client.pairedAt">· {{ t('devices.pairedAt', { time: date(client.pairedAt) }) }}</template></div>
-            <div class="mz-hint">{{ recent(client.uuid) }}</div>
-          </div>
-
-          <div class="mz-row" style="gap: 8px;">
-            <label class="mz-hint" style="white-space: nowrap;">{{ t('devices.scaleLabel') }}</label>
-            <select
-              v-model="client.scaleChoice"
-              class="mz-select tabular"
-              style="width: 148px; padding: 6px 9px;"
-              @change="onScaleSelect(client)"
-            >
-              <option value="0">{{ t('devices.scaleAuto') }}</option>
-              <option value="1.0">1.0×</option>
-              <option value="1.25">1.25×</option>
-              <option value="1.5">1.5×</option>
-              <option value="1.75">1.75×</option>
-              <option value="2.0">2.0×</option>
-              <option value="custom">{{ t('devices.scaleCustom') }}</option>
-            </select>
-            <template v-if="client.scaleChoice === 'custom'">
-              <input
-                v-model="client.customScale"
-                type="number"
-                min="1"
-                max="2"
-                step="0.05"
-                class="mz-input tabular"
-                style="width: 82px; padding: 6px 8px;"
-              />
-              <button type="button" class="mz-btn mz-btn-sm" @click="saveScale(client, parseFloat(client.customScale))">
-                {{ t('common.save') }}
-              </button>
-            </template>
-
-            <button class="mz-btn mz-btn-sm" @click="editing = client">{{ t('devices.profile') }}</button>
-            <button type="button" class="mz-btn mz-btn-ghost mz-btn-sm" @click="unpairTarget = client">
-              <Trash2 :size="14" />
-              {{ t('devices.unpair') }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <BrowserClients
-      :sessions="browsers" :loading="loading" :status="status" :is-native="isNative"
-      :recent="recent" :date="date" @toast="emit('toast', $event)" @refresh="emit('refresh')"
-      @update="browsers = $event"
-    />
+      </template>
+    </ClientList>
 
     <DeviceProfileEditor v-if="editing" :device="editing" @close="editing = undefined" @saved="savedProfile" />
     <ConfirmModal
       :open="!!unpairTarget"
       :title="t('devices.unpairConfirmTitle')"
       :body="t('devices.unpairConfirmBody', { name: unpairTarget?.name || unpairTarget?.uuid || '' })"
-      :confirm-label="t('devices.unpair')"
+      :confirm-label="t('devices.remove')"
       :busy="busyAction"
       danger
       @confirm="confirmUnpairSingle"
@@ -370,9 +334,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.device-info { min-width: min(220px,100%); flex: 1; overflow-wrap: anywhere; }
-.device-info strong { font-size: 14px; margin-right: 8px; }
-.device-info .mz-hint { margin-top: 4px; }
 .mz-row { flex-wrap: wrap; }
 .mz-card-sub { max-width: 70ch; }
 .mz-pin-form {

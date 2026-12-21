@@ -32,6 +32,8 @@ export interface SessionHistory {
 }
 
 export interface ActiveSession {
+  address?: string;
+  network?: BrowserSession['network'];
   deviceId?: string;
   id: string;
   type: string;

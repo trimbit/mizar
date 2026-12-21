@@ -3946,6 +3946,8 @@ namespace confighttp {
           {"type", s.transport},
           {"clientName", s.transport == "webrtc" ? browser_display_name(s.device_id, s.client_name) : s.client_name},
           {"deviceId", s.device_id},
+          {"address", s.client_address},
+          {"network", browser_network(s.client_address)},
           {"appName", running_app_name},
           {"width", s.width},
           {"height", s.height},

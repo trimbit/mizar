@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { makeBackup, readBackup, presets, selectedPreset } from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
 import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
-import { groupBrowsers } from '../../src_assets/common/assets/web/admin/lib/browserClients.ts';
+import { clientKey, clientRows, groupBrowsers } from '../../src_assets/common/assets/web/admin/lib/browserClients.ts';
 import { api, ApiError, browserKey } from '../../src_assets/common/assets/web/admin/lib/api.ts';
 
 import {
@@ -781,4 +781,29 @@ test('login and auth status share a random display key while actions target publ
     ['/api/auth/revoke-session', { id: 'grant' }],
     ['/api/auth/revoke-others', {}],
   ]);
+});
+
+test('client rows keep Moonlight and web identities separate even when IDs and names match', () => {
+  const paired = [{ uuid: 'same', name: 'Desk' }, { uuid: 'other', name: 'TV' }];
+  const web = [
+    { id: 'a', deviceId: 'same', name: 'Desk', current: true, createdAt: 1 },
+    { id: 'b', deviceId: 'same', name: 'Desk', createdAt: 2, lastActiveAt: 30 },
+  ];
+  const history = new Map([[clientKey('moonlight', 'same'), { endedAt: 20, width: 1920 }]]);
+  const live = [
+    { id: 'moon-1', type: 'moonlight', deviceId: 'same', startedAt: 50 },
+    { id: 'moon-2', type: 'moonlight', deviceId: 'same', startedAt: 60 },
+  ];
+  const rows = clientRows(paired, web, live, history);
+  assert.deepEqual(rows.map(row => row.key), ['moonlight:same', 'webrtc:same', 'moonlight:other']);
+  assert.equal(rows[0].last.width, 1920);
+  assert.deepEqual(rows[0].live.map(s => s.id), ['moon-1', 'moon-2']);
+  assert.equal(rows[0].web, undefined);
+  assert.equal(rows[1].web.grants.length, 2);
+  assert.equal(rows[1].current, true);
+  assert.equal(rows[1].last, undefined);
+  assert.equal(rows[1].lastActive, 30);
+  assert.equal(rows[1].live.length, 0);
+  const closed = clientRows(paired, web, [], history);
+  assert.deepEqual(closed.map(row => row.key), ['webrtc:same', 'moonlight:same', 'moonlight:other']);
 });
