@@ -716,9 +716,10 @@ namespace platf {
       BOOST_LOG(warning) << "capture_dynamic_range_macos = "sv << macos_hdr::to_string(requested_range) << " but capturing SDR: screen headroom "sv << disp->maximum_potential_edr << "x, this machine can capture HDR: "sv << (platform_supports_hdr ? "yes"sv : "no"sv) << ", the client negotiated 10 bit HDR: "sv << (config.requests_hdr() ? "yes"sv : "no"sv);
     }
 
-    // SCStreamConfiguration width/height are the stream target. The
-    // display may be a larger Retina backing framebuffer; ScreenCaptureKit
-    // performs this conversion in its GPU-backed capture path.
+    // Target stream dimensions. When the display's native pixel backing is larger than the
+    // target (e.g. fractional HiDPI 1.25x/1.5x/1.75x), SCCapture captures the native backing
+    // and downscales luma with Metal MPSImageLanczosScale to preserve text clarity without
+    // incurring a VideoToolbox VTPixelTransfer pass. Exact 1.0x and 2.0x streams bypass Metal.
     [disp->sc_capture setFrameWidth:config.width frameHeight:config.height];
     if (hwdevice_type == platf::mem_type_e::videotoolbox) {
       const auto initial_cs = video::colorspace_from_client_config(config, disp->is_hdr());

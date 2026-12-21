@@ -38,6 +38,7 @@ list(APPEND SUNSHINE_EXTERNAL_LIBRARIES
         ${CORE_VIDEO_LIBRARY}
         ${FOUNDATION_LIBRARY}
         ${METAL_LIBRARY}
+        ${METAL_PERFORMANCE_SHADERS_LIBRARY}
         ${VIDEO_TOOLBOX_LIBRARY}
         ${SCREEN_CAPTURE_KIT_LIBRARY}
         ${IOKIT_LIBRARY})
@@ -52,6 +53,7 @@ set(MACOS_OBJC_SOURCES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display.m"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/capture_guard.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_luminance_analyzer.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/metal_downscaler.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/display.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/clipboard.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/input.mm"
@@ -74,6 +76,7 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_dynamic_metadata.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_dynamic_metadata.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_luminance_analyzer.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/metal_downscaler.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/keyboard_input.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/unicode_input.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/misc.h"

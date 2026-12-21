@@ -5,6 +5,7 @@
  */
 #import "sc_capture.h"
 #import "macos_colorimetry.h"
+#import "metal_downscaler.h"
 #import "sc_capture_pacing.h"
 
 // system includes
@@ -44,6 +45,9 @@ API_AVAILABLE(macos(12.3))
 
   /// Phase-preserving fractional pacer used only when target FPS is below display Hz.
   macos_sck_fractional_pacer_t _fractionalPacer;
+
+  /// Optional Metal MPS downscaler used when source backing exceeds target stream size.
+  macos_metal_downscaler_t *_downscaler;
 }
 
 + (BOOL)isAvailable {
@@ -354,6 +358,16 @@ API_AVAILABLE(macos(12.3))
         CGDisplayModeRef currentMode = CGDisplayCopyDisplayMode(self.displayID);
         if (currentMode) {
             displayHz = CGDisplayModeGetRefreshRate(currentMode);
+            const int modePixW = (int) CGDisplayModeGetPixelWidth(currentMode);
+            const int modePixH = (int) CGDisplayModeGetPixelHeight(currentMode);
+            if (modePixW > 0 && modePixH > 0) {
+                captureSourceWidth = modePixW;
+                captureSourceHeight = modePixH;
+                os_unfair_lock_lock(&_stateLock);
+                _sourceWidth = modePixW;
+                _sourceHeight = modePixH;
+                os_unfair_lock_unlock(&_stateLock);
+            }
             CFRelease(currentMode);
         }
         if (displayHz <= 0.0) {
@@ -377,8 +391,40 @@ API_AVAILABLE(macos(12.3))
         }
         os_unfair_lock_unlock(&_stateLock);
 
-        config.width = captureWidth;
-        config.height = captureHeight;
+        const macos_metal_downscale_plan_t downscalePlan = macos_metal_downscale_resolve(
+            captureSourceWidth,
+            captureSourceHeight,
+            captureWidth,
+            captureHeight,
+            captureFrameRate,
+            capturePixelFormat,
+            macos_metal_downscale_env_override()
+        );
+        macos_metal_downscaler_t *newDownscaler = NULL;
+        macos_downscale_mode_e activeDownscaleMode = MACOS_DOWNSCALE_NONE;
+        if (downscalePlan.mode != MACOS_DOWNSCALE_NONE) {
+            newDownscaler = macos_metal_downscaler_create(
+                downscalePlan.target_width,
+                downscalePlan.target_height,
+                capturePixelFormat,
+                downscalePlan.mode
+            );
+            if (newDownscaler) {
+                activeDownscaleMode = downscalePlan.mode;
+            } else {
+                NSLog(@"[SCCapture] Metal downscaler init failed (%dx%d -> %dx%d); falling back to SCK downscale",
+                      downscalePlan.sck_width, downscalePlan.sck_height,
+                      downscalePlan.target_width, downscalePlan.target_height);
+            }
+        }
+        os_unfair_lock_lock(&_stateLock);
+        macos_metal_downscaler_t *oldDownscaler = _downscaler;
+        _downscaler = newDownscaler;
+        os_unfair_lock_unlock(&_stateLock);
+        macos_metal_downscaler_release(oldDownscaler);
+
+        config.width = newDownscaler ? downscalePlan.sck_width : captureWidth;
+        config.height = newDownscaler ? downscalePlan.sck_height : captureHeight;
         // Always use kCMTimeZero: prevents vblank jitter drops on native-rate displays and
         // avoids SCK's hardware timer counting SCFrameStatusIdle callbacks on sub-native rates
         // (which are paced in software after filtering idle frames).
@@ -437,9 +483,12 @@ API_AVAILABLE(macos(12.3))
             '\0',
         };
         NSString *summary = [NSString stringWithFormat:
-            @"source=%dx%d -> target=%dx%d at %dHz (display=%.2fHz, pacing=%s, qdepth=%ld, pixfmt=%s, colorSpace=%s, colorMatrix=%s)",
-            captureSourceWidth, captureSourceHeight, captureWidth, captureHeight, captureFrameRate,
-            displayHz, pacingLabel, (long) config.queueDepth,
+            @"source=%dx%d -> sck=%lux%lu -> target=%dx%d at %dHz (display=%.2fHz, pacing=%s, downscale=%s, qdepth=%ld, pixfmt=%s, colorSpace=%s, colorMatrix=%s)",
+            captureSourceWidth, captureSourceHeight,
+            (unsigned long) config.width, (unsigned long) config.height,
+            captureWidth, captureHeight, captureFrameRate,
+            displayHz, pacingLabel, macos_metal_downscale_mode_name(activeDownscaleMode),
+            (long) config.queueDepth,
             fourcc, appliedColorSpace, appliedColorMatrix];
         NSString *summaryCopy = [summary copy];
         os_unfair_lock_lock(&_stateLock);
@@ -464,6 +513,11 @@ API_AVAILABLE(macos(12.3))
         if (!self.stream) {
             NSLog(@"[SCCapture] Failed to create SCStream");
             _activeConfig = nil;
+            os_unfair_lock_lock(&_stateLock);
+            macos_metal_downscaler_t *staleDownscaler = _downscaler;
+            _downscaler = NULL;
+            os_unfair_lock_unlock(&_stateLock);
+            macos_metal_downscaler_release(staleDownscaler);
             self.captureSignal = nil;
             self.videoCallback = nil;
             self.audioCallback = nil;
@@ -475,6 +529,11 @@ API_AVAILABLE(macos(12.3))
             NSLog(@"[SCCapture] Failed to add video output: %@", error.localizedDescription);
             self.stream = nil;
             _activeConfig = nil;
+            os_unfair_lock_lock(&_stateLock);
+            macos_metal_downscaler_t *staleDownscaler = _downscaler;
+            _downscaler = NULL;
+            os_unfair_lock_unlock(&_stateLock);
+            macos_metal_downscaler_release(staleDownscaler);
             self.captureSignal = nil;
             self.videoCallback = nil;
             self.audioCallback = nil;
@@ -510,6 +569,11 @@ API_AVAILABLE(macos(12.3))
         if (!startSuccess) {
             self.stream = nil;
             _activeConfig = nil;
+            os_unfair_lock_lock(&_stateLock);
+            macos_metal_downscaler_t *staleDownscaler = _downscaler;
+            _downscaler = NULL;
+            os_unfair_lock_unlock(&_stateLock);
+            macos_metal_downscaler_release(staleDownscaler);
             self.captureSignal = nil;
             self.videoCallback = nil;
             self.audioCallback = nil;
@@ -593,6 +657,11 @@ API_AVAILABLE(macos(12.3))
         }
 
         _activeConfig = nil;
+        os_unfair_lock_lock(&_stateLock);
+        macos_metal_downscaler_t *staleDownscaler = _downscaler;
+        _downscaler = NULL;
+        os_unfair_lock_unlock(&_stateLock);
+        macos_metal_downscaler_release(staleDownscaler);
 
         if (self.captureSignal) {
             dispatch_semaphore_signal(self.captureSignal);
@@ -724,6 +793,23 @@ API_AVAILABLE(macos(12.3))
             macos_tag_hlg_pixel_buffer(pixelBuffer, false);
         }
 
+        os_unfair_lock_lock(&_stateLock);
+        macos_metal_downscaler_t *activeDownscaler = macos_metal_downscaler_retain(_downscaler);
+        os_unfair_lock_unlock(&_stateLock);
+
+        CMSampleBufferRef scaledSample = NULL;
+        if (activeDownscaler) {
+            scaledSample = macos_metal_downscaler_scale_sample_buffer(activeDownscaler, sampleBuffer);
+            macos_metal_downscaler_release(activeDownscaler);
+            if (!scaledSample) {
+                os_unfair_lock_lock(&_stateLock);
+                ++_idleSampleBuffersSkipped;
+                ++_nullPixelBufferSkipped;
+                os_unfair_lock_unlock(&_stateLock);
+                return;
+            }
+        }
+
         // Take our own reference to the callback under the lock, then deliver outside of it:
         // stopCapture can be called from another thread at any point and clears the callback.
         VideoFrameCallbackBlock callback = nil;
@@ -732,8 +818,17 @@ API_AVAILABLE(macos(12.3))
         @synchronized(self) {
             if (!self.stopping && self.videoCallback) {
                 callback = self.videoCallback;
-                delivered = (CMSampleBufferRef) CFRetain(sampleBuffer);
+                if (scaledSample) {
+                    delivered = scaledSample;
+                    scaledSample = NULL;
+                } else {
+                    delivered = (CMSampleBufferRef) CFRetain(sampleBuffer);
+                }
             }
+        }
+
+        if (scaledSample) {
+            CFRelease(scaledSample);
         }
 
         if (!callback || !delivered) {

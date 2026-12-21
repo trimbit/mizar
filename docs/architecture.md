@@ -18,6 +18,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
   │
   ├─ Video Pipeline
   │    ├─ ScreenCaptureKit (SCStream) captures virtual display (NV12 / P010 IOSurface)
+  │    ├─ Optional Metal MPS downscaler (Lanczos luma + Bilinear 4:2:0 chroma for fractional HiDPI; bypassed on 1:1 / 2x)
   │    ├─ Optional 2-pass Metal luminance analyzer (HDR10+ / Dolby Vision RPU)
   │    ├─ Native VTCompressionSession (H.264 / HEVC / AV1, zero-copy CVPixelBuffer)
   │    ├─ Parallel capture/encode threads + bounded 2-frame async backpressure
@@ -53,6 +54,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 | `src/platform/macos/microphone.mm` | Unified audio capture backend (Core Audio Tap → AVFoundation explicit device) plus client-mic CoreAudio AUHAL output mixer |
 | `src/platform/macos/virtual_display.h` / `.m` & `vd_helper.m` | On-demand `CGVirtualDisplay` subprocess lifecycle, SkyLight activation, Retina/HiDPI geometry (`virtual_display_geometry.*`), and bounded ColorSync identity (`virtual_display_identity.h`) |
 | `src/platform/macos/display.mm` & `sc_capture.h` / `.m` | Virtual display detection, zero-copy `CVPixelBuffer` capture, 10-bit EDR/HDR10 capture, and idle frame / dirty-rect filtering |
+| `src/platform/macos/metal_downscaler.h` / `.mm` | Zero-copy Metal Performance Shaders (`MPSImageLanczosScale` luma + `MPSImageBilinearScale` 4:2:0 chroma) downscaler for fractional HiDPI (`1.25×`/`1.33×`/`1.5×`/`1.75×`) without `VTPixelTransfer`; bypassed on exact `1.0×`/`2.0×`, overrideable via `LUMEN_MACOS_DOWNSCALE` (`auto`/`lanczos`/`bilinear`/`off`) |
 | `src/platform/macos/hdr_capture.h`, `hdr_dynamic_metadata.*`, `hdr_luminance_analyzer.*` | EDR mastering luminance derivation, zero-copy 2-pass Metal compute luminance analysis, HDR10+ ST 2094-40 Type-35 prefix SEI, and Dolby Vision 8.1/8.4 `UNSPEC62` RPU generation |
 | `src/platform/macos/input.mm`, `keyboard_input.h`, `unicode_input.h` | Dynamic virtual display targeting, native Caps Lock toggle/input-source switching, volume/media transport keys, and Unicode input |
 | `src/platform/macos/hid_gamepad.h` / `.m` | Optional virtual USB gamepad via `IOHIDUserDevice` with generic VID/PID for SDL IOKit HID compatibility |
@@ -70,7 +72,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 | `src/web_files/web_files.h` / `.cpp` | Zero-host-dependency sandboxed HTTPS `/api/files/*` transfer core (canonical path checks, symlink escape rejection, Windows reserved-name filtering, injected sensitive-path blacklist) |
 | `src/webrtc/webrtc_protocol.*`, `webrtc_rtp.*`, `webrtc_host.*`, `src/webrtc_transport.*` | `libdatachannel` WebRTC transport split into pure protocol/SDP/ICE/TURN and RTP/RTCP/RTX cores plus a macOS host session bridge |
 | `src_assets/common/assets/web/play/*` & `play.html` | Modular Vue 3 `/play` WebRTC client consuming `/api/webrtc/config` (`platform`, `apps`, `capabilities`) |
-| `cmake/compile_definitions/macos.cmake` & `cmake/dependencies/common.cmake` | macOS frameworks (ScreenCaptureKit, VideoToolbox, Core Audio, Metal, IOKit), helper targets, and Opus include path fix |
+| `cmake/compile_definitions/macos.cmake` & `cmake/dependencies/common.cmake` | macOS frameworks (ScreenCaptureKit, VideoToolbox, Core Audio, Metal, MetalPerformanceShaders, IOKit), helper targets, and Opus include path fix |
 
 ---
 
