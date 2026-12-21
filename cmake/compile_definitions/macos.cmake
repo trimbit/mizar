@@ -43,7 +43,7 @@ list(APPEND SUNSHINE_EXTERNAL_LIBRARIES
         ${SCREEN_CAPTURE_KIT_LIBRARY}
         ${IOKIT_LIBRARY})
 
-set(APPLE_PLIST_FILE "${SUNSHINE_SOURCE_ASSETS_DIR}/macos/assets/Info.plist")
+set(APPLE_PLIST_FILE "${CMAKE_SOURCE_DIR}/macos/MizarApp/Resources/Info.plist")
 
 set(MACOS_OBJC_SOURCES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/av_audio.mm"

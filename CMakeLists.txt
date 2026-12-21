@@ -5,19 +5,22 @@ cmake_minimum_required(VERSION 3.21)
 # vendored libdatachannel/libsrtp2 requires >= 3.21
 # todo - set this conditionally
 
-project(Lumen VERSION 0.0.0
-        DESCRIPTION "Self-hosted game stream host for Moonlight on macOS"
-        HOMEPAGE_URL "https://github.com/trimbit/lumen")
+file(READ "${CMAKE_SOURCE_DIR}/VERSION.txt" MIZAR_BASE_VERSION)
+string(STRIP "${MIZAR_BASE_VERSION}" MIZAR_BASE_VERSION)
+
+project(Mizar VERSION ${MIZAR_BASE_VERSION}
+        DESCRIPTION "Self-hosted low-latency streaming host for macOS"
+        HOMEPAGE_URL "https://github.com/trimbit/mizar")
 
 set(PROJECT_LICENSE "GPL-3.0-only")
 
-set(PROJECT_FQDN "io.github.trimbit.lumen")
+set(PROJECT_FQDN "io.github.trimbit.mizar")
 
-set(PROJECT_BRIEF_DESCRIPTION "GameStream host for Moonlight")  # must be <= 35 characters
+set(PROJECT_BRIEF_DESCRIPTION "Streaming host for macOS")  # must be <= 35 characters
 
 set(PROJECT_LONG_DESCRIPTION "Offering low latency, self-hosted streaming capabilities on Apple Silicon macOS with \
 hardware VideoToolbox encoding, HDR virtual displays, native system audio capture, and a built-in WebRTC client. You \
-can connect to Lumen from Moonlight clients or a web browser.")
+can connect to Mizar from Moonlight clients or a web browser.")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     message(STATUS "Setting build type to 'Release' as none was specified.")

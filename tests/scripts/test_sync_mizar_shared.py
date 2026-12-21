@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/sync_lumen_shared.py using isolated temporary repos."""
+"""Unit tests for scripts/sync_mizar_shared.py using isolated temporary repos."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import sync_lumen_shared as sync_mod  # noqa: E402
+import sync_mizar_shared as sync_mod  # noqa: E402
 
 
 def _write_text(path: Path, content: str) -> None:
@@ -30,11 +30,11 @@ def _write_json(path: Path, obj: dict) -> None:
     _write_text(path, json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
 
 
-class SyncLumenSharedTests(unittest.TestCase):
+class SyncMizarSharedTests(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.TemporaryDirectory(prefix="lumen-sync-test-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="mizar-sync-test-")
         root = Path(self._tmp.name)
-        self.mac_repo = root / "lumen"
+        self.mac_repo = root / "mizar"
         self.win_repo = root / "foundation-sunshine"
         self.mac_repo.mkdir()
         self.win_repo.mkdir()
@@ -383,7 +383,7 @@ class SyncLumenSharedTests(unittest.TestCase):
         proc = subprocess.run(
             [
                 sys.executable,
-                str(SCRIPTS_DIR / "sync_lumen_shared.py"),
+                str(SCRIPTS_DIR / "sync_mizar_shared.py"),
                 "--check",
                 "--dry-run",
                 "--mac-repo",

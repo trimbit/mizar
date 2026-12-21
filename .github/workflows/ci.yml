@@ -15,9 +15,9 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: macOS Apple Silicon Build & Test
+    name: macOS Apple Silicon Full Stack Check
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,25 +27,47 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install cmake ninja ccache pkg-config node boost openssl@3 opus miniupnpc
+          brew install cmake ninja ccache pkg-config node boost openssl@3 opus miniupnpc shellcheck
 
-      - name: Check shell script syntax
-        run: bash -n install.sh scripts/*.sh
-
-      - name: Run Python script unit tests
-        run: python3 -B -m unittest tests/scripts/test_sync_lumen_shared.py
-
-      - name: Check shared module lockfile drift (advisory)
+      - name: Check shell & Python scripts
         run: |
-          if ! python3 -B scripts/sync_lumen_shared.py --check-mac-only; then
-            echo "::warning::Shared module lockfile drift detected; maintainers should sync downstream foundation-sunshine and refresh .lumen-shared.lock.json when ready (see docs/dual-platform-sync.md)."
-          fi
+          bash -n scripts/*.sh
+          shellcheck -S warning scripts/*.sh
+          python3 -B -m unittest tests/scripts/test_sync_mizar_shared.py
 
-      - name: Build Lumen (C++, Web UI, and tests)
+      - name: Verify VERSION consistency
+        run: |
+          python3 - <<'PY'
+          import json, plistlib
+          from pathlib import Path
+
+          version = Path("VERSION.txt").read_text().strip()
+          assert version, "VERSION.txt file is empty"
+          pkg_ver = json.loads(Path("package.json").read_text())["version"]
+          assert pkg_ver == version, f"package.json ({pkg_ver}) != VERSION.txt ({version})"
+          plist = plistlib.loads(Path("macos/MizarApp/Resources/Info.plist").read_bytes())
+          for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+              assert plist[key] == version, f"Info.plist {key} ({plist[key]}) != VERSION.txt ({version})"
+          PY
+
+      - name: Install Web dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run Web TypeScript typecheck & unit tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Run Swift MizarCoreTests
+        run: swift test --package-path macos/MizarApp
+
+      - name: Build Mizar core & Web UI
         run: ./scripts/build.sh
 
-      - name: Run C++ unit tests
+      - name: Run C++ unit tests (isolated HOME)
         run: ./scripts/test.sh '--gtest_filter=-MouseInputs/*:Configurations/AudioTest.*'
 
-      - name: Run Web UI unit tests
-        run: node --test tests/web/*.mjs
+      - name: Package & verify Mizar.app bundle
+        run: |
+          ./scripts/build-mizar-app.sh --skip-core --sign-identity -
+          codesign --verify --deep --strict build/Mizar.app

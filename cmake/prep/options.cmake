@@ -1,9 +1,9 @@
 # Publisher Metadata
-set(SUNSHINE_PUBLISHER_NAME "Lumen"
+set(SUNSHINE_PUBLISHER_NAME "Mizar"
         CACHE STRING "The name of the publisher (not developer) of the application.")
-set(SUNSHINE_PUBLISHER_WEBSITE "https://github.com/trimbit/lumen"
+set(SUNSHINE_PUBLISHER_WEBSITE "https://github.com/trimbit/mizar"
         CACHE STRING "The URL of the publisher's website.")
-set(SUNSHINE_PUBLISHER_ISSUE_URL "https://github.com/trimbit/lumen/issues"
+set(SUNSHINE_PUBLISHER_ISSUE_URL "https://github.com/trimbit/mizar/issues"
         CACHE STRING "The URL of the publisher's support site or issue tracker.")
 
 option(BUILD_DOCS "Build documentation" OFF)

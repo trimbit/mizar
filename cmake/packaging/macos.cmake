@@ -1,12 +1,9 @@
 # macos specific packaging
 
-# todo - bundle doesn't produce a valid .app use cpack -G DragNDrop
 set(CPACK_BUNDLE_NAME "${CMAKE_PROJECT_NAME}")
-set(CPACK_BUNDLE_PLIST "${APPLE_PLIST_FILE}")
-set(CPACK_BUNDLE_ICON "${PROJECT_SOURCE_DIR}/sunshine.icns")
-# set(CPACK_BUNDLE_STARTUP_COMMAND "${INSTALL_RUNTIME_DIR}/sunshine")
+set(CPACK_BUNDLE_PLIST "${CMAKE_SOURCE_DIR}/macos/MizarApp/Resources/Info.plist")
 
-if(SUNSHINE_PACKAGE_MACOS)  # todo
+if(SUNSHINE_PACKAGE_MACOS)
     set(MAC_PREFIX "${CMAKE_PROJECT_NAME}.app/Contents")
     set(INSTALL_RUNTIME_DIR "${MAC_PREFIX}/MacOS")
 

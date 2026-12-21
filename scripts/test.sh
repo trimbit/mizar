@@ -1,18 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 
-# Safe test runner that strictly isolates HOME to prevent pollution of host user state.
+# Safe C++ test runner that strictly isolates HOME so tests never touch host user state.
 
-LUMEN_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD_DIR="${LUMEN_BUILD_DIR:-$LUMEN_DIR/build}"
-TEST_HOME="$(mktemp -d /tmp/lumen-test-home.XXXXXX)"
+MIZAR_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD_DIR="${MIZAR_BUILD_DIR:-$MIZAR_DIR/build}"
+TEST_HOME="$(mktemp -d /tmp/mizar-test-home.XXXXXX)"
 trap 'rm -rf "$TEST_HOME"' EXIT
 
-if [ ! -x "$BUILD_DIR/tests/test_sunshine" ]; then
-    echo "test_sunshine executable not found at $BUILD_DIR/tests/test_sunshine."
+if [ ! -x "$BUILD_DIR/tests/test_mizar" ]; then
+    echo "test_mizar executable not found at $BUILD_DIR/tests/test_mizar."
     echo "Building tests first via scripts/build.sh..."
-    LUMEN_BUILD_TESTS=ON "$LUMEN_DIR/scripts/build.sh"
+    MIZAR_BUILD_TESTS=ON "$MIZAR_DIR/scripts/build.sh" --no-web
 fi
 
-echo "Running tests with isolated HOME=$TEST_HOME ..."
-HOME="$TEST_HOME" "$BUILD_DIR/tests/test_sunshine" "$@"
+echo "Running C++ tests with isolated HOME=$TEST_HOME ..."
+HOME="$TEST_HOME" "$BUILD_DIR/tests/test_mizar" "$@"

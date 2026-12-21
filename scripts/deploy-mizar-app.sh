@@ -3,10 +3,10 @@ set -euo pipefail
 
 # Explicit, safe deployer for Mizar.app.
 # Never invoked automatically by build-mizar-app.sh.
-# Never touches ~/.config/sunshine/ or sunshine_state.json.
+# Never touches ~/Library/Application Support/Mizar or paired client state.
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SOURCE_APP="${LUMEN_BUILD_DIR:-$REPO_DIR/build}/Mizar.app"
+SOURCE_APP="${MIZAR_BUILD_DIR:-$REPO_DIR/build}/Mizar.app"
 TARGET_APP="/Applications/Mizar.app"
 BACKUP_DIR=""
 DRY_RUN=false

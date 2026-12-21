@@ -7,14 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0); defaults to git tag or v0.0.0-<sha>"
+        description: "Release tag (e.g. v0.3.0); defaults to git tag or v<VERSION>-<sha>"
         required: false
         type: string
-      allow_adhoc:
-        description: "Allow ad-hoc signing fallback if LUMEN_MACOS_CODESIGN_P12_B64 is unset (workflow_dispatch only)"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: write
@@ -23,9 +18,9 @@ permissions:
 
 jobs:
   release-macos:
-    name: Build & Publish macOS Apple Silicon Release
+    name: Build & Publish Mizar.app (macOS arm64)
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -34,12 +29,13 @@ jobs:
       - name: Resolve release metadata
         id: meta
         run: |
+          BASE_VER="$(tr -d '[:space:]' < VERSION.txt)"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
           elif [[ -n "${{ inputs.tag }}" ]]; then
             TAG="${{ inputs.tag }}"
           else
-            TAG="v0.0.0-${GITHUB_SHA::7}"
+            TAG="v${BASE_VER}-${GITHUB_SHA::7}"
           fi
           VERSION="${TAG#v}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -50,299 +46,155 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install cmake ninja ccache pkg-config node boost openssl@3 opus miniupnpc dylibbundler
+          brew install cmake ninja ccache pkg-config node boost openssl@3 opus miniupnpc
 
-      - name: Build Lumen for /Applications/Lumen.app
-        env:
-          LUMEN_BUILD_DIR: ${{ github.workspace }}/build-release
-          LUMEN_RUNTIME_ASSETS_DIR: /Applications/Lumen.app/Contents/Resources/assets
-          LUMEN_BUILD_TESTS: "OFF"
-        run: ./scripts/build.sh --reconfigure
-
-      - name: Stage standalone Lumen.app and bundle dylibs
-        env:
-          TAG: ${{ steps.meta.outputs.tag }}
-          VERSION: ${{ steps.meta.outputs.version }}
+      - name: Install Web dependencies & run pre-release checks
         run: |
-          set -euo pipefail
-          STAGE="dist/stage"
-          APP="${STAGE}/Lumen.app"
-          rm -rf dist
-          mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources/assets/web" "${APP}/Contents/Frameworks"
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          swift test --package-path macos/MizarApp
 
-          cp -f src_assets/macos/assets/Info.plist "${APP}/Contents/Info.plist"
-          plutil -replace CFBundleShortVersionString -string "${VERSION}" "${APP}/Contents/Info.plist"
-          plutil -replace CFBundleVersion -string "${VERSION}" "${APP}/Contents/Info.plist"
-          plutil -lint "${APP}/Contents/Info.plist"
-
-          cp -f build-release/lumen "${APP}/Contents/MacOS/sunshine"
-          cp -f build-release/vd_helper "${APP}/Contents/MacOS/vd_helper"
-          if [[ -f build-release/get_display_origin ]]; then
-            cp -f build-release/get_display_origin "${APP}/Contents/MacOS/get_display_origin"
-          fi
-          chmod +x "${APP}/Contents/MacOS/"*
-
-          cp -f sunshine.icns "${APP}/Contents/Resources/sunshine.icns"
-          cp -Rf build-release/assets/. "${APP}/Contents/Resources/assets/"
-          if [[ -d src_assets/common/assets/web/public ]]; then
-            cp -Rf src_assets/common/assets/web/public/. "${APP}/Contents/Resources/assets/web/"
-          fi
-
-          dylibbundler -od -b \
-            -x "${APP}/Contents/MacOS/sunshine" \
-            -d "${APP}/Contents/Frameworks" \
-            -p "@executable_path/../Frameworks/"
-
-          # Verify zero remaining /opt/homebrew/ dynamic library references across all bundled executables and dylibs
-          for bin in "${APP}/Contents/MacOS/"* "${APP}/Contents/Frameworks/"*.dylib; do
-            [[ -f "$bin" ]] || continue
-            if otool -L "$bin" | grep -q "/opt/homebrew/"; then
-              echo "ERROR: Unbundled Homebrew dependency found in $bin:" >&2
-              otool -L "$bin" >&2
-              exit 1
-            fi
-          done
-
-      - name: Sign Lumen.app (pinned certificate or explicit ad-hoc fallback)
+      - name: Configure optional self-signed codesign identity
         id: sign
         env:
-          LUMEN_MACOS_CODESIGN_P12_B64: ${{ secrets.LUMEN_MACOS_CODESIGN_P12_B64 }}
-          LUMEN_MACOS_CODESIGN_PASS: ${{ secrets.LUMEN_MACOS_CODESIGN_PASS }}
-          LUMEN_MACOS_CODESIGN_IDENTITY: ${{ secrets.LUMEN_MACOS_CODESIGN_IDENTITY }}
-          ALLOW_ADHOC: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_adhoc == true && 'true' || 'false' }}
+          MIZAR_MACOS_CODESIGN_P12_B64: ${{ secrets.MIZAR_MACOS_CODESIGN_P12_B64 }}
+          MIZAR_MACOS_CODESIGN_PASS: ${{ secrets.MIZAR_MACOS_CODESIGN_PASS }}
+          MIZAR_MACOS_CODESIGN_IDENTITY: ${{ secrets.MIZAR_MACOS_CODESIGN_IDENTITY }}
         run: |
           set -euo pipefail
-          APP="dist/stage/Lumen.app"
-          BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "${APP}/Contents/Info.plist")"
-          MAIN_EXEC="$(plutil -extract CFBundleExecutable raw "${APP}/Contents/Info.plist")"
           SIGN_IDENTITY="-"
           SIGNING_MODE="adhoc"
-          SIGN_EXTRA_ARGS=()
-          KEYCHAIN_PATH="${RUNNER_TEMP}/lumen-codesign.keychain-db"
-          P12_PATH="${RUNNER_TEMP}/lumen-codesign.p12"
+          KEYCHAIN_PATH="${RUNNER_TEMP}/mizar-codesign.keychain-db"
+          P12_PATH="${RUNNER_TEMP}/mizar-codesign.p12"
 
-          select_identity_line() {
-            local lines="$1"
-            local wanted="$2"
-            [[ -n "${lines}" ]] || return 0
-            local exact=""
-            local partial=""
-            local partial_count=0
-            local wanted_lc
-            wanted_lc="$(printf '%s' "${wanted}" | tr '[:upper:]' '[:lower:]')"
-            while IFS= read -r line; do
-              [[ -n "${line}" ]] || continue
-              local sha sha_lc subject
-              sha="$(printf '%s\n' "${line}" | awk '{ print $2 }')"
-              sha_lc="$(printf '%s' "${sha}" | tr '[:upper:]' '[:lower:]')"
-              subject="$(printf '%s\n' "${line}" | sed -E 's/^[^"]*"([^"]+)".*/\1/')"
-              if [[ "${sha_lc}" == "${wanted_lc}" || "${subject}" == "${wanted}" ]]; then
-                exact="${line}"
-                break
-              fi
-              if [[ "${line}" == *"${wanted}"* ]]; then
-                partial="${line}"
-                partial_count=$((partial_count + 1))
-              fi
-            done <<< "${lines}"
-            if [[ -n "${exact}" ]]; then
-              printf '%s\n' "${exact}"
-            elif [[ "${partial_count}" -eq 1 ]]; then
-              printf '%s\n' "${partial}"
-            elif [[ "${partial_count}" -gt 1 ]]; then
-              echo "ERROR: LUMEN_MACOS_CODESIGN_IDENTITY (${wanted}) matched ${partial_count} certificates; specify the exact SHA-1 fingerprint or full subject name." >&2
-              return 2
-            fi
-          }
-
-          if [[ -n "${LUMEN_MACOS_CODESIGN_P12_B64}" ]]; then
+          if [[ -n "${MIZAR_MACOS_CODESIGN_P12_B64}" ]]; then
             KEYCHAIN_PASS="$(openssl rand -hex 24)"
-            printf '%s' "${LUMEN_MACOS_CODESIGN_P12_B64}" | base64 --decode > "${P12_PATH}"
+            printf '%s' "${MIZAR_MACOS_CODESIGN_P12_B64}" | base64 --decode > "${P12_PATH}"
             security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
-            security set-keychain-settings -lut 3600 "${KEYCHAIN_PATH}"
+            security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
             security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
-            security import "${P12_PATH}" -k "${KEYCHAIN_PATH}" -P "${LUMEN_MACOS_CODESIGN_PASS}" \
-              -T /usr/bin/codesign -T /usr/bin/security
+            security import "${P12_PATH}" -k "${KEYCHAIN_PATH}" -P "${MIZAR_MACOS_CODESIGN_PASS}" -T /usr/bin/codesign
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
-
             EXISTING_KEYCHAINS=()
             while IFS= read -r kc; do
+              kc="${kc//\"/}"
               kc="${kc#"${kc%%[![:space:]]*}"}"
-              kc="${kc#\"}"
-              kc="${kc%\"}"
-              [[ -n "$kc" ]] && EXISTING_KEYCHAINS+=("$kc")
+              [[ -n "${kc}" ]] && EXISTING_KEYCHAINS+=("${kc}")
             done < <(security list-keychains -d user)
-            security list-keychains -d user -s "${KEYCHAIN_PATH}" ${EXISTING_KEYCHAINS[@]+"${EXISTING_KEYCHAINS[@]}"}
-
-            # Query all valid and untrusted/self-signed code-signing identities without assuming index "1)".
-            VALID_IDENTITIES="$(security find-identity -v -p codesigning "${KEYCHAIN_PATH}" | grep -E '^[[:space:]]*[0-9]+\)[[:space:]]+[0-9A-Fa-f]{40}[[:space:]]+"' || true)"
-            ALL_IDENTITIES="$(security find-identity -p codesigning "${KEYCHAIN_PATH}" | grep -E '^[[:space:]]*[0-9]+\)[[:space:]]+[0-9A-Fa-f]{40}[[:space:]]+"' || true)"
-            SELECTED_LINE=""
-
-            if [[ -n "${LUMEN_MACOS_CODESIGN_IDENTITY}" ]]; then
-              SELECTED_LINE="$(select_identity_line "${VALID_IDENTITIES}" "${LUMEN_MACOS_CODESIGN_IDENTITY}")"
-              if [[ -z "${SELECTED_LINE}" ]]; then
-                SELECTED_LINE="$(select_identity_line "${ALL_IDENTITIES}" "${LUMEN_MACOS_CODESIGN_IDENTITY}")"
-              fi
-              if [[ -z "${SELECTED_LINE}" ]]; then
-                echo "ERROR: LUMEN_MACOS_CODESIGN_IDENTITY (${LUMEN_MACOS_CODESIGN_IDENTITY}) was not found in the imported certificate." >&2
-                exit 1
-              fi
+            security list-keychains -d user -s "${KEYCHAIN_PATH}" "${EXISTING_KEYCHAINS[@]}"
+            if [[ -n "${MIZAR_MACOS_CODESIGN_IDENTITY}" ]]; then
+              SIGN_IDENTITY="${MIZAR_MACOS_CODESIGN_IDENTITY}"
             else
-              CANDIDATES="${VALID_IDENTITIES:-${ALL_IDENTITIES}}"
-              if [[ -z "${CANDIDATES}" ]]; then
-                echo "ERROR: LUMEN_MACOS_CODESIGN_P12_B64 was provided, but no code-signing identity was found in the imported certificate." >&2
-                exit 1
-              fi
-              CANDIDATE_COUNT="$(printf '%s\n' "${CANDIDATES}" | wc -l | tr -d ' ')"
-              if [[ "${CANDIDATE_COUNT}" -eq 1 ]]; then
-                SELECTED_LINE="${CANDIDATES}"
-              else
-                DEV_ID_LINES="$(printf '%s\n' "${CANDIDATES}" | grep -F '"Developer ID Application:' || true)"
-                DEV_ID_COUNT="$([[ -n "${DEV_ID_LINES}" ]] && printf '%s\n' "${DEV_ID_LINES}" | wc -l | tr -d ' ' || echo 0)"
-                if [[ "${DEV_ID_COUNT}" -eq 1 ]]; then
-                  SELECTED_LINE="${DEV_ID_LINES}"
-                else
-                  echo "ERROR: Multiple code-signing identities (${CANDIDATE_COUNT}) found in imported certificate; set LUMEN_MACOS_CODESIGN_IDENTITY explicitly." >&2
-                  exit 1
-                fi
-              fi
+              SIGN_IDENTITY="$(security find-identity -v -p codesigning "${KEYCHAIN_PATH}" | awk -F'"' '/1\)/{print $2; exit}')"
             fi
-
-            SIGN_IDENTITY="$(printf '%s\n' "${SELECTED_LINE}" | awk '{ print $2 }')"
-            CERT_SUBJECT="$(printf '%s\n' "${SELECTED_LINE}" | sed -E 's/^[^"]*"([^"]+)".*/\1/')"
-
-            if [[ -z "${SIGN_IDENTITY}" || -z "${CERT_SUBJECT}" ]]; then
-              echo "ERROR: Failed to resolve signing identity and subject from imported certificate." >&2
-              exit 1
-            fi
-
-            if [[ "${CERT_SUBJECT}" == "Developer ID Application:"* ]]; then
-              SIGN_EXTRA_ARGS=(--options runtime --timestamp)
-              echo "Signing Lumen.app with Developer ID certificate (${CERT_SUBJECT})."
-            else
-              SIGN_EXTRA_ARGS=(--timestamp=none)
-              echo "Signing Lumen.app with pinned self-signed certificate (${CERT_SUBJECT})."
-            fi
-            SIGNING_MODE="pinned"
-          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${ALLOW_ADHOC}" == "true" ]]; then
-            echo "LUMEN_MACOS_CODESIGN_P12_B64 not configured; falling back to ad-hoc code signing (workflow_dispatch allow_adhoc=true)."
-          else
-            echo "ERROR: LUMEN_MACOS_CODESIGN_P12_B64 is required for release builds. Configure the signing secret or trigger workflow_dispatch with allow_adhoc=true." >&2
-            exit 1
+            [[ -n "${SIGN_IDENTITY}" ]] || { echo "error: no valid codesign identity found in imported p12" >&2; exit 1; }
+            SIGNING_MODE="pinned-self-signed"
+            rm -f "${P12_PATH}"
           fi
 
-          # Sign inside-out: Frameworks dylibs -> helper executables -> main executable -> app bundle
-          for dylib in "${APP}/Contents/Frameworks/"*.dylib; do
-            [[ -f "$dylib" ]] || continue
-            codesign --force --sign "${SIGN_IDENTITY}" ${SIGN_EXTRA_ARGS[@]+"${SIGN_EXTRA_ARGS[@]}"} "$dylib"
-          done
-          for bin in "${APP}/Contents/MacOS/"*; do
-            [[ -f "$bin" ]] || continue
-            [[ "$(basename "$bin")" == "${MAIN_EXEC}" ]] && continue
-            codesign --force --sign "${SIGN_IDENTITY}" ${SIGN_EXTRA_ARGS[@]+"${SIGN_EXTRA_ARGS[@]}"} "$bin"
-          done
-          codesign --force --sign "${SIGN_IDENTITY}" ${SIGN_EXTRA_ARGS[@]+"${SIGN_EXTRA_ARGS[@]}"} "${APP}/Contents/MacOS/${MAIN_EXEC}"
-          codesign --force --sign "${SIGN_IDENTITY}" ${SIGN_EXTRA_ARGS[@]+"${SIGN_EXTRA_ARGS[@]}"} "${APP}"
-          codesign --verify --deep --strict --verbose=2 "${APP}"
-
-          if [[ "${SIGNING_MODE}" == "pinned" ]]; then
-            DR_OUT="$(codesign -d -r - "${APP}" 2>&1)"
-            echo "${DR_OUT}"
-            if ! printf '%s\n' "${DR_OUT}" | grep -Fq "identifier \"${BUNDLE_ID}\"" || \
-               ! printf '%s\n' "${DR_OUT}" | grep -Eq 'certificate (root|leaf)|anchor apple generic' || \
-               printf '%s\n' "${DR_OUT}" | grep -Fq 'cdhash '; then
-              echo "ERROR: Pinned signing produced an unexpected Designated Requirement (TCC permissions would not persist across upgrades)." >&2
-              exit 1
-            fi
-          fi
+          echo "identity=${SIGN_IDENTITY}" >> "$GITHUB_OUTPUT"
           echo "mode=${SIGNING_MODE}" >> "$GITHUB_OUTPUT"
+          echo "keychain=${KEYCHAIN_PATH}" >> "$GITHUB_OUTPUT"
 
-      - name: Clean up temporary signing keychain
-        if: always()
+      - name: Build & bundle Mizar.app
+        env:
+          MIZAR_BUILD_DIR: ${{ github.workspace }}/build-release
+          MIZAR_RUNTIME_ASSETS_DIR: /Applications/Mizar.app/Contents/Resources/assets
+          MIZAR_BUILD_TESTS: "OFF"
         run: |
-          rm -f "${RUNNER_TEMP}/lumen-codesign.p12"
-          if [[ -f "${RUNNER_TEMP}/lumen-codesign.keychain-db" ]]; then
-            security delete-keychain "${RUNNER_TEMP}/lumen-codesign.keychain-db" || true
-          fi
+          ./scripts/build.sh --reconfigure --no-tests
+          ./scripts/build-mizar-app.sh \
+            --skip-core \
+            --version "${{ steps.meta.outputs.version }}" \
+            --sign-identity "${{ steps.sign.outputs.identity }}"
 
       - name: Package DMG, ZIP, and SHA256SUMS
         env:
           TAG: ${{ steps.meta.outputs.tag }}
+          APP_SRC: ${{ github.workspace }}/build-release/Mizar.app
         run: |
           set -euo pipefail
-          STAGE="dist/stage"
-          DMG_STAGE="dist/dmg-root"
-          mkdir -p "${DMG_STAGE}" dist/out
-          cp -R "${STAGE}/Lumen.app" "${DMG_STAGE}/Lumen.app"
+          DIST="dist"
+          DMG_STAGE="${DIST}/dmg-stage"
+          rm -rf "${DIST}"
+          mkdir -p "${DMG_STAGE}"
+
+          ditto "${APP_SRC}" "${DMG_STAGE}/Mizar.app"
           ln -s /Applications "${DMG_STAGE}/Applications"
 
-          DMG_NAME="Lumen-${TAG}-macos-arm64.dmg"
-          ZIP_NAME="Lumen-${TAG}-macos-arm64.zip"
+          DMG_NAME="Mizar-${TAG}-macos-arm64.dmg"
+          ZIP_NAME="Mizar-${TAG}-macos-arm64.zip"
 
-          hdiutil create -volname "Lumen ${TAG}" \
+          hdiutil create \
+            -volname "Mizar ${TAG}" \
             -srcfolder "${DMG_STAGE}" \
-            -ov -format UDZO \
-            "dist/out/${DMG_NAME}"
+            -ov \
+            -format UDZO \
+            "${DIST}/${DMG_NAME}"
 
-          ditto -c -k --sequesterRsrc --keepParent "${STAGE}/Lumen.app" "dist/out/${ZIP_NAME}"
+          ditto -c -k --sequesterRsrc --keepParent "${APP_SRC}" "${DIST}/${ZIP_NAME}"
 
-          (cd dist/out && shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt)
-          cat dist/out/SHA256SUMS.txt
+          (
+            cd "${DIST}"
+            shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
 
-      - name: Generate GitHub Build Provenance Attestation
+      - name: Cleanup temporary keychain
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/mizar-codesign.p12"
+          if [[ -f "${RUNNER_TEMP}/mizar-codesign.keychain-db" ]]; then
+            security delete-keychain "${RUNNER_TEMP}/mizar-codesign.keychain-db" || true
+          fi
+
+      - name: Generate build provenance attestations
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
-            dist/out/*.dmg
-            dist/out/*.zip
+            dist/Mizar-*.dmg
+            dist/Mizar-*.zip
+
+      - name: Upload Release artifacts (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mizar-${{ steps.meta.outputs.tag }}-macos-arm64
+          path: |
+            dist/Mizar-*.dmg
+            dist/Mizar-*.zip
+            dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
           SIGNING_MODE: ${{ steps.sign.outputs.mode }}
         run: |
           set -euo pipefail
-          if [[ "${SIGNING_MODE}" == "pinned" ]]; then
-            SIGNING_NOTE="Signed with a pinned release certificate (macOS TCC permissions are preserved across upgrades). Because this build is not Apple notarized, clear quarantine on first install:"
-          else
-            SIGNING_NOTE="Because this release is ad-hoc signed (not Apple notarized), remove the quarantine flag once:"
-          fi
-          cat > dist/release-notes.md <<EOF
-          ## Lumen ${TAG} (macOS Apple Silicon)
+          NOTES_FILE="dist/RELEASE_NOTES.md"
+          cat > "${NOTES_FILE}" <<EOF
+          ## Mizar ${TAG} (macOS Apple Silicon)
 
-          Standalone Apple Silicon (\`arm64\`) build of Lumen with all Homebrew runtime libraries bundled inside \`Lumen.app\`.
+          - **Bundle ID:** \`io.github.trimbit.mizar\`
+          - **Signing mode:** \`${SIGNING_MODE}\` (no Apple Developer notarization)
 
-          ### Installation
-          1. Download \`Lumen-${TAG}-macos-arm64.dmg\` (or \`.zip\`) and drag **\`Lumen.app\`** into **\`/Applications\`**.
-          2. ${SIGNING_NOTE}
+          ### First-Time Install
+          1. Open \`Mizar-${TAG}-macos-arm64.dmg\` and drag **Mizar.app** to **Applications**.
+          2. Clear the macOS quarantine flag before first launch:
              \`\`\`bash
-             xattr -cr /Applications/Lumen.app
+             xattr -cr /Applications/Mizar.app
              \`\`\`
-          3. Launch \`/Applications/Lumen.app\` and open the Web UI at \`https://localhost:47990\`.
-          4. Grant macOS permissions in **System Settings → Privacy & Security**: Screen Recording, Accessibility, System Audio Recording, and Microphone.
-
-          > **Tip:** To preserve macOS TCC permissions across future upgrades (or to build from source with a persistent self-signed certificate), see the [README](https://github.com/${GITHUB_REPOSITORY}#4-persistent-code-signing--launchagent-optional).
-
-          ### Verification
-          Verify download integrity with \`SHA256SUMS.txt\`:
-          \`\`\`bash
-          shasum -a 256 -c SHA256SUMS.txt
-          \`\`\`
-
-          Verify GitHub Actions build provenance attestation:
-          \`\`\`bash
-          gh attestation verify Lumen-${TAG}-macos-arm64.dmg --repo ${GITHUB_REPOSITORY}
-          \`\`\`
+          3. Launch **Mizar** from Applications and complete onboarding.
           EOF
 
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" dist/out/* --clobber --repo "${GITHUB_REPOSITORY}"
-            gh release edit "${TAG}" --notes-file dist/release-notes.md --repo "${GITHUB_REPOSITORY}"
-          else
-            gh release create "${TAG}" dist/out/* \
-              --repo "${GITHUB_REPOSITORY}" \
-              --title "Lumen ${TAG} (macOS Apple Silicon)" \
-              --notes-file dist/release-notes.md
-          fi
+          gh release create "${TAG}" \
+            dist/Mizar-*.dmg \
+            dist/Mizar-*.zip \
+            dist/SHA256SUMS.txt \
+            --title "Mizar ${TAG}" \
+            --notes-file "${NOTES_FILE}" \
+            --verify-tag

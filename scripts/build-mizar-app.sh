@@ -2,14 +2,15 @@
 set -euo pipefail
 
 # Build-only bundler for Mizar.app inside the local checkout's build/ directory.
-# Never modifies /Applications, ~/.local/share/lumen, ~/.config/sunshine, LaunchAgents, or running services.
+# Never modifies /Applications, ~/Library/Application Support/Mizar, or running services.
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD_DIR="${LUMEN_BUILD_DIR:-$REPO_DIR/build}"
+BUILD_DIR="${MIZAR_BUILD_DIR:-$REPO_DIR/build}"
 APP_OUT="$BUILD_DIR/Mizar.app"
 MIZAR_PKG="$REPO_DIR/macos/MizarApp"
 BUNDLE_ID="${MIZAR_BUNDLE_ID:-io.github.trimbit.mizar}"
-APP_VERSION="${MIZAR_APP_VERSION:-0.3.0}"
+DEFAULT_VERSION="$(tr -d '[:space:]' < "$REPO_DIR/VERSION.txt")"
+APP_VERSION="${MIZAR_APP_VERSION:-$DEFAULT_VERSION}"
 SIGN_IDENTITY="${MIZAR_SIGNING_IDENTITY:-}"
 SIGN_IDENTITY_EXPLICIT=false
 if [ -n "$SIGN_IDENTITY" ]; then
@@ -26,11 +27,11 @@ Builds the native SwiftUI/WKWebView Mizar.app server shell wrapping mizar-core
 and vd_helper strictly into build/Mizar.app with bundled non-system dylibs.
 
 Options:
-  --skip-core             Reuse existing build/lumen and build/vd_helper
+  --skip-core             Reuse existing build/mizar-core and build/vd_helper
   --no-web                Build C++ core without rebuilding the Web UI
   --bundle-id <id>        Override CFBundleIdentifier (default: io.github.trimbit.mizar)
-  --version <ver>         Override CFBundleShortVersionString (default: 0.3.0)
-  --sign-identity <id>    Codesign identity (default: auto "Mizar Local Development" -> "Lumen Local Development" -> "-")
+  --version <ver>         Override CFBundleShortVersionString (default: contents of VERSION.txt)
+  --sign-identity <id>    Codesign identity (default: auto "Mizar Local Development" -> "-")
   -h, --help              Show this help message
 EOF
 }
@@ -59,10 +60,10 @@ if [ "$SKIP_CORE" = false ]; then
     if [ "$NO_WEB" = true ]; then
         CORE_ARGS+=(--no-web)
     fi
-    LUMEN_BUILD_DIR="$BUILD_DIR" "$REPO_DIR/scripts/build.sh" ${CORE_ARGS[@]+"${CORE_ARGS[@]}"}
+    MIZAR_BUILD_DIR="$BUILD_DIR" "$REPO_DIR/scripts/build.sh" ${CORE_ARGS[@]+"${CORE_ARGS[@]}"}
 fi
 
-[ -x "$BUILD_DIR/lumen" ] || { echo "error: missing $BUILD_DIR/lumen" >&2; exit 1; }
+[ -x "$BUILD_DIR/mizar-core" ] || { echo "error: missing $BUILD_DIR/mizar-core" >&2; exit 1; }
 [ -x "$BUILD_DIR/vd_helper" ] || { echo "error: missing $BUILD_DIR/vd_helper" >&2; exit 1; }
 
 echo "[Mizar] Building SwiftUI/WKWebView host shell (release)..."
@@ -90,7 +91,7 @@ plutil -lint "$STAGE_APP/Contents/Info.plist" >/dev/null
 
 cp -f "$ICNS_PATH" "$STAGE_APP/Contents/Resources/Mizar.icns"
 cp -f "$MIZAR_BIN" "$STAGE_APP/Contents/MacOS/Mizar"
-cp -f "$BUILD_DIR/lumen" "$STAGE_APP/Contents/MacOS/mizar-core"
+cp -f "$BUILD_DIR/mizar-core" "$STAGE_APP/Contents/MacOS/mizar-core"
 cp -f "$BUILD_DIR/vd_helper" "$STAGE_APP/Contents/MacOS/vd_helper"
 chmod 755 "$STAGE_APP/Contents/MacOS/Mizar" "$STAGE_APP/Contents/MacOS/mizar-core" "$STAGE_APP/Contents/MacOS/vd_helper"
 
@@ -324,8 +325,6 @@ if [ "$SIGN_IDENTITY_EXPLICIT" = false ]; then
     elif [[ "$ALL_IDENTITIES" == *'"Mizar Local Development"'* ]]; then
         SIGN_IDENTITY="Mizar Local Development"
         echo "[Mizar] note: using 'Mizar Local Development' (not yet marked trusted in Trust Settings)" >&2
-    elif [[ "$VALID_IDENTITIES" == *'"Lumen Local Development"'* ]]; then
-        SIGN_IDENTITY="Lumen Local Development"
     else
         SIGN_IDENTITY="-"
         echo "[Mizar] warning: no persistent local codesign certificate found; falling back to ad-hoc '-' (TCC permissions will reset on rebuild)" >&2

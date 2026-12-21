@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""One-way shared code & locale sync tool (Mac lumen -> Win foundation-sunshine).
+"""One-way shared code & locale sync tool (Mac Mizar -> Win foundation-sunshine).
 
-Single source of truth: Mac repo (lumen).
+Single source of truth: Mac repo (mizar).
 Target repo: Win repo (foundation-sunshine).
 
 Usage:
-  python3 scripts/sync_lumen_shared.py --diff-win [--win-repo PATH]
-  python3 scripts/sync_lumen_shared.py --sync [--dry-run] [--win-repo PATH]
-  python3 scripts/sync_lumen_shared.py --check [--win-repo PATH]
-  python3 scripts/sync_lumen_shared.py --check-mac-only
+  python3 scripts/sync_mizar_shared.py --diff-win [--win-repo PATH]
+  python3 scripts/sync_mizar_shared.py --sync [--dry-run] [--win-repo PATH]
+  python3 scripts/sync_mizar_shared.py --check [--win-repo PATH]
+  python3 scripts/sync_mizar_shared.py --check-mac-only
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 SCHEMA_VERSION = 1
-LOCK_FILENAME = ".lumen-shared.lock.json"
-DEFAULT_WIN_REPO_ENV = "LUMEN_WIN_REPO"
+LOCK_FILENAME = ".mizar-shared.lock.json"
+DEFAULT_WIN_REPO_ENV = "MIZAR_WIN_REPO"
 DEFAULT_WIN_REPO_DIRNAME = "foundation-sunshine"
 
 # Win thin-shell files that MUST NEVER be overwritten or deleted by sync.
@@ -357,7 +357,7 @@ def compute_expected_target_bytes(
 def build_lock_document(lock_entries: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "schema_version": SCHEMA_VERSION,
-        "sync_tool": "scripts/sync_lumen_shared.py",
+        "sync_tool": "scripts/sync_mizar_shared.py",
         "entries": lock_entries,
         "win_protected_paths": list(WIN_PROTECTED_FILES),
     }
@@ -777,7 +777,7 @@ def resolve_repo_paths(
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "One-way sync, verification, and diff tool for shared Lumen code "
+            "One-way sync, verification, and diff tool for shared Mizar code "
             "(Mac source -> Win target)."
         )
     )

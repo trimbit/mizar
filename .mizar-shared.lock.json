@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "sync_tool": "scripts/sync_lumen_shared.py",
+  "sync_tool": "scripts/sync_mizar_shared.py",
   "entries": [
     {
       "group": "cpp",
