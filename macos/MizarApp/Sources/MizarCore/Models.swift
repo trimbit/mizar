@@ -1,10 +1,25 @@
 import Foundation
 
-public enum EngineLifecycleState: Equatable {
+public enum CoreExitCode {
+    public static let cleanShutdown: Int32 = 0
+    public static let restartRequested: Int32 = 85
+    public static let instanceConflict: Int32 = 86
+}
+
+public enum CoreReadiness: String, Codable, Equatable, Sendable {
+    case starting
+    case ready
+    case degraded
+    case stopping
+}
+
+public enum EngineLifecycleState: Equatable, Sendable {
     case stopped
     case starting
     case running
     case streaming(Int)
+    case degraded(String)
+    case unresponsive(String)
     case error(String)
 
     public var label: String {
@@ -13,6 +28,8 @@ public enum EngineLifecycleState: Equatable {
         case .starting: return "启动中"
         case .running: return "运行中"
         case .streaming(let count): return count > 1 ? "串流中 (\(count))" : "串流中"
+        case .degraded: return "部分不可用"
+        case .unresponsive: return "无响应"
         case .error: return "异常"
         }
     }
@@ -23,20 +40,66 @@ public enum EngineLifecycleState: Equatable {
         case .starting: return "starting"
         case .running: return "running"
         case .streaming: return "streaming"
+        case .degraded: return "degraded"
+        case .unresponsive: return "unresponsive"
         case .error: return "error"
         }
     }
 
+    public var detailMessage: String? {
+        switch self {
+        case .degraded(let message), .unresponsive(let message), .error(let message):
+            return message
+        case .stopped, .starting, .running, .streaming:
+            return nil
+        }
+    }
+
+    /// True while a supervised core process is alive (even if starting, degraded, or unresponsive).
     public var isActive: Bool {
         switch self {
-        case .starting, .running, .streaming: return true
-        case .stopped, .error: return false
+        case .starting, .running, .streaming, .degraded, .unresponsive:
+            return true
+        case .stopped, .error:
+            return false
+        }
+    }
+
+    /// True only when core IPC, Admin HTTPS, and local auth token are all healthy and ready.
+    public var isReady: Bool {
+        switch self {
+        case .running, .streaming:
+            return true
+        case .stopped, .starting, .degraded, .unresponsive, .error:
+            return false
         }
     }
 }
 
-public struct ActiveSessionInfo: Codable, Equatable, Identifiable {
-    public let sessionId: String?
+public struct EngineHealthPolicy: Equatable, Sendable {
+    public let startupGraceSeconds: TimeInterval
+    public let startingPollInterval: TimeInterval
+    public let steadyPollInterval: TimeInterval
+    public let unresponsiveFailureThreshold: Int
+    public let gracefulStopTimeoutSeconds: TimeInterval
+
+    public init(
+        startupGraceSeconds: TimeInterval = 8.0,
+        startingPollInterval: TimeInterval = 0.5,
+        steadyPollInterval: TimeInterval = 1.5,
+        unresponsiveFailureThreshold: Int = 3,
+        gracefulStopTimeoutSeconds: TimeInterval = 3.0
+    ) {
+        self.startupGraceSeconds = max(0, startupGraceSeconds)
+        self.startingPollInterval = max(0.05, startingPollInterval)
+        self.steadyPollInterval = max(0.05, steadyPollInterval)
+        self.unresponsiveFailureThreshold = max(1, unresponsiveFailureThreshold)
+        self.gracefulStopTimeoutSeconds = max(0.1, gracefulStopTimeoutSeconds)
+    }
+}
+
+public struct ActiveSessionInfo: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
     public let clientName: String
     public let appName: String
     public let address: String
@@ -46,14 +109,6 @@ public struct ActiveSessionInfo: Codable, Equatable, Identifiable {
     public let fps: Int
     public let scale: Double
     public let bitrateKbps: Int
-    public let startedAt: String?
-
-    public var id: String {
-        if let sessionId, !sessionId.isEmpty {
-            return sessionId
-        }
-        return "\(transport)-\(address)-\(clientName)"
-    }
 
     public var displayName: String {
         if !clientName.isEmpty { return clientName }
@@ -96,19 +151,18 @@ public struct ActiveSessionInfo: Codable, Equatable, Identifiable {
     }
 
     public init(
-        sessionId: String? = nil,
-        clientName: String = "",
-        appName: String = "",
-        address: String = "",
-        transport: String = "",
-        width: Int = 0,
-        height: Int = 0,
-        fps: Int = 0,
-        scale: Double = 1.0,
-        bitrateKbps: Int = 0,
-        startedAt: String? = nil
+        id: String,
+        clientName: String,
+        appName: String,
+        address: String,
+        transport: String,
+        width: Int,
+        height: Int,
+        fps: Int,
+        scale: Double,
+        bitrateKbps: Int
     ) {
-        self.sessionId = sessionId
+        self.id = id
         self.clientName = clientName
         self.appName = appName
         self.address = address
@@ -118,7 +172,6 @@ public struct ActiveSessionInfo: Codable, Equatable, Identifiable {
         self.fps = fps
         self.scale = scale
         self.bitrateKbps = bitrateKbps
-        self.startedAt = startedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -127,49 +180,46 @@ public struct ActiveSessionInfo: Codable, Equatable, Identifiable {
         case appName
         case address
         case transport
-        case type
         case width
         case height
         case fps
         case scale
         case bitrateKbps
-        case startedAt
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.sessionId = try c.decodeIfPresent(String.self, forKey: .id)
-        self.clientName = try c.decodeIfPresent(String.self, forKey: .clientName) ?? ""
-        self.appName = try c.decodeIfPresent(String.self, forKey: .appName) ?? ""
-        self.address = try c.decodeIfPresent(String.self, forKey: .address) ?? ""
-        let rawTransport = try c.decodeIfPresent(String.self, forKey: .transport)
-        let rawType = try c.decodeIfPresent(String.self, forKey: .type)
-        self.transport = rawTransport ?? rawType ?? ""
-        self.width = try c.decodeIfPresent(Int.self, forKey: .width) ?? 0
-        self.height = try c.decodeIfPresent(Int.self, forKey: .height) ?? 0
-        self.fps = try c.decodeIfPresent(Int.self, forKey: .fps) ?? 0
-        self.scale = try c.decodeIfPresent(Double.self, forKey: .scale) ?? 1.0
-        self.bitrateKbps = try c.decodeIfPresent(Int.self, forKey: .bitrateKbps) ?? 0
-        self.startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
-    }
+        let id = try c.decode(String.self, forKey: .id)
+        guard !id.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .id, in: c, debugDescription: "session id must not be empty")
+        }
+        let transport = try c.decode(String.self, forKey: .transport)
+        guard !transport.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .transport, in: c, debugDescription: "session transport must not be empty")
+        }
+        let width = try c.decode(Int.self, forKey: .width)
+        let height = try c.decode(Int.self, forKey: .height)
+        let fps = try c.decode(Int.self, forKey: .fps)
+        let scale = try c.decode(Double.self, forKey: .scale)
+        let bitrateKbps = try c.decode(Int.self, forKey: .bitrateKbps)
+        guard width >= 0, height >= 0, fps >= 0, bitrateKbps >= 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .width, in: c, debugDescription: "session metrics must be non-negative")
+        }
 
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encodeIfPresent(sessionId, forKey: .id)
-        try c.encode(clientName, forKey: .clientName)
-        try c.encode(appName, forKey: .appName)
-        try c.encode(address, forKey: .address)
-        try c.encode(transport, forKey: .transport)
-        try c.encode(width, forKey: .width)
-        try c.encode(height, forKey: .height)
-        try c.encode(fps, forKey: .fps)
-        try c.encode(scale, forKey: .scale)
-        try c.encode(bitrateKbps, forKey: .bitrateKbps)
-        try c.encodeIfPresent(startedAt, forKey: .startedAt)
+        self.id = id
+        self.clientName = try c.decode(String.self, forKey: .clientName)
+        self.appName = try c.decode(String.self, forKey: .appName)
+        self.address = try c.decode(String.self, forKey: .address)
+        self.transport = transport
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.scale = scale
+        self.bitrateKbps = bitrateKbps
     }
 }
 
-public struct PairedClientInfo: Codable, Equatable, Identifiable {
+public struct PairedClientInfo: Codable, Equatable, Identifiable, Sendable {
     public let uuid: String
     public let name: String
 
@@ -183,133 +233,234 @@ public struct PairedClientInfo: Codable, Equatable, Identifiable {
         self.uuid = uuid
         self.name = name
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case uuid
+        case name
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let uuid = try c.decode(String.self, forKey: .uuid)
+        guard !uuid.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .uuid, in: c, debugDescription: "paired client uuid must not be empty")
+        }
+        self.uuid = uuid
+        self.name = try c.decode(String.self, forKey: .name)
+    }
 }
 
-public struct EngineStatusPayload: Codable, Equatable {
+public struct EngineStatusPayload: Codable, Equatable, Sendable {
+    public let instanceId: String
+    public let pid: Int32
+    public let generation: UInt64
     public let version: String
     public let hostName: String
     public let webPort: Int
+    public let readiness: CoreReadiness
+    public let httpReady: Bool
+    public let localAuthTokenReady: Bool
+    public let localAuthTokenPath: String
     public let credentialsConfigured: Bool
     public let screenCaptureAllowed: Bool
     public let activeSessions: Int
     public let runningAppId: Int
     public let sessions: [ActiveSessionInfo]
     public let pairedClients: [PairedClientInfo]
-    public let localAuthTokenPath: String?
 
     public init(
+        instanceId: String = "test-instance",
+        pid: Int32 = 1,
+        generation: UInt64 = 1,
         version: String = "",
         hostName: String = Host.current().localizedName ?? "Mac",
         webPort: Int = 47990,
+        readiness: CoreReadiness = .ready,
+        httpReady: Bool = true,
+        localAuthTokenReady: Bool = true,
+        localAuthTokenPath: String = "",
         credentialsConfigured: Bool = true,
         screenCaptureAllowed: Bool = true,
         activeSessions: Int = 0,
         runningAppId: Int = 0,
         sessions: [ActiveSessionInfo] = [],
-        pairedClients: [PairedClientInfo] = [],
-        localAuthTokenPath: String? = nil
+        pairedClients: [PairedClientInfo] = []
     ) {
+        self.instanceId = instanceId
+        self.pid = pid
+        self.generation = generation
         self.version = version
         self.hostName = hostName
         self.webPort = webPort
+        self.readiness = readiness
+        self.httpReady = httpReady
+        self.localAuthTokenReady = localAuthTokenReady
+        self.localAuthTokenPath = localAuthTokenPath
         self.credentialsConfigured = credentialsConfigured
         self.screenCaptureAllowed = screenCaptureAllowed
         self.activeSessions = activeSessions
         self.runningAppId = runningAppId
         self.sessions = sessions
         self.pairedClients = pairedClients
-        self.localAuthTokenPath = localAuthTokenPath
     }
 
     private enum CodingKeys: String, CodingKey {
+        case instanceId
+        case pid
+        case generation
         case version
         case hostName
         case webPort
+        case readiness
+        case httpReady
+        case localAuthTokenReady
+        case localAuthTokenPath
         case credentialsConfigured
         case screenCaptureAllowed
         case activeSessions
-        case activeSessionsSnake = "active_sessions"
         case runningAppId
         case sessions
         case pairedClients
-        case localAuthTokenPathSnake = "local_auth_token_path"
-        case localAuthTokenPath
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
-        self.hostName = try c.decodeIfPresent(String.self, forKey: .hostName) ?? (Host.current().localizedName ?? "Mac")
-        self.webPort = try c.decodeIfPresent(Int.self, forKey: .webPort) ?? 47990
-        self.credentialsConfigured = try c.decodeIfPresent(Bool.self, forKey: .credentialsConfigured) ?? true
-        self.screenCaptureAllowed = try c.decodeIfPresent(Bool.self, forKey: .screenCaptureAllowed) ?? true
-        self.runningAppId = try c.decodeIfPresent(Int.self, forKey: .runningAppId) ?? 0
-        self.pairedClients = try c.decodeIfPresent([PairedClientInfo].self, forKey: .pairedClients) ?? []
 
-        let snakeToken = try c.decodeIfPresent(String.self, forKey: .localAuthTokenPathSnake)
-        let camelToken = try c.decodeIfPresent(String.self, forKey: .localAuthTokenPath)
-        self.localAuthTokenPath = snakeToken ?? camelToken
-
-        // Prefer `active_sessions` array when present, otherwise `sessions`.
-        let parsedSnakeSessions = (try? c.decodeIfPresent([ActiveSessionInfo].self, forKey: .activeSessionsSnake)) ?? nil
-        let parsedCamelSessions = (try? c.decodeIfPresent([ActiveSessionInfo].self, forKey: .sessions)) ?? nil
-        if let snakeList = parsedSnakeSessions, !snakeList.isEmpty {
-            self.sessions = snakeList
-        } else if let camelList = parsedCamelSessions {
-            self.sessions = camelList
-        } else {
-            self.sessions = parsedSnakeSessions ?? []
+        let instanceId = try c.decode(String.self, forKey: .instanceId)
+        guard !instanceId.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .instanceId, in: c, debugDescription: "instanceId must not be empty")
         }
 
-        if let count = try? c.decodeIfPresent(Int.self, forKey: .activeSessions) {
-            self.activeSessions = count
-        } else if let countSnake = try? c.decodeIfPresent(Int.self, forKey: .activeSessionsSnake) {
-            self.activeSessions = countSnake
-        } else {
-            self.activeSessions = self.sessions.count
+        let pid = try c.decode(Int32.self, forKey: .pid)
+        guard pid > 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .pid, in: c, debugDescription: "pid must be > 0")
         }
+
+        let webPort = try c.decode(Int.self, forKey: .webPort)
+        guard (1...65535).contains(webPort) else {
+            throw DecodingError.dataCorruptedError(forKey: .webPort, in: c, debugDescription: "webPort must be in 1...65535")
+        }
+
+        let activeSessions = try c.decode(Int.self, forKey: .activeSessions)
+        guard activeSessions >= 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .activeSessions, in: c, debugDescription: "activeSessions must be >= 0")
+        }
+
+        self.instanceId = instanceId
+        self.pid = pid
+        self.generation = try c.decode(UInt64.self, forKey: .generation)
+        self.version = try c.decode(String.self, forKey: .version)
+        self.hostName = try c.decode(String.self, forKey: .hostName)
+        self.webPort = webPort
+        self.readiness = try c.decode(CoreReadiness.self, forKey: .readiness)
+        self.httpReady = try c.decode(Bool.self, forKey: .httpReady)
+        self.localAuthTokenReady = try c.decode(Bool.self, forKey: .localAuthTokenReady)
+        self.localAuthTokenPath = try c.decode(String.self, forKey: .localAuthTokenPath)
+        self.credentialsConfigured = try c.decode(Bool.self, forKey: .credentialsConfigured)
+        self.screenCaptureAllowed = try c.decode(Bool.self, forKey: .screenCaptureAllowed)
+        self.activeSessions = activeSessions
+        self.runningAppId = try c.decode(Int.self, forKey: .runningAppId)
+        self.sessions = try c.decode([ActiveSessionInfo].self, forKey: .sessions)
+        self.pairedClients = try c.decode([PairedClientInfo].self, forKey: .pairedClients)
+    }
+}
+
+public struct ControlErrorPayload: Codable, Equatable, Sendable {
+    public let code: String
+    public let message: String
+
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
     }
 
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(version, forKey: .version)
-        try c.encode(hostName, forKey: .hostName)
-        try c.encode(webPort, forKey: .webPort)
-        try c.encode(credentialsConfigured, forKey: .credentialsConfigured)
-        try c.encode(screenCaptureAllowed, forKey: .screenCaptureAllowed)
-        try c.encode(activeSessions, forKey: .activeSessions)
-        try c.encode(runningAppId, forKey: .runningAppId)
-        try c.encode(sessions, forKey: .sessions)
-        try c.encode(pairedClients, forKey: .pairedClients)
-        try c.encodeIfPresent(localAuthTokenPath, forKey: .localAuthTokenPathSnake)
+    private enum CodingKeys: String, CodingKey {
+        case code
+        case message
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let code = try c.decode(String.self, forKey: .code)
+        let message = try c.decode(String.self, forKey: .message)
+        guard !code.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .code, in: c, debugDescription: "error.code must not be empty")
+        }
+        guard !message.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .message, in: c, debugDescription: "error.message must not be empty")
+        }
+        self.code = code
+        self.message = message
     }
 }
 
 public struct ControlResponse<T: Decodable>: Decodable {
     public let ok: Bool
     public let data: T?
-    public let error: String?
+    public let error: ControlErrorPayload?
 }
 
-public struct DisconnectResult: Codable, Equatable {
+public struct DisconnectResult: Codable, Equatable, Sendable {
     public let disconnected: Int
+
+    public init(disconnected: Int) {
+        self.disconnected = disconnected
+    }
 }
 
-public struct PinResult: Codable, Equatable {
+public struct PinResult: Codable, Equatable, Sendable {
     public let paired: Bool
+
+    public init(paired: Bool) {
+        self.paired = paired
+    }
 }
 
-public struct UnpairResult: Codable, Equatable {
+public struct UnpairResult: Codable, Equatable, Sendable {
     public let unpaired: Bool
+
+    public init(unpaired: Bool) {
+        self.unpaired = unpaired
+    }
 }
 
-public struct CredentialsSetupResult: Codable, Equatable {
+public struct CredentialsSetupResult: Codable, Equatable, Sendable {
     public let credentialsConfigured: Bool
+
+    public init(credentialsConfigured: Bool) {
+        self.credentialsConfigured = credentialsConfigured
+    }
 }
 
-public struct EmptyResult: Codable, Equatable {}
+public struct RestartResult: Codable, Equatable, Sendable {
+    public let restarting: Bool
+    public let instanceId: String
+    public let pid: Int32
+    public let generation: UInt64
 
-public enum NetworkEndpointKind: String, Equatable, CaseIterable {
+    public init(restarting: Bool, instanceId: String, pid: Int32, generation: UInt64) {
+        self.restarting = restarting
+        self.instanceId = instanceId
+        self.pid = pid
+        self.generation = generation
+    }
+}
+
+public struct ShutdownResult: Codable, Equatable, Sendable {
+    public let shuttingDown: Bool
+    public let instanceId: String
+    public let pid: Int32
+    public let generation: UInt64
+
+    public init(shuttingDown: Bool, instanceId: String, pid: Int32, generation: UInt64) {
+        self.shuttingDown = shuttingDown
+        self.instanceId = instanceId
+        self.pid = pid
+        self.generation = generation
+    }
+}
+
+public enum NetworkEndpointKind: String, Equatable, CaseIterable, Sendable {
     case lan = "局域网"
     case tailscale = "Tailscale / VPN"
 
@@ -328,7 +479,7 @@ public enum NetworkEndpointKind: String, Equatable, CaseIterable {
     }
 }
 
-public struct NetworkEndpoint: Equatable, Identifiable {
+public struct NetworkEndpoint: Equatable, Identifiable, Sendable {
     public let interfaceName: String
     public let address: String
     public let kind: NetworkEndpointKind
@@ -356,7 +507,7 @@ public struct NetworkEndpoint: Equatable, Identifiable {
     }
 }
 
-public struct PermissionSnapshot: Equatable {
+public struct PermissionSnapshot: Equatable, Sendable {
     public let screenRecording: Bool
     public let accessibility: Bool
     public let systemAudio: Bool
@@ -403,7 +554,7 @@ public struct MizarHostEvent {
     }
 }
 
-public struct RestartBackoffPolicy {
+public struct RestartBackoffPolicy: Equatable, Sendable {
     public let maxRapidRestarts: Int
     public let resetWindowSeconds: TimeInterval
     public let baseDelaySeconds: TimeInterval

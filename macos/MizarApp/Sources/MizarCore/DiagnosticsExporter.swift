@@ -41,6 +41,8 @@ public enum DiagnosticsExporter {
         ]
 
         if let s = status {
+            lines.append("Core Instance: \(s.instanceId) (PID \(s.pid), gen \(s.generation))")
+            lines.append("Core Readiness: \(s.readiness.rawValue) (httpReady=\(s.httpReady), tokenReady=\(s.localAuthTokenReady))")
             lines.append("Core Version: \(s.version)")
             lines.append("Host Name: \(s.hostName)")
             lines.append("Web Port: \(s.webPort)")

@@ -20,7 +20,7 @@ struct ConsoleWindowView: View {
     @State private var reloadTrigger = 0
 
     private var showWebView: Bool {
-        engine.lifecycle.isActive && engine.tokenReady && engine.currentLocalAuthToken != nil && webLoadError == nil
+        engine.lifecycle.isReady && engine.tokenReady && engine.currentLocalAuthToken != nil && webLoadError == nil
     }
 
     private var canShowFallback: Bool {
@@ -29,7 +29,7 @@ struct ConsoleWindowView: View {
 
     var body: some View {
         ZStack {
-            if engine.lifecycle.isActive && engine.tokenReady, engine.currentLocalAuthToken != nil {
+            if engine.lifecycle.isReady && engine.tokenReady, engine.currentLocalAuthToken != nil {
                 MizarWKWebView(
                     engine: engine,
                     webPort: engine.webPort,
@@ -65,8 +65,12 @@ struct ConsoleWindowView: View {
             webLoaded = false
             webLoadError = nil
         }
+        .onChange(of: engine.currentGeneration) { _, _ in
+            webLoaded = false
+            webLoadError = nil
+        }
         .onChange(of: engine.lifecycle) { _, next in
-            if !next.isActive {
+            if !next.isReady {
                 webLoaded = false
             }
         }
@@ -82,7 +86,12 @@ struct ConsoleWindowView: View {
     private var fallbackOverlay: some View {
         let isError = {
             if webLoadError != nil { return true }
-            if case .error = engine.lifecycle { return true }
+            switch engine.lifecycle {
+            case .error, .degraded, .unresponsive:
+                return true
+            default:
+                break
+            }
             if engine.lifecycle.isActive && engine.tokenLoadError != nil && !engine.tokenReady { return true }
             return false
         }()
@@ -202,6 +211,10 @@ struct ConsoleWindowView: View {
             return "Mizar 核心服务已停止"
         case .error:
             return "Mizar 核心服务异常"
+        case .degraded:
+            return "Mizar 核心部分不可用"
+        case .unresponsive:
+            return "Mizar 核心服务无响应"
         case .starting:
             return "正在启动 Mizar 控制台…"
         case .running, .streaming:
@@ -216,8 +229,8 @@ struct ConsoleWindowView: View {
         if let err = webLoadError {
             return err
         }
-        if case .error(let msg) = engine.lifecycle {
-            return msg
+        if let detail = engine.lifecycle.detailMessage {
+            return detail
         }
         if let tokenErr = engine.tokenLoadError, !engine.tokenReady {
             return tokenErr
@@ -232,6 +245,10 @@ struct ConsoleWindowView: View {
             return "正在初始化视频采集、网络监听和本机安全令牌，请稍候。"
         case .running, .streaming:
             return "正在加载 https://127.0.0.1:\(engine.webPort)/"
+        case .degraded:
+            return "控制通道已连接，但部分能力尚未就绪，可尝试重试或查看日志。"
+        case .unresponsive:
+            return "核心进程未响应健康检查，可尝试重试连接或重启核心服务。"
         case .error:
             return "请查看日志或尝试重启核心服务。"
         }

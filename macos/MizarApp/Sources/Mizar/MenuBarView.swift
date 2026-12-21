@@ -124,6 +124,8 @@ struct MenuBarView: View {
             case .running: return .green
             case .streaming: return .cyan
             case .starting: return .blue
+            case .degraded: return .orange
+            case .unresponsive: return .orange
             case .stopped: return .secondary
             case .error: return .red
             }

@@ -341,7 +341,9 @@ private struct MenuBarStatusIcon: View {
             switch lifecycle {
             case .streaming:
                 return "sparkles"
-            case .running, .starting, .stopped, .error:
+            case .degraded, .unresponsive, .error:
+                return "exclamationmark.triangle"
+            case .running, .starting, .stopped:
                 return "sparkle"
             }
         }()
