@@ -46,6 +46,15 @@ export interface ConfigSchemaGroup {
 
 export interface ConfigSchema {
   pendingRestart?: string[];
+  startupValues?: Record<string, string>;
+  encoder?: {
+    state: 'pending' | 'display' | 'ready' | 'failed';
+    name: string;
+    hevc: number;
+    av1: number;
+    hevcDisabled: boolean;
+    av1Disabled: boolean;
+  };
   groups: ConfigSchemaGroup[];
   fields: ConfigSchemaField[];
 }

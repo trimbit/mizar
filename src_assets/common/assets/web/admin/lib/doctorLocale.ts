@@ -199,8 +199,11 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
       if (match) {
         detail = `编码器：${mapFlagZh(match[1])}，H.264：${mapFlagZh(match[2])}，HEVC：${mapFlagZh(match[3])}，AV1：${mapFlagZh(match[4])}`;
       }
+      if (rawDetail === 'No active display.') detail = '当前没有活动显示器。';
+      if (rawDetail === 'Encoder probe pending.') detail = '编码器尚未完成检测。';
+      if (rawDetail === 'No usable display or encoder.') detail = '没有可用的显示器或编码器。';
       if (rawRemediation) {
-        remediation = '若客户端支持硬件解码，建议在设置中开启 HEVC 或 AV1。';
+        remediation = '请检查显示器是否处于活动状态、屏幕录制权限是否开启，再查看编码设置。';
       }
       break;
     }

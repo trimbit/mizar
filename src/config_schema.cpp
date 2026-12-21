@@ -23,6 +23,18 @@ namespace config {
     }
   }
 
+  settings_map_t startup_display_values() {
+    settings_map_t values;
+    for (const auto &field : config_schema_fields()) {
+      if (!field.requires_restart || field.sensitive ||
+          !(field.type == "bool" || field.type == "int" || field.type == "double" || field.type == "enum")) continue;
+      const std::string key(field.key);
+      const auto it = startup_settings.find(key);
+      values.emplace(key, it == startup_settings.end() ? std::string(field.default_value) : it->second);
+    }
+    return values;
+  }
+
   std::vector<std::string> pending_restart_fields(const settings_map_t &saved) {
     std::vector<std::string> keys;
     for (const auto &field : config_schema_fields()) {

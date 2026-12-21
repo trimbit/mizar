@@ -80,7 +80,7 @@ Charts cover the last minute while the console is visible. Video rates exclude a
 
 **Devices & Pairing** shows incoming Moonlight requests and signed-in browsers. A device profile can override display mode, refresh rate, host audio and the bitrate ceiling, and restrict keyboard, pointer, controller, clipboard and clipboard file access. The stricter host or device limit applies. Reconnect after changing a profile. Older pairings without a timestamp keep their existing credentials. Revoking a browser login blocks subsequent requests. To end an established stream, disconnect it in Overview.
 
-**Stream settings** and **Network & security** share a draft. Search by English or Chinese label or configuration key. Presets, resets and imported settings update the draft for review. The console distinguishes unsaved changes from settings that still need a core restart. Restarting disconnects active clients.
+**Stream settings** and **Network & security** share a draft. Search by English or Chinese label or configuration key. Presets, resets and imported settings update the draft for review. The console distinguishes unsaved changes from settings that still need a core restart. Restarting disconnects active clients. The encoding group shows the last engine probe, including HEVC and AV1 availability, separately from the encoder and format in use by live streams. Pending switches, menu choices and numeric settings show their startup and saved values.
 
 Backup & restore keeps up to five snapshots in the current browser. JSON exports include typed switches, numeric fields, selections and the resolution limit. Keep a separate copy of any commands, credentials and paths. These are intentionally excluded from portable backups.
 

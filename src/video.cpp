@@ -2541,8 +2541,24 @@ namespace video {
                                                                      encoder.av1[encoder_t::DYNAMIC_RANGE_YUV444];
   }
 
+  namespace {
+    std::mutex encoder_status_mutex;
+    encoder_status_t last_encoder_status;
+
+    void publish_encoder_status(encoder_status_t value) {
+      std::lock_guard lock {encoder_status_mutex};
+      last_encoder_status = std::move(value);
+    }
+  }  // namespace
+
+  encoder_status_t encoder_status() {
+    std::lock_guard lock {encoder_status_mutex};
+    return last_encoder_status;
+  }
+
   int probe_encoders() {
     if (!allow_encoder_probing()) {
+      publish_encoder_status({"display", ""});
       // Error already logged
       return -1;
     }
@@ -2551,6 +2567,7 @@ namespace video {
 
     // If we already have a good encoder, check to see if another probe is required
     if (chosen_encoder && !(chosen_encoder->flags & ALWAYS_REPROBE) && !platf::needs_encoder_reenumeration()) {
+      publish_encoder_status({"ready", std::string(chosen_encoder->name), active_hevc_mode, active_av1_mode});
       return 0;
     }
 
@@ -2696,6 +2713,7 @@ namespace video {
 
     if (chosen_encoder == nullptr) {
       const auto output_name {display_device::map_output_name(config::video.output_name)};
+      publish_encoder_status({"failed", ""});
       BOOST_LOG(fatal) << "Unable to find display or encoder during startup."sv;
       if (!output_name.empty()) {
         BOOST_LOG(fatal) << "Please ensure your manually chosen monitor is connected and powered on."sv;
@@ -2776,6 +2794,7 @@ namespace video {
       BOOST_LOG(debug) << "ENCODER STATUS ACTIVE_AV1_MODE: "sv << active_av1_mode;
     }
 
+    publish_encoder_status({"ready", std::string(encoder.name), active_hevc_mode, active_av1_mode});
     return 0;
   }
 

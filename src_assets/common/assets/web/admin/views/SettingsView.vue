@@ -127,6 +127,12 @@ const changeKeys = computed(() => getChangedKeys(combinedDraft.value, original.v
 const changed = computed(() => schema.value.fields.filter((field) => changeKeys.value.includes(field.key)));
 const pendingChanges = computed(() => changeKeys.value.length);
 const needsRestart = computed(() => changed.value.some((f) => f.requiresRestart));
+const encoder = computed(() => schema.value.encoder);
+function codecState(mode: number, disabled: boolean) {
+  if (disabled) return t('prefs.codecDisabled');
+  if (mode < 2) return t('prefs.codecUnavailable');
+  return mode >= 3 ? t('prefs.codec10bit') : t('prefs.codec8bit');
+}
 const pendingRestart = computed(() => new Set(schema.value.pendingRestart ?? []));
 const currentPreset = computed(() => selectedPreset(draft.value));
 const presetFields = computed(() => schema.value.fields.filter((field) => Object.hasOwn(presets[selected.value], field.key)));
@@ -443,9 +449,19 @@ onMounted(() => {
         </StatusPill>
       </div>
 
-      <p v-if="group.id === 'encoding'" class="mz-hint">
-        {{ sessions.length ? t('prefs.running') + ' · ' + sessions.map(s => [s.encoder, s.codec].filter(Boolean).join(' / ')).join(' · ') : t('prefs.engineIdle') }}
-      </p>
+      <div v-if="group.id === 'encoding'" class="mz-stack-sm encoder-info">
+        <div v-if="encoder?.state === 'ready'" class="mz-row">
+          <strong>{{ t('prefs.probedEncoder') }} · {{ encoder.name }}</strong>
+          <span>H.264 · {{ t('common.enabled') }}</span>
+          <span>HEVC · {{ codecState(encoder.hevc, encoder.hevcDisabled) }}</span>
+          <span>AV1 · {{ codecState(encoder.av1, encoder.av1Disabled) }}</span>
+        </div>
+        <span v-else-if="encoder">{{ t('prefs.probe_' + encoder.state) }}</span>
+        <div class="mz-hint">
+          {{ sessions.length ? t('prefs.running') + ' · ' + sessions.map(s => [s.encoder, s.codec].filter(Boolean).join(' / ') || '—').join(' · ') : t('prefs.engineIdle') }}
+        </div>
+      </div>
+
       <!-- Native Launch at Login inside General -->
       <div v-if="group.id === 'general' && !search && isNative && loginItem !== null" class="mz-form-row">
         <div class="mz-form-row-meta">
@@ -510,6 +526,10 @@ onMounted(() => {
                   </button>
                 </div>
                 <code v-if="search">{{ field.key }}</code>
+                <div v-if="pendingRestart.has(field.key) && schema.startupValues?.[field.key] != null && !privateField(field)" class="mz-hint">
+                  {{ t('prefs.atStartup', { value: display(field, schema.startupValues[field.key]) }) }}
+                  · {{ t('prefs.savedValue', { value: display(field, original[field.key]) }) }}
+                </div>
                 <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
               </div>
 
@@ -696,6 +716,8 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.encoder-info { padding-bottom: 12px; font-size: 12px; color: var(--mz-text-secondary); }
+.encoder-info strong { color: var(--mz-text); }
 .prefs-tools, .category-tabs, .mz-save-bar .mz-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .prefs-tools { justify-content: flex-end; }
 .search { position: relative; flex: 1; min-width: min(240px,100%); }

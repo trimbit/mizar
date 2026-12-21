@@ -1488,7 +1488,15 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     EXPECT_TRUE(body.contains("endpoints") && body.at("endpoints").is_array());
     const auto settings = client->request("GET", "/api/config", "", token_hdr);
     ASSERT_EQ(settings->status_code, "200 OK");
-    const auto pending = json::parse(settings->content.string()).at("schema").at("pendingRestart");
+    const auto schema = json::parse(settings->content.string()).at("schema");
+    const auto &startup = schema.at("startupValues");
+    EXPECT_TRUE(startup.contains("hevc_mode"));
+    EXPECT_FALSE(startup.contains("webrtc_ice_servers"));
+    EXPECT_FALSE(startup.contains("webrtc_turn_secret"));
+    EXPECT_FALSE(startup.contains("global_prep_cmd"));
+    EXPECT_TRUE(schema.at("encoder").at("state").is_string());
+    EXPECT_TRUE(schema.at("encoder").at("av1Disabled").is_boolean());
+    const auto &pending = schema.at("pendingRestart");
     ASSERT_TRUE(pending.is_array());
     for (const auto &key : pending) {
       ASSERT_TRUE(key.is_string());

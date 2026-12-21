@@ -3100,6 +3100,13 @@ namespace confighttp {
     }
 
     output_tree["schema"]["pendingRestart"] = config::pending_restart_fields(vars);
+    output_tree["schema"]["startupValues"] = config::startup_display_values();
+    const auto encoder = video::encoder_status();
+    output_tree["schema"]["encoder"] = {
+      {"state", encoder.state}, {"name", encoder.name},
+      {"hevc", encoder.hevc_mode}, {"av1", encoder.av1_mode},
+      {"hevcDisabled", config::video.hevc_mode == 1}, {"av1Disabled", config::video.av1_mode == 1},
+    };
     for (auto &[name, value] : vars) {
       if (is_masked_config_key(name) && !value.empty()) {
         output_tree[name] = std::string(CONFIG_SECRET_MASK);
@@ -4035,21 +4042,18 @@ namespace confighttp {
         vd_helper.has_value() ? "" : "Rebuild or reinstall Mizar.app so vd_helper is bundled alongside mizar-core."
       ));
 
-      const auto codec_caps = webrtc::probe_host_codec_capabilities();
-      const std::string encoder_cfg = config::video.encoder.empty() ? "auto" : config::video.encoder;
-      const bool has_modern_codec = codec_caps.hevc_enabled || codec_caps.av1_enabled;
+      const auto encoder = video::encoder_status();
+      const bool ready = encoder.state == "ready";
       checks.push_back(make_doctor_check(
         "encoder.hardware",
         "encoder",
-        "pass",
+        ready ? "pass" : encoder.state == "pending" ? "warn" : "fail",
         "Video encoder capabilities",
-        std::format(
-          "encoder={}, H.264=available, HEVC={}, AV1={}",
-          encoder_cfg,
-          codec_caps.hevc_enabled ? "enabled" : "disabled",
-          codec_caps.av1_enabled ? "enabled" : "disabled"
-        ),
-        has_modern_codec ? "" : "Enable HEVC or AV1 in settings if your client supports hardware decoding."
+        ready ? std::format("encoder={}, H.264=available, HEVC={}, AV1={}", encoder.name,
+                            encoder.hevc_mode >= 2 ? "enabled" : "disabled", encoder.av1_mode >= 2 ? "enabled" : "disabled") :
+        encoder.state == "display" ? "No active display." :
+        encoder.state == "pending" ? "Encoder probe pending." : "No usable display or encoder.",
+        ready ? "" : "Check for an active display and Screen Recording access, then check the encoder settings."
       ));
 
       checks.push_back(make_doctor_check(
