@@ -49,6 +49,7 @@ extern "C" {
 #include "system_tray.h"
 #include "thread_safe.h"
 #include "utility.h"
+#include "uuid.h"
 #include "video_fec.h"
 #include "video_pacing.h"
 #include "webrtc_transport.h"
@@ -433,7 +434,9 @@ namespace stream {
     std::deque<webrtc_mic_packet_t> webrtc_mic_queue;
   };
 
-  struct session_t {
+  struct session_t: std::enable_shared_from_this<session_t> {
+    std::string admin_id;
+    std::int64_t started_at_ms = 0;
     config_t config;
 
     safe::mail_t mail;
@@ -3758,12 +3761,11 @@ namespace stream {
       return session.state.load(std::memory_order_relaxed);
     }
 
-    void stop(session_t &session) {
-      while_starting_do_nothing(session.state);
+    static bool begin_stop(session_t &session) {
       auto expected = state_e::RUNNING;
       auto already_stopping = !session.state.compare_exchange_strong(expected, state_e::STOPPING);
       if (already_stopping) {
-        return;
+        return false;
       }
 
       session.shutdown_event->raise(true);
@@ -3772,6 +3774,28 @@ namespace stream {
       if (session.webrtc) {
         session.webrtc->close();
       }
+      return true;
+    }
+
+    void stop(session_t &session) {
+      while_starting_do_nothing(session.state);
+      begin_stop(session);
+    }
+
+    bool disconnect(std::string_view id) {
+      // Keep the selected session alive without holding the registry lock during
+      // transport shutdown. Never resolve a stale selection by address or index.
+      std::shared_ptr<session_t> selected;
+      {
+        std::lock_guard lg {g_active_sessions_mutex};
+        for (auto *session : g_active_sessions) {
+          if (session && session->admin_id == id) {
+            selected = session->shared_from_this();
+            break;
+          }
+        }
+      }
+      return selected && begin_stop(*selected);
     }
 
     void join(session_t &session) {
@@ -3895,6 +3919,10 @@ namespace stream {
       const auto normalized_addr = net::addr_to_normalized_string(addr);
       session.client_address = normalized_addr;
       session.client_key = !session.client_name.empty() ? session.client_name : normalized_addr;
+      session.admin_id = uuid_util::uuid_t::generate().string();
+      session.started_at_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()
+      ).count();
       session.started_at = std::chrono::steady_clock::now();
 
       if (session.webrtc ? session.webrtc->abr_enabled() : config::stream.auto_bitrate) {
@@ -4120,6 +4148,11 @@ namespace stream {
           continue;
         }
         out.push_back(running_session_summary_t {
+          .id = session->admin_id,
+          .started_at_ms = session->started_at_ms,
+          .elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - session->started_at
+          ).count(),
           .client_name = session->client_name,
           .client_address = session->client_address,
           .transport = session->webrtc ? "webrtc" : "moonlight",

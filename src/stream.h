@@ -115,6 +115,9 @@ namespace stream {
     };
 
     struct running_session_summary_t {
+      std::string id;
+      std::int64_t started_at_ms;
+      std::int64_t elapsed_ms;
       std::string client_name;
       std::string client_address;
       std::string transport;
@@ -132,6 +135,7 @@ namespace stream {
     state_e state(session_t &session);
 
     std::vector<running_session_summary_t> list_running_sessions();
+    bool disconnect(std::string_view id);
 
     std::optional<active_session_info_t> find_running_session_by_address(const std::string &normalized_address);
     std::optional<active_session_info_t> find_running_session_by_client_or_address(

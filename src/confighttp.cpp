@@ -3555,18 +3555,18 @@ namespace confighttp {
       const auto running_sessions = stream::session::list_running_sessions();
       const std::string running_app_name = resolve_running_app_name(proc::proc.running());
       nlohmann::json sessions = nlohmann::json::array();
-      std::size_t idx = 0;
       for (const auto &s : running_sessions) {
-        ++idx;
         sessions.push_back({
-          {"id", s.transport + "-" + std::to_string(idx)},
+          {"id", s.id},
           {"type", s.transport},
           {"clientName", s.client_name},
           {"appName", running_app_name},
           {"width", s.width},
           {"height", s.height},
           {"fps", s.fps},
-          {"startedAt", ""},
+          {"startedAt", s.started_at_ms},
+          {"elapsedMs", s.elapsed_ms},
+          {"targetKbps", s.total_bitrate_kbps},
         });
       }
       return sessions;
@@ -4071,6 +4071,21 @@ namespace confighttp {
       {"endpoints", discover_endpoints(web_port)},
     };
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
+  }
+
+  void postDisconnectSession(resp_https_t response, req_https_t request) {
+    const auto body = nlohmann::json::parse(request->content.string(), nullptr, false);
+    if (!body.is_object() || !body.contains("id") || !body["id"].is_string()) {
+      return bad_request(response, request, "Missing session id");
+    }
+    const auto &id = body["id"].get_ref<const std::string &>();
+    if (id.size() != 36) {
+      return bad_request(response, request, "Invalid session id");
+    }
+    if (!stream::session::disconnect(id)) {
+      return not_found(response, request, "Session already ended");
+    }
+    response->write(SimpleWeb::StatusCode::success_ok, R"({"status":true})", make_json_security_headers());
   }
 
   void postDisconnectAllSessions(resp_https_t response, req_https_t request) {
@@ -4907,6 +4922,7 @@ namespace confighttp {
     server.resource["^/api/status$"]["GET"] = getStatus;
     server.resource["^/api/doctor$"]["GET"] = getDoctor;
     server.resource["^/api/diagnostics$"]["GET"] = getDiagnostics;
+    server.resource["^/api/sessions/disconnect$"]["POST"] = with_route_guard(kSmallJsonMutate, postDisconnectSession);
     server.resource["^/api/sessions/disconnect-all$"]["POST"] = with_route_guard(kEmptyBodyMutate, postDisconnectAllSessions);
     server.resource["^/api/shutdown$"]["POST"] = with_route_guard(kEmptyBodyMutate, postShutdown);
     server.resource["^/api/login$"]["POST"] = with_route_guard(kLoginPostPolicy, postLogin);

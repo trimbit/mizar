@@ -19,7 +19,9 @@ export interface ActiveSession {
   width?: number;
   height?: number;
   fps?: number;
-  startedAt?: string | number;
+  startedAt?: number;
+  elapsedMs?: number;
+  targetKbps?: number;
 }
 
 export interface HostEndpoint {
@@ -178,6 +180,9 @@ export const api = {
   async getStatus(): Promise<ServerStatus> {
     const { data } = await requestJson<ServerStatus>('/api/status');
     return data;
+  },
+  async disconnectSession(id: string): Promise<void> {
+    await requestJson('/api/sessions/disconnect', { method: 'POST', body: JSON.stringify({ id }) });
   },
   async disconnectAllSessions(): Promise<{ status: boolean; disconnected?: number }> {
     const { data } = await requestJson<{ status: boolean; disconnected?: number }>('/api/sessions/disconnect-all', {

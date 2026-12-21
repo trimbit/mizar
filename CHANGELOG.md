@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
+- Active streams have stable IDs and host-measured durations. Administrators can disconnect an individual stream without ending the others.
 - Native menus, permission prompts and engine states follow the macOS app language in English and Simplified Chinese.
 - `make dmg` creates local DMG and ZIP packages with SHA-256 checksums. The packaging script verifies both copies of the app and the Applications link in the mounted image.
 - **Native macOS Host Shell (`Mizar.app`)**: SwiftUI/WKWebView desktop application (`io.github.trimbit.mizar`) supervising `mizar-core` and `vd_helper` with menu bar controls, onboarding, Login Item (`SMAppService`), local Unix socket IPC, and sanitized diagnostic export.

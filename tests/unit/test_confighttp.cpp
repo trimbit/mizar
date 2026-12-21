@@ -1374,6 +1374,17 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     EXPECT_EQ(resp->status_code, "403 Forbidden");
   }
 
+  // A stale or malformed selection must never turn into a bulk disconnect.
+  {
+    auto headers = token_hdr;
+    headers.emplace("Content-Type", "application/json");
+    for (const char *bad : {"{", "{}", R"({"id":1})", R"({"id":"moonlight-1"})"}) {
+      EXPECT_EQ(client->request("POST", "/api/sessions/disconnect", bad, headers)->status_code, "400 Bad Request");
+    }
+    const auto body = json {{"id", "00000000-0000-0000-0000-000000000001"}}.dump();
+    EXPECT_EQ(client->request("POST", "/api/sessions/disconnect", body, headers)->status_code, "404 Not Found");
+  }
+
   // GET /api/status returns expected Mizar schema.
   {
     const auto resp = client->request("GET", "/api/status", "", token_hdr);
@@ -1948,6 +1959,7 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
            "/api/password",
            "/api/restart",
            "/api/shutdown",
+           "/api/sessions/disconnect",
            "/api/sessions/disconnect-all",
            "/api/reset-display-device-persistence",
            "/api/auth/revoke-sessions",

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { api, ApiError } from '../../src_assets/common/assets/web/admin/lib/api.ts';
+
 import {
   createMizarBridge,
   isNativeHost,
@@ -195,6 +197,20 @@ const SAMPLE_SCHEMA = {
     { key: 'webrtc_turn_password', group: 'network', type: 'password', default: '', advanced: true, sensitive: true, requiresRestart: true, scope: 'play' },
   ],
 };
+
+test('a stale session selection never falls back to disconnecting everyone', async (t) => {
+  const id = 'f49e3761-ff1f-4ea0-88b0-0f66b6fd3d07';
+  const request = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/sessions/disconnect');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.headers.get('Content-Type'), 'application/json');
+    assert.deepEqual(JSON.parse(options.body), { id });
+    return Response.json({ error: 'Session already ended' }, { status: 404 });
+  });
+  await assert.rejects(api.disconnectSession(id), (error) => error instanceof ApiError && error.status === 404);
+  assert.equal(request.mock.callCount(), 1);
+});
 
 test('schema-driven config payload omits defaults and round-trips stably', () => {
   const defaults = buildDefaultsMap(SAMPLE_SCHEMA);
