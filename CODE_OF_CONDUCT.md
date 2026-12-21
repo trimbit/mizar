@@ -61,7 +61,7 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement via the GitHub
 repository maintainers at
-[https://github.com/trimbit/lumen](https://github.com/trimbit/lumen)
+[https://github.com/trimbit/mizar](https://github.com/trimbit/mizar)
 (or privately via GitHub Security Advisories for urgent safety concerns). All
 complaints will be reviewed and investigated promptly and fairly.
 

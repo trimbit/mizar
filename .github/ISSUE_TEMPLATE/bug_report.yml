@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a reproducible bug or crash in Lumen on macOS
+description: Report a reproducible bug or crash in Mizar on macOS
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for reporting a bug! Please fill in the details below so we can reproduce and diagnose it quickly.
-        If you are reporting a security vulnerability, please do **not** open a public issue — see [SECURITY.md](https://github.com/trimbit/lumen/blob/main/SECURITY.md).
+        If you are reporting a security vulnerability, please do **not** open a public issue — see [SECURITY.md](https://github.com/trimbit/mizar/blob/main/SECURITY.md).
 
   - type: input
     id: macos_version
@@ -28,11 +28,11 @@ body:
       required: true
 
   - type: input
-    id: lumen_version
+    id: mizar_version
     attributes:
-      label: Lumen Version / Commit
-      description: Release tag or output of `git rev-parse --short HEAD`
-      placeholder: "e.g., v0.1.0 or commit abc1234"
+      label: Mizar Version / Commit
+      description: App version or output of `git rev-parse --short HEAD`
+      placeholder: "e.g., v0.3.0 or commit abc1234"
     validations:
       required: true
 
@@ -41,23 +41,21 @@ body:
     attributes:
       label: Client Type & Version
       description: Streaming client and OS/browser version
-      placeholder: "e.g., Moonlight iOS 12.1 / Built-in WebRTC /play on Chrome 134 (Windows 11)"
+      placeholder: "e.g., VoidLink / Moonlight / Built-in WebRTC /play on Chrome"
     validations:
       required: true
 
   - type: textarea
-    id: permissions_amfi
+    id: permissions_signing
     attributes:
-      label: macOS Permissions & AMFI Status
+      label: macOS Permissions & Signing
       description: |
-        List which permissions are granted to `Lumen.app` (`io.github.trimbit.lumen`) in System Settings -> Privacy & Security (Screen Recording, Accessibility, System Audio Recording, Microphone), whether you use a persistent signing certificate or ad-hoc signing, and your AMFI status (`nvram boot-args`).
+        List which permissions are granted to `Mizar.app` (`io.github.trimbit.mizar`) in System Settings -> Privacy & Security (Screen & System Audio Recording, Accessibility, Microphone) and whether you installed a prebuilt Release or local source build.
       placeholder: |
-        - Screen Recording: Granted
+        - Screen & System Audio Recording: Granted
         - Accessibility: Granted
-        - System Audio Recording: Granted
         - Microphone: Granted / Not granted
-        - Code signing: Persistent cert ("Lumen Local Development") / Ad-hoc
-        - AMFI (`nvram boot-args`): Enabled (default) / amfi_get_out_of_my_way=1
+        - Install type: Prebuilt Release DMG / Local source build ("Mizar Local Development" or ad-hoc)
     validations:
       required: true
 
@@ -75,7 +73,7 @@ body:
       label: Steps to Reproduce
       description: Minimal steps needed to reproduce the issue.
       placeholder: |
-        1. Start Lumen with ...
+        1. Launch Mizar.app ...
         2. Connect from ...
         3. Observe ...
     validations:
@@ -84,9 +82,9 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Relevant Logs
+      label: Relevant Logs / Diagnostic Report
       description: |
-        Paste relevant excerpts from `~/.config/sunshine/sunshine.log` or terminal output.
+        Paste sanitized output from Mizar's **Diagnostics → Export Report** or `~/Library/Application Support/Mizar/mizar.log`.
         **Please redact any credentials, tokens, certificates, or public IP addresses before submitting.**
       render: text
     validations:

@@ -1,12 +1,12 @@
 name: Feature Request
-description: Suggest an enhancement or new capability for Lumen
+description: Suggest an enhancement or new capability for Mizar
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Have an idea to improve Lumen on macOS? Share the use case and proposal below.
+        Have an idea to improve Mizar on macOS? Share the use case and proposal below.
 
   - type: textarea
     id: problem

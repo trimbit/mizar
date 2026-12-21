@@ -1,0 +1,115 @@
+# Mizar Engineering & Product Development Standards
+
+This document defines the engineering standards that keep **Mizar** shippable as
+a native macOS product rather than an ad-hoc prototype.
+
+---
+
+## 1. Product Identity & Directory Contract
+
+| Scope | Canonical Value |
+| --- | --- |
+| Product / App Bundle | `Mizar.app` (`/Applications/Mizar.app`) |
+| Bundle Identifier | `io.github.trimbit.mizar` |
+| Executables inside App | `Contents/MacOS/Mizar` (SwiftUI shell), `mizar-core` (C++ engine), `vd_helper` |
+| User Data Directory | `~/Library/Application Support/Mizar/` |
+| Core Runtime Files | `mizar.conf`, `mizar_state.json`, `mizar.lock`, `mizar.log`, `local-auth.token` |
+| Default File Transfer Dir | `~/Downloads/Mizar` (`~/Downloads/mizar/webplay` default upload subfolder) |
+| Web Session Cookie | `mizar_session` |
+| Control IPC Socket | `/tmp/mizar-<uid>/control.sock` |
+| Local Dev Codesign Cert | `Mizar Local Development` (self-signed, login keychain) |
+
+Rules:
+- **No dual-track installations:** `Mizar.app` owns the lifecycle of `mizar-core`
+  and Login Item registration (`SMAppService`). Manual `LaunchAgents` plists are
+  not supported.
+- **No unbundled runtime dependencies:** Every non-system shared library linked
+  by `mizar-core` or `vd_helper` must be relocated into
+  `Mizar.app/Contents/Frameworks/` and verified clean of `/opt/homebrew` paths.
+
+---
+
+## 2. Single Source of Truth for Versioning
+
+- The root [VERSION.txt](../VERSION.txt) file holds the canonical semantic version
+  (`MAJOR.MINOR.PATCH`, e.g. `0.3.0`).
+- `CMakeLists.txt` and `scripts/build-mizar-app.sh` read `VERSION.txt` directly.
+- `package.json` and `macos/MizarApp/Resources/Info.plist` must match `VERSION.txt`
+  (verified automatically by `./scripts/check.sh` and CI).
+- When cutting a release:
+  1. Bump `VERSION.txt`, `package.json`, and `macos/MizarApp/Resources/Info.plist` in
+     a dedicated `chore(release): bump version to X.Y.Z` commit.
+  2. Move `CHANGELOG.md` `[Unreleased]` items into `[X.Y.Z] - YYYY-MM-DD`.
+  3. Tag `vX.Y.Z` on `main` and push the tag to trigger `.github/workflows/release.yml`.
+
+---
+
+## 3. Git Workflow & Commit Discipline
+
+- **Protected trunk (`main`):** Never accumulate dozens of unreviewed commits
+  directly on local `main`. Work on short-lived branches (`feat/`, `fix/`,
+  `refactor/`, `chore/`, `docs/`) and merge via PR after CI passes.
+- **Conventional Commits:**
+  `<type>(<scope>): <imperative summary>`
+  - Types: `feat`, `fix`, `refactor`, `perf`, `test`, `build`, `ci`, `docs`, `chore`
+  - Scopes: `macos`, `core`, `webrtc`, `play`, `admin`, `ipc`, `cmake`, `release`
+- **Small, reversible commits:** One logical concern per commit; verify before
+  committing.
+
+---
+
+## 4. Multi-Stack Quality Gates
+
+Every PR and local pre-push check must pass `make check-all`:
+
+1. **Shell & Scripts:** `bash -n scripts/*.sh` and `shellcheck -S warning scripts/*.sh`.
+2. **Version SSOT:** `VERSION` == `package.json` == `Info.plist`.
+3. **Web (Vue 3 + TypeScript + `/play`):**
+   - `npm run typecheck` (`vue-tsc --noEmit` with `strict: true` in `tsconfig.json`)
+   - `npm test` (`node --test tests/web/*.mjs`)
+4. **Swift Host Shell (`macos/MizarApp`):**
+   - `swift test --package-path macos/MizarApp`
+   - Release build via `scripts/build-mizar-app.sh`
+5. **C++ / ObjC++ Engine (`src/`):**
+   - Zero warnings under `-DBUILD_WERROR=ON` and `-DBUILD_DOCS=OFF`
+   - Isolated-`HOME` GoogleTest suite via `./scripts/test.sh`
+6. **App Bundle Integrity:**
+   - `scripts/build-mizar-app.sh --skip-core` verifies zero `/opt/homebrew`
+     dependencies, all required resources present, and
+     `codesign --verify --deep --strict build/Mizar.app`.
+
+---
+
+## 5. Cross-Boundary Contracts
+
+Changes crossing any of the following boundaries must update both sides and
+include unit/contract tests in the same PR:
+
+1. **Swift Shell ↔ `mizar-core` Control IPC (`src/local_control.*` ↔ `ControlSocketClient.swift`):**
+   JSON-over-Unix-socket status/control messages and `local-auth.token` file
+   permissions (`0600`, no symlinks, owner-only).
+2. **WKWebView ↔ Vue Admin SPA (`ConsoleWebView.swift` ↔ `admin/lib/mizarBridge.ts`):**
+   Strict loopback origin enforcement (`127.0.0.1`/`localhost`), explicit RPC
+   method allowlist, and in-memory-only local auth token injection.
+3. **`mizar-core` ↔ `vd_helper` (`src/platform/macos/virtual_display*` ↔ `vd_helper.m`):**
+   Stable virtual display serial assignment, backing-pixel geometry reporting,
+   and clean subprocess teardown.
+4. **Admin HTTP API (`src/confighttp.cpp` ↔ `admin/lib/api.ts`):**
+   Authenticated routes, secret redaction in diagnostics/logs, and atomic config
+   writes.
+
+---
+
+## 6. Three-Tier Testing & Release Checklist
+
+- **L1 Unit Tests (every commit / PR):** `make test` (C++ + Swift + Web).
+- **L2 Packaging Smoke Test (CI & pre-release):** `make check-all` builds
+  `build/Mizar.app`, checks dylib closure and strict codesign.
+- **L3 Hardware Regression Checklist (before every GitHub Release tag):**
+  - [ ] Fresh install from DMG into `/Applications/Mizar.app` (`xattr -cr` on ad-hoc builds)
+  - [ ] First-run onboarding: Screen Recording + Accessibility permissions detected and persisted
+  - [ ] Headless / fractional HiDPI virtual display creation, Metal Lanczos downscaling, and clean teardown
+  - [ ] Core Audio System Tap audio capture (including silence gate and host mute)
+  - [ ] Built-in `/play` WebRTC stream (video, audio, input, clipboard, sandboxed file transfer)
+  - [ ] Moonlight / VoidLink client pairing (`mizar_state.json`) and streaming
+  - [ ] Upgrade-in-place preserves `~/Library/Application Support/Mizar/` and (when using a pinned cert) TCC permissions

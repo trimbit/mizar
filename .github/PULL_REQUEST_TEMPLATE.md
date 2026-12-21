@@ -16,16 +16,13 @@ Fixes #
 
 Please check the validations you ran locally on macOS Apple Silicon:
 
-- [ ] `./scripts/build.sh` succeeded cleanly
-- [ ] `./scripts/test.sh` passed (isolated `HOME`, never raw `test_sunshine`)
-- [ ] `node --test tests/web/*.mjs` passed
-- [ ] `python3 -B -m unittest tests/scripts/test_sync_lumen_shared.py` passed
-- [ ] `bash -n install.sh scripts/*.sh` passed
+- [ ] `make check-all` passed (shell checks, `VERSION` consistency, `vue-tsc`, Web/Swift/C++ unit tests, and `Mizar.app` bundle verification)
+- [ ] If C++ tests were run directly, used `make test-cpp` / `./scripts/test.sh` (isolated `HOME`)
 
 ## Checklist
 
-- [ ] Changes stay focused and follow existing project conventions
-- [ ] Documentation updated where behavior or configuration changed
-- [ ] No secrets, credentials, personal paths, or `sunshine_state.json` data included
+- [ ] Changes stay focused and follow [docs/development-standards.md](docs/development-standards.md)
+- [ ] `CHANGELOG.md` and docs updated for user-visible behavior or config changes
+- [ ] No secrets, credentials, personal paths, or `mizar_state.json` data included
 - [ ] No `git submodule` entries introduced (`third-party/` is vendored)
 - [ ] Contributions are compatible with `GPL-3.0-only`

@@ -3,7 +3,7 @@
 ## Supported Versions
 
 Security fixes are provided for the latest release and the active `main` branch
-of Lumen on **Apple Silicon Macs running macOS 14 (Sonoma) or later**.
+of Mizar on **Apple Silicon Macs running macOS 14 (Sonoma) or later**.
 
 | Version | Supported |
 |---------|-----------|
@@ -17,10 +17,10 @@ discussions, or pull requests.**
 
 Instead, report vulnerabilities privately through **GitHub Security Advisories**:
 
-- https://github.com/trimbit/lumen/security/advisories/new
+- https://github.com/trimbit/mizar/security/advisories/new
 
 To help us reproduce and resolve the issue quickly, please include:
-- Lumen version or exact Git commit SHA (`git rev-parse HEAD`)
+- Mizar version or exact Git commit SHA (`git rev-parse HEAD`)
 - macOS version and Apple Silicon hardware model
 - Affected component (e.g., Web UI `:47990`, WebRTC `/play`, `/api/files/*`,
   RTSP/Moonlight pairing, virtual display helper, or installer)
@@ -37,7 +37,7 @@ To help us reproduce and resolve the issue quickly, please include:
 
 ## Security Model & Known Risk Boundaries
 
-Lumen is a local-first remote desktop and game streaming server. Understanding
+Mizar is a local-first remote desktop and game streaming server. Understanding
 its trust boundaries is essential when deploying it on your network:
 
 ### 1. HTTPS Web UI & Control Port (`:47990`)
@@ -47,13 +47,13 @@ its trust boundaries is essential when deploying it on your network:
 - **Do not expose `:47990` directly to the public internet.** Keep it restricted
   to a trusted LAN or private VPN (such as WireGuard or Tailscale). If remote
   browser access without VPN is required, place a reverse proxy in front of
-  Lumen that strictly restricts public access to `/play` and `/api/webrtc/*`
+  Mizar that strictly restricts public access to `/play` and `/api/webrtc/*`
   with independent strong authentication and rate limiting (see
   [docs/webrtc-public-direct.md](docs/webrtc-public-direct.md)).
 
 ### 2. WebRTC (`/play`) & ICE/TURN Credentials
 - WebRTC media and data channels are encrypted end-to-end with DTLS-SRTP.
-- When TURN is enabled with `webrtc_turn_secret`, Lumen issues short-lived
+- When TURN is enabled with `webrtc_turn_secret`, Mizar issues short-lived
   HMAC-SHA1 ephemeral credentials to `/play` clients and masks stored TURN
   secrets in `GET /api/config`.
 - UPnP automatic port forwarding defaults to **`disabled`** (`upnp = disabled`)
@@ -61,10 +61,10 @@ its trust boundaries is essential when deploying it on your network:
 
 ### 3. Sandboxed Web File Transfer (`web_files`)
 - The `/play` HTTPS file transfer API (`/api/files/*`) is confined by default to
-  **`~/Downloads/Lumen`** (overridable via `web_file_transfer_dir`).
+  **`~/Downloads/Mizar`** (overridable via `web_file_transfer_dir`).
 - Browsing outside the transfer root (full `$HOME` access) is **disabled by
   default** and requires explicit opt-in via `web_files_allow_home = enabled`.
-- Even when `web_files_allow_home` is enabled, Lumen enforces canonical path
+- Even when `web_files_allow_home` is enabled, Mizar enforces canonical path
   resolution, rejects symlink escapes outside the allowed root, blocks Windows
   reserved filenames, and maintains a sensitive-path blacklist protecting
   `.ssh`, `.gnupg`, `.aws`, `.kube`, `.docker`, `.config/sunshine`,

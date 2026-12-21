@@ -1,5 +1,5 @@
-Lumen — Native macOS Game Streaming Server for Apple Silicon
-https://github.com/trimbit/lumen
+Mizar — Native macOS Game Streaming Server for Apple Silicon
+https://github.com/trimbit/mizar
 Licensed under the GNU General Public License v3.0 only (GPL-3.0-only).
 See the LICENSE file in the root of this repository for the full license text.
 
@@ -7,10 +7,10 @@ See the LICENSE file in the root of this repository for the full license text.
 1. GPLv3 Section 5(a) Notice of Prominent Modifications
 ===============================================================================
 
-Lumen is a derivative work originally forked from LizardByte/Sunshine
-(https://github.com/LizardByte/Sunshine), via saxlamen/Lumen
-(https://github.com/saxlamen/Lumen), and substantially modified in 2026 by
-Lumen Contributors (https://github.com/trimbit/lumen).
+Mizar is a derivative work originally forked from LizardByte/Sunshine
+(https://github.com/LizardByte/Sunshine), via saxlamen/Mizar
+(https://github.com/saxlamen/Mizar), and substantially modified in 2026 by
+Mizar Contributors (https://github.com/trimbit/mizar).
 
 Major modifications and additions made in 2026 include:
 - On-demand macOS virtual display subsystem (`vd_helper`, `CGVirtualDisplay`,
@@ -29,7 +29,7 @@ Major modifications and additions made in 2026 include:
   touch/pen passthrough, customizable on-screen button overlays, STUN/TURN
   ephemeral credentials, and a shared WebRTC protocol/RTP/RTCP/RTX core.
 - Sandboxed HTTPS Web file transfer (`/api/files/*`) defaulting to
-  `~/Downloads/Lumen` with canonical path validation and sensitive-path
+  `~/Downloads/Mizar` with canonical path validation and sensitive-path
   filtering, plus bidirectional Foundation clipboard and file sync (`0x5508`).
 - Adaptive bitrate (ABR), dynamic/auto Reed-Solomon video FEC, UDP large-frame
   video pacing, staged idle FPS ramp-down, native macOS keyboard/media key
@@ -51,14 +51,14 @@ VideoToolbox are trademarks of Apple Inc., registered in the U.S. and other
 countries. Dolby and Dolby Vision are trademarks of Dolby Laboratories.
 HDR10+ is a trademark of HDR10+ Technologies, LLC. Moonlight is a trademark of
 the Moonlight Game Streaming Project. Sunshine and LizardByte are associated
-with the LizardByte organization. Lumen is an independent open-source project
+with the LizardByte organization. Mizar is an independent open-source project
 and is not affiliated with, sponsored by, or endorsed by any of the above.
 
 ===============================================================================
 3. Third-Party Software Licenses & Attributions
 ===============================================================================
 
-Lumen includes or builds against the following third-party components. All
+Mizar includes or builds against the following third-party components. All
 bundled and linked dependencies are compatible with GPL-3.0-only.
 
 --- C / C++ / Objective-C++ Vendored & Linked Components ---

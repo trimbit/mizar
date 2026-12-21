@@ -1,11 +1,21 @@
 # Changelog
 
-All notable changes to Lumen will be documented in this file.
+All notable changes to **Mizar** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Added
+- **Native macOS Host Shell (`Mizar.app`)**: SwiftUI/WKWebView desktop application (`io.github.trimbit.mizar`) supervising `mizar-core` and `vd_helper` with menu bar controls, onboarding, Login Item (`SMAppService`), local Unix socket IPC, and sanitized diagnostic export.
+- **Vue 3 + TypeScript Admin SPA**: Replaced legacy admin UI with a unified Mizar console (Overview, Devices, Apps, Settings, Diagnostics, Logs) with Chinese/English localization and strict `vue-tsc` typechecking.
+- **Metal MPS Lanczos Fractional HiDPI Downscaler**: Resolves virtual display backing size from `vd_helper` and performs hardware Lanczos downscaling for crisp fractional HiDPI capture.
+- **Unified Engineering Standards & CI/Release**: Added single-source `VERSION`, root `Makefile`, `scripts/check.sh`, full-stack CI (C++, Swift, Web TS/unit tests, `Mizar.app` bundle verification), and `Mizar.app` DMG release workflow.
+
+### Changed
+- **Full Product Rebrand to Mizar**: Migrated runtime data directory to `~/Library/Application Support/Mizar/` (`mizar.conf`, `mizar_state.json`, `mizar.lock`, `mizar.log`), file transfer default directory to `~/Downloads/Mizar`, session cookie to `mizar_session`, and core binary to `mizar-core`.
+- **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
 
 ## [0.2.1] - 2026-12-14
 

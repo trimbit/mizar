@@ -1,157 +1,104 @@
 # AGENTS.md
 
-Guidelines for AI coding agents and automated contributors working in the
-**Lumen** repository (`https://github.com/trimbit/lumen`).
+Engineering rules and workflow red lines for AI coding agents and contributors
+working in **Mizar** (`https://github.com/trimbit/mizar`).
 
 ---
 
-## 1. Vendored Dependencies (No Submodules)
+## 1. Product Identity & Architecture
 
-- All third-party C/C++ dependencies under `third-party/` are committed directly
-  as regular Git trees (no `160000` gitlinks, no `.gitmodules`).
-- **NEVER** run `git submodule init`, `git submodule update`, or any command
-  with `--recurse-submodules`. Doing so is unnecessary and can produce spurious
-  errors or corrupt vendored trees.
-- License policy: Lumen is pure **`GPL-3.0-only`**. Never re-introduce AGPL or
-  GPL-3.0-incompatible dependencies.
-
----
-
-## 2. Build & Test Workflow
-
-### Environment Prerequisites
-- **OS / Arch:** macOS 14 (Sonoma) or later on Apple Silicon (`arm64`)
-- **System Tools:** Xcode Command Line Tools (`xcode-select --install`)
-- **Homebrew Packages:** `cmake`, `pkg-config`, `boost`, `openssl@3`, `opus`,
-  `miniupnpc`, `node` (plus optional `ninja` and `ccache` for fast incremental
-  builds; `icu4c@78`, `llvm`, `doxygen`, and `graphviz` are **not** required
-  when `-DBUILD_DOCS=OFF`).
-
-### Fast Incremental Development Builds
-Always use `./scripts/build.sh` for compilation and verification. It writes
-strictly to the current checkout's `build/` directory, automatically enables
-`Ninja` + `ccache` when available, runs at `nice -n 10` (`hw.ncpu - 2` cores),
-and **never** modifies `~/.config/sunshine/`, `~/.local/share/lumen/`,
-LaunchAgents, code-signing identities, or a running Lumen instance:
-
-```bash
-./scripts/build.sh --no-web       # C++ targets + test_sunshine only
-./scripts/build.sh --web-only     # Vite Web UI only
-./scripts/build.sh                # Full incremental build (C++ + Web UI + tests)
-./scripts/build.sh --reconfigure  # Force fresh CMake configure
-```
-
-- Every checkout / worktree **must** use its own `build/` directory. If
-  `build/CMakeCache.txt` records a `CMAKE_HOME_DIRECTORY` belonging to another
-  checkout, do not reuse it.
-- When invoking CMake manually, **always** pass `-DBUILD_DOCS=OFF`,
-  `-DSUNSHINE_BUILD_HOMEBREW=OFF`, and absolute `-DSUNSHINE_ASSETS_DIR` /
-  `-DSUNSHINE_ASSETS_DIR_DEF` paths pointing to `$BUILD_DIR/assets` (avoiding
-  upstream Sunshine's `/usr/local/assets` fallback and avoiding hardcoded user
-  paths in dev builds).
-
-### Running Tests (Isolated `HOME` Required)
-- **C++ Unit Tests (GoogleTest):** Built as `build/tests/test_sunshine`.
-  - **NEVER** run `./build/tests/test_sunshine` directly with the host's real
-    `$HOME`—tests read and write `$HOME/.config/sunshine/` and can overwrite
-    real configuration or paired client state.
-  - Always use the isolated wrapper script:
-    ```bash
-    ./scripts/test.sh
-    ./scripts/test.sh --gtest_filter="*WebFiles*"
-    ```
-    (Or explicitly isolate `HOME=$(mktemp -d /tmp/lumen-test-home.XXXXXX) ./build/tests/test_sunshine`.)
-  - Note: Tests are not registered with CTest; `ctest` reporting "No tests were
-    found" does not mean tests passed.
-- **Web UI Unit Tests:**
-  ```bash
-  node --test tests/web/*.mjs
-  ```
-- **Shared-Module Lockfile Check (when editing `src/audio_silence_gate.h`,
-  `src/web_files/*`, `src/webrtc/webrtc_{protocol,rtp}.*`,
-  `src_assets/common/assets/web/play/*`, `tests/web/*.mjs`, or `play.*`
-  locales):**
-  ```bash
-  python3 scripts/sync_lumen_shared.py --check-mac-only
-  python3 -m unittest tests/scripts/test_sync_lumen_shared.py
-  ```
-  (Cross-repository sync to a downstream Windows tree is maintainer-only; see
-  [docs/dual-platform-sync.md](docs/dual-platform-sync.md).)
+- **Product:** **Mizar** (`Mizar.app`, Bundle ID `io.github.trimbit.mizar`)
+- **Platform:** Apple Silicon macOS 14+ (`arm64`)
+- **License:** **`GPL-3.0-only`** — never introduce AGPL or GPL-3.0-incompatible
+  dependencies.
+- **Vendored Dependencies (No Submodules):** All C/C++ dependencies under
+  `third-party/` are committed directly as regular Git trees. **NEVER** run
+  `git submodule init`, `git submodule update`, or `--recurse-submodules`.
+- **Single Source of Truth for Version:** Root [VERSION.txt](VERSION.txt) file. Keep
+  `VERSION.txt`, `package.json`, and `macos/MizarApp/Resources/Info.plist` in sync
+  (enforced by `./scripts/check.sh` and CI).
+- **Runtime Data Directory:** `~/Library/Application Support/Mizar/`
+  (`mizar.conf`, `mizar_state.json`, `mizar.lock`, `mizar.log`,
+  `local-auth.token`, `credentials/`).
+- **Components inside `Mizar.app`:**
+  - `Contents/MacOS/Mizar` — SwiftUI / WKWebView host shell (`macos/MizarApp`)
+  - `Contents/MacOS/mizar-core` — C++/ObjC++ streaming engine (`src/`)
+  - `Contents/MacOS/vd_helper` — Isolated `CGVirtualDisplay` subprocess
+  - `Contents/Resources/assets/web/` — Vue 3 + TypeScript admin SPA & `/play` WebRTC client
+  - `Contents/Frameworks/` — Relocated non-system dylibs (zero `/opt/homebrew` refs)
 
 ---
 
-## 3. Explicit Local Deployment & Live Testing
+## 2. Standard Developer Commands (`Makefile`)
 
-### Non-Invasive Live Testing
-To test a freshly built binary without overwriting an installed `Lumen.app`
-(if a user LaunchAgent `com.lumen.stream` is loaded, unload it first to avoid
-port `47990`/`48010` and `sunshine.lock` conflicts):
-
-```bash
-launchctl unload ~/Library/LaunchAgents/com.lumen.stream.plist 2>/dev/null || true
-./build/lumen          # pass -1 for ephemeral pairing without saving state
-launchctl load ~/Library/LaunchAgents/com.lumen.stream.plist 2>/dev/null || true
-```
-
-### Explicit Deployment (Only When Requested by the User)
-`./install.sh --deploy` builds in an isolated `build-deploy/` directory,
-packages `~/.local/share/lumen/Lumen.app` (Bundle ID:
-`io.github.trimbit.lumen`), signs it with `LUMEN_SIGNING_IDENTITY`
-(default: `Lumen Local Development`, falling back to ad-hoc if absent), and
-creates automatic timestamped backups (`*.backup-<TIMESTAMP>`) with rollback on
-failure:
+Always use the unified `Makefile` targets (or the underlying `scripts/*.sh`).
+Build scripts write strictly into the local checkout's `build/` directory and
+**never** touch `/Applications/Mizar.app`, `~/Library/Application Support/Mizar/`,
+or code-signing keychains:
 
 ```bash
-./install.sh --deploy             # Full incremental deploy (C++ + Web UI)
-./install.sh --deploy --no-web    # Incremental C++ deploy only
-./install.sh --deploy --web-only  # Hot-deploy Web UI only (no codesign/restart)
+make build        # Build C++ core, Web UI, tests, and build/Mizar.app
+make build-core   # Incremental C++ core + test_mizar only (skip Web UI)
+make build-web    # Vite Web UI only
+make package      # Bundle & sign build/Mizar.app (reuses built core)
+make test         # Run all unit tests (Web + Swift + isolated-HOME C++)
+make typecheck    # Run Vue/TypeScript typecheck (vue-tsc --noEmit)
+make check        # Full quality gate (shell, VERSION, typecheck, all tests)
+make check-all    # Full quality gate + Mizar.app packaging smoke test
 ```
 
-Upgrades preserve `sunshine.conf`, `apps.json`, Web UI credentials, and
-`sunshine_state.json`. Only use `--reset-config` when explicitly instructed by
-the user (and even then, `sunshine_state.json` is never deleted).
+Underlying scripts:
+- `./scripts/build.sh` (`--no-web`, `--web-only`, `--no-tests`, `--reconfigure`)
+- `./scripts/test.sh` (runs `build/tests/test_mizar` inside an isolated `mktemp` `HOME`)
+- `./scripts/build-mizar-app.sh` (`--skip-core`, `--no-web`, `--version`, `--sign-identity`)
+- `./scripts/check.sh` (`--package`, `--gtest-filter`)
+- `./scripts/deploy-mizar-app.sh` — **Explicit deploy only** (see Section 3)
 
-Rollback from a timestamped backup if needed:
-```bash
-cd ~/.local/share/lumen
-ls -ld *.backup-*
-# Full rollback (replace <TIMESTAMP> with the actual backup suffix):
-rm -rf Lumen.app assets
-mv Lumen.app.backup-<TIMESTAMP> Lumen.app
-mv assets.backup-<TIMESTAMP> assets
-launchctl kickstart -k gui/$(id -u)/com.lumen.stream 2>/dev/null || true
-```
+Notes:
+- Every checkout / worktree **must** use its own `build/` directory.
+- When invoking CMake manually, **always** pass `-DBUILD_DOCS=OFF` and
+  `-DSUNSHINE_BUILD_HOMEBREW=OFF`.
+- Never run `./build/tests/test_mizar` directly with the host's real `$HOME`—
+  always use `./scripts/test.sh` or `make test-cpp`.
 
 ---
 
-## 4. Permissions, Code Signing & Non-Interactive Automation
+## 3. Explicit Deployment & Signing
 
+- **NEVER** run `make deploy` or `./scripts/deploy-mizar-app.sh` unless the user
+  explicitly asks to deploy to `/Applications/Mizar.app`.
 - **TCC Permission Stability:** macOS Screen Recording, Accessibility, System
-  Audio Recording, and Microphone permissions bind to the bundle's code
-  signature and Bundle ID (`io.github.trimbit.lumen`). Development builds
-  (`scripts/build.sh`) must never modify or re-sign an installed `Lumen.app`.
-- **AMFI & Virtual Gamepad:** `hid_entitlements.plist`
-  (`com.apple.developer.hid.virtual.device`) causes macOS to `SIGKILL` locally
-  signed binaries unless AMFI is disabled (`amfi_get_out_of_my_way=1`).
-  `install.sh --deploy` detects `nvram boot-args` automatically and attaches
-  the entitlement only when AMFI is disabled.
-- **No GUI Popups or Blocking Prompts in Automation:** Never invoke
-  `open "x-apple.systempreferences:..."` or hang on interactive `read` prompts
-  in automated scripts/workflows. (`install.sh --deploy` guards its optional
-  initial-credential prompt with `[ -t 0 ]` and supports non-interactive
-  `LUMEN_INIT_USER` / `LUMEN_INIT_PASS`.)
+  Audio Recording, and Microphone permissions bind to Bundle ID
+  (`io.github.trimbit.mizar`) + code signature.
+  - Local dev builds auto-select `Mizar Local Development` (self-signed
+    certificate in `login` keychain) if present, otherwise fall back to ad-hoc `-`.
+  - Release artifacts are signed with a pinned self-signed cert (when configured)
+    or ad-hoc `-` without Apple notarization.
+- **Process Ownership:** `Mizar.app` directly supervises `mizar-core` and
+  handles Login Item startup via `SMAppService`. Do not create manual
+  `LaunchAgents` plists.
+
+---
+
+## 4. Engineering Quality & Delivery Standards
+
+See [docs/development-standards.md](docs/development-standards.md) for full
+conventions covering:
+- Branching & Conventional Commits (`feat(scope):`, `fix(scope):`, etc.)
+- Versioning & `CHANGELOG.md` updates
+- Cross-boundary contracts (Unix socket IPC, WKWebView bridge, Admin API, `vd_helper`)
+- L1 / L2 / L3 testing & pre-release verification checklist
 
 ---
 
 ## 5. Hard Red Lines (Never Violate)
 
-1. **NEVER delete or reset `~/.config/sunshine/sunshine_state.json`** — it
-   stores paired Moonlight client keys and TLS state.
-2. **NEVER run `./install.sh`** unless the user explicitly asks to deploy. Use
-   `./scripts/build.sh` for all development and test builds.
-3. **NEVER run `./build/tests/test_sunshine` without an isolated `HOME`** —
-   always use `./scripts/test.sh`.
+1. **NEVER delete or reset `~/Library/Application Support/Mizar/mizar_state.json`**
+   (or any user's real paired client state / credentials).
+2. **NEVER deploy to `/Applications/Mizar.app`** unless explicitly requested.
+3. **NEVER run `./build/tests/test_mizar` without an isolated `HOME`** — always
+   use `./scripts/test.sh` or `make test-cpp`.
 4. **NEVER run `git submodule init`, `git submodule update`, or
-   `--recurse-submodules`** — dependencies are vendored directly.
-5. **NEVER omit `-DBUILD_DOCS=OFF`** in manual CMake invocations — otherwise
-   Doxygen generates untracked files under `docs/`.
+   `--recurse-submodules`**.
+5. **NEVER omit `-DBUILD_DOCS=OFF`** in manual CMake invocations.
+6. **NEVER open GUI popups or block on interactive prompts** in scripts or CI.

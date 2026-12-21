@@ -11,8 +11,8 @@
 > with:
 >
 > ```bash
-> python3 scripts/sync_lumen_shared.py --check-mac-only
-> python3 -m unittest tests/scripts/test_sync_lumen_shared.py
+> python3 scripts/sync_mizar_shared.py --check-mac-only
+> python3 -m unittest tests/scripts/test_sync_mizar_shared.py
 > ```
 
 ---
@@ -23,19 +23,19 @@
   All cross-platform shared modules are authored, tested, and committed in this
   repository first, then synchronized one-way to the downstream Windows tree.
 - **Lockfile-Verified Sync (No Submodules):**
-  `scripts/sync_lumen_shared.py` and `.lumen-shared.lock.json` (SHA-256
+  `scripts/sync_mizar_shared.py` and `.mizar-shared.lock.json` (SHA-256
   fingerprints) track managed files without introducing Git submodules or a
   third repository.
 - **Custom Windows Checkout Path:**
   Maintainers can pass `--win-repo /path/to/foundation-sunshine` or set the
-  `LUMEN_WIN_REPO` environment variable when running cross-repo diff/sync
+  `MIZAR_WIN_REPO` environment variable when running cross-repo diff/sync
   commands.
 
 ---
 
 ## 2. Shared Scope vs. Platform-Specific Boundaries
 
-### Managed Shared Modules (`scripts/sync_lumen_shared.py`, 66 entries)
+### Managed Shared Modules (`scripts/sync_mizar_shared.py`, 66 entries)
 
 1. **C++ Pure Logic & Protocol Cores (13 files, 1:1 byte-identical):**
    - `src/audio_silence_gate.h`
@@ -118,16 +118,16 @@ safe fallbacks for older backends.
 ./scripts/build.sh
 ./scripts/test.sh
 node --test tests/web/*.mjs
-python3 scripts/sync_lumen_shared.py --check-mac-only
-python3 -m unittest tests/scripts/test_sync_lumen_shared.py
+python3 scripts/sync_mizar_shared.py --check-mac-only
+python3 -m unittest tests/scripts/test_sync_mizar_shared.py
 
 # Maintainers with a local downstream Windows checkout:
-export LUMEN_WIN_REPO=/path/to/foundation-sunshine
-python3 scripts/sync_lumen_shared.py --diff-win
-python3 scripts/sync_lumen_shared.py --sync
-python3 scripts/sync_lumen_shared.py --check
+export MIZAR_WIN_REPO=/path/to/foundation-sunshine
+python3 scripts/sync_mizar_shared.py --diff-win
+python3 scripts/sync_mizar_shared.py --sync
+python3 scripts/sync_mizar_shared.py --check
 
 # Verify synced Windows Web UI tests and bundle:
-(cd "$LUMEN_WIN_REPO" && node --test tests/web/*.mjs)
-(cd "$LUMEN_WIN_REPO/src_assets/common/play" && npm run build)
+(cd "$MIZAR_WIN_REPO" && node --test tests/web/*.mjs)
+(cd "$MIZAR_WIN_REPO/src_assets/common/play" && npm run build)
 ```
