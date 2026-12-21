@@ -7,10 +7,84 @@
 #import "macos_colorimetry.h"
 #import "metal_downscaler.h"
 #import "sc_capture_pacing.h"
+#import "virtual_display.h"
 
 // system includes
+#import <math.h>
 #import <os/lock.h>
 #import <time.h>
+
+static void resolveDisplayBackingGeometry(
+    CGDirectDisplayID displayID,
+    SCContentFilter *filter,
+    SCDisplay *display,
+    int *outWidth,
+    int *outHeight,
+    double *outDisplayHz
+) {
+    int resolvedW = 0;
+    int resolvedH = 0;
+    double displayHz = 0.0;
+
+    // 1. Authoritative virtual display backing from vd_helper: in headless/child processes
+    // (such as mizar-core) CGDisplayCopyDisplayMode can return NULL for newly recreated
+    // virtual displays, and macOS 26 CGDisplayPixelsWide/High report logical points instead
+    // of the 2x Retina backing size.
+    if (displayID != 0 && displayID == virtual_display_get_id()) {
+        int vdLogW = 0, vdLogH = 0, vdBackW = 0, vdBackH = 0;
+        if (virtual_display_get_actual_mode(&vdLogW, &vdLogH, &vdBackW, &vdBackH) &&
+            vdBackW > 0 && vdBackH > 0) {
+            resolvedW = vdBackW;
+            resolvedH = vdBackH;
+        }
+    }
+
+    // 2. CoreGraphics display mode (also provides refresh rate when available).
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
+    if (mode) {
+        displayHz = CGDisplayModeGetRefreshRate(mode);
+        if (resolvedW <= 0 || resolvedH <= 0) {
+            const int pixW = (int) CGDisplayModeGetPixelWidth(mode);
+            const int pixH = (int) CGDisplayModeGetPixelHeight(mode);
+            if (pixW > 0 && pixH > 0) {
+                resolvedW = pixW;
+                resolvedH = pixH;
+            }
+        }
+        CFRelease(mode);
+    }
+
+    // 3. ScreenCaptureKit filter pointPixelScale fallback (macOS 14+) for physical Retina displays
+    // when CGDisplayCopyDisplayMode is unavailable.
+#if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
+    if (resolvedW <= 0 || resolvedH <= 0) {
+        if (@available(macOS 14.0, *)) {
+            if (filter && display && display.width > 0 && display.height > 0) {
+                const double pps = filter.pointPixelScale > 0.0f ? (double) filter.pointPixelScale : 1.0;
+                const int scaledW = (int) llround((double) display.width * pps);
+                const int scaledH = (int) llround((double) display.height * pps);
+                if (scaledW > 0 && scaledH > 0) {
+                    resolvedW = scaledW;
+                    resolvedH = scaledH;
+                }
+            }
+        }
+    }
+#else
+    (void) filter;
+    (void) display;
+#endif
+
+    // 4. Final fallback to CGDisplayPixelsWide/High.
+    if (resolvedW <= 0 || resolvedH <= 0) {
+        resolvedW = (int) CGDisplayPixelsWide(displayID);
+        resolvedH = (int) CGDisplayPixelsHigh(displayID);
+    }
+
+    if (outWidth) *outWidth = resolvedW;
+    if (outHeight) *outHeight = resolvedH;
+    if (outDisplayHz) *outDisplayHz = displayHz;
+}
 
 BOOL SCIsPrivacyIndicatorWindow(NSString *title, NSString *bundle_identifier) {
     return [title isEqualToString:@"StatusIndicator"] && bundle_identifier.length == 0;
@@ -91,8 +165,6 @@ API_AVAILABLE(macos(12.3))
                    captureAudio:(BOOL)captureAudio {
     self = [super init];
     if (self) {
-        CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
-
         _stateLock = (os_unfair_lock) OS_UNFAIR_LOCK_INIT;
 
         self.displayID = displayID;
@@ -100,17 +172,13 @@ API_AVAILABLE(macos(12.3))
         self.pixelFormat = kCVPixelFormatType_32BGRA;
         self.captureAudio = captureAudio;
 
-        if (mode) {
-            self.frameWidth = (int)CGDisplayModeGetPixelWidth(mode);
-            self.frameHeight = (int)CGDisplayModeGetPixelHeight(mode);
-            CFRelease(mode);
-        } else {
-            // Virtual displays may not have a CGDisplayMode
-            self.frameWidth = (int)CGDisplayPixelsWide(displayID);
-            self.frameHeight = (int)CGDisplayPixelsHigh(displayID);
-        }
-        self.sourceWidth = self.frameWidth;
-        self.sourceHeight = self.frameHeight;
+        int initialSrcW = 0;
+        int initialSrcH = 0;
+        resolveDisplayBackingGeometry(displayID, nil, nil, &initialSrcW, &initialSrcH, NULL);
+        self.frameWidth = initialSrcW;
+        self.frameHeight = initialSrcH;
+        self.sourceWidth = initialSrcW;
+        self.sourceHeight = initialSrcH;
 
         // Create dispatch queues for video and audio processing.
         // Note: relative_priority must be in [QOS_MIN_RELATIVE_PRIORITY, 0]; positive values
@@ -355,20 +423,16 @@ API_AVAILABLE(macos(12.3))
         os_unfair_lock_unlock(&_stateLock);
 
         double displayHz = 0.0;
-        CGDisplayModeRef currentMode = CGDisplayCopyDisplayMode(self.displayID);
-        if (currentMode) {
-            displayHz = CGDisplayModeGetRefreshRate(currentMode);
-            const int modePixW = (int) CGDisplayModeGetPixelWidth(currentMode);
-            const int modePixH = (int) CGDisplayModeGetPixelHeight(currentMode);
-            if (modePixW > 0 && modePixH > 0) {
-                captureSourceWidth = modePixW;
-                captureSourceHeight = modePixH;
-                os_unfair_lock_lock(&_stateLock);
-                _sourceWidth = modePixW;
-                _sourceHeight = modePixH;
-                os_unfair_lock_unlock(&_stateLock);
-            }
-            CFRelease(currentMode);
+        int resolvedSourceW = 0;
+        int resolvedSourceH = 0;
+        resolveDisplayBackingGeometry(self.displayID, filter, display, &resolvedSourceW, &resolvedSourceH, &displayHz);
+        if (resolvedSourceW > 0 && resolvedSourceH > 0) {
+            captureSourceWidth = resolvedSourceW;
+            captureSourceHeight = resolvedSourceH;
+            os_unfair_lock_lock(&_stateLock);
+            _sourceWidth = resolvedSourceW;
+            _sourceHeight = resolvedSourceH;
+            os_unfair_lock_unlock(&_stateLock);
         }
         if (displayHz <= 0.0) {
             for (NSScreen *screen in [NSScreen screens]) {
@@ -425,6 +489,13 @@ API_AVAILABLE(macos(12.3))
 
         config.width = newDownscaler ? downscalePlan.sck_width : captureWidth;
         config.height = newDownscaler ? downscalePlan.sck_height : captureHeight;
+#if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
+        if (newDownscaler) {
+            if (@available(macOS 14.0, *)) {
+                config.captureResolution = SCCaptureResolutionBest;
+            }
+        }
+#endif
         // Always use kCMTimeZero: prevents vblank jitter drops on native-rate displays and
         // avoids SCK's hardware timer counting SCFrameStatusIdle callbacks on sub-native rates
         // (which are paced in software after filtering idle frames).
