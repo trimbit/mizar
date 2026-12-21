@@ -4,6 +4,9 @@
  */
 #pragma once
 
+// standard includes
+#include <functional>
+
 // platform includes
 #include <CoreGraphics/CoreGraphics.h>
 
@@ -12,4 +15,6 @@ namespace platf {
   void wake_display();
   bool is_screen_locked();
   void configure_accessory_app();
+  void run_headless_app_loop(const std::function<bool()> &should_stop);
+  void stop_headless_app_loop();
 }  // namespace platf

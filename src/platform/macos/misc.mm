@@ -315,6 +315,52 @@ namespace platf {
     }
   }
 
+  // Pump the macOS main CFRunLoop / dispatch_get_main_queue() when running without a system tray
+  // (e.g. MIZAR_HOST_MANAGED=1 under Mizar.app), so AppKit-backed services like
+  // capture_system_cursor() ([NSCursor currentSystemCursor]) operate with zero Dock/menu-bar UI.
+  void run_headless_app_loop(const std::function<bool()> &should_stop) {
+    @autoreleasepool {
+      NSApplication *app = [NSApplication sharedApplication];
+      if (app != nil && [app activationPolicy] != NSApplicationActivationPolicyProhibited) {
+        [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
+      }
+    }
+
+    CFRunLoopRef main_loop = CFRunLoopGetMain();
+    CFRunLoopTimerContext timer_ctx {};
+    CFRunLoopTimerRef keepalive = CFRunLoopTimerCreate(
+      kCFAllocatorDefault,
+      CFAbsoluteTimeGetCurrent() + 3600.0,
+      3600.0,
+      0,
+      0,
+      [](CFRunLoopTimerRef, void *) {},
+      &timer_ctx
+    );
+    if (keepalive != nullptr) {
+      CFRunLoopAddTimer(main_loop, keepalive, kCFRunLoopDefaultMode);
+    }
+
+    while (!should_stop()) {
+      @autoreleasepool {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, false);
+      }
+    }
+
+    if (keepalive != nullptr) {
+      CFRunLoopRemoveTimer(main_loop, keepalive, kCFRunLoopDefaultMode);
+      CFRelease(keepalive);
+    }
+  }
+
+  void stop_headless_app_loop() {
+    CFRunLoopRef main_loop = CFRunLoopGetMain();
+    if (main_loop != nullptr) {
+      CFRunLoopStop(main_loop);
+      CFRunLoopWakeUp(main_loop);
+    }
+  }
+
   void wake_display() {
     // 1. Declare local user activity via IOKit and release the returned assertion ID
     //    after a short wake window so assertions never leak in powerd.

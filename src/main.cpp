@@ -26,6 +26,7 @@
 #include "httpcommon.h"
 #ifdef __APPLE__
   #include "local_control.h"
+  #include "platform/macos/misc.h"
 #endif
 #include "logging.h"
 #include "main.h"
@@ -112,9 +113,24 @@ void mainThreadLoop(const std::shared_ptr<safe::event_t<bool>> &shutdown_event, 
   const bool run_loop = tray_started;
 
   if (!run_loop) {
+#ifdef __APPLE__
+    BOOST_LOG(info) << "Starting headless macOS AppKit main loop"sv;
+    std::thread shutdown_watcher {[&shutdown_event]() {
+      platf::set_thread_name("shutdown_watch");
+      shutdown_event->view();
+      platf::stop_headless_app_loop();
+    }};
+    platf::run_headless_app_loop([&shutdown_event]() {
+      return shutdown_event->peek();
+    });
+    shutdown_event->raise(true);
+    shutdown_watcher.join();
+    BOOST_LOG(info) << "Headless macOS AppKit main loop has exited"sv;
+#else
     BOOST_LOG(info) << "No main thread features enabled, skipping event loop"sv;
     // Wait for shutdown
     shutdown_event->view();
+#endif
     return;
   }
 
