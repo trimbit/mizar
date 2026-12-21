@@ -5,6 +5,7 @@
 
 // test includes
 #include "../tests_common.h"
+#include "src/device_profile.h"
 
 // standard includes
 #include <array>
@@ -304,6 +305,44 @@ TEST_F(ClientAuthorizationTest, CanonicalizesCertificatesAndFailsClosedOnDuplica
   EXPECT_FALSE(nvhttp::test_support::duplicate_client("missing"));
   ASSERT_TRUE(nvhttp::test_support::duplicate_client(uuid));
   EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(paired_credentials.x509));
+}
+
+TEST(DeviceProfile, HostAndDeviceBitrateLimitsCompose) {
+  devices::profile_t p;
+  EXPECT_EQ(p.bitrate_limit(0), 0);
+  EXPECT_EQ(p.bitrate_limit(35000), 35000);
+  p.max_kbps = 24000;
+  EXPECT_EQ(p.bitrate_limit(0), 24000);
+  EXPECT_EQ(p.bitrate_limit(35000), 24000);
+  EXPECT_EQ(p.bitrate_limit(10000), 10000);
+}
+
+TEST_F(ClientAuthorizationTest, DeviceProfileIsValidatedAndRetainedWithoutChangingTrust) {
+  const auto credentials = crypto::gen_creds("Mizar Device Profile", 2048);
+  const auto uuid = nvhttp::test_support::add_client("device", credentials.x509);
+  const nlohmann::json profile {
+    {"fps", 90}, {"width", 1920}, {"height", 1080}, {"maxKbps", 24000},
+    {"keyboard", false}, {"files", false}, {"hostAudio", false}, {"virtualDisplay", true},
+  };
+  const nlohmann::json update {{"uuid", uuid}, {"name", "Desk"}, {"profile", profile}};
+  EXPECT_TRUE(nvhttp::update_client(update));
+  for (const auto &invalid : {nlohmann::json {{"width", 1601}}, nlohmann::json {{"fps", 241}},
+                              nlohmann::json {{"maxKbps", -1}}, nlohmann::json {{"files", "false"}}}) {
+    auto bad = update;
+    bad["name"] = "Bad";
+    bad["profile"] = invalid;
+    EXPECT_FALSE(nvhttp::update_client(bad));
+  }
+  nvhttp::test_support::reset_client_state();
+  nvhttp::test_support::reload_client_state();
+  const auto devices = nvhttp::get_all_clients();
+  const auto it = std::ranges::find_if(devices, [&](const auto &row) { return row.at("uuid") == uuid; });
+  ASSERT_NE(it, devices.end());
+  EXPECT_EQ(it->at("name"), "Desk");
+  for (const auto &[key, value] : profile.items()) EXPECT_EQ(it->at("profile").at(key), value);
+  EXPECT_TRUE(it->at("profile").at("mouse").get<bool>());
+  EXPECT_GT(it->at("pairedAt").get<std::int64_t>(), 0);
+  EXPECT_FALSE(it->contains("cert"));
 }
 
 TEST_F(ClientAuthorizationTest, UnpairRevokesOnlySelectedCertificateAcrossRestart) {

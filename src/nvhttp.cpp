@@ -91,7 +91,57 @@ namespace nvhttp {
     std::string pkey;
   } conf_intern;
 
+  namespace {
+    std::int64_t unix_ms() {
+      return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()
+      ).count();
+    }
+
+    nlohmann::json serialize_profile(const devices::profile_t &p) {
+      nlohmann::json out {
+        {"width", p.width}, {"height", p.height}, {"fps", p.fps}, {"maxKbps", p.max_kbps},
+        {"keyboard", p.input.keyboard}, {"mouse", p.input.mouse}, {"controller", p.input.controller},
+        {"clipboard", p.clipboard}, {"files", p.files},
+      };
+      if (p.virtual_display) out["virtualDisplay"] = *p.virtual_display;
+      if (p.host_audio) out["hostAudio"] = *p.host_audio;
+      return out;
+    }
+
+    std::optional<devices::profile_t> parse_profile(const nlohmann::json &json) {
+      if (!json.is_object()) return std::nullopt;
+      devices::profile_t p;
+      const auto number = [&](const char *key, int low, int high, int &out) {
+        if (!json.contains(key)) return true;
+        const auto &v = json.at(key);
+        if (!v.is_number_integer() || (v != 0 && (v < low || v > high))) return false;
+        out = v.get<int>();
+        return true;
+      };
+      if (!number("width", 320, 8192, p.width) || !number("height", 200, 8192, p.height) ||
+          !number("fps", 1, 240, p.fps) || !number("maxKbps", 2000, 800000, p.max_kbps) ||
+          (p.width == 0) != (p.height == 0) || p.width % 2 || p.height % 2) {
+        return std::nullopt;
+      }
+      try {
+        p.input.keyboard = json.value("keyboard", true);
+        p.input.mouse = json.value("mouse", true);
+        p.input.controller = json.value("controller", true);
+        p.clipboard = json.value("clipboard", true);
+        p.files = json.value("files", true);
+        if (json.contains("virtualDisplay")) p.virtual_display = json.at("virtualDisplay").get<bool>();
+        if (json.contains("hostAudio")) p.host_audio = json.at("hostAudio").get<bool>();
+      } catch (const nlohmann::json::exception &) {
+        return std::nullopt;
+      }
+      return p;
+    }
+  }  // namespace
+
   struct named_cert_t {
+    devices::profile_t profile;
+    std::int64_t paired_at = 0;
     std::string name;
     std::string uuid;
     std::string cert;
@@ -154,7 +204,7 @@ namespace nvhttp {
     return it->second;
   }
 
-  void save_state() {
+  bool save_state() {
     std::lock_guard lock {client_auth_mutex()};
     pt::ptree root;
 
@@ -163,7 +213,7 @@ namespace nvhttp {
         pt::read_json(config::nvhttp.file_state, root);
       } catch (std::exception &e) {
         BOOST_LOG(error) << "Couldn't read "sv << config::nvhttp.file_state << ": "sv << e.what();
-        return;
+        return false;
       }
     }
 
@@ -179,6 +229,8 @@ namespace nvhttp {
       named_cert_node.put("name"s, named_cert.name);
       named_cert_node.put("cert"s, named_cert.cert);
       named_cert_node.put("uuid"s, named_cert.uuid);
+      if (named_cert.paired_at) named_cert_node.put("paired_at", named_cert.paired_at);
+      named_cert_node.put("profile", serialize_profile(named_cert.profile).dump());
       if (!named_cert.unique_id.empty()) {
         named_cert_node.put("unique_id"s, named_cert.unique_id);
       }
@@ -200,7 +252,7 @@ namespace nvhttp {
         fs::create_directories(parent_dir, ec);
         if (ec) {
           BOOST_LOG(error) << "Couldn't create directory for "sv << config::nvhttp.file_state << ": "sv << ec.message();
-          return;
+          return false;
         }
       }
 
@@ -209,7 +261,7 @@ namespace nvhttp {
         std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
         if (!out) {
           BOOST_LOG(error) << "Couldn't open temporary state file "sv << tmp_path.string();
-          return;
+          return false;
         }
         out << json_out.str();
         out.flush();
@@ -217,14 +269,14 @@ namespace nvhttp {
           BOOST_LOG(error) << "Couldn't write temporary state file "sv << tmp_path.string();
           out.close();
           fs::remove(tmp_path, ec);
-          return;
+          return false;
         }
       }
 #ifndef _WIN32
       if (::chmod(tmp_path.c_str(), S_IRUSR | S_IWUSR) != 0) {
         BOOST_LOG(error) << "Couldn't set permissions on temporary state file "sv << tmp_path.string();
         fs::remove(tmp_path, ec);
-        return;
+        return false;
       }
 #endif
       fs::rename(tmp_path, target_path, ec);
@@ -232,12 +284,13 @@ namespace nvhttp {
         BOOST_LOG(error) << "Couldn't replace "sv << config::nvhttp.file_state << ": "sv << ec.message();
         std::error_code rm_ec;
         fs::remove(tmp_path, rm_ec);
-        return;
+        return false;
       }
     } catch (std::exception &e) {
       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
-      return;
+      return false;
     }
+    return true;
   }
 
   /**
@@ -410,6 +463,17 @@ namespace nvhttp {
         named_cert.name = el.get_child("name").get_value<std::string>();
         named_cert.cert = el.get_child("cert").get_value<std::string>();
         named_cert.uuid = el.get_child("uuid").get_value<std::string>();
+        named_cert.paired_at = el.get<std::int64_t>("paired_at", 0);
+        if (const auto saved = el.get_optional<std::string>("profile")) {
+          auto parsed = parse_profile(nlohmann::json::parse(*saved, nullptr, false));
+          if (!parsed) {
+            BOOST_LOG(error) << "Invalid device profile. Disabling device input and clipboard."sv;
+            named_cert.profile.input = {false, false, false};
+            named_cert.profile.clipboard = named_cert.profile.files = false;
+          } else {
+            named_cert.profile = *parsed;
+          }
+        }
         if (el.count("unique_id")) {
           named_cert.unique_id = el.get_child("unique_id").get_value<std::string>();
         }
@@ -458,6 +522,7 @@ namespace nvhttp {
 
     named_cert_t named_cert;
     named_cert.name = name;
+    named_cert.paired_at = unix_ms();
     named_cert.cert = crypto::pem(certificate);
     named_cert.der = x509_to_der(certificate.get());
     named_cert.uuid = uuid_util::uuid_t::generate().string();
@@ -476,6 +541,7 @@ namespace nvhttp {
         if (named_cert.unique_id.empty() && !existing_client.unique_id.empty()) {
           named_cert.unique_id = existing_client.unique_id;
         }
+        named_cert.profile = existing_client.profile;
         if (named_cert.scale == 0.0 && existing_client.scale > 0.0) {
           named_cert.scale = existing_client.scale;
         }
@@ -1100,10 +1166,40 @@ namespace nvhttp {
       named_cert_node["name"] = named_cert.name;
       named_cert_node["uuid"] = named_cert.uuid;
       named_cert_node["scale"] = named_cert.scale;
+      named_cert_node["profile"] = serialize_profile(named_cert.profile);
+      if (named_cert.paired_at) named_cert_node["pairedAt"] = named_cert.paired_at;
       named_cert_nodes.push_back(named_cert_node);
     }
 
     return named_cert_nodes;
+  }
+
+  bool update_client(const nlohmann::json &body) {
+    if (!body.is_object() || !body.contains("uuid") || !body.at("uuid").is_string() ||
+        !body.contains("name") || !body.at("name").is_string() || !body.contains("profile")) return false;
+    const auto &name = body.at("name").get_ref<const std::string &>();
+    const auto profile = parse_profile(body.at("profile"));
+    if (!profile || name.size() > 192 || name.find_first_of("\r\n") != std::string::npos ||
+        name.find('\0') != std::string::npos) return false;
+    std::lock_guard lock {client_auth_mutex()};
+    for (auto &dev : client_root.named_devices) {
+      if (dev.uuid != body.at("uuid").get_ref<const std::string &>()) continue;
+      const auto old_name = dev.name;
+      const auto old_profile = dev.profile;
+      dev.name = name;
+      dev.profile = *profile;
+      if (!config::sunshine.flags[config::flag::FRESH_STATE] && !save_state()) {
+        dev.name = old_name;
+        dev.profile = old_profile;
+        return false;
+      }
+      if (old_name != name && dev.scale > 0) {
+        config::erase_virtual_display_scale_override(old_name);
+        config::set_virtual_display_scale_override(name, dev.scale);
+      }
+      return true;
+    }
+    return false;
   }
 
   bool set_client_scale(const std::string_view uuid, double scale) {
@@ -1193,6 +1289,7 @@ namespace nvhttp {
               if (dev_x509 && X509_cmp(peer_x509.get(), dev_x509.get()) == 0) {
                 launch_session->client_name = dev.name;
                 launch_session->client_uuid = dev.uuid;
+                launch_session->profile = dev.profile;
                 if (dev.unique_id.empty() && !launch_session->unique_id.empty() && launch_session->unique_id != "unknown") {
                   dev.unique_id = launch_session->unique_id;
                   save_state();
@@ -1217,6 +1314,7 @@ namespace nvhttp {
         if (!dev.unique_id.empty() && dev.unique_id == launch_session->unique_id) {
           launch_session->client_name = dev.name;
           launch_session->client_uuid = dev.uuid;
+          launch_session->profile = dev.profile;
           if (dev.scale >= 1.0 && dev.scale <= 2.0) {
             config::set_virtual_display_scale_override(launch_session->unique_id, dev.scale);
           }
@@ -1224,6 +1322,15 @@ namespace nvhttp {
         }
       }
     }
+    const auto &profile = launch_session->profile;
+    if (profile.width) {
+      launch_session->width = profile.width;
+      launch_session->height = profile.height;
+      config::cap_stream_resolution(launch_session->width, launch_session->height);
+    }
+    if (profile.fps) launch_session->fps = profile.fps;
+    if (profile.virtual_display) launch_session->use_vdd = profile.virtual_display;
+    if (profile.host_audio) launch_session->host_audio = *profile.host_audio;
   }
 
   void launch(std::atomic<bool> &host_audio, resp_https_t response, req_https_t request) {
@@ -1453,9 +1560,21 @@ namespace nvhttp {
     response->close_connection_after_response = true;
   }
 
+  bool permits_clipboard(const std::string &uuid, bool files = false) {
+    std::lock_guard lock {client_auth_mutex()};
+    for (const auto &dev : client_root.named_devices) {
+      if (dev.uuid == uuid) return dev.profile.clipboard && (!files || dev.profile.files);
+    }
+    return false;
+  }
+
   void upload_clipboard_blob(resp_https_t response, req_https_t request) {
     const auto content_length_it = request->header.find("Content-Length");
     const auto mime_it = request->header.find("X-Clipboard-Mime");
+    if (!permits_clipboard(paired_client_uuid_from_request(request),
+                           mime_it != request->header.end() && !clipboard::text_or_image_mime(mime_it->second))) {
+      return response->write(SimpleWeb::StatusCode::client_error_forbidden, R"({"error":"device_access_denied"})");
+    }
     const auto validation = clipboard::validate_blob_upload_headers(
       config::input.clipboard_sync,
       content_length_it == request->header.end() ? std::nullopt : std::optional<std::string_view>(content_length_it->second),
@@ -1534,6 +1653,9 @@ namespace nvhttp {
     }
 
     SimpleWeb::CaseInsensitiveMultimap headers;
+    if (!permits_clipboard(paired_client_uuid_from_request(request), !clipboard::text_or_image_mime(result.mime))) {
+      return response->write(SimpleWeb::StatusCode::client_error_forbidden, R"({"error":"device_access_denied"})");
+    }
     headers.emplace("Content-Type", result.mime);
     headers.emplace("Content-Disposition", "attachment");
     headers.emplace("Content-Security-Policy", "default-src 'none'; sandbox; frame-ancestors 'none';");
@@ -1728,13 +1850,13 @@ namespace nvhttp {
 
   void actions_get_clipboard(resp_https_t response, req_https_t request) {
     const auto client_uuid = paired_client_uuid_from_request(request);
-    const bool has_session = stream::session::has_running_session_for_client_uuid(client_uuid);
+    const bool has_session = permits_clipboard(client_uuid) && stream::session::has_running_session_for_client_uuid(client_uuid);
     actions_get_clipboard_impl<SunshineHTTPS>(std::move(response), std::move(request), has_session, {});
   }
 
   void actions_set_clipboard(resp_https_t response, req_https_t request) {
     const auto client_uuid = paired_client_uuid_from_request(request);
-    const bool has_session = stream::session::has_running_session_for_client_uuid(client_uuid);
+    const bool has_session = permits_clipboard(client_uuid) && stream::session::has_running_session_for_client_uuid(client_uuid);
     actions_set_clipboard_impl<SunshineHTTPS>(std::move(response), std::move(request), has_session, {});
   }
 
@@ -2159,10 +2281,21 @@ namespace nvhttp {
     https_server.resource["^/cancel$"]["GET"] = cancel;
     https_server.resource["^/api/v1/clipboard/blob$"]["POST"] = upload_clipboard_blob;
     https_server.resource["^/api/v1/clipboard/blob/([A-Za-z0-9_\\-]{1,128})$"]["GET"] = get_clipboard_blob;
-    clipboard_file_offer::register_download_routes(https_server);
-    clipboard_file_pull::register_chunk_route(https_server, [](const req_https_t &req) {
-      return paired_client_uuid_from_request(req);
-    });
+    auto download = [](resp_https_t resp, req_https_t req) {
+      if (!permits_clipboard(paired_client_uuid_from_request(req), true)) {
+        return resp->write(SimpleWeb::StatusCode::client_error_forbidden, R"({"error":"device_access_denied"})");
+      }
+      clipboard_file_offer::serve_download(std::move(resp), std::move(req));
+    };
+    https_server.resource[clipboard_file_offer::kDownloadRoute]["GET"] = download;
+    https_server.resource[clipboard_file_offer::kSingleFileRoute]["GET"] = download;
+    https_server.resource[clipboard_file_pull::kChunkRoute]["POST"] = [](resp_https_t resp, req_https_t req) {
+      auto uuid = paired_client_uuid_from_request(req);
+      if (!permits_clipboard(uuid, true)) {
+        return resp->write(SimpleWeb::StatusCode::client_error_forbidden, R"({"error":"device_access_denied"})");
+      }
+      clipboard_file_pull::serve_chunk(std::move(resp), std::move(req), std::move(uuid));
+    };
     https_server.resource["^/api/abr/capabilities$"]["GET"] = abr_capabilities;
     https_server.resource["^/api/abr$"]["POST"] = abr_configure;
     https_server.resource["^/api/abr/feedback$"]["POST"] = abr_feedback;

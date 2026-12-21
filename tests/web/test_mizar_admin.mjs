@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
 import { api, ApiError } from '../../src_assets/common/assets/web/admin/lib/api.ts';
 
 import {
@@ -197,6 +198,22 @@ const SAMPLE_SCHEMA = {
     { key: 'webrtc_turn_password', group: 'network', type: 'password', default: '', advanced: true, sensitive: true, requiresRestart: true, scope: 'play' },
   ],
 };
+
+test('device profile validates whole display modes and retains explicit false overrides', async (t) => {
+  const p = defaultProfile();
+  assert.equal(validProfile(p), true);
+  for (const edit of [{ width: 1920 }, { width: 1921, height: 1080 }, { fps: -1 }, { maxKbps: 1 }, { maxKbps: 900000 }]) {
+    assert.equal(validProfile({ ...p, ...edit }), false);
+  }
+  const profile = { ...p, width: 2560, height: 1440, fps: 120, maxKbps: 40000, hostAudio: false, mouse: false };
+  assert.equal(validProfile(profile), true);
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/api/clients/update');
+    assert.deepEqual(JSON.parse(options.body), { uuid: 'device-1', name: 'Desk', profile });
+    return Response.json({ status: true });
+  });
+  await api.updateClient('device-1', 'Desk', profile);
+});
 
 test('a stale session selection never falls back to disconnecting everyone', async (t) => {
   const id = 'f49e3761-ff1f-4ea0-88b0-0f66b6fd3d07';

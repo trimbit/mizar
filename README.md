@@ -72,6 +72,8 @@ Open **Mizar Console** from the menu bar. Use the sidebar to manage the host or 
 
 Charts cover the last minute while the console is visible. Video rates exclude audio, error correction and transport overhead. Network counters cover the Mac’s Ethernet and Wi-Fi traffic across all apps. A dash means no usable sample, including when a client has stopped reporting network conditions or the GPU driver supplies no counter.
 
+**Devices & Pairing** shows incoming Moonlight requests and signed-in browsers. A device profile can override display mode, refresh rate, host audio and the bitrate ceiling, and restrict keyboard, pointer, controller, clipboard and clipboard file access. The stricter host or device limit applies. Reconnect after changing a profile. Older pairings without a timestamp keep their existing credentials. Revoking a browser login blocks subsequent requests. To end an established stream, disconnect it in Overview.
+
 ## Runtime Data & Configuration
 
 All runtime files live in `~/Library/Application Support/Mizar/`:

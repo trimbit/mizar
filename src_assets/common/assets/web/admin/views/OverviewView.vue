@@ -140,7 +140,7 @@ async function confirmAction() {
       </div>
     </section>
 
-    <div v-if="problems.length || (!doctor && !checking)" class="mz-alert health">
+    <div v-if="problems.length || (!doctor && !checking)" class="mz-status-banner health">
       <span><TriangleAlert :size="15" />{{ health }}</span>
       <button class="mz-btn mz-btn-sm" @click="emit('navigate','diagnostics')">{{ t('overview.viewDiagnostics') }}<ArrowUpRight :size="13" /></button>
     </div>

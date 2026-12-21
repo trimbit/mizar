@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The host console shows recent CPU, GPU, memory and network activity alongside measured stream performance, connection shortcuts and live status across pages.
+- Administrators can edit Moonlight device names, display and input profiles, review pending pairing requests, and revoke individual browser logins.
 - Active streams have stable IDs and host-measured durations. Administrators can disconnect an individual stream without ending the others.
 - Native menus, permission prompts and engine states follow the macOS app language in English and Simplified Chinese.
 - `make dmg` creates local DMG and ZIP packages with SHA-256 checksums. The packaging script verifies both copies of the app and the Applications link in the mounted image.

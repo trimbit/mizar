@@ -146,10 +146,10 @@ watch(() => props.route, closeDrawer);
         </div>
       </header>
       <main class="mz-content" :class="{ 'mz-content-immersive': immersive }">
-        <div v-if="stale && !immersive" role="status" class="mz-alert">
+        <div v-if="stale && !immersive" role="status" class="mz-status-banner">
           {{ t('nav.stale') }} <button class="mz-btn mz-btn-sm" @click="emit('refresh')"><RefreshCw :size="13" />{{ t('common.retry') }}</button>
         </div>
-        <div v-if="status?.pairingPending && !stale && !immersive && route !== 'devices'" role="status" class="mz-alert">
+        <div v-if="status?.pairingPending && !stale && !immersive && route !== 'devices'" role="status" class="mz-status-banner">
           {{ t('devices.pending') }}<button class="mz-btn mz-btn-sm mz-btn-primary" @click="go('devices')">{{ t('live.pair') }}</button>
         </div>
         <slot />

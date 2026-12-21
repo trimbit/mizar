@@ -590,6 +590,21 @@ namespace clipboard {
     }
   }  // namespace
 
+  bool text_or_image_mime(std::string_view mime) {
+    const auto essence = lower_mime_essence(mime);
+    return essence == "text/plain" || essence.starts_with("image/");
+  }
+
+  bool text_or_image_frame(std::string_view bytes) {
+    const auto frame = decode_frame(bytes);
+    if (!frame) return false;
+    if (frame->kind == kind_e::text || frame->kind == kind_e::png) return true;
+    if (frame->kind != kind_e::ref) return false;
+    const auto meta = nlohmann::json::parse(frame->payload, nullptr, false);
+    return meta.is_object() && meta.contains("mime") && meta.at("mime").is_string() &&
+           text_or_image_mime(meta.at("mime").get_ref<const std::string &>());
+  }
+
   bool
     valid_mime(std::string_view mime) {
     if (mime.empty() || mime.size() > 128) {

@@ -8,6 +8,19 @@
 #include <nlohmann/json.hpp>
 #include <string>
 
+TEST(ClipboardProtocol, DeviceFileRestrictionAllowsOnlyTextAndImages) {
+  auto allowed = [](clipboard::kind_e kind, std::string_view content) {
+    auto frame = clipboard::encode_frame(kind, 1, {content.begin(), content.end()});
+    return clipboard::text_or_image_frame({reinterpret_cast<const char *>(frame.data()), frame.size()});
+  };
+  EXPECT_TRUE(allowed(clipboard::kind_e::text, "hello"));
+  EXPECT_TRUE(allowed(clipboard::kind_e::ref, R"({"mime":"IMAGE/PNG"})"));
+  EXPECT_FALSE(allowed(clipboard::kind_e::file_offer, "{}"));
+  EXPECT_FALSE(allowed(clipboard::kind_e::file_pull, "{}"));
+  EXPECT_FALSE(allowed(clipboard::kind_e::ref, R"({"mime":"application/vnd.sunshine.file-offer+json"})"));
+  EXPECT_FALSE(allowed(clipboard::kind_e::ref, "invalid"));
+}
+
 TEST(ClipboardProtocol, RoundTripsTextFrame) {
   const std::string text = "中文 clipboard \xF0\x9F\x98\x80";
   const clipboard::payload_t payload(text.begin(), text.end());

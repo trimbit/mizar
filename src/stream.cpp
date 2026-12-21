@@ -436,6 +436,10 @@ namespace stream {
 
   struct session_t: std::enable_shared_from_this<session_t> {
     session::metrics_t metrics;
+    devices::profile_t profile;
+    int bitrate_limit() const {
+      return profile.bitrate_limit(config::host_max_bitrate_kbps());
+    }
     std::string admin_id;
     std::string browser_id;
     std::int64_t started_at_ms = 0;
@@ -654,7 +658,7 @@ namespace stream {
           session.wanted_total_bitrate_kbps.store(total_bitrate_kbps, std::memory_order_relaxed);
         }
 
-        const int host_max = config::host_max_bitrate_kbps();
+        const int host_max = session.bitrate_limit();
         effective_total = total_bitrate_kbps;
         if (host_max > 0) {
           effective_total = std::min(effective_total, host_max);
@@ -721,7 +725,7 @@ namespace stream {
           prev_fec,
           session.config.audio.channels,
           session.config.audio.flags[audio::config_t::HIGH_QUALITY],
-          config::host_max_bitrate_kbps()
+          session.bitrate_limit()
         );
         if (!recomputed) {
           return false;
@@ -1888,7 +1892,7 @@ namespace stream {
         case dynamic_param::type_e::bitrate:
           if (apply_session_total_bitrate(*session, param_value, true)) {
             const int applied = session->current_total_bitrate_kbps.load(std::memory_order_relaxed);
-            abr::update_current_bitrate(session->client_key, param_value, config::host_max_bitrate_kbps());
+            abr::update_current_bitrate(session->client_key, param_value, session->bitrate_limit());
             BOOST_LOG(info) << "Dynamic 0x5506 bitrate change -> total="sv << applied
                             << " Kbps, video="sv << session->current_video_bitrate_kbps.load(std::memory_order_relaxed) << " Kbps"sv;
           } else {
@@ -1937,8 +1941,9 @@ namespace stream {
     });
 
     server->map(packetTypes[IDX_CLIPBOARD], [](session_t *session, const std::string_view &payload) {
-      if (!config::input.clipboard_sync || !clipboard::available() ||
-          payload.size() > clipboard::max_control_payload_bytes) {
+      if (!config::input.clipboard_sync || !session->profile.clipboard || !clipboard::available() ||
+          payload.size() > clipboard::max_control_payload_bytes ||
+          (!session->profile.files && !clipboard::text_or_image_frame(payload))) {
         return;
       }
       clipboard::payload_t bytes(payload.begin(), payload.end());
@@ -2104,6 +2109,10 @@ namespace stream {
             break;
           }
           for (auto *session : *server->_sessions) {
+            if (!session->profile.clipboard || (!session->profile.files && !clipboard::text_or_image_frame(
+                  {reinterpret_cast<const char *>(message.bytes.data()), message.bytes.size()}))) {
+              continue;
+            }
             if (message.target != clipboard::broadcast_session && message.target != session->launch_session_id) {
               continue;
             }
@@ -3908,7 +3917,7 @@ namespace stream {
     }
 
     int start(session_t &session, const std::string &addr_string) {
-      session.input = input::alloc(session.mail);
+      session.input = input::alloc(session.mail, session.profile.input);
 
       session.broadcast_ref = broadcast.ref();
       if (!session.broadcast_ref) {
@@ -3952,7 +3961,7 @@ namespace stream {
           session.client_key,
           cfg,
           initial_kbps,
-          config::host_max_bitrate_kbps()
+          session.bitrate_limit()
         );
       }
 
@@ -4016,6 +4025,7 @@ namespace stream {
       session->keep_alive_without_app = (launch_session.appid == 0);
 
       session->config = config;
+      session->profile = launch_session.profile;
       session->enable_hdr = launch_session.enable_hdr && config.monitor.requests_hdr();
       const double requested_scale = config::virtual_display_scale_for_client(
         launch_session.unique_id,
@@ -4035,7 +4045,7 @@ namespace stream {
       const int initial_total_kbps = (config.configuredBitrateKbps > 0) ?
                                        config.configuredBitrateKbps :
                                        config.monitor.bitrate;
-      const int host_max = config::host_max_bitrate_kbps();
+      const int host_max = session->bitrate_limit();
       int effective_initial_kbps = initial_total_kbps;
       if (host_max > 0) {
         effective_initial_kbps = std::min(effective_initial_kbps, host_max);
@@ -4268,7 +4278,7 @@ namespace stream {
         const bool abr_active = abr::is_enabled(session->client_key);
         const int abr_kbps = abr_active ? abr::current_bitrate(session->client_key) : 0;
         const int wanted = session->wanted_total_bitrate_kbps.load(std::memory_order_relaxed);
-        const int target = abr::resolve_host_ceiling_target_kbps(abr_active, abr_kbps, wanted, cap);
+        const int target = abr::resolve_host_ceiling_target_kbps(abr_active, abr_kbps, wanted, session->bitrate_limit());
         if (target > 0 && target != current) {
           BOOST_LOG(info) << "Host bitrate ceiling ("sv << cap << " Kbps): adjusting session "sv
                           << session->client_key << " "sv << current << " -> "sv << target << " Kbps"sv;

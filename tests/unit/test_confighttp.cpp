@@ -1970,6 +1970,7 @@ TEST_F(ConfigHttpTest, PlaySessionScopeIsIsolatedFromAdminRoutesAndRevokesImmedi
            "/api/clients/unpair",
            "/api/clients/unpair-all",
            "/api/clients/scale",
+           "/api/clients/update",
            "/api/apps",
            "/api/apps/close",
            "/api/files/config",

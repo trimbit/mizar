@@ -9,6 +9,7 @@
 
 // local includes
 #include "crypto.h"
+#include "device_profile.h"
 #include "thread_safe.h"
 
 namespace stream {
@@ -31,6 +32,7 @@ namespace rtsp_stream {
     std::string unique_id;
     std::string client_uuid;
     std::string browser_id;
+    devices::profile_t profile;
     std::string client_name;
     int width;
     int height;

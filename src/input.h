@@ -11,6 +11,7 @@
 #include <span>
 
 // local includes
+#include "device_profile.h"
 #include "platform/common.h"
 #include "thread_safe.h"
 
@@ -35,7 +36,7 @@ namespace input {
 
   bool probe_gamepads();
 
-  std::shared_ptr<input_t> alloc(safe::mail_t mail);
+  std::shared_ptr<input_t> alloc(safe::mail_t mail, devices::input_access_t access = {});
 
 #ifdef SUNSHINE_TESTS
   namespace testing {

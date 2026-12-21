@@ -121,7 +121,23 @@ export interface BrowserSession {
   expiresAt: number;
 }
 
+export interface DeviceProfile {
+  width: number;
+  height: number;
+  fps: number;
+  maxKbps: number;
+  virtualDisplay?: boolean;
+  hostAudio?: boolean;
+  keyboard: boolean;
+  mouse: boolean;
+  controller: boolean;
+  clipboard: boolean;
+  files: boolean;
+}
+
 export interface PairedClient {
+  pairedAt?: number;
+  profile?: DeviceProfile;
   uuid: string;
   name: string;
   scale?: number;
@@ -319,6 +335,9 @@ export const api = {
       body: JSON.stringify({ pin, name }),
     });
     return data;
+  },
+  async updateClient(uuid: string, name: string, profile: DeviceProfile): Promise<void> {
+    await requestJson('/api/clients/update', { method: 'POST', body: JSON.stringify({ uuid, name, profile }) });
   },
   async setClientScale(uuid: string, scale: number): Promise<{ status: boolean; message?: string }> {
     const { data } = await requestJson<{ status: boolean; message?: string }>('/api/clients/scale', {

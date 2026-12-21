@@ -4187,6 +4187,14 @@ namespace confighttp {
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
   }
 
+  void updateClient(resp_https_t response, req_https_t request) {
+    const auto body = nlohmann::json::parse(request->content.string(), nullptr, false);
+    if (!nvhttp::update_client(body)) {
+      return bad_request(response, request, "Unable to update device profile");
+    }
+    response->write(SimpleWeb::StatusCode::success_ok, R"({"status":true})", make_json_security_headers());
+  }
+
   void postDisconnectSession(resp_https_t response, req_https_t request) {
     const auto body = nlohmann::json::parse(request->content.string(), nullptr, false);
     if (!body.is_object() || !body.contains("id") || !body["id"].is_string()) {
@@ -5054,6 +5062,7 @@ namespace confighttp {
     server.resource["^/api/apps/([0-9]+)$"]["DELETE"] = with_route_guard(kEmptyBodyMutate, deleteApp);
     server.resource["^/api/clients/unpair-all$"]["POST"] = with_route_guard(kSmallJsonMutate, unpairAll);
     server.resource["^/api/clients/list$"]["GET"] = getClients;
+    server.resource["^/api/clients/update$"]["POST"] = with_route_guard(kSmallJsonMutate, updateClient);
     server.resource["^/api/clients/scale$"]["POST"] = with_route_guard(kSmallJsonMutate, setClientScale);
     server.resource["^/api/clients/unpair$"]["POST"] = with_route_guard(kSmallJsonMutate, unpair);
     server.resource["^/api/apps/close$"]["POST"] = with_route_guard(kSmallJsonMutate, closeApp);

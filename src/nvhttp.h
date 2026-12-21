@@ -317,6 +317,7 @@ namespace nvhttp {
    * @return `true` if updated, `false` otherwise.
    */
   bool set_client_scale(std::string_view uuid, double scale);
+  bool update_client(const nlohmann::json &body);
 
   /**
    * @brief Get all paired clients.

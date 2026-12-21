@@ -297,7 +297,7 @@ a {
   color: var(--mz-text);
   box-shadow: var(--mz-shadow-lg);
 }
-.mz-alert {
+.mz-status-banner {
   display: flex;
   gap: 10px;
   align-items: center;

@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Globe, Hash, RefreshCw, Smartphone, Trash2 } from 'lucide-vue-next';
 import ConfirmModal from '../components/ConfirmModal.vue';
+import DeviceProfileEditor from '../components/DeviceProfileEditor.vue';
 import { api, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
 import { validatePin } from '../lib/validators';
 
@@ -16,6 +17,12 @@ const { t, locale } = useI18n();
 const pinInput = ref<HTMLInputElement>();
 const browsers = ref<BrowserSession[]>([]);
 const toRevoke = ref<BrowserSession>();
+const editing = ref<PairedClient>();
+async function savedProfile() {
+  editing.value = undefined;
+  emit('toast', { tone: 'ok', message: t('devices.updated') });
+  await loadClients();
+}
 const active = (id: string) => props.status?.activeSessions.some((s) => s.deviceId === id);
 const date = (ms: number) => new Date(ms).toLocaleString(locale.value === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
 const pin = ref('');
@@ -166,7 +173,7 @@ onMounted(() => {
 
 <template>
   <div class="mz-stack">
-    <div v-if="status?.pairingPending" class="mz-alert" role="status">{{ t('devices.pending') }}</div>
+    <div v-if="status?.pairingPending" class="mz-status-banner" role="status">{{ t('devices.pending') }}</div>
     <section class="mz-card">
       <div class="mz-card-head">
         <div>
@@ -233,7 +240,7 @@ onMounted(() => {
           <button
             v-if="clients.length > 0"
             type="button"
-            class="mz-btn mz-btn-danger mz-btn-sm"
+            class="mz-btn mz-btn-ghost mz-btn-sm"
             @click="confirmUnpairAll = true"
           >
             <Trash2 :size="14" />
@@ -249,11 +256,10 @@ onMounted(() => {
 
       <div v-else class="mz-stack-sm">
         <div v-for="client in clients" :key="client.uuid" class="mz-list-item">
-          <div style="min-width: 0; flex: 1;">
-            <div style="font-weight: 620; font-size: 14px;">{{ client.name || client.uuid }}</div>
-            <div class="mono" style="font-size: 11.5px; color: var(--mz-text-muted); word-break: break-all; margin-top: 2px;">
-              {{ client.uuid }}
-            </div>
+          <div class="device-info">
+            <strong>{{ client.name || t('devices.unnamed') }}</strong>
+            <span v-if="status" class="mz-pill" :class="{ ok: active(client.uuid) }">{{ t(active(client.uuid) ? 'devices.online' : 'devices.idle') }}</span>
+            <div class="mz-hint">Moonlight <template v-if="client.pairedAt">· {{ t('devices.pairedAt', { time: date(client.pairedAt) }) }}</template></div>
           </div>
 
           <div class="mz-row" style="gap: 8px;">
@@ -287,7 +293,8 @@ onMounted(() => {
               </button>
             </template>
 
-            <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="unpairTarget = client">
+            <button class="mz-btn mz-btn-sm" @click="editing = client">{{ t('devices.profile') }}</button>
+            <button type="button" class="mz-btn mz-btn-ghost mz-btn-sm" @click="unpairTarget = client">
               <Trash2 :size="14" />
               {{ t('devices.unpair') }}
             </button>
@@ -310,6 +317,7 @@ onMounted(() => {
         <button v-if="!browser.current" class="mz-btn mz-btn-sm" @click="toRevoke = browser">{{ t('devices.revoke') }}</button>
       </div>
     </section>
+    <DeviceProfileEditor v-if="editing" :device="editing" @close="editing = undefined" @saved="savedProfile" />
     <ConfirmModal :open="!!toRevoke" :title="t('devices.revokeTitle', { name: toRevoke?.browser || t('devices.browser') })"
       :body="t('devices.browserHint')" :confirm-label="t('devices.revoke')" :busy="busyAction" danger @confirm="revoke" @cancel="toRevoke = undefined" />
     <ConfirmModal
@@ -337,6 +345,11 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.device-info { min-width: min(220px,100%); flex: 1; overflow-wrap: anywhere; }
+.device-info strong { font-size: 14px; margin-right: 8px; }
+.device-info .mz-hint { margin-top: 4px; }
+.mz-row { flex-wrap: wrap; }
+.mz-card-sub { max-width: 70ch; }
 .mz-pin-form {
   display: flex;
   flex-wrap: wrap;
