@@ -120,7 +120,7 @@ include unit/contract tests in the same PR:
   `build/Mizar.app`, checks dylib closure, arm64 Mach-O `minos <= 15.0`,
   strict codesign, and runs the isolated standalone `scripts/smoke-test-app.sh`
   harness.
-- **L3 Hardware Regression Checklist (before every GitHub Release tag):**
+- **L3 Hardware Regression Checklist (before every GitHub Release tag — record results in [release-verification-record.md](release-verification-record.md)):**
   - [ ] Fresh install from DMG into `/Applications/Mizar.app` (`xattr -cr` on ad-hoc builds)
   - [ ] First-run onboarding: Screen Recording + Accessibility permissions detected and persisted
   - [ ] Headless / fractional HiDPI virtual display creation, Metal Lanczos downscaling, and clean teardown
