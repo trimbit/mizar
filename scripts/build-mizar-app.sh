@@ -11,6 +11,14 @@ MIZAR_PKG="$REPO_DIR/macos/MizarApp"
 BUNDLE_ID="${MIZAR_BUNDLE_ID:-io.github.trimbit.mizar}"
 DEFAULT_VERSION="$(tr -d '[:space:]' < "$REPO_DIR/VERSION.txt")"
 APP_VERSION="${MIZAR_APP_VERSION:-$DEFAULT_VERSION}"
+BUILD_VERSION="${MIZAR_BUILD_VERSION:-}"
+RELEASE_CHANNEL="${MIZAR_RELEASE_CHANNEL:-}"
+GIT_COMMIT="${MIZAR_GIT_COMMIT:-}"
+MIN_MACOS_VERSION="${MIZAR_MIN_MACOS_VERSION:-15.0}"
+STRICT_MINOS=false
+if [ "${MIZAR_STRICT_MINOS:-0}" = "1" ] || [ "${CI:-false}" = "true" ] || [ "${CI:-0}" = "1" ]; then
+    STRICT_MINOS=true
+fi
 SIGN_IDENTITY="${MIZAR_SIGNING_IDENTITY:-}"
 SIGN_IDENTITY_EXPLICIT=false
 if [ -n "$SIGN_IDENTITY" ]; then
@@ -30,7 +38,12 @@ Options:
   --skip-core             Reuse existing build/mizar-core and build/vd_helper
   --no-web                Build C++ core without rebuilding the Web UI
   --bundle-id <id>        Override CFBundleIdentifier (default: io.github.trimbit.mizar)
-  --version <ver>         Override CFBundleShortVersionString (default: contents of VERSION.txt)
+  --version <X.Y.Z>       Override CFBundleShortVersionString (strict MAJOR.MINOR.PATCH; default: VERSION.txt)
+  --build-version <ver>   Override CFBundleVersion (strict numeric dotted version; default: --version)
+  --channel <name>        Optional release channel metadata (release|prerelease|dev|ci|nightly)
+  --git-commit <sha>      Optional git commit SHA metadata (7-40 hex chars)
+  --strict-minos          Fail if ANY nested Mach-O (including bundled dylibs) exceeds macOS 15.0
+                          (auto-enabled when CI=true or MIZAR_STRICT_MINOS=1)
   --sign-identity <id>    Codesign identity (default: auto "Mizar Local Development" -> "-")
   -h, --help              Show this help message
 EOF
@@ -46,6 +59,16 @@ while [ "$#" -gt 0 ]; do
         --version)
             [ "$#" -ge 2 ] || { echo "error: --version requires a value" >&2; exit 1; }
             shift; APP_VERSION="$1" ;;
+        --build-version)
+            [ "$#" -ge 2 ] || { echo "error: --build-version requires a value" >&2; exit 1; }
+            shift; BUILD_VERSION="$1" ;;
+        --channel)
+            [ "$#" -ge 2 ] || { echo "error: --channel requires a value" >&2; exit 1; }
+            shift; RELEASE_CHANNEL="$1" ;;
+        --git-commit)
+            [ "$#" -ge 2 ] || { echo "error: --git-commit requires a value" >&2; exit 1; }
+            shift; GIT_COMMIT="$1" ;;
+        --strict-minos) STRICT_MINOS=true ;;
         --sign-identity)
             [ "$#" -ge 2 ] || { echo "error: --sign-identity requires a value" >&2; exit 1; }
             shift; SIGN_IDENTITY="$1"; SIGN_IDENTITY_EXPLICIT=true ;;
@@ -54,6 +77,31 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
+
+if [ -z "$BUILD_VERSION" ]; then
+    BUILD_VERSION="$APP_VERSION"
+fi
+
+if ! [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "error: invalid --version '$APP_VERSION': CFBundleShortVersionString must be MAJOR.MINOR.PATCH (e.g. 0.3.0)" >&2
+    exit 1
+fi
+if ! [[ "$BUILD_VERSION" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
+    echo "error: invalid --build-version '$BUILD_VERSION': CFBundleVersion must be numeric dotted integers (e.g. 0.3.0 or 0.3.0.42)" >&2
+    exit 1
+fi
+if [ -n "$RELEASE_CHANNEL" ] && ! [[ "$RELEASE_CHANNEL" =~ ^(release|prerelease|dev|ci|nightly)$ ]]; then
+    echo "error: invalid --channel '$RELEASE_CHANNEL': expected one of release|prerelease|dev|ci|nightly" >&2
+    exit 1
+fi
+if [ -n "$GIT_COMMIT" ] && ! [[ "$GIT_COMMIT" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+    echo "error: invalid --git-commit '$GIT_COMMIT': expected 7-40 hex characters" >&2
+    exit 1
+fi
+if ! [[ "$MIN_MACOS_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "error: invalid MIZAR_MIN_MACOS_VERSION '$MIN_MACOS_VERSION'" >&2
+    exit 1
+fi
 
 if [ "$SKIP_CORE" = false ]; then
     CORE_ARGS=()
@@ -67,8 +115,9 @@ fi
 [ -x "$BUILD_DIR/vd_helper" ] || { echo "error: missing $BUILD_DIR/vd_helper" >&2; exit 1; }
 
 echo "[Mizar] Building SwiftUI/WKWebView host shell (release)..."
-swift build -c release --package-path "$MIZAR_PKG"
-MIZAR_BIN_DIR="$(swift build -c release --package-path "$MIZAR_PKG" --show-bin-path)"
+SWIFT_SCRATCH_DIR="$BUILD_DIR/.swift-build"
+swift build -c release --package-path "$MIZAR_PKG" --scratch-path "$SWIFT_SCRATCH_DIR"
+MIZAR_BIN_DIR="$(swift build -c release --package-path "$MIZAR_PKG" --scratch-path "$SWIFT_SCRATCH_DIR" --show-bin-path)"
 MIZAR_BIN="$MIZAR_BIN_DIR/Mizar"
 [ -x "$MIZAR_BIN" ] || { echo "error: missing built Swift binary at $MIZAR_BIN" >&2; exit 1; }
 
@@ -86,7 +135,14 @@ mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources" "$STAGE_APP
 cp -f "$MIZAR_PKG/Resources/Info.plist" "$STAGE_APP/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$STAGE_APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$STAGE_APP/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$APP_VERSION" "$STAGE_APP/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$BUILD_VERSION" "$STAGE_APP/Contents/Info.plist"
+plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS_VERSION" "$STAGE_APP/Contents/Info.plist"
+if [ -n "$RELEASE_CHANNEL" ]; then
+    plutil -replace MizarReleaseChannel -string "$RELEASE_CHANNEL" "$STAGE_APP/Contents/Info.plist"
+fi
+if [ -n "$GIT_COMMIT" ]; then
+    plutil -replace MizarGitCommit -string "$GIT_COMMIT" "$STAGE_APP/Contents/Info.plist"
+fi
 plutil -lint "$STAGE_APP/Contents/Info.plist" >/dev/null
 
 cp -f "$ICNS_PATH" "$STAGE_APP/Contents/Resources/Mizar.icns"
@@ -307,6 +363,9 @@ PY
 for required in \
     "$STAGE_APP/Contents/Info.plist" \
     "$STAGE_APP/Contents/Resources/Mizar.icns" \
+    "$STAGE_APP/Contents/Resources/assets/apps.json" \
+    "$STAGE_APP/Contents/Resources/assets/desktop.png" \
+    "$STAGE_APP/Contents/Resources/assets/box.png" \
     "$STAGE_APP/Contents/Resources/assets/web/index.html" \
     "$STAGE_APP/Contents/Resources/assets/web/play.html"; do
     if [ ! -f "$required" ]; then
@@ -315,6 +374,148 @@ for required in \
     fi
 done
 plutil -lint "$STAGE_APP/Contents/Info.plist" >/dev/null
+
+echo "[Mizar] Verifying arm64 Mach-O minos <= $MIN_MACOS_VERSION (strict=$STRICT_MINOS)..."
+python3 - "$STAGE_APP" "$MIN_MACOS_VERSION" "$STRICT_MINOS" <<'PY'
+import os
+import plistlib
+import re
+import subprocess
+import sys
+
+stage_app = os.path.abspath(sys.argv[1])
+max_minos_str = sys.argv[2]
+strict_minos = sys.argv[3].lower() == "true"
+
+MACHO_MAGICS = {
+    b"\xfe\xed\xfa\xce",
+    b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+    b"\xbe\xba\xfe\xca",
+}
+
+
+def parse_version(ver: str) -> tuple[int, int, int]:
+    parts = [int(p) for p in ver.strip().split(".")]
+    while len(parts) < 3:
+        parts.append(0)
+    return (parts[0], parts[1], parts[2])
+
+
+def is_macho(path: str) -> bool:
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+        return head in MACHO_MAGICS
+    except OSError:
+        return False
+
+
+def get_arm64_minos(path: str) -> str:
+    archs = subprocess.check_output(["lipo", "-archs", path], text=True).strip().split()
+    if "arm64" not in archs:
+        raise RuntimeError(f"missing arm64 slice (archs: {' '.join(archs)})")
+    out = subprocess.check_output(["otool", "-l", "-arch", "arm64", path], text=True)
+    # Prefer LC_BUILD_VERSION (macOS 10.14+ / arm64 standard)
+    m = re.search(r"cmd LC_BUILD_VERSION\b.*?minos\s+([0-9]+(?:\.[0-9]+)*)", out, re.S)
+    if m:
+        return m.group(1)
+    # Fallback for older Mach-O load command
+    m = re.search(r"cmd LC_VERSION_MIN_MACOSX\b.*?version\s+([0-9]+(?:\.[0-9]+)*)", out, re.S)
+    if m:
+        return m.group(1)
+    raise RuntimeError("no LC_BUILD_VERSION or LC_VERSION_MIN_MACOSX found")
+
+
+# Validate Info.plist version and minimum system version metadata
+plist_path = os.path.join(stage_app, "Contents", "Info.plist")
+plist = plistlib.loads(open(plist_path, "rb").read())
+ls_min = plist.get("LSMinimumSystemVersion", "")
+if ls_min != max_minos_str:
+    print(f"error: Info.plist LSMinimumSystemVersion ({ls_min!r}) != {max_minos_str!r}", file=sys.stderr)
+    sys.exit(1)
+
+max_minos = parse_version(max_minos_str)
+self_built_rels = {
+    "Contents/MacOS/Mizar",
+    "Contents/MacOS/mizar-core",
+    "Contents/MacOS/vd_helper",
+}
+
+macho_files = []
+for root, _, files in os.walk(os.path.join(stage_app, "Contents")):
+    for name in sorted(files):
+        full = os.path.join(root, name)
+        if os.path.islink(full):
+            continue
+        if is_macho(full):
+            rel = os.path.relpath(full, stage_app)
+            macho_files.append((rel, full))
+
+found_self_built = {rel for rel, _ in macho_files if rel in self_built_rels}
+missing_self_built = sorted(self_built_rels - found_self_built)
+if missing_self_built:
+    print(f"error: missing self-built Mach-O binary(ies): {', '.join(missing_self_built)}", file=sys.stderr)
+    sys.exit(1)
+
+self_errors = []
+nested_errors = []
+nested_warnings = []
+nested_ok = 0
+
+for rel, full in sorted(macho_files):
+    is_self = rel in self_built_rels
+    try:
+        minos_str = get_arm64_minos(full)
+        minos_ver = parse_version(minos_str)
+    except Exception as exc:
+        if is_self:
+            self_errors.append(f"{rel}: {exc}")
+        else:
+            nested_errors.append(f"{rel}: {exc}")
+        continue
+
+    if minos_ver > max_minos:
+        msg = f"{rel}: arm64 minos {minos_str} > {max_minos_str}"
+        if is_self:
+            self_errors.append(msg)
+        elif strict_minos:
+            nested_errors.append(msg)
+        else:
+            nested_warnings.append(msg)
+    elif not is_self:
+        nested_ok += 1
+
+if self_errors:
+    print("error: self-built Mizar binaries exceed macOS deployment target:", file=sys.stderr)
+    for err in self_errors:
+        print(f"  - {err}", file=sys.stderr)
+    sys.exit(1)
+
+if nested_errors:
+    print("error: strict Mach-O minos check failed for nested bundle binary(ies):", file=sys.stderr)
+    for err in nested_errors:
+        print(f"  - {err}", file=sys.stderr)
+    sys.exit(1)
+
+if nested_warnings:
+    print(
+        f"[Mizar] warning: {len(nested_warnings)} bundled dylib(s) exceed macOS {max_minos_str} "
+        "(expected on newer local macOS hosts using host Homebrew bottles; strict CI/Release runners enforce <= "
+        f"{max_minos_str} via --strict-minos):",
+        file=sys.stderr,
+    )
+    for warn in nested_warnings:
+        print(f"  - {warn}", file=sys.stderr)
+
+print(
+    f"[Mizar] Verified arm64 Mach-O minos <= {max_minos_str} "
+    f"(self-built: {len(found_self_built)}/{len(self_built_rels)} OK; "
+    f"nested: {nested_ok} OK, {len(nested_warnings)} host warning(s))."
+)
+PY
 
 # Resolve persistent local codesign identity for TCC stability across upgrades
 if [ "$SIGN_IDENTITY_EXPLICIT" = false ]; then
@@ -352,4 +553,4 @@ codesign --verify --deep --strict "$STAGE_APP"
 
 rm -rf "$APP_OUT"
 mv "$STAGE_APP" "$APP_OUT"
-echo "[Mizar] Built app bundle: $APP_OUT (Bundle ID: $BUNDLE_ID, version: $APP_VERSION)"
+echo "[Mizar] Built app bundle: $APP_OUT (Bundle ID: $BUNDLE_ID, version: $APP_VERSION, build: $BUILD_VERSION${RELEASE_CHANNEL:+, channel: $RELEASE_CHANNEL})"

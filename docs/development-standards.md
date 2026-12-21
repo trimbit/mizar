@@ -35,7 +35,14 @@ Rules:
   (`MAJOR.MINOR.PATCH`, e.g. `0.3.0`).
 - `CMakeLists.txt` and `scripts/build-mizar-app.sh` read `VERSION.txt` directly.
 - `package.json` and `macos/MizarApp/Resources/Info.plist` must match `VERSION.txt`
-  (verified automatically by `./scripts/check.sh` and CI).
+  and declare `LSMinimumSystemVersion = 15.0` (verified automatically by `./scripts/check.sh`,
+  CI, and Release workflows).
+- Bundle version fields are strictly validated by `scripts/build-mizar-app.sh`:
+  - `CFBundleShortVersionString` (`--version`) must be `MAJOR.MINOR.PATCH` (e.g. `0.3.0`).
+  - `CFBundleVersion` (`--build-version`) must be a numeric dotted build string (e.g. `0.3.0` for
+    stable releases or `0.3.0.<run_number>` for prerelease/dev builds); git commit SHAs and
+    release channels are recorded in `MizarGitCommit` / `MizarReleaseChannel` rather than
+    polluting bundle version strings.
 - When cutting a release:
   1. Bump `VERSION.txt`, `package.json`, and `macos/MizarApp/Resources/Info.plist` in
      a dedicated `chore(release): bump version to X.Y.Z` commit.
@@ -63,7 +70,7 @@ Rules:
 Every PR and local pre-push check must pass `make check-all`:
 
 1. **Shell & Scripts:** `bash -n scripts/*.sh` and `shellcheck -S warning scripts/*.sh`.
-2. **Version SSOT:** `VERSION` == `package.json` == `Info.plist`.
+2. **Version SSOT & macOS 15.0 Baseline:** `VERSION.txt` == `package.json` == `Info.plist`, `LSMinimumSystemVersion == 15.0`, and `macos/MizarApp/Package.swift` targets `.macOS(.v15)`.
 3. **Web (Vue 3 + TypeScript + `/play`):**
    - `npm run typecheck` (`vue-tsc --noEmit` with `strict: true` in `tsconfig.json`)
    - `npm test` (`node --test tests/web/*.mjs`)
@@ -73,10 +80,16 @@ Every PR and local pre-push check must pass `make check-all`:
 5. **C++ / ObjC++ Engine (`src/`):**
    - Zero warnings under `-DBUILD_WERROR=ON` and `-DBUILD_DOCS=OFF`
    - Isolated-`HOME` GoogleTest suite via `./scripts/test.sh`
-6. **App Bundle Integrity:**
+6. **App Bundle Integrity & Standalone Smoke Test:**
    - `scripts/build-mizar-app.sh --skip-core` verifies zero `/opt/homebrew`
-     dependencies, all required resources present, and
+     dependencies, all required resources present, arm64 Mach-O `minos <= 15.0`
+     (always enforced on self-built `Mizar`, `mizar-core`, and `vd_helper`;
+     enforced on all nested dylibs under `--strict-minos` / `CI=true`, with
+     clear warnings for newer local host Homebrew dylibs), and
      `codesign --verify --deep --strict build/Mizar.app`.
+   - `scripts/smoke-test-app.sh --app build/Mizar.app` copies the bundle outside
+     the repository and verifies isolated standalone runtime operation and
+     explicit failure when bundled resources are removed.
 
 ---
 
@@ -104,7 +117,9 @@ include unit/contract tests in the same PR:
 
 - **L1 Unit Tests (every commit / PR):** `make test` (C++ + Swift + Web).
 - **L2 Packaging Smoke Test (CI & pre-release):** `make check-all` builds
-  `build/Mizar.app`, checks dylib closure and strict codesign.
+  `build/Mizar.app`, checks dylib closure, arm64 Mach-O `minos <= 15.0`,
+  strict codesign, and runs the isolated standalone `scripts/smoke-test-app.sh`
+  harness.
 - **L3 Hardware Regression Checklist (before every GitHub Release tag):**
   - [ ] Fresh install from DMG into `/Applications/Mizar.app` (`xattr -cr` on ad-hoc builds)
   - [ ] First-run onboarding: Screen Recording + Accessibility permissions detected and persisted

@@ -36,19 +36,26 @@ jobs:
           python3 -B -m unittest tests/scripts/test_sync_mizar_shared.py
           python3 -B scripts/sync_mizar_shared.py --check-mac-only
 
-      - name: Verify VERSION consistency
+      - name: Verify VERSION & macOS 15.0 baseline
         run: |
           python3 - <<'PY'
-          import json, plistlib
+          import json, plistlib, re
           from pathlib import Path
 
           version = Path("VERSION.txt").read_text().strip()
-          assert version, "VERSION.txt file is empty"
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), (
+              f"VERSION.txt ({version!r}) must be MAJOR.MINOR.PATCH"
+          )
           pkg_ver = json.loads(Path("package.json").read_text())["version"]
           assert pkg_ver == version, f"package.json ({pkg_ver}) != VERSION.txt ({version})"
           plist = plistlib.loads(Path("macos/MizarApp/Resources/Info.plist").read_bytes())
           for key in ("CFBundleShortVersionString", "CFBundleVersion"):
               assert plist[key] == version, f"Info.plist {key} ({plist[key]}) != VERSION.txt ({version})"
+          assert plist.get("LSMinimumSystemVersion") == "15.0", (
+              f"Info.plist LSMinimumSystemVersion ({plist.get('LSMinimumSystemVersion')!r}) != '15.0'"
+          )
+          pkg_swift = Path("macos/MizarApp/Package.swift").read_text()
+          assert ".macOS(.v15)" in pkg_swift, "macos/MizarApp/Package.swift must declare .macOS(.v15)"
           PY
 
       - name: Install Web dependencies
@@ -70,5 +77,11 @@ jobs:
 
       - name: Package & verify Mizar.app bundle
         run: |
-          ./scripts/build-mizar-app.sh --skip-core --sign-identity -
+          ./scripts/build-mizar-app.sh \
+            --skip-core \
+            --strict-minos \
+            --channel ci \
+            --git-commit "${GITHUB_SHA::7}" \
+            --sign-identity -
           codesign --verify --deep --strict build/Mizar.app
+          ./scripts/smoke-test-app.sh --app build/Mizar.app

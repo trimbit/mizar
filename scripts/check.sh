@@ -49,13 +49,15 @@ fi
 python3 -B -m unittest tests/scripts/test_sync_mizar_shared.py
 python3 -B scripts/sync_mizar_shared.py --check-mac-only
 
-echo "[check] 2/5 Version consistency check..."
+echo "[check] 2/5 Version & macOS 15.0 baseline check..."
 python3 - <<'PY'
-import json, plistlib
+import json, plistlib, re
 from pathlib import Path
 
 version = Path("VERSION.txt").read_text().strip()
-assert version, "VERSION.txt file is empty"
+assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), (
+    f"VERSION.txt ({version!r}) must be MAJOR.MINOR.PATCH"
+)
 
 pkg_ver = json.loads(Path("package.json").read_text())["version"]
 assert pkg_ver == version, f"package.json version ({pkg_ver}) != VERSION.txt ({version})"
@@ -64,7 +66,13 @@ plist = plistlib.loads(Path("macos/MizarApp/Resources/Info.plist").read_bytes())
 for key in ("CFBundleShortVersionString", "CFBundleVersion"):
     assert plist[key] == version, f"Info.plist {key} ({plist[key]}) != VERSION.txt ({version})"
 
-print(f"  VERSION.txt={version} matches package.json and Info.plist")
+ls_min = plist.get("LSMinimumSystemVersion")
+assert ls_min == "15.0", f"Info.plist LSMinimumSystemVersion ({ls_min!r}) != '15.0'"
+
+pkg_swift = Path("macos/MizarApp/Package.swift").read_text()
+assert ".macOS(.v15)" in pkg_swift, "macos/MizarApp/Package.swift must declare .macOS(.v15)"
+
+print(f"  VERSION.txt={version} matches package.json/Info.plist; macOS 15.0 baseline verified")
 PY
 
 echo "[check] 3/5 Web TypeScript typecheck & unit tests..."
@@ -72,7 +80,8 @@ npm run typecheck
 npm test
 
 echo "[check] 4/5 Swift MizarCoreTests..."
-swift test --package-path macos/MizarApp
+BUILD_DIR="${MIZAR_BUILD_DIR:-$REPO_DIR/build}"
+swift test --package-path macos/MizarApp --scratch-path "$BUILD_DIR/.swift-build"
 
 echo "[check] 5/5 C++ build & isolated-HOME unit tests..."
 ./scripts/build.sh
@@ -83,8 +92,11 @@ else
 fi
 
 if [ "$RUN_PACKAGE" = true ]; then
-    echo "[check] Packaging & verifying build/Mizar.app..."
+    BUILD_DIR="${MIZAR_BUILD_DIR:-$REPO_DIR/build}"
+    echo "[check] Packaging & verifying $BUILD_DIR/Mizar.app..."
     ./scripts/build-mizar-app.sh --skip-core
+    codesign --verify --deep --strict "$BUILD_DIR/Mizar.app"
+    ./scripts/smoke-test-app.sh --app "$BUILD_DIR/Mizar.app"
 fi
 
 echo "[check] All Mizar checks passed."
