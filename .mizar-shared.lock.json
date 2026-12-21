@@ -91,7 +91,7 @@
       "mode": "exact",
       "mac_path": "tests/unit/test_webrtc_protocol.cpp",
       "win_path": "tests/unit/test_webrtc_protocol.cpp",
-      "sha256": "c771ce59b257d0e6c268c6ed7f760f6693511f0e2abd021bc121cc9ea57fe9e3"
+      "sha256": "9ac3f6cd1969e79ba01afdcfd82abd6b22b3a49121ea1693b10fdf7ca6a434a1"
     },
     {
       "group": "web_play",

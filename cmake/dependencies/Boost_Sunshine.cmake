@@ -10,7 +10,7 @@ set(BOOST_COMPONENTS
         program_options
         system
 )
-# system is not used by Lumen directly, but by Simple-Web-Server, added here for convenience
+# system is not used by Mizar directly, but by Simple-Web-Server, added here for convenience
 
 if(BOOST_USE_STATIC)
     set(Boost_USE_STATIC_LIBS ON)  # cmake-lint: disable=C0103

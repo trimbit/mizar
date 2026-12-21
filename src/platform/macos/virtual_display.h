@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /**
@@ -94,6 +95,16 @@ double virtual_display_get_edr_headroom(void);
  */
 bool virtual_display_get_actual_mode(int *out_logical_width, int *out_logical_height,
                                      int *out_backing_width, int *out_backing_height);
+
+/**
+ * @brief Resolve the runtime config directory used for virtual display helper state files.
+ *
+ * Honors `MIZAR_CONFIG_DIR` when non-empty; otherwise defaults to
+ * `$HOME/Library/Application Support/Mizar`.
+ *
+ * @return true if a non-empty path was written to out_buf, false otherwise.
+ */
+bool virtual_display_resolve_config_dir(char *out_buf, size_t out_buf_size);
 
 #ifdef __cplusplus
 }

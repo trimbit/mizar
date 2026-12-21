@@ -182,7 +182,7 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
       saved_unique_id = http::unique_id;
       saved_fresh_state = config::sunshine.flags[config::flag::FRESH_STATE];
 
-      state_dir = std::filesystem::temp_directory_path() / "lumen_test_nvhttp_client_auth";
+      state_dir = std::filesystem::temp_directory_path() / "mizar_test_nvhttp_client_auth";
       std::filesystem::remove_all(state_dir);
       std::filesystem::create_directories(state_dir);
 
@@ -392,7 +392,7 @@ namespace {
     std::filesystem::path key_path;
 
     void SetUp() override {
-      temp_dir = std::filesystem::temp_directory_path() / "lumen_test_nvhttp_https_resilience";
+      temp_dir = std::filesystem::temp_directory_path() / "mizar_test_nvhttp_https_resilience";
       std::filesystem::remove_all(temp_dir);
       std::filesystem::create_directories(temp_dir);
 

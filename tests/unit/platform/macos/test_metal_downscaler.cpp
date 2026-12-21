@@ -200,6 +200,41 @@ TEST(MacOSMetalDownscalerPolicy, RespectsOverridesAndParsing) {
   EXPECT_EQ(forced_lanczos.mode, MACOS_DOWNSCALE_LANCZOS);
 }
 
+TEST(MacOSMetalDownscalerPolicy, EnvOverrideReadsMizarOnlyAndIgnoresLegacyLumen) {
+  const auto restore_env = [](const char *name, const char *prev) {
+    if (prev != nullptr) {
+      setenv(name, prev, 1);
+    } else {
+      unsetenv(name);
+    }
+  };
+  const char *orig_mizar_raw = std::getenv("MIZAR_MACOS_DOWNSCALE");
+  const char *orig_lumen_raw = std::getenv("LUMEN_MACOS_DOWNSCALE");
+  const std::string orig_mizar = orig_mizar_raw ? orig_mizar_raw : "";
+  const std::string orig_lumen = orig_lumen_raw ? orig_lumen_raw : "";
+  const bool had_mizar = orig_mizar_raw != nullptr;
+  const bool had_lumen = orig_lumen_raw != nullptr;
+
+  unsetenv("MIZAR_MACOS_DOWNSCALE");
+  unsetenv("LUMEN_MACOS_DOWNSCALE");
+  EXPECT_EQ(macos_metal_downscale_env_override(), MACOS_DOWNSCALE_OVERRIDE_AUTO);
+
+  // Legacy LUMEN_MACOS_DOWNSCALE must have zero effect on Mizar.
+  for (const char *val : {"off", "lanczos", "bilinear"}) {
+    setenv("LUMEN_MACOS_DOWNSCALE", val, 1);
+    EXPECT_EQ(macos_metal_downscale_env_override(), MACOS_DOWNSCALE_OVERRIDE_AUTO) << "legacy value=" << val;
+  }
+
+  setenv("MIZAR_MACOS_DOWNSCALE", "bilinear", 1);
+  EXPECT_EQ(macos_metal_downscale_env_override(), MACOS_DOWNSCALE_OVERRIDE_BILINEAR);
+
+  setenv("MIZAR_MACOS_DOWNSCALE", "off", 1);
+  EXPECT_EQ(macos_metal_downscale_env_override(), MACOS_DOWNSCALE_OVERRIDE_OFF);
+
+  restore_env("MIZAR_MACOS_DOWNSCALE", had_mizar ? orig_mizar.c_str() : nullptr);
+  restore_env("LUMEN_MACOS_DOWNSCALE", had_lumen ? orig_lumen.c_str() : nullptr);
+}
+
 TEST(MacOSMetalDownscalerGPU, NV12LanczosIsSharperThanBilinearAndPropagatesAttachments) {
   auto *lanczos = macos_metal_downscaler_create(
     480, 270, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, MACOS_DOWNSCALE_LANCZOS

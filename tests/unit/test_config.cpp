@@ -32,7 +32,7 @@ namespace {
       original_stream_ = config::stream;
       original_modified_ = config::modified_config_settings;
 
-      test_dir_ = std::filesystem::temp_directory_path() / "lumen_test_config";
+      test_dir_ = std::filesystem::temp_directory_path() / "mizar_test_config";
       std::filesystem::create_directories(test_dir_);
       apps_file_ = test_dir_ / "apps.json";
       ASSERT_EQ(file_handler::write_file(apps_file_.string().c_str(), "{}"), 0);

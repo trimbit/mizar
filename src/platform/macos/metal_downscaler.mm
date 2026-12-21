@@ -220,9 +220,6 @@ macos_downscale_override_e macos_metal_downscale_parse_override(const char *valu
 
 macos_downscale_override_e macos_metal_downscale_env_override(void) {
   const char *value = std::getenv("MIZAR_MACOS_DOWNSCALE");
-  if (value == nullptr || value[0] == '\0') {
-    value = std::getenv("LUMEN_MACOS_DOWNSCALE");
-  }
   return macos_metal_downscale_parse_override(value);
 }
 

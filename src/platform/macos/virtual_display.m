@@ -240,9 +240,6 @@ static NSString *helperPath(void) {
 
 static NSString *virtual_display_config_dir(void) {
   const char *config_dir = getenv("MIZAR_CONFIG_DIR");
-  if (!config_dir || config_dir[0] == '\0') {
-    config_dir = getenv("LUMEN_CONFIG_DIR");
-  }
   if (config_dir && config_dir[0] != '\0') {
     return [NSString stringWithUTF8String:config_dir];
   }
@@ -251,6 +248,26 @@ static NSString *virtual_display_config_dir(void) {
     return nil;
   }
   return [[NSString stringWithUTF8String:home] stringByAppendingPathComponent:@"Library/Application Support/Mizar"];
+}
+
+bool virtual_display_resolve_config_dir(char *out_buf, size_t out_buf_size) {
+  if (!out_buf || out_buf_size == 0) {
+    return false;
+  }
+  @autoreleasepool {
+    NSString *dir = virtual_display_config_dir();
+    if (!dir || dir.length == 0) {
+      out_buf[0] = '\0';
+      return false;
+    }
+    const char *utf8 = [dir UTF8String];
+    if (!utf8 || utf8[0] == '\0') {
+      out_buf[0] = '\0';
+      return false;
+    }
+    int written = snprintf(out_buf, out_buf_size, "%s", utf8);
+    return written > 0 && (size_t)written < out_buf_size;
+  }
 }
 
 static NSString *virtual_display_pid_file_path(void) {

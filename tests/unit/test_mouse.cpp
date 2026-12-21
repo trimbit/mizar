@@ -20,9 +20,9 @@ struct MouseHIDTest: PlatformTestSuite, testing::WithParamInterface<util::point_
     // TODO: Inputtino waiting https://github.com/games-on-whales/inputtino/issues/6 is resolved.
     GTEST_SKIP() << "TODO Inputtino";
 #else
-    const char *opt_in = std::getenv("LUMEN_RUN_LIVE_MOUSE_TESTS");
+    const char *opt_in = std::getenv("MIZAR_RUN_LIVE_MOUSE_TESTS");
     if (!opt_in || std::string_view(opt_in) != "1") {
-      GTEST_SKIP() << "Set LUMEN_RUN_LIVE_MOUSE_TESTS=1 to run live host-cursor mouse tests";
+      GTEST_SKIP() << "Set MIZAR_RUN_LIVE_MOUSE_TESTS=1 to run live host-cursor mouse tests";
     }
 #endif
   }

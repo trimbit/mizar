@@ -384,8 +384,8 @@ TEST(WebRtcTransportTest, SameOriginValidation) {
   EXPECT_TRUE(webrtc::is_same_origin("HTTPS://MyHost.Example:47990", "myhost.example:47990"));
   EXPECT_TRUE(webrtc::is_same_origin("https://192.168.1.10:47990", "192.168.1.10:47990"));
   EXPECT_TRUE(webrtc::is_same_origin("https://[::1]:47990", "[::1]:47990"));
-  EXPECT_TRUE(webrtc::is_same_origin("https://lumen.example", "lumen.example:443"));
-  EXPECT_TRUE(webrtc::is_same_origin("https://lumen.example:443", "lumen.example"));
+  EXPECT_TRUE(webrtc::is_same_origin("https://mizar.example", "mizar.example:443"));
+  EXPECT_TRUE(webrtc::is_same_origin("https://mizar.example:443", "mizar.example"));
 
   EXPECT_FALSE(webrtc::is_same_origin("http://localhost:47990", "localhost:47990"));
   EXPECT_FALSE(webrtc::is_same_origin("https://localhost:47991", "localhost:47990"));
@@ -417,17 +417,17 @@ TEST(WebRtcTransportTest, ParsePortRangeValidAndInvalid) {
 }
 
 TEST(WebRtcTransportTest, GenerateTurnRestCredentialsDeterministicHmacSha1) {
-  const auto [user1, cred1] = webrtc::generate_turn_rest_credentials("my-shared-secret", 1700000000, 3600, "lumen");
-  EXPECT_EQ(user1, "1700003600:lumen");
+  const auto [user1, cred1] = webrtc::generate_turn_rest_credentials("my-shared-secret", 1700000000, 3600, "mizar");
+  EXPECT_EQ(user1, "1700003600:mizar");
   EXPECT_EQ(cred1.size(), 28u);  // Base64 of 20-byte SHA-1 digest
-  // Known-answer RFC 2104 HMAC-SHA1("my-shared-secret", "1700003600:lumen")
-  EXPECT_EQ(cred1, "QpnxArA9gwUccwY8NgU8kWBSJho=");
+  // Known-answer RFC 2104 HMAC-SHA1("my-shared-secret", "1700003600:mizar")
+  EXPECT_EQ(cred1, "KCgOyoP6iedc+t83vYvQR4EmM7U=");
 
-  const auto [user2, cred2] = webrtc::generate_turn_rest_credentials("my-shared-secret", 1700000000, 3600, "lumen");
+  const auto [user2, cred2] = webrtc::generate_turn_rest_credentials("my-shared-secret", 1700000000, 3600, "mizar");
   EXPECT_EQ(user1, user2);
   EXPECT_EQ(cred1, cred2);
 
-  const auto [user3, cred3] = webrtc::generate_turn_rest_credentials("different-secret", 1700000000, 3600, "lumen");
+  const auto [user3, cred3] = webrtc::generate_turn_rest_credentials("different-secret", 1700000000, 3600, "mizar");
   EXPECT_EQ(user1, user3);
   EXPECT_NE(cred1, cred3);
 

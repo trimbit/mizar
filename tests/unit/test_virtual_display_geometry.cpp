@@ -5,11 +5,15 @@
 #include "../tests_common.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <initializer_list>
 #include <limits>
+#include <string>
 #include <utility>
 #include <src/config.h>
 #include <src/nvhttp.h>
+#include <src/platform/common.h>
+#include <src/platform/macos/virtual_display.h>
 #include <src/platform/macos/virtual_display_geometry.h>
 
 namespace {
@@ -375,4 +379,44 @@ TEST(VirtualDisplayIdentity, SlotsMapToDistinctStableSerials) {
   // Same slot => same vendor/product too: only the serial varies by slot.
   EXPECT_EQ(slot0.vendor_id, slot1.vendor_id);
   EXPECT_EQ(slot0.product_id, slot1.product_id);
+}
+
+TEST(VirtualDisplayConfigDir, HonorsMizarConfigDirAndIgnoresLegacyLumenConfigDir) {
+  const auto restore_env = [](const char *name, const char *prev) {
+    if (prev != nullptr) {
+      setenv(name, prev, 1);
+    } else {
+      unsetenv(name);
+    }
+  };
+  const char *orig_mizar_raw = std::getenv("MIZAR_CONFIG_DIR");
+  const char *orig_lumen_raw = std::getenv("LUMEN_CONFIG_DIR");
+  const std::string orig_mizar = orig_mizar_raw ? orig_mizar_raw : "";
+  const std::string orig_lumen = orig_lumen_raw ? orig_lumen_raw : "";
+  const bool had_mizar = orig_mizar_raw != nullptr;
+  const bool had_lumen = orig_lumen_raw != nullptr;
+
+  unsetenv("MIZAR_CONFIG_DIR");
+  unsetenv("LUMEN_CONFIG_DIR");
+
+  char baseline_buf[4096] = {};
+  ASSERT_TRUE(virtual_display_resolve_config_dir(baseline_buf, sizeof(baseline_buf)));
+  const std::string expected_default = platf::appdata().string();
+  EXPECT_EQ(std::string(baseline_buf), expected_default);
+
+  // Setting legacy LUMEN_CONFIG_DIR must have zero effect on Mizar.
+  setenv("LUMEN_CONFIG_DIR", "/tmp/legacy-lumen-config-dir-should-be-ignored", 1);
+  char with_legacy_buf[4096] = {};
+  ASSERT_TRUE(virtual_display_resolve_config_dir(with_legacy_buf, sizeof(with_legacy_buf)));
+  EXPECT_EQ(std::string(with_legacy_buf), expected_default);
+  EXPECT_EQ(platf::appdata().string(), expected_default);
+
+  // Setting MIZAR_CONFIG_DIR overrides the virtual display config dir cleanly.
+  setenv("MIZAR_CONFIG_DIR", "/tmp/mizar-custom-config-dir", 1);
+  char with_mizar_buf[4096] = {};
+  ASSERT_TRUE(virtual_display_resolve_config_dir(with_mizar_buf, sizeof(with_mizar_buf)));
+  EXPECT_EQ(std::string(with_mizar_buf), "/tmp/mizar-custom-config-dir");
+
+  restore_env("MIZAR_CONFIG_DIR", had_mizar ? orig_mizar.c_str() : nullptr);
+  restore_env("LUMEN_CONFIG_DIR", had_lumen ? orig_lumen.c_str() : nullptr);
 }

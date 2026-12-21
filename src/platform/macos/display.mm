@@ -190,7 +190,7 @@ namespace platf {
    *
    * Queries AppKit `NSScreen.screens` (with a brief retry for newly activated virtual displays)
    * without calling `dispatch_sync(main_queue)` so headless/no-tray runs never deadlock. When the
-   * target is Lumen's active virtual display and AppKit has not refreshed yet (or no tray runloop
+   * target is Mizar's active virtual display and AppKit has not refreshed yet (or no tray runloop
    * is running), falls back to the EDR headroom measured directly by `vd_helper`.
    *
    * @param display_id The CoreGraphics display being captured.

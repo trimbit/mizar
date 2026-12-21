@@ -4,7 +4,7 @@
  *
  * Incorporates Foundation Sunshine's zero-allocation 10-second peak-loss window,
  * multi-block RS planning, and hysteresis premature-release backoff while preserving
- * Lumen's legacy IDX_LOSS_STATS fallback for clients without 0x5510 negotiation.
+ * the legacy IDX_LOSS_STATS fallback for clients without 0x5510 negotiation.
  */
 #pragma once
 

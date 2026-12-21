@@ -1055,7 +1055,7 @@ namespace config {
 
     // The HDR10 luminances are configuration options so a tuned value survives a reboot, which an
     // environment override does not. -1 means "derive it", see `macos_hdr::mastering_defaults()`; the
-    // `MIZAR_HDR_*` (or legacy `LUMEN_HDR_*`) variables still win over these when they are set.
+    // `MIZAR_HDR_*` variables still win over these when they are set.
     double_between_f(vars, "hdr_max_luminance_macos", video.vt.hdr_max_luminance_macos, {-1.0, 10000.0});
     double_between_f(vars, "hdr_min_luminance_macos", video.vt.hdr_min_luminance_macos, {-1.0, 100.0});
     double_between_f(vars, "hdr_max_cll_macos", video.vt.hdr_max_cll_macos, {-1.0, 10000.0});

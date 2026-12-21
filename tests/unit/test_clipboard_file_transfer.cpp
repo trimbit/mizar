@@ -75,7 +75,7 @@ namespace {
     void SetUp() override {
       previous_sync = config::input.clipboard_sync;
       config::input.clipboard_sync = true;
-      root = fs::temp_directory_path() / ("lumen_cb_ft_test_" + std::to_string(std::random_device {}()));
+      root = fs::temp_directory_path() / ("mizar_cb_ft_test_" + std::to_string(std::random_device {}()));
       fs::create_directories(root / "dir" / "sub");
       write_file(root / "a.txt", "hello");
       write_file(root / "dir" / "b.bin", std::string(1000, 'x'));
@@ -391,7 +391,7 @@ namespace {
     void SetUp() override {
       previous_sync = config::input.clipboard_sync;
       config::input.clipboard_sync = true;
-      staging_root = fs::temp_directory_path() / ("lumen_cb_stage_test_" + std::to_string(std::random_device {}()));
+      staging_root = fs::temp_directory_path() / ("mizar_cb_stage_test_" + std::to_string(std::random_device {}()));
 
       clipboard_file_pull::set_hooks({
         [this](std::uint64_t sid) -> std::optional<std::string> {
@@ -516,7 +516,7 @@ TEST_F(ClipboardFilePullTest, StagesInboundOfferViaKind5PullAndChunkRoute) {
   EXPECT_EQ(pull_req["length"], 11);
 
   const auto ticket = pull_req["ticket"].get<std::string>();
-  const auto resp = post_chunk(ticket, "hello lumen");
+  const auto resp = post_chunk(ticket, "hello mizar");
   EXPECT_TRUE(resp.starts_with("HTTP/1.1 204")) << resp;
 
   // Ticket is single-use.
@@ -528,7 +528,7 @@ TEST_F(ClipboardFilePullTest, StagesInboundOfferViaKind5PullAndChunkRoute) {
 
   std::ifstream ifs(staged.offer_dir / "docs" / "readme.txt", std::ios::binary);
   const std::string disk_bytes((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
-  EXPECT_EQ(disk_bytes, "hello lumen");
+  EXPECT_EQ(disk_bytes, "hello mizar");
 }
 
 TEST_F(ClipboardFilePullTest, EnforcesClientIdentityErrorsAndSessionStopCancellation) {
