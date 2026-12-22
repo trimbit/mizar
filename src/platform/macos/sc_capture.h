@@ -91,7 +91,6 @@ typedef void (^AudioSampleCallbackBlock)(CMSampleBufferRef);
 #ifdef __cplusplus
 extern "C" {
 #endif
-BOOL SCIsPrivacyIndicatorWindow(NSString *title, NSString *bundle_identifier);
 void macos_wake_display(void);
 bool macos_wait_for_display_in_sck(uint32_t display_id, int timeout_ms);
 #ifdef __cplusplus

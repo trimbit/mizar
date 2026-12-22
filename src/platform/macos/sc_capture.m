@@ -86,21 +86,6 @@ static void resolveDisplayBackingGeometry(
     if (outDisplayHz) *outDisplayHz = displayHz;
 }
 
-BOOL SCIsPrivacyIndicatorWindow(NSString *title, NSString *bundle_identifier) {
-    return [title isEqualToString:@"StatusIndicator"] && bundle_identifier.length == 0;
-}
-
-API_AVAILABLE(macos(12.3))
-static NSArray<SCWindow *> *privacyIndicatorWindows(SCShareableContent *content) {
-    NSMutableArray<SCWindow *> *windows = [NSMutableArray array];
-    for (SCWindow *window in content.windows) {
-        if (SCIsPrivacyIndicatorWindow(window.title, window.owningApplication.bundleIdentifier)) {
-            [windows addObject:window];
-        }
-    }
-    return windows;
-}
-
 API_AVAILABLE(macos(12.3))
 @implementation SCCapture {
   /// Guards the scalar capture settings and the skipped-frame counter, which are written from
@@ -389,9 +374,8 @@ API_AVAILABLE(macos(12.3))
             return nil;
         }
 
-        // Create content filter for the display, excluding macOS privacy indicator windows if already present
-        NSArray<SCWindow *> *excludedWindows = privacyIndicatorWindows(self.shareableContent);
-        SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:excludedWindows];
+        // Capture the complete display. Window exclusions force extra WindowServer composition.
+        SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
 
         // Configure the stream
         SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
@@ -650,59 +634,6 @@ API_AVAILABLE(macos(12.3))
             self.audioCallback = nil;
             return nil;
         }
-
-        // macOS often spawns the purple/orange StatusIndicator privacy window right after capture starts.
-        // Re-query shareable content shortly after start so newly created indicator windows are excluded.
-        SCStream *startedStream = self.stream;
-        CGDirectDisplayID targetDisplayID = self.displayID;
-        __weak SCCapture *weakSelf = self;
-        dispatch_after(
-            dispatch_time(DISPATCH_TIME_NOW, (int64_t)(500 * NSEC_PER_MSEC)),
-            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
-            ^{
-                SCCapture *strongSelf = weakSelf;
-                if (!strongSelf) {
-                    return;
-                }
-                @synchronized(strongSelf) {
-                    if (strongSelf.stopping || strongSelf.stream != startedStream) {
-                        return;
-                    }
-                }
-                [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *contentError) {
-                    if (contentError || !content) {
-                        return;
-                    }
-                    NSArray<SCWindow *> *lateExcluded = privacyIndicatorWindows(content);
-                    if (lateExcluded.count == 0) {
-                        return;
-                    }
-                    SCDisplay *refreshedDisplay = nil;
-                    for (SCDisplay *candidate in content.displays) {
-                        if (candidate.displayID == targetDisplayID) {
-                            refreshedDisplay = candidate;
-                            break;
-                        }
-                    }
-                    if (!refreshedDisplay) {
-                        return;
-                    }
-                    SCContentFilter *updatedFilter = [[SCContentFilter alloc] initWithDisplay:refreshedDisplay
-                                                                             excludingWindows:lateExcluded];
-                    @synchronized(strongSelf) {
-                        if (strongSelf.stopping || strongSelf.stream != startedStream) {
-                            return;
-                        }
-                        [startedStream updateContentFilter:updatedFilter completionHandler:^(NSError *updateError) {
-                            if (updateError) {
-                                NSLog(@"[SCCapture] Failed to exclude privacy indicator window: %@",
-                                      updateError.localizedDescription);
-                            }
-                        }];
-                    }
-                }];
-            }
-        );
 
         return self.captureSignal;
     }
