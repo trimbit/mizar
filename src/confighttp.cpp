@@ -1920,6 +1920,9 @@ namespace confighttp {
                          {"av1", codec_caps.av1.supports_10bit_yuv444},
                        }},
       {"hdr", codec_caps.hevc.supports_10bit || codec_caps.av1.supports_10bit},
+      {"maxFps", webrtc::max_stream_fps},
+      {"minBitrateKbps", webrtc::min_bitrate_kbps},
+      {"maxBitrateKbps", webrtc::effective_max_bitrate_kbps(config::host_max_bitrate_kbps())},
     };
 
     nlohmann::json out {
@@ -3545,15 +3548,18 @@ namespace confighttp {
             return val.get<bool>();
           }
           if (val.is_number_integer()) {
-            return val.get<std::int64_t>() != 0;
-          }
-          if (val.is_string()) {
-            const std::string s = boost::algorithm::to_lower_copy(boost::algorithm::trim_copy(val.get<std::string>()));
-            if (s == "enabled" || s == "true" || s == "1" || s == "yes" || s == "on") {
+            const auto n = val.get<std::int64_t>();
+            if (n == 1) {
               return true;
             }
-            if (s == "disabled" || s == "false" || s == "0" || s == "no" || s == "off") {
+            if (n == 0) {
               return false;
+            }
+            return fallback;
+          }
+          if (val.is_string()) {
+            if (const auto parsed = config::parse_bool_strict(val.get<std::string>())) {
+              return *parsed;
             }
           }
           return fallback;

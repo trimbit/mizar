@@ -77,9 +77,27 @@ export function buildDefaultsMap(schema: ConfigSchema): Record<string, string> {
   return defaults;
 }
 
+function parseStrictBool(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (value === 1) return true;
+    if (value === 0) return false;
+    return null;
+  }
+  const s = String(value ?? '').trim().toLowerCase();
+  if (s === 'enabled' || s === 'enable' || s === 'true' || s === '1' || s === 'yes' || s === 'on') {
+    return true;
+  }
+  if (s === 'disabled' || s === 'disable' || s === 'false' || s === '0' || s === 'no' || s === 'off') {
+    return false;
+  }
+  return null;
+}
+
 export function normalizeToggleValue(value: unknown, fallback = 'disabled'): 'enabled' | 'disabled' {
-  const s = String(value ?? fallback).trim().toLowerCase();
-  return s === 'enabled' || s === 'true' || s === '1' || s === 'yes' || s === 'on' ? 'enabled' : 'disabled';
+  const parsed = parseStrictBool(value);
+  if (parsed !== null) return parsed ? 'enabled' : 'disabled';
+  return parseStrictBool(fallback) === true ? 'enabled' : 'disabled';
 }
 
 export function isFieldVisible(field: ConfigSchemaField, draft: Record<string, unknown>, defaults: Record<string, string>): boolean {

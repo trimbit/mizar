@@ -25,15 +25,26 @@
 #include "webrtc_startup_idr.h"
 
 namespace webrtc {
+  inline constexpr int min_stream_fps = 15;
   inline constexpr int max_stream_fps = 500;
+  inline constexpr int min_bitrate_kbps = dynamic_param::min_bitrate_kbps;
+  inline constexpr int max_bitrate_kbps = 500000;
 
   constexpr int clamp_offer_fps(int fps) noexcept {
-    return std::clamp(fps, 15, max_stream_fps);
+    return std::clamp(fps, min_stream_fps, max_stream_fps);
   }
 
   // A zero live cap restores the negotiated rate. Background caps can go below 15 FPS.
   constexpr int clamp_fps_cap(int fps) noexcept {
     return std::clamp(fps, 0, max_stream_fps);
+  }
+
+  constexpr int effective_max_bitrate_kbps(int host_max_kbps) noexcept {
+    return host_max_kbps > 0 ? std::clamp(host_max_kbps, min_bitrate_kbps, max_bitrate_kbps) : max_bitrate_kbps;
+  }
+
+  constexpr int clamp_bitrate_kbps(int req_kbps, int host_max_kbps = 0) noexcept {
+    return std::clamp(req_kbps, min_bitrate_kbps, effective_max_bitrate_kbps(host_max_kbps));
   }
 
   struct offer_request_t {

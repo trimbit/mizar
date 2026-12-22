@@ -729,6 +729,9 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
     tenBit: { h264: false, hevc: false, av1: false },
     yuv444: { h264: false, hevc: false, av1: false },
     tenBitYuv444: { h264: false, hevc: false, av1: false },
+    maxFps: 500,
+    minBitrateKbps: 1000,
+    maxBitrateKbps: 500000,
   };
   // Explicit capabilities from new backend (Windows)
   assert.deepEqual(
@@ -817,6 +820,54 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       canConfigureUploadDir: false,
       ...defaultVideoCaps,
       displayP3: false,
+    }
+  );
+
+  // Minimal modern host declaring an empty capabilities object must fail closed on optional features
+  assert.deepEqual(
+    normalizeServerCapabilities({
+      capabilities: {},
+    }),
+    {
+      hidpiScale: false,
+      localCursor: false,
+      adaptiveResolution: false,
+      virtualDisplay: false,
+      mic: false,
+      clipboard: false,
+      fileTransfer: false,
+      canConfigureUploadDir: false,
+      ...defaultVideoCaps,
+      displayP3: false,
+    }
+  );
+
+  // Explicit capabilities enforce host bitrate/FPS limits and override legacy top-level flags
+  assert.deepEqual(
+    normalizeServerCapabilities({
+      platform: 'macos',
+      fileTransferEnabled: true,
+      capabilities: {
+        fileTransfer: false,
+        maxFps: 240,
+        minBitrateKbps: 2000,
+        maxBitrateKbps: 80000,
+      },
+    }),
+    {
+      hidpiScale: false,
+      localCursor: false,
+      adaptiveResolution: false,
+      virtualDisplay: false,
+      mic: false,
+      clipboard: false,
+      fileTransfer: false,
+      canConfigureUploadDir: false,
+      ...defaultVideoCaps,
+      displayP3: false,
+      maxFps: 240,
+      minBitrateKbps: 2000,
+      maxBitrateKbps: 80000,
     }
   );
 });

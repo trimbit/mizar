@@ -454,3 +454,96 @@ TEST_F(ConfigConsistencyTest, TestFrameworkDetectsMissingOptionsAndBrokenDepende
   EXPECT_TRUE(hasIssue("unknown group 'nonexistent_group'"));
   EXPECT_TRUE(hasIssue("unknown key 'missing_dependency_key'"));
 }
+
+TEST(ConfigParsingSemantics, StrictBoolParsingRejectsSubstringOne) {
+  for (const auto *truthy : {"true", "TRUE", " yes ", "enable", "enabled", "ON", "1"}) {
+    const auto parsed = config::parse_bool_strict(truthy);
+    ASSERT_TRUE(parsed.has_value()) << truthy;
+    EXPECT_TRUE(*parsed) << truthy;
+  }
+  for (const auto *falsy : {"false", "FALSE", " no ", "disable", "disabled", "off", "0"}) {
+    const auto parsed = config::parse_bool_strict(falsy);
+    ASSERT_TRUE(parsed.has_value()) << falsy;
+    EXPECT_FALSE(*parsed) << falsy;
+  }
+  for (const auto *invalid : {"", "   ", "abc1", "10", "01", "enabled1", "maybe"}) {
+    EXPECT_FALSE(config::parse_bool_strict(invalid).has_value()) << invalid;
+  }
+
+  // Invalid boolean strings containing '1' must never silently expand sensitive permissions.
+  const bool orig_ft = config::sunshine.web_file_transfer.load();
+  const bool orig_home = config::sunshine.web_files_allow_home.load();
+  const bool orig_clip = config::input.clipboard_sync;
+
+  config::sunshine.web_file_transfer.store(false);
+  config::sunshine.web_files_allow_home.store(false);
+  config::input.clipboard_sync = false;
+
+  std::unordered_map<std::string, std::string> vars {
+    {"web_file_transfer", "abc1"},
+    {"web_files_allow_home", "10"},
+    {"clipboard_sync", "foo1bar"},
+  };
+  config::apply_config(std::move(vars));
+
+  EXPECT_FALSE(config::sunshine.web_file_transfer.load());
+  EXPECT_FALSE(config::sunshine.web_files_allow_home.load());
+  EXPECT_FALSE(config::input.clipboard_sync);
+
+  config::sunshine.web_file_transfer.store(orig_ft);
+  config::sunshine.web_files_allow_home.store(orig_home);
+  config::input.clipboard_sync = orig_clip;
+}
+
+TEST(ConfigParsingSemantics, PortRangeEnforcesDerivedHttpsAndRtspBounds) {
+  const auto orig_port = config::sunshine.port;
+
+  auto apply_port = [](std::string val) {
+    config::sunshine.port = 47989;
+    std::unordered_map<std::string, std::string> vars {{"port", std::move(val)}};
+    config::apply_config(std::move(vars));
+    return config::sunshine.port;
+  };
+
+  EXPECT_EQ(apply_port("1019"), 47989);
+  EXPECT_EQ(apply_port("1028"), 47989);
+  EXPECT_EQ(apply_port("1029"), 1029);
+  EXPECT_EQ(apply_port("47989"), 47989);
+  EXPECT_EQ(apply_port("65514"), 65514);
+  EXPECT_EQ(apply_port("65515"), 47989);
+
+  config::sunshine.port = orig_port;
+}
+
+TEST(ConfigParsingSemantics, StartupSettingsAndPendingRestartNormalizeEffectiveValues) {
+  const config::settings_map_t raw_startup {
+    {"port", "1019"},            // out of range -> effective default 47989
+    {"upnp", "abc1"},            // invalid bool -> effective default disabled
+    {"virtual_display_scale", "1"},  // numerically equal to default 1.0
+  };
+  config::remember_startup_settings(raw_startup);
+
+  const auto display = config::startup_display_values();
+  EXPECT_EQ(display.at("port"), "47989");
+  EXPECT_EQ(display.at("upnp"), "disabled");
+  EXPECT_EQ(display.at("virtual_display_scale"), "1.0");
+
+  // Equivalent spellings must not trigger false pending-restart alerts.
+  const config::settings_map_t equivalent_saved {
+    {"port", "47989"},
+    {"upnp", "false"},
+    {"virtual_display_scale", "1.0"},
+  };
+  EXPECT_TRUE(config::pending_restart_fields(equivalent_saved).empty());
+
+  // Genuine effective changes must be flagged.
+  const config::settings_map_t changed_saved {
+    {"port", "48000"},
+    {"upnp", "true"},
+  };
+  const auto pending = config::pending_restart_fields(changed_saved);
+  EXPECT_NE(std::find(pending.begin(), pending.end(), "port"), pending.end());
+  EXPECT_NE(std::find(pending.begin(), pending.end(), "upnp"), pending.end());
+
+  config::remember_startup_settings({});
+}

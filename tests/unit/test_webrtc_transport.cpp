@@ -2016,6 +2016,21 @@ TEST(WebRtcTransportTest, NegotiateVideoProfileSupports10Bit444DisplayP3AndHdrWi
   EXPECT_EQ(bt2020_sdr10_cs.bit_depth, 10u);
   EXPECT_TRUE(bt2020_sdr10_cs.full_range);
 }
+
+TEST(WebRtcTransportLimits, BitrateAndFpsBoundsRespectHostCeiling) {
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(0), webrtc::max_bitrate_kbps);
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(-100), webrtc::max_bitrate_kbps);
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(80000), 80000);
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(900000), webrtc::max_bitrate_kbps);
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(200), webrtc::min_bitrate_kbps);
+
+  EXPECT_EQ(webrtc::clamp_bitrate_kbps(500, 0), webrtc::min_bitrate_kbps);
+  EXPECT_EQ(webrtc::clamp_bitrate_kbps(120000, 80000), 80000);
+  EXPECT_EQ(webrtc::clamp_bitrate_kbps(600000, 0), webrtc::max_bitrate_kbps);
+  EXPECT_EQ(webrtc::clamp_offer_fps(10), webrtc::min_stream_fps);
+  EXPECT_EQ(webrtc::clamp_offer_fps(500), 500);
+  EXPECT_EQ(webrtc::clamp_offer_fps(1000), webrtc::max_stream_fps);
+}
 #endif
 
 

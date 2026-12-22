@@ -133,7 +133,7 @@ public final class EngineController: ObservableObject {
     }
 
     public var webPort: Int {
-        status?.webPort ?? 47990
+        status?.webPort ?? MizarDefaults.defaultWebPort
     }
 
     public var hostDisplayName: String {

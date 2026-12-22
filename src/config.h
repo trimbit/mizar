@@ -245,8 +245,22 @@ namespace config {
   std::size_t virtual_display_scale_override_count();
 
   inline constexpr int missing_apps_asset = -2;
+  inline constexpr int min_base_port = 1029;
+  inline constexpr int max_base_port = 65514;
+
+  /**
+   * @brief Strictly parse a configuration boolean string.
+   *
+   * Accepts exact case-insensitive tokens (after trimming ASCII whitespace):
+   * - true:  "true", "yes", "enable", "enabled", "on", "1"
+   * - false: "false", "no", "disable", "disabled", "off", "0"
+   * Returns std::nullopt for empty or unrecognized strings (e.g. "abc1", "10").
+   */
+  std::optional<bool> parse_bool_strict(std::string_view value);
+
   int parse(int argc, char *argv[]);
   std::unordered_map<std::string, std::string> parse_config(const std::string_view &file_content);
+  void apply_config(std::unordered_map<std::string, std::string> &&vars);
   std::mutex &config_file_mutex();
   void save_show_cursor(bool show_cursor);
   int parse_max_bitrate(std::string_view value);

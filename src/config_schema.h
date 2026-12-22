@@ -71,6 +71,7 @@ namespace config {
 
   // Capture once during core startup. Only typed, non-sensitive values may be returned.
   using settings_map_t = std::unordered_map<std::string, std::string>;
+  std::string normalize_schema_value(const schema_field_t &field, std::string_view raw);
   void remember_startup_settings(const settings_map_t &settings);
   std::vector<std::string> pending_restart_fields(const settings_map_t &saved);
   settings_map_t startup_display_values();

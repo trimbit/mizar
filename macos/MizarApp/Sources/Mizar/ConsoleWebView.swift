@@ -95,7 +95,7 @@ struct MizarWKWebView: NSViewRepresentable {
         private var lastLoadedGeneration = -1
         private var lastLoadedPort = -1
         private var lastReloadTrigger = 0
-        private var expectedPort = 47990
+        private var expectedPort = MizarDefaults.defaultWebPort
 
         init(
             engine: EngineController,

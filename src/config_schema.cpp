@@ -4,7 +4,14 @@
  */
 #include "config_schema.h"
 
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <cmath>
+#include <cstdlib>
 #include <unordered_map>
+
+#include "config.h"
 
 using namespace std::literals;
 
@@ -12,14 +19,94 @@ namespace config {
 
   namespace {
     settings_map_t startup_settings;
+
+    std::string_view trim_ascii(std::string_view sv) {
+      while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.front()))) {
+        sv.remove_prefix(1);
+      }
+      while (!sv.empty() && std::isspace(static_cast<unsigned char>(sv.back()))) {
+        sv.remove_suffix(1);
+      }
+      return sv;
+    }
+  }  // namespace
+
+  std::string normalize_schema_value(const schema_field_t &field, std::string_view raw) {
+    const std::string_view trimmed = trim_ascii(raw);
+    if (trimmed.empty()) {
+      return std::string(field.default_value);
+    }
+
+    if (field.type == "bool"sv) {
+      if (const auto parsed = parse_bool_strict(trimmed)) {
+        return *parsed ? "enabled"s : "disabled"s;
+      }
+      return std::string(field.default_value);
+    }
+
+    if (field.type == "int"sv) {
+      long long parsed = 0;
+      const char *begin = trimmed.data();
+      const char *end = trimmed.data() + trimmed.size();
+      const auto [ptr, ec] = std::from_chars(begin, end, parsed);
+      if (ec != std::errc {} || ptr != end) {
+        return std::string(field.default_value);
+      }
+      if (field.min && static_cast<double>(parsed) < *field.min) {
+        return std::string(field.default_value);
+      }
+      if (field.max && static_cast<double>(parsed) > *field.max) {
+        return std::string(field.default_value);
+      }
+      return std::to_string(parsed);
+    }
+
+    if (field.type == "double"sv) {
+      const std::string buf(trimmed);
+      char *endptr = nullptr;
+      const double parsed = std::strtod(buf.c_str(), &endptr);
+      if (endptr != buf.c_str() + buf.size() || !std::isfinite(parsed)) {
+        return std::string(field.default_value);
+      }
+      if (field.min && parsed < *field.min) {
+        return std::string(field.default_value);
+      }
+      if (field.max && parsed > *field.max) {
+        return std::string(field.default_value);
+      }
+      if (!field.default_value.empty()) {
+        const std::string def_buf(field.default_value);
+        char *def_end = nullptr;
+        const double def_val = std::strtod(def_buf.c_str(), &def_end);
+        if (def_end == def_buf.c_str() + def_buf.size() && std::isfinite(def_val) && std::fabs(parsed - def_val) < 1e-9) {
+          return std::string(field.default_value);
+        }
+      }
+      return buf;
+    }
+
+    if (field.type == "enum"sv) {
+      for (const auto &opt : field.options) {
+        if (opt.value == trimmed) {
+          return std::string(opt.value);
+        }
+      }
+      return std::string(field.default_value);
+    }
+
+    return std::string(trimmed);
   }
 
   void remember_startup_settings(const settings_map_t &settings) {
     startup_settings.clear();
     for (const auto &field : config_schema_fields()) {
       if (!field.requires_restart) continue;
-      const auto it = settings.find(std::string(field.key));
-      if (it != settings.end()) startup_settings.emplace(*it);
+      const std::string key(field.key);
+      const auto it = settings.find(key);
+      const std::string normalized = it == settings.end()
+                                       ? std::string(field.default_value)
+                                       : normalize_schema_value(field, it->second);
+      startup_settings.emplace(key, normalized);
     }
   }
 
@@ -40,11 +127,15 @@ namespace config {
     for (const auto &field : config_schema_fields()) {
       if (!field.requires_restart) continue;
       const std::string key(field.key);
-      const auto value = [&](const settings_map_t &values) -> std::string_view {
-        const auto it = values.find(key);
-        return it == values.end() ? field.default_value : std::string_view(it->second);
-      };
-      if (value(startup_settings) != value(saved)) keys.push_back(key);
+      const auto startup_it = startup_settings.find(key);
+      const std::string startup_val = startup_it == startup_settings.end()
+                                        ? std::string(field.default_value)
+                                        : startup_it->second;
+      const auto saved_it = saved.find(key);
+      const std::string saved_val = saved_it == saved.end()
+                                      ? std::string(field.default_value)
+                                      : normalize_schema_value(field, saved_it->second);
+      if (startup_val != saved_val) keys.push_back(key);
     }
     return keys;
   }

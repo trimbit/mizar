@@ -1,5 +1,10 @@
 import Foundation
 
+public enum MizarDefaults {
+    public static let defaultBasePort: Int = 47989
+    public static let defaultWebPort: Int = defaultBasePort + 1
+}
+
 public enum CoreExitCode {
     public static let cleanShutdown: Int32 = 0
     public static let missingAsset: Int32 = 66
@@ -285,7 +290,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         generation: UInt64 = 1,
         version: String = "",
         hostName: String = Host.current().localizedName ?? "Mac",
-        webPort: Int = 47990,
+        webPort: Int = MizarDefaults.defaultWebPort,
         readiness: CoreReadiness = .ready,
         httpReady: Bool = true,
         localAuthTokenReady: Bool = true,

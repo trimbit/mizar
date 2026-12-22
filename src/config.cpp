@@ -483,17 +483,30 @@ namespace config {
     }
   }
 
-  bool to_bool(std::string &boolean) {
-    std::for_each(std::begin(boolean), std::end(boolean), [](char &ch) {
-      ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    });
+  std::optional<bool> parse_bool_strict(std::string_view value) {
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) {
+      value.remove_prefix(1);
+    }
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) {
+      value.remove_suffix(1);
+    }
+    if (value.empty()) {
+      return std::nullopt;
+    }
 
-    return boolean == "true"sv ||
-           boolean == "yes"sv ||
-           boolean == "enable"sv ||
-           boolean == "enabled"sv ||
-           boolean == "on"sv ||
-           (std::find(std::begin(boolean), std::end(boolean), '1') != std::end(boolean));
+    std::string lower;
+    lower.reserve(value.size());
+    for (const char ch : value) {
+      lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+
+    if (lower == "true"sv || lower == "yes"sv || lower == "enable"sv || lower == "enabled"sv || lower == "on"sv || lower == "1"sv) {
+      return true;
+    }
+    if (lower == "false"sv || lower == "no"sv || lower == "disable"sv || lower == "disabled"sv || lower == "off"sv || lower == "0"sv) {
+      return false;
+    }
+    return std::nullopt;
   }
 
   void bool_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, bool &input) {
@@ -504,7 +517,12 @@ namespace config {
       return;
     }
 
-    input = to_bool(tmp);
+    if (const auto parsed = parse_bool_strict(tmp)) {
+      input = *parsed;
+    } else {
+      BOOST_LOG(warning) << "Config ["sv << name << "]: ignoring invalid boolean value '"sv << tmp
+                         << "' (keeping "sv << (input ? "enabled"sv : "disabled"sv) << ")"sv;
+    }
   }
 
   void bool_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, std::atomic_bool &input) {
@@ -1069,8 +1087,10 @@ namespace config {
     bool_f(vars, "web_file_transfer", sunshine.web_file_transfer);
     bool_f(vars, "web_files_allow_home", sunshine.web_files_allow_home);
 
+    static_assert(1024 - nvhttp::PORT_HTTPS == min_base_port, "Derived min_base_port must map HTTPS port to >= 1024");
+    static_assert(65535 - rtsp_stream::RTSP_SETUP_PORT == max_base_port, "Derived max_base_port must map RTSP port to <= 65535");
     int port = sunshine.port;
-    int_between_f(vars, "port"s, port, {1024 + nvhttp::PORT_HTTPS, 65535 - rtsp_stream::RTSP_SETUP_PORT});
+    int_between_f(vars, "port"s, port, {min_base_port, max_base_port});
     sunshine.port = (std::uint16_t) port;
 
     string_restricted_f(vars, "address_family", sunshine.address_family, {"ipv4"sv, "both"sv});

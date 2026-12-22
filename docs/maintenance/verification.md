@@ -68,6 +68,23 @@
     - `HevcMotion005HardSceneCutsPeakAndBitstreamAudit`：`1080p60_30M_C05` 140 帧 0 丢帧 0 非请求关键帧（avg 24.1 Mbps）；`4K120_150M_C10` 280 帧 0 丢帧 0 非请求关键帧（avg 128.1 Mbps）。
   - **未测项**：物理/虚拟显示器交互切换、长时系统音频静音恢复及外部客户端实机互通留待人工设备验收。
 
+### 阶段四配置、能力与宿主边界验收（2026-12-23）
+
+- **配置与布尔/端口统一（03、04、17）**：
+  - `src/config.{h,cpp}` 新增权威 `config::parse_bool_strict`（仅接受精确合法集合 `true/yes/enable/enabled/on/1` 与 `false/no/disable/disabled/off/0`），拒绝 `abc1`、`10` 等含 `'1'` 误开启权限；`src/confighttp.cpp` 热更新（整数仅认 `0`/`1`）与 `admin/lib/configSchema.ts` `normalizeToggleValue` 同步对齐同一语义。
+  - `src/config.cpp` 端口范围修正为偏移推导的 `1024 - nvhttp::PORT_HTTPS = 1029` 至 `65535 - rtsp_stream::RTSP_SETUP_PORT = 65514`（加 `static_assert` 守护），与 `config_schema.cpp` 对齐。
+  - `src/config_schema.{h,cpp}` 新增 `normalize_schema_value`，使 `remember_startup_settings`、`startup_display_values` 与 `pending_restart_fields` 均基于规范化有效值比较（超界/非法输入回退默认，等价写法 `true` vs `enabled`、`1` vs `1.0` 不误判待重启）。
+  - 历史非 Mac 忽略表 `kLegacyIgnoredConfigKeys`（17）：核实 `postConfig` 为全量写入且 `apply_config` 启动期会告警未识别键，保留该忽略表可防止迁移旧 `sunshine.conf` 产生告警噪声，未做破坏性删除。
+- **默认值、上限与 Web 能力契约（20–23）**：
+  - Swift 侧在 `Models.swift` 收敛单一常量 `MizarDefaults.defaultBasePort (47989)` / `MizarDefaults.defaultWebPort (47990)`，`EngineController.swift` 与 `ConsoleWebView.swift` 统一引用。
+  - `src/webrtc_transport.{h,cpp}` 统一 `min_stream_fps`/`max_stream_fps`（15–500）与 `min_bitrate_kbps`/`max_bitrate_kbps`（1000–500000）及 `effective_max_bitrate_kbps(host_max_kbps)`；`/api/webrtc/config` `capabilities` 显式下发 `maxFps`、`minBitrateKbps`、`maxBitrateKbps`。
+  - `play/webrtc_session.js` `normalizeServerCapabilities` 区分现代宿主（提供 `capabilities` 对象时未声明可选能力 fail-closed 为 `false`，不再默认开启 `fileTransfer` 或按空 `platform` 猜 Mac）与旧版无 `capabilities` 宿主兼容回退。
+  - 核对 `webrtc_host.h` 现有宿主边界：`prepare_host_session`（返回 `pending_token` 追踪 `configured_display`/`launched_app`）→ `release_pending_host_session`（失败回滚仅释放本次获得的显示/应用，不误杀其他活跃会话）→ `release_stopped_host_session` 与 `host_cursor_override_t`（会话级光标与虚拟屏缩放覆盖），为阶段五最小测试宿主与独立打包奠定稳定契约。
+- **全量验证结果（`make check-all` 全通过）**：
+  - Python **10/10**、Web `vue-tsc` 通过、`npm test` **182/182**（含最小现代宿主 `capabilities: {}` 与动态上限断言）、Swift **25/25**；
+  - C++ 隔离测试 **536 运行 / 528 通过 / 8 跳过 / 0 失败**（新增 `ConfigParsingSemantics.*` 3 项 + `WebRtcTransportLimits.*` 1 项全通过）；
+  - `build/Mizar.app` 打包、重定位、严格签名与 3 阶段隔离冒烟全通过。
+
 每项使用明确状态。**通过**必须有执行结果。**失败**保留最小复现与影响。**跳过**记录运行器原因。**排除**记录过滤器。**待测**标明所缺环境或权限。**不适用**说明产品未提供的可选能力。源代码对照仅能确认实现存在。
 
 ## 2. 各阶段需要什么证据

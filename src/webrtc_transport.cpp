@@ -1214,7 +1214,7 @@ namespace webrtc {
               }
             }
           } else if (type == "set_bitrate") {
-            const int req_kbps = std::clamp(json_int_or(msg, "bitrateKbps", 0), 1000, 500000);
+            const int req_kbps = clamp_bitrate_kbps(json_int_or(msg, "bitrateKbps", 0), config::host_max_bitrate_kbps());
             {
               std::lock_guard glock {gate_mutex_};
               oversized_idr_guard_.cancel();
@@ -3164,7 +3164,7 @@ namespace webrtc {
     width &= ~1;
     height &= ~1;
     const int fps = clamp_offer_fps(req.fps);
-    const int bitrate_kbps = std::clamp(req.bitrate_kbps, dynamic_param::min_bitrate_kbps, 500000);
+    const int bitrate_kbps = clamp_bitrate_kbps(req.bitrate_kbps, config::host_max_bitrate_kbps());
     double scale = (req.scale >= 1.0 && req.scale <= 2.0) ? req.scale : 1.0;
     const int packetsize = (req.packetsize >= 512 && req.packetsize <= 1392) ? req.packetsize : kDefaultPacketsize;
 

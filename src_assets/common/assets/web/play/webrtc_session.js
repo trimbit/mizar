@@ -212,7 +212,23 @@ export function normalizeServerCapabilities(cfg = {}) {
   const isWin = platform === 'windows' || platform === 'win32';
   const isMac = platform === 'macos' || platform === 'darwin' || platform === '';
   const caps = cfg && typeof cfg.capabilities === 'object' && cfg.capabilities !== null ? cfg.capabilities : null;
-  const pick = (key, fallback) => (caps && typeof caps[key] === 'boolean' ? caps[key] : fallback);
+  const hasExplicitCaps = caps !== null;
+  // Modern hosts that provide a `capabilities` object declare optional features explicitly:
+  // omitted capabilities default to false rather than guessing by platform or enabling fileTransfer.
+  // Legacy hosts without `capabilities` keep their previous platform/top-level flag fallbacks.
+  const pick = (key, legacyFallback, explicitFallback = false) => {
+    if (hasExplicitCaps) {
+      return typeof caps[key] === 'boolean' ? caps[key] : explicitFallback;
+    }
+    return legacyFallback;
+  };
+  const pickPositiveInt = (key, fallback, minVal, maxVal) => {
+    const raw = hasExplicitCaps ? Number(caps[key]) : Number.NaN;
+    if (Number.isFinite(raw) && raw > 0) {
+      return Math.min(maxVal, Math.max(minVal, Math.round(raw)));
+    }
+    return fallback;
+  };
   const pickCodecMap = (key) => {
     const raw = caps && typeof caps[key] === 'object' && caps[key] !== null ? caps[key] : null;
     return {
@@ -221,6 +237,10 @@ export function normalizeServerCapabilities(cfg = {}) {
       av1: Boolean(raw?.av1),
     };
   };
+  const legacyFileTransfer = typeof cfg?.fileTransferEnabled === 'boolean' ? cfg.fileTransferEnabled : true;
+  const explicitFileTransferFallback = typeof cfg?.fileTransferEnabled === 'boolean' ? cfg.fileTransferEnabled : false;
+  const minBitrateKbps = pickPositiveInt('minBitrateKbps', 1000, 500, 500000);
+  const maxBitrateKbps = pickPositiveInt('maxBitrateKbps', 500000, minBitrateKbps, 500000);
   return {
     hidpiScale: pick('hidpiScale', isMac || isWin),
     localCursor: pick('localCursor', isMac && !isWin),
@@ -228,13 +248,16 @@ export function normalizeServerCapabilities(cfg = {}) {
     virtualDisplay: pick('virtualDisplay', isWin),
     mic: pick('mic', Boolean(cfg?.micEnabled)),
     clipboard: pick('clipboard', Boolean(cfg?.clipboardEnabled)),
-    fileTransfer: pick('fileTransfer', true),
+    fileTransfer: pick('fileTransfer', legacyFileTransfer, explicitFileTransferFallback),
     canConfigureUploadDir: pick('canConfigureUploadDir', false),
     displayP3: pick('displayP3', isMac && !isWin),
     hdr: pick('hdr', false),
     tenBit: pickCodecMap('tenBit'),
     yuv444: pickCodecMap('yuv444'),
     tenBitYuv444: pickCodecMap('tenBitYuv444'),
+    maxFps: pickPositiveInt('maxFps', 500, 15, 500),
+    minBitrateKbps,
+    maxBitrateKbps,
   };
 }
 
