@@ -196,6 +196,7 @@
         :active-orientation="activeOrientation"
         :is-orientation-preview="isOrientationPreview"
         :has-buttons="activeButtons.length > 0"
+        :canvas-interacting="isCanvasInteracting"
         @select-profile="selectProfile"
         @toggle-edit-orientation="toggleEditOrientation"
         @auto-arrange-orientation="autoArrangeActiveOrientation"
@@ -365,6 +366,7 @@ import {
   groupProfileButtonsByDock,
   resolveButtonGeometryForOrientation,
   resolveDockVisualEdge,
+  resolveEditorLayoutMode,
   resolveNonOverlappingLayout,
   setButtonSyncOrientationSize,
 } from './custom_buttons_layout.js';
@@ -482,6 +484,7 @@ let suppressClickTimer = null;
 
 // Edit drag & resize state
 const dragState = ref(null);
+const isResizingButton = ref(false);
 let resizeState = null;
 
 // Multi-dock drag / long-press, drop-target & idle-dim state (isolated from persisted state)
@@ -495,6 +498,10 @@ const draggingDockId = ref(null);
 const dropTargetDockId = ref(null);
 const dockContextMenu = ref(null);
 const isIdleDimmed = ref(false);
+
+const isCanvasInteracting = computed(
+  () => Boolean(dragState.value?.moved) || isResizingButton.value || Boolean(draggingDockId.value)
+);
 
 function isDockOpen(dockId) {
   return Boolean(dockId && effectiveOpenDockIds.value.has(dockId));
@@ -864,7 +871,14 @@ function initEditModeSession() {
   pendingControlUndoSnapshot = null;
   editSessionBaseline = snapshotFullEditState();
   transferModal.open = false;
-  editorCollapsed.value = false;
+  const isCompactEditorViewport =
+    resolveEditorLayoutMode({
+      viewportW: effectiveViewport.value.width,
+      viewportH: effectiveViewport.value.height,
+      coarsePointer:
+        typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches),
+    }) !== 'desktop';
+  editorCollapsed.value = isCompactEditorViewport && !pendingInspectBtnId && !pendingOpenAction;
   editorTab.value = 'edit';
 
   if (pendingInspectBtnId) {
@@ -1496,6 +1510,7 @@ function onResizePointerDown(btn, e) {
     e.currentTarget?.setPointerCapture?.(e.pointerId);
   } catch (_) {}
   const g = getButtonGeom(btn);
+  isResizingButton.value = true;
   resizeState = {
     btn,
     pointerId: e.pointerId,
@@ -1524,6 +1539,7 @@ function onResizePointerMove(e) {
 function onResizePointerUp(e) {
   if (resizeState && resizeState.pointerId === e.pointerId) {
     resizeState = null;
+    isResizingButton.value = false;
   }
 }
 
@@ -2215,6 +2231,7 @@ watch(
       transferModal.open = false;
       dragState.value = null;
       resizeState = null;
+      isResizingButton.value = false;
       guideX.value = null;
       guideY.value = null;
     }

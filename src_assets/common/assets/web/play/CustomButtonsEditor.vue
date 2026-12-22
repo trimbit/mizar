@@ -7,6 +7,15 @@
       :class="{
         'cb-editor-window-collapsed': collapsed,
         'cb-editor-window-dragging': dragging,
+        'cb-editor-window-dodging': canvasInteracting,
+        'cb-mode-mobile-portrait': layoutMode === 'mobile-portrait',
+        'cb-mode-mobile-landscape': layoutMode === 'mobile-landscape',
+        'cb-sheet-dock-top': isMobilePortraitExpanded && portraitDock === 'top',
+        'cb-sheet-dock-bottom': isMobilePortraitExpanded && portraitDock === 'bottom',
+        'cb-side-dock-left': isMobileLandscapeExpanded && landscapeDock === 'left',
+        'cb-side-dock-right': isMobileLandscapeExpanded && landscapeDock === 'right',
+        'cb-sheet-hint-collapse': portraitDragHint === 'collapse',
+        'cb-sheet-hint-flip': portraitDragHint === 'flip',
       }"
       :style="windowStyle"
       role="dialog"
@@ -16,14 +25,17 @@
       @keydown.stop
       @keyup.stop
     >
-      <!-- Mobile Portrait Sheet Handle (tap to collapse) -->
+      <!-- Mobile Portrait Top Handle (when docked at bottom) -->
       <div
-        v-if="!collapsed"
-        class="cb-win-sheet-handle"
+        v-if="isMobilePortraitExpanded && portraitDock === 'bottom'"
+        class="cb-win-sheet-handle cb-win-sheet-handle-top"
         role="button"
         tabindex="0"
+        :title="$t('play.custom_sheet_resize_hint')"
         :aria-label="$t('play.custom_collapse_editor')"
-        @click="emit('update:collapsed', true)"
+        @pointerdown="onPortraitSheetPointerDown"
+        @keydown.enter.prevent="emit('update:collapsed', true)"
+        @keydown.space.prevent="emit('update:collapsed', true)"
       >
         <span class="cb-win-sheet-pill"></span>
       </div>
@@ -41,13 +53,45 @@
             :aria-label="collapsed ? $t('play.custom_expand_editor') : $t('play.custom_collapse_editor')"
             @click="emit('update:collapsed', !collapsed)"
           >
-            <ChevronDown v-if="collapsed" :size="14" />
+            <ChevronDown v-if="collapsed || (isMobilePortraitExpanded && portraitDock === 'bottom')" :size="14" />
             <ChevronUp v-else :size="14" />
           </button>
           <span class="cb-win-title">{{ headerTitle }}</span>
         </div>
 
         <div class="cb-win-head-actions">
+          <button
+            v-if="collapsed"
+            type="button"
+            class="cb-tbtn cb-tbtn-accent"
+            :title="$t('play.custom_tab_add')"
+            :aria-label="$t('play.custom_tab_add')"
+            @click="openAddTab"
+          >
+            <Plus :size="13" />
+          </button>
+          <button
+            v-if="isMobilePortraitExpanded"
+            type="button"
+            class="cb-tbtn"
+            :title="portraitDock === 'bottom' ? $t('play.custom_dock_top') : $t('play.custom_dock_bottom')"
+            :aria-label="portraitDock === 'bottom' ? $t('play.custom_dock_top') : $t('play.custom_dock_bottom')"
+            @click="togglePortraitDock"
+          >
+            <ArrowUpToLine v-if="portraitDock === 'bottom'" :size="13" />
+            <ArrowDownToLine v-else :size="13" />
+          </button>
+          <button
+            v-else-if="isMobileLandscapeExpanded"
+            type="button"
+            class="cb-tbtn"
+            :title="landscapeDock === 'right' ? $t('play.custom_dock_left') : $t('play.custom_dock_right')"
+            :aria-label="landscapeDock === 'right' ? $t('play.custom_dock_left') : $t('play.custom_dock_right')"
+            @click="toggleLandscapeDock"
+          >
+            <ArrowLeftToLine v-if="landscapeDock === 'right'" :size="13" />
+            <ArrowRightToLine v-else :size="13" />
+          </button>
           <button
             type="button"
             class="cb-tbtn"
@@ -81,6 +125,7 @@
             type="button"
             class="cb-tbtn cb-tbtn-done"
             :title="$t('play.custom_save_edit')"
+            :aria-label="$t('play.custom_save_edit')"
             @click="emit('finish-editing')"
           >
             <Check :size="13" />
@@ -405,12 +450,27 @@
           />
         </template>
       </div>
+
+      <!-- Mobile Portrait Bottom Handle (when docked at top) -->
+      <div
+        v-if="isMobilePortraitExpanded && portraitDock === 'top'"
+        class="cb-win-sheet-handle cb-win-sheet-handle-bottom"
+        role="button"
+        tabindex="0"
+        :title="$t('play.custom_sheet_resize_hint')"
+        :aria-label="$t('play.custom_collapse_editor')"
+        @pointerdown="onPortraitSheetPointerDown"
+        @keydown.enter.prevent="emit('update:collapsed', true)"
+        @keydown.space.prevent="emit('update:collapsed', true)"
+      >
+        <span class="cb-win-sheet-pill"></span>
+      </div>
     </aside>
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   AlignCenterHorizontal,
@@ -421,6 +481,10 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalSpaceAround,
+  ArrowDownToLine,
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  ArrowUpToLine,
   Check,
   CheckSquare,
   ChevronDown,
@@ -446,6 +510,13 @@ import CustomButtonsInspector from './CustomButtonsInspector.vue';
 import CustomButtonsPaletteDrawer from './CustomButtonsPaletteDrawer.vue';
 import CustomButtonsProfilePanel from './CustomButtonsProfilePanel.vue';
 import CustomButtonsTransferModal from './CustomButtonsTransferModal.vue';
+import {
+  EDITOR_SHEET_HEIGHT_BOUNDS,
+  computePortraitSheetDragPreview,
+  resolveEditorLayoutMode,
+  resolveLandscapeSideDockAfterDrag,
+  resolvePortraitSheetGestureEnd,
+} from './custom_buttons_layout.js';
 
 const props = defineProps({
   state: { type: Object, required: true },
@@ -465,6 +536,7 @@ const props = defineProps({
   activeOrientation: { type: String, default: 'landscape' },
   isOrientationPreview: { type: Boolean, default: false },
   hasButtons: { type: Boolean, default: false },
+  canvasInteracting: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -523,44 +595,122 @@ const { t } = useI18n();
 
 const windowRef = ref(null);
 const dragging = ref(false);
-const windowPos = ref(null); // { x, y } in px once user drags window
+const windowPos = ref(null); // { x, y } in px once user drags window (desktop)
+const pillPos = ref(null); // { x, y } in px once user drags collapsed pill (mobile)
+const portraitDock = ref('bottom'); // 'bottom' | 'top'
+const portraitHeightPct = ref(EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct);
+const portraitDragHeightPx = ref(null);
+const portraitDragHint = ref(''); // '' | 'collapse' | 'flip'
+const landscapeDock = ref('right'); // 'right' | 'left'
+const landscapeDragX = ref(null);
 let dragSession = null;
 
-function isPortraitBottomSheet() {
-  if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return window.matchMedia('(max-width: 640px) and (orientation: portrait)').matches;
+function readViewportMetrics() {
+  if (typeof window === 'undefined') {
+    return { viewportW: 1280, viewportH: 720, coarsePointer: false };
+  }
+  return {
+    viewportW: window.innerWidth || 1280,
+    viewportH: window.innerHeight || 720,
+    coarsePointer: Boolean(window.matchMedia?.('(pointer: coarse)').matches),
+  };
 }
 
+const viewport = ref(readViewportMetrics());
+
+const layoutMode = computed(() => resolveEditorLayoutMode(viewport.value));
+const isMobilePortraitExpanded = computed(
+  () => layoutMode.value === 'mobile-portrait' && !props.collapsed
+);
+const isMobileLandscapeExpanded = computed(
+  () => layoutMode.value === 'mobile-landscape' && !props.collapsed
+);
+
 const windowStyle = computed(() => {
-  if (!windowPos.value) return null;
-  if (isPortraitBottomSheet() && !props.collapsed) return null;
-  return {
-    left: `${windowPos.value.x}px`,
-    top: `${windowPos.value.y}px`,
-    right: 'auto',
-    bottom: 'auto',
-    transform: 'none',
-  };
+  if (layoutMode.value === 'desktop') {
+    if (!windowPos.value) return null;
+    return {
+      left: `${windowPos.value.x}px`,
+      top: `${windowPos.value.y}px`,
+      right: 'auto',
+      bottom: 'auto',
+      transform: 'none',
+    };
+  }
+
+  if (props.collapsed) {
+    if (!pillPos.value) return null;
+    return {
+      left: `${pillPos.value.x}px`,
+      top: `${pillPos.value.y}px`,
+      right: 'auto',
+      bottom: 'auto',
+      transform: 'none',
+    };
+  }
+
+  if (layoutMode.value === 'mobile-portrait') {
+    if (portraitDragHeightPx.value != null) {
+      return {
+        height: `${portraitDragHeightPx.value}px`,
+        maxHeight: '82dvh',
+      };
+    }
+    return {
+      height: `${portraitHeightPct.value}dvh`,
+    };
+  }
+
+  if (layoutMode.value === 'mobile-landscape' && landscapeDragX.value != null) {
+    return {
+      left: `${landscapeDragX.value}px`,
+      right: 'auto',
+    };
+  }
+
+  return null;
 });
 
-function clampWindowPosition() {
-  if (!windowPos.value || !windowRef.value) return;
+function clampPosToViewport(posRef) {
+  if (!posRef.value || !windowRef.value) return;
   const rect = windowRef.value.getBoundingClientRect();
-  const maxX = Math.max(8, window.innerWidth - rect.width - 8);
-  const maxY = Math.max(8, window.innerHeight - Math.min(rect.height, window.innerHeight - 16) - 8);
-  const nextX = Math.round(Math.min(maxX, Math.max(8, windowPos.value.x)));
-  const nextY = Math.round(Math.min(maxY, Math.max(8, windowPos.value.y)));
-  if (nextX !== windowPos.value.x || nextY !== windowPos.value.y) {
-    windowPos.value = { x: nextX, y: nextY };
+  const vw = window.innerWidth || viewport.value.viewportW;
+  const vh = window.innerHeight || viewport.value.viewportH;
+  const maxX = Math.max(8, vw - rect.width - 8);
+  const maxY = Math.max(8, vh - Math.min(rect.height, vh - 16) - 8);
+  const nextX = Math.round(Math.min(maxX, Math.max(8, posRef.value.x)));
+  const nextY = Math.round(Math.min(maxY, Math.max(8, posRef.value.y)));
+  if (nextX !== posRef.value.x || nextY !== posRef.value.y) {
+    posRef.value = { x: nextX, y: nextY };
   }
+}
+
+function clampActiveFloatingPosition() {
+  if (layoutMode.value === 'desktop') {
+    clampPosToViewport(windowPos);
+  } else if (props.collapsed) {
+    clampPosToViewport(pillPos);
+  }
+}
+
+function onViewportResize() {
+  viewport.value = readViewportMetrics();
+  nextTick(() => clampActiveFloatingPosition());
 }
 
 watch(
   () => props.collapsed,
   () => {
-    nextTick(() => clampWindowPosition());
+    nextTick(() => clampActiveFloatingPosition());
   }
 );
+
+watch(layoutMode, () => {
+  portraitDragHeightPx.value = null;
+  portraitDragHint.value = '';
+  landscapeDragX.value = null;
+  nextTick(() => clampActiveFloatingPosition());
+});
 
 function detachDragListeners() {
   window.removeEventListener('pointermove', onWindowPointerMove);
@@ -568,15 +718,64 @@ function detachDragListeners() {
   window.removeEventListener('pointercancel', onWindowPointerUp);
 }
 
-function onHeaderPointerDown(e) {
+function beginDragSession(session) {
+  detachDragListeners();
+  dragSession = session;
+  window.addEventListener('pointermove', onWindowPointerMove);
+  window.addEventListener('pointerup', onWindowPointerUp);
+  window.addEventListener('pointercancel', onWindowPointerUp);
+}
+
+function onPortraitSheetPointerDown(e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
-  if (e.target instanceof Element && e.target.closest('button, input, select, textarea, a')) return;
-  if (isPortraitBottomSheet() && !props.collapsed) return;
+  if (!isMobilePortraitExpanded.value) return;
   const el = windowRef.value;
   if (!el) return;
   const rect = el.getBoundingClientRect();
   e.preventDefault();
-  dragSession = {
+  beginDragSession({
+    kind: 'portrait-sheet',
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    lastY: e.clientY,
+    lastTime: performance.now(),
+    velocityY: 0,
+    startHeightPx: rect.height,
+    tapToCollapse: e.currentTarget?.classList?.contains('cb-win-sheet-handle') || false,
+    moved: false,
+  });
+}
+
+function onHeaderPointerDown(e) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.target instanceof Element && e.target.closest('button, input, select, textarea, a')) return;
+  const el = windowRef.value;
+  if (!el) return;
+
+  if (isMobilePortraitExpanded.value) {
+    onPortraitSheetPointerDown(e);
+    return;
+  }
+
+  const rect = el.getBoundingClientRect();
+  e.preventDefault();
+
+  if (isMobileLandscapeExpanded.value) {
+    beginDragSession({
+      kind: 'landscape-side',
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      width: rect.width,
+      moved: false,
+    });
+    return;
+  }
+
+  beginDragSession({
+    kind: layoutMode.value === 'desktop' ? 'desktop-free' : 'mobile-pill',
     pointerId: e.pointerId,
     startX: e.clientX,
     startY: e.clientY,
@@ -584,37 +783,133 @@ function onHeaderPointerDown(e) {
     origY: rect.top,
     width: rect.width,
     height: rect.height,
+    tapToExpand: props.collapsed,
     moved: false,
-  };
-  window.addEventListener('pointermove', onWindowPointerMove);
-  window.addEventListener('pointerup', onWindowPointerUp);
-  window.addEventListener('pointercancel', onWindowPointerUp);
+  });
 }
 
 function onWindowPointerMove(e) {
   if (!dragSession || dragSession.pointerId !== e.pointerId) return;
   const dx = e.clientX - dragSession.startX;
   const dy = e.clientY - dragSession.startY;
-  if (!dragSession.moved && Math.hypot(dx, dy) < 4) return;
+  const threshold = dragSession.kind === 'portrait-sheet' ? 5 : 4;
+  if (!dragSession.moved && Math.hypot(dx, dy) < threshold) return;
   dragSession.moved = true;
   dragging.value = true;
-  const maxX = Math.max(8, window.innerWidth - dragSession.width - 8);
-  const maxY = Math.max(8, window.innerHeight - Math.min(dragSession.height, window.innerHeight - 16) - 8);
-  windowPos.value = {
+
+  if (dragSession.kind === 'portrait-sheet') {
+    const now = performance.now();
+    const dt = Math.max(8, now - dragSession.lastTime);
+    dragSession.velocityY = (e.clientY - dragSession.lastY) / dt;
+    dragSession.lastY = e.clientY;
+    dragSession.lastTime = now;
+    const preview = computePortraitSheetDragPreview({
+      dock: portraitDock.value,
+      startHeightPx: dragSession.startHeightPx,
+      deltaY: dy,
+      viewportH: window.innerHeight || viewport.value.viewportH,
+    });
+    portraitDragHeightPx.value = preview.previewHeightPx;
+    portraitDragHint.value = preview.wouldCollapse ? 'collapse' : preview.wouldFlipDock ? 'flip' : '';
+    return;
+  }
+
+  if (dragSession.kind === 'landscape-side') {
+    const vw = window.innerWidth || viewport.value.viewportW;
+    const maxX = Math.max(8, vw - dragSession.width - 8);
+    landscapeDragX.value = Math.round(Math.min(maxX, Math.max(8, dragSession.origX + dx)));
+    return;
+  }
+
+  const vw = window.innerWidth || viewport.value.viewportW;
+  const vh = window.innerHeight || viewport.value.viewportH;
+  const maxX = Math.max(8, vw - dragSession.width - 8);
+  const maxY = Math.max(8, vh - Math.min(dragSession.height, vh - 16) - 8);
+  const nextPos = {
     x: Math.round(Math.min(maxX, Math.max(8, dragSession.origX + dx))),
     y: Math.round(Math.min(maxY, Math.max(8, dragSession.origY + dy))),
   };
+  if (dragSession.kind === 'mobile-pill') {
+    pillPos.value = nextPos;
+  } else {
+    windowPos.value = nextPos;
+  }
 }
 
 function onWindowPointerUp(e) {
   if (!dragSession || dragSession.pointerId !== e.pointerId) return;
+  const session = dragSession;
   dragSession = null;
   dragging.value = false;
   detachDragListeners();
+
+  if (session.kind === 'portrait-sheet') {
+    portraitDragHeightPx.value = null;
+    portraitDragHint.value = '';
+    if (!session.moved) {
+      if (session.tapToCollapse) {
+        emit('update:collapsed', true);
+      }
+      return;
+    }
+    const result = resolvePortraitSheetGestureEnd({
+      dock: portraitDock.value,
+      startHeightPx: session.startHeightPx,
+      deltaY: e.clientY - session.startY,
+      viewportH: window.innerHeight || viewport.value.viewportH,
+      velocityY: session.velocityY,
+    });
+    portraitDock.value = result.dock;
+    portraitHeightPct.value = result.heightPct;
+    if (result.action === 'collapse') {
+      emit('update:collapsed', true);
+    }
+    return;
+  }
+
+  if (session.kind === 'landscape-side') {
+    const finalX = landscapeDragX.value;
+    landscapeDragX.value = null;
+    if (session.moved && finalX != null) {
+      landscapeDock.value = resolveLandscapeSideDockAfterDrag({
+        currentDock: landscapeDock.value,
+        windowCenterX: finalX + session.width / 2,
+        viewportW: window.innerWidth || viewport.value.viewportW,
+        deltaX: e.clientX - session.startX,
+      });
+    }
+    return;
+  }
+
+  if (!session.moved && session.tapToExpand) {
+    emit('update:collapsed', false);
+  }
 }
+
+function togglePortraitDock() {
+  portraitDock.value = portraitDock.value === 'bottom' ? 'top' : 'bottom';
+}
+
+function toggleLandscapeDock() {
+  landscapeDock.value = landscapeDock.value === 'right' ? 'left' : 'right';
+}
+
+function openAddTab() {
+  selectTab('add');
+  if (props.collapsed) {
+    emit('update:collapsed', false);
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('resize', onViewportResize);
+  window.addEventListener('orientationchange', onViewportResize);
+});
 
 onBeforeUnmount(() => {
   detachDragListeners();
+  window.removeEventListener('resize', onViewportResize);
+  window.removeEventListener('orientationchange', onViewportResize);
 });
 
 const activeDocks = computed(() =>
@@ -685,6 +980,12 @@ function onGlobalOpacityInput(e) {
   color: var(--play-text);
   overflow: hidden;
   user-select: none;
+  transition: opacity 130ms ease;
+}
+
+.cb-editor-window-dodging {
+  opacity: 0.14;
+  pointer-events: none;
 }
 
 .cb-editor-window-collapsed {
@@ -694,19 +995,36 @@ function onGlobalOpacityInput(e) {
 }
 
 .cb-win-sheet-handle {
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 0 3px;
+  padding: 9px 0 5px;
   flex-shrink: 0;
-  cursor: pointer;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.cb-win-sheet-handle-bottom {
+  padding: 5px 0 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .cb-win-sheet-pill {
-  width: 38px;
+  width: 42px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.32);
+  transition: background-color 120ms ease, width 120ms ease;
+}
+
+.cb-sheet-hint-collapse .cb-win-sheet-pill {
+  width: 28px;
+  background: rgba(248, 113, 113, 0.85);
+}
+
+.cb-sheet-hint-flip .cb-win-sheet-pill {
+  width: 60px;
+  background: var(--play-accent);
 }
 
 .cb-win-header {
@@ -964,55 +1282,133 @@ function onGlobalOpacityInput(e) {
   }
 }
 
-@media (max-width: 640px) and (orientation: portrait) {
-  .cb-editor-window:not(.cb-editor-window-collapsed) {
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: 100%;
-    max-height: 68dvh;
-    border-radius: 18px 18px 0 0;
-    border-left: none;
-    border-right: none;
-    border-bottom: none;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  .cb-editor-window:not(.cb-editor-window-collapsed) .cb-win-sheet-handle {
-    display: flex;
-  }
-
-  .cb-editor-window:not(.cb-editor-window-collapsed) .cb-win-header {
-    padding: 4px 12px 8px;
-  }
-
-  .cb-editor-window-collapsed {
-    top: max(60px, calc(env(safe-area-inset-top) + 52px));
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-  }
-
-  .cb-win-title {
-    max-width: 105px;
-  }
+/* Mobile Portrait: Dockable (bottom/top), height-resizable sheet + freely draggable collapsed pill */
+.cb-editor-window.cb-mode-mobile-portrait:not(.cb-editor-window-collapsed) {
+  left: 0;
+  right: 0;
+  width: 100%;
+  min-height: 200px;
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 44px);
+  border-left: none;
+  border-right: none;
 }
 
-@media (max-height: 500px) {
-  .cb-editor-window:not(.cb-editor-window-collapsed) {
-    top: max(40px, calc(env(safe-area-inset-top) + 34px));
-    right: max(8px, env(safe-area-inset-right));
-    max-height: calc(100dvh - 48px);
-  }
+.cb-editor-window.cb-mode-mobile-portrait.cb-editor-window-dragging {
+  min-height: 110px;
+}
 
-  .cb-win-header {
-    padding: 5px 8px;
-  }
+.cb-editor-window.cb-mode-mobile-portrait.cb-sheet-dock-bottom {
+  top: auto;
+  bottom: 0;
+  border-radius: 18px 18px 0 0;
+  border-bottom: none;
+  padding-bottom: env(safe-area-inset-bottom);
+}
 
-  .cb-win-body {
-    padding: 7px 9px 10px;
-    gap: 8px;
-  }
+.cb-editor-window.cb-mode-mobile-portrait.cb-sheet-dock-top {
+  top: 0;
+  bottom: auto;
+  border-radius: 0 0 18px 18px;
+  border-top: none;
+  padding-top: env(safe-area-inset-top);
+}
+
+.cb-editor-window.cb-mode-mobile-portrait:not(.cb-editor-window-collapsed) .cb-win-header {
+  padding: 4px 10px 7px;
+  cursor: ns-resize;
+}
+
+.cb-editor-window.cb-mode-mobile-portrait.cb-editor-window-collapsed {
+  top: max(60px, calc(env(safe-area-inset-top) + 52px));
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+}
+
+.cb-editor-window.cb-mode-mobile-portrait .cb-win-title {
+  max-width: 96px;
+}
+
+.cb-editor-window.cb-mode-mobile-portrait.cb-editor-window-collapsed .cb-save-text,
+.cb-editor-window.cb-mode-mobile-landscape.cb-editor-window-collapsed .cb-save-text {
+  display: none;
+}
+
+/* Mobile Landscape: Compact side-docked panel (left/right switchable & draggable) */
+.cb-editor-window.cb-mode-mobile-landscape:not(.cb-editor-window-collapsed) {
+  top: max(8px, env(safe-area-inset-top));
+  bottom: max(8px, env(safe-area-inset-bottom));
+  width: min(276px, 44vw);
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+  border-radius: 14px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape.cb-side-dock-right {
+  right: max(8px, env(safe-area-inset-right));
+  left: auto;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape.cb-side-dock-left {
+  left: max(8px, env(safe-area-inset-left));
+  right: auto;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape.cb-editor-window-collapsed {
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+}
+
+.cb-editor-window.cb-mode-mobile-landscape .cb-win-header {
+  padding: 5px 8px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape .cb-win-title {
+  max-width: 82px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape .cb-win-tabs {
+  padding: 4px 7px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape .cb-win-tab {
+  padding: 5px 4px;
+  font-size: 11px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape .cb-win-body {
+  padding: 7px 9px 10px;
+  gap: 8px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-tbtn) {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-select),
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-input) {
+  height: 30px;
+  padding: 0 6px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-seg-btn) {
+  min-height: 28px;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row .cb-input),
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row .cb-select) {
+  width: 126px;
+}
+
+.cb-editor-window.cb-mode-mobile-landscape .cb-save-text {
+  display: none;
 }
 </style>

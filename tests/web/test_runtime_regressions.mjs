@@ -971,6 +971,15 @@ test('PlayHudBar floats attachments out-of-flow for bottom flip-up and CustomBut
     !editorSrc.includes('cb-top-toolbar') && !editorSrc.includes('cb-context-bar'),
     'CustomButtonsEditor must consolidate all controls into one unified window without stacked top toolbars'
   );
+  assert.match(
+    editorSrc,
+    /\.cb-editor-window-dodging\s*\{[\s\S]*?pointer-events:\s*none;/,
+    'CustomButtonsEditor must become click-through while dragging/resizing canvas buttons'
+  );
+  assert.ok(
+    editorSrc.includes('cb-sheet-dock-top') && editorSrc.includes('cb-side-dock-left'),
+    'CustomButtonsEditor must support top/bottom portrait docking and left/right landscape docking'
+  );
 });
 
 test('Custom buttons editor and streaming stage block accidental browser page zoom', () => {

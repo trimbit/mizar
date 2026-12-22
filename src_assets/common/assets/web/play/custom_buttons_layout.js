@@ -1136,3 +1136,119 @@ export function partitionProfileButtons(buttons = []) {
   }
   return { pinned, drawer };
 }
+
+export const EDITOR_SHEET_HEIGHT_BOUNDS = Object.freeze({
+  defaultPct: 44,
+  minPct: 26,
+  maxPct: 76,
+  collapseThresholdPct: 21,
+  flipThresholdPct: 80,
+});
+
+/**
+ * Classify editor window layout mode based on viewport size and pointer type.
+ * Desktop & large tablets stay on the free-floating window; phones get adaptive
+ * portrait sheet (top/bottom dockable, resizable) or compact landscape side panel.
+ */
+export function resolveEditorLayoutMode({ viewportW = 1280, viewportH = 720, coarsePointer = false } = {}) {
+  const vw = Math.max(1, Number(viewportW) || 1280);
+  const vh = Math.max(1, Number(viewportH) || 720);
+  const coarse = Boolean(coarsePointer);
+
+  if (vh > vw) {
+    if (vw <= 680 || (coarse && vw <= 768)) {
+      return 'mobile-portrait';
+    }
+    return 'desktop';
+  }
+
+  if (vh <= 500 || (coarse && vh <= 560 && vw <= 960)) {
+    return 'mobile-landscape';
+  }
+  return 'desktop';
+}
+
+export function clampEditorSheetHeightPct(pct) {
+  const num = Number(pct);
+  const base = Number.isFinite(num) ? num : EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct;
+  return roundTenth(clampNumber(base, EDITOR_SHEET_HEIGHT_BOUNDS.minPct, EDITOR_SHEET_HEIGHT_BOUNDS.maxPct));
+}
+
+export function computePortraitSheetDragPreview({
+  dock = 'bottom',
+  startHeightPx = 300,
+  deltaY = 0,
+  viewportH = 720,
+} = {}) {
+  const vh = Math.max(320, Number(viewportH) || 720);
+  const startH = Math.max(120, Number(startHeightPx) || vh * (EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct / 100));
+  const dy = Number(deltaY) || 0;
+  const rawHeightPx = dock === 'top' ? startH + dy : startH - dy;
+  const rawPct = (rawHeightPx / vh) * 100;
+  const minPreviewPx = Math.min(110, vh * 0.16);
+  const maxPreviewPx = vh * (EDITOR_SHEET_HEIGHT_BOUNDS.maxPct / 100);
+  return {
+    rawHeightPx,
+    rawPct: roundTenth(rawPct),
+    previewHeightPx: Math.round(clampNumber(rawHeightPx, minPreviewPx, maxPreviewPx)),
+    wouldCollapse: rawPct < EDITOR_SHEET_HEIGHT_BOUNDS.collapseThresholdPct,
+    wouldFlipDock: rawPct > EDITOR_SHEET_HEIGHT_BOUNDS.flipThresholdPct,
+  };
+}
+
+export function resolvePortraitSheetGestureEnd({
+  dock = 'bottom',
+  startHeightPx = 300,
+  deltaY = 0,
+  viewportH = 720,
+  velocityY = 0,
+} = {}) {
+  const vh = Math.max(320, Number(viewportH) || 720);
+  const startH = Math.max(120, Number(startHeightPx) || vh * (EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct / 100));
+  const dy = Number(deltaY) || 0;
+  const velY = Number(velocityY) || 0;
+  const preview = computePortraitSheetDragPreview({ dock, startHeightPx: startH, deltaY: dy, viewportH: vh });
+  const towardEdgeVel = dock === 'top' ? -velY : velY;
+  const towardOppositeVel = -towardEdgeVel;
+
+  if (
+    preview.wouldCollapse ||
+    (towardEdgeVel > 0.55 && Math.abs(dy) >= 28 && preview.rawPct < 50)
+  ) {
+    return {
+      action: 'collapse',
+      dock,
+      heightPct: clampEditorSheetHeightPct((startH / vh) * 100),
+    };
+  }
+
+  if (
+    preview.wouldFlipDock ||
+    (towardOppositeVel > 0.75 && Math.abs(dy) >= 64 && preview.rawPct > 56)
+  ) {
+    return {
+      action: 'flip',
+      dock: dock === 'top' ? 'bottom' : 'top',
+      heightPct: EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct,
+    };
+  }
+
+  return {
+    action: 'resize',
+    dock,
+    heightPct: clampEditorSheetHeightPct(preview.rawPct),
+  };
+}
+
+export function resolveLandscapeSideDockAfterDrag({
+  currentDock = 'right',
+  windowCenterX = 500,
+  viewportW = 844,
+  deltaX = 0,
+} = {}) {
+  const vw = Math.max(320, Number(viewportW) || 844);
+  if (Math.abs(Number(deltaX) || 0) < 28) {
+    return currentDock === 'left' ? 'left' : 'right';
+  }
+  return Number(windowCenterX) < vw * 0.5 ? 'left' : 'right';
+}
