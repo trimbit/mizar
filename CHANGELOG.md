@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
 
 ### Fixed
-- Full-display capture avoids extra WindowServer composition at high refresh rates. macOS privacy indicators may appear in the stream.
+- ScreenCaptureKit keeps zero-composition full-display capture up to 300 Hz to preserve 4K GPU headroom, automatically enables `ignoreShadowsDisplay` above 300 Hz to avoid the macOS 2-VBlank half-rate lockstep with fullscreen Metal apps, and exposes backend diagnostic overrides via `MIZAR_MACOS_SCK_PIPELINE`.
 - The transfer drawer displays the actual server paths. Default uploads go directly to `~/Downloads/Mizar` in sandbox mode and to `~/Downloads/Mizar/webplay` when Home access is enabled.
 - Native and browser diagnostics redact sensitive headers, quoted values, embedded credentials and local authentication tokens. Native JSON exports also filter nested fields before saving.
 - The host shell reports missing bundled assets and configuration failures separately from a normal shutdown, without repeated restarts.

@@ -7,12 +7,15 @@
   #include "src/platform/macos/av_img_t.h"
   #include "src/platform/macos/capture_guard.h"
   #include "src/platform/macos/sc_capture_pacing.h"
+  #include "src/platform/macos/sc_capture_pipeline.h"
 
   #include <atomic>
   #include <chrono>
   #include <cmath>
+  #include <cstdlib>
   #include <future>
   #include <memory>
+  #include <string>
   #include <thread>
   #include <utility>
   #include <vector>
@@ -391,5 +394,76 @@ TEST(MacosAvImgBacking, PoolLeaseReleasesSampleBufferImmediatelyWhenLastConsumer
   EXPECT_EQ(slot->img->sample_buffer, nullptr);
   EXPECT_EQ(slot->img->pixel_buffer, nullptr);
   EXPECT_EQ(slot->img->data, nullptr);
+}
+
+TEST(MacosSckPipelinePolicy, AutoUsesDirectUpTo300HzAndIgnoreShadowsAbove) {
+  const auto p120 = macos_sck_pipeline_resolve(120, 120.0, MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+  EXPECT_EQ(p120.mode, MACOS_SCK_PIPELINE_DIRECT);
+  EXPECT_FALSE(p120.ignore_shadows_display);
+  EXPECT_FALSE(p120.should_be_opaque);
+  EXPECT_FALSE(p120.exclude_privacy_indicator);
+
+  const auto p300 = macos_sck_pipeline_resolve(300, 300.0, MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+  EXPECT_EQ(p300.mode, MACOS_SCK_PIPELINE_DIRECT);
+  EXPECT_FALSE(p300.ignore_shadows_display);
+
+  const auto p500 = macos_sck_pipeline_resolve(500, 500.0, MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+  EXPECT_EQ(p500.mode, MACOS_SCK_PIPELINE_IGNORE_SHADOWS);
+  EXPECT_TRUE(p500.ignore_shadows_display);
+  EXPECT_FALSE(p500.should_be_opaque);
+  EXPECT_FALSE(p500.exclude_privacy_indicator);
+
+  // Unknown display refresh rate still falls back to target_fps.
+  const auto p500_unknown_hz = macos_sck_pipeline_resolve(500, 0.0, MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+  EXPECT_EQ(p500_unknown_hz.mode, MACOS_SCK_PIPELINE_IGNORE_SHADOWS);
+
+  // High-refresh display with lower stream target still uses the display refresh rate.
+  const auto p240_on_500 = macos_sck_pipeline_resolve(240, 500.0, MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+  EXPECT_EQ(p240_on_500.mode, MACOS_SCK_PIPELINE_IGNORE_SHADOWS);
+}
+
+TEST(MacosSckPipelinePolicy, ParsesAllBackendOverridesAndEnv) {
+  EXPECT_EQ(macos_sck_pipeline_parse_override(nullptr), MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+  EXPECT_EQ(macos_sck_pipeline_parse_override(""), MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("auto"), MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("unknown"), MACOS_SCK_PIPELINE_OVERRIDE_AUTO);
+
+  EXPECT_EQ(macos_sck_pipeline_parse_override("direct"), MACOS_SCK_PIPELINE_OVERRIDE_DIRECT);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("off"), MACOS_SCK_PIPELINE_OVERRIDE_DIRECT);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("ignore_shadows"), MACOS_SCK_PIPELINE_OVERRIDE_IGNORE_SHADOWS);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("NOSHADOW"), MACOS_SCK_PIPELINE_OVERRIDE_IGNORE_SHADOWS);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("opaque"), MACOS_SCK_PIPELINE_OVERRIDE_OPAQUE);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("should-be-opaque"), MACOS_SCK_PIPELINE_OVERRIDE_OPAQUE);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("opaque_noshadow"), MACOS_SCK_PIPELINE_OVERRIDE_OPAQUE_IGNORE_SHADOWS);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("both"), MACOS_SCK_PIPELINE_OVERRIDE_OPAQUE_IGNORE_SHADOWS);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("exclude_indicator"), MACOS_SCK_PIPELINE_OVERRIDE_EXCLUDE_INDICATOR);
+  EXPECT_EQ(macos_sck_pipeline_parse_override("status_indicator"), MACOS_SCK_PIPELINE_OVERRIDE_EXCLUDE_INDICATOR);
+
+  const auto both = macos_sck_pipeline_resolve(120, 120.0, MACOS_SCK_PIPELINE_OVERRIDE_OPAQUE_IGNORE_SHADOWS);
+  EXPECT_TRUE(both.ignore_shadows_display);
+  EXPECT_TRUE(both.should_be_opaque);
+  EXPECT_FALSE(both.exclude_privacy_indicator);
+  EXPECT_STREQ(macos_sck_pipeline_mode_name(both.mode), "opaque_noshadow");
+
+  const auto excl = macos_sck_pipeline_resolve(120, 120.0, MACOS_SCK_PIPELINE_OVERRIDE_EXCLUDE_INDICATOR);
+  EXPECT_FALSE(excl.ignore_shadows_display);
+  EXPECT_FALSE(excl.should_be_opaque);
+  EXPECT_TRUE(excl.exclude_privacy_indicator);
+  EXPECT_STREQ(macos_sck_pipeline_mode_name(excl.mode), "exclude_indicator");
+
+  const char *orig_raw = std::getenv("MIZAR_MACOS_SCK_PIPELINE");
+  const bool had_orig = orig_raw != nullptr;
+  const std::string orig = had_orig ? orig_raw : "";
+
+  setenv("MIZAR_MACOS_SCK_PIPELINE", "opaque", 1);
+  EXPECT_EQ(macos_sck_pipeline_env_override(), MACOS_SCK_PIPELINE_OVERRIDE_OPAQUE);
+  setenv("MIZAR_MACOS_SCK_PIPELINE", "direct", 1);
+  EXPECT_EQ(macos_sck_pipeline_env_override(), MACOS_SCK_PIPELINE_OVERRIDE_DIRECT);
+
+  if (had_orig) {
+    setenv("MIZAR_MACOS_SCK_PIPELINE", orig.c_str(), 1);
+  } else {
+    unsetenv("MIZAR_MACOS_SCK_PIPELINE");
+  }
 }
 #endif

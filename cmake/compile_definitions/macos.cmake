@@ -69,6 +69,8 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/coreaudio_helpers.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/av_img_t.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture_pacing.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture_pipeline.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/gamepad.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hid_gamepad.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display.h"

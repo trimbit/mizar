@@ -7,6 +7,7 @@
 #import "macos_colorimetry.h"
 #import "metal_downscaler.h"
 #import "sc_capture_pacing.h"
+#import "sc_capture_pipeline.h"
 #import "virtual_display.h"
 
 // system includes
@@ -84,6 +85,21 @@ static void resolveDisplayBackingGeometry(
     if (outWidth) *outWidth = resolvedW;
     if (outHeight) *outHeight = resolvedH;
     if (outDisplayHz) *outDisplayHz = displayHz;
+}
+
+static BOOL isPrivacyIndicatorWindow(NSString *title, NSString *bundleIdentifier) {
+    return [title isEqualToString:@"StatusIndicator"] && bundleIdentifier.length == 0;
+}
+
+API_AVAILABLE(macos(12.3))
+static NSArray<SCWindow *> *privacyIndicatorWindows(SCShareableContent *content) {
+    NSMutableArray<SCWindow *> *windows = [NSMutableArray array];
+    for (SCWindow *window in content.windows) {
+        if (isPrivacyIndicatorWindow(window.title, window.owningApplication.bundleIdentifier)) {
+            [windows addObject:window];
+        }
+    }
+    return windows;
 }
 
 API_AVAILABLE(macos(12.3))
@@ -374,7 +390,7 @@ API_AVAILABLE(macos(12.3))
             return nil;
         }
 
-        // Capture the complete display. Window exclusions force extra WindowServer composition.
+        // Start with a full-display filter to inspect display backing scale and refresh rate.
         SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
 
         // Configure the stream
@@ -430,6 +446,16 @@ API_AVAILABLE(macos(12.3))
             }
         }
 
+        const macos_sck_pipeline_plan_t pipelinePlan = macos_sck_pipeline_resolve(
+            captureFrameRate,
+            displayHz,
+            macos_sck_pipeline_env_override()
+        );
+        if (pipelinePlan.exclude_privacy_indicator) {
+            NSArray<SCWindow *> *excludedWindows = privacyIndicatorWindows(self.shareableContent);
+            filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:excludedWindows];
+        }
+
         const macos_sck_pacing_plan_t pacingPlan = macos_sck_resolve_pacing(captureFrameRate, displayHz);
         os_unfair_lock_lock(&_stateLock);
         if (pacingPlan.mode == MACOS_SCK_PACING_FRACTIONAL) {
@@ -480,6 +506,24 @@ API_AVAILABLE(macos(12.3))
             }
         }
 #endif
+        if (pipelinePlan.ignore_shadows_display || pipelinePlan.should_be_opaque) {
+#if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
+            if (@available(macOS 14.0, *)) {
+                if (pipelinePlan.ignore_shadows_display) {
+                    config.ignoreShadowsDisplay = YES;
+                }
+                if (pipelinePlan.should_be_opaque) {
+                    config.shouldBeOpaque = YES;
+                }
+            } else {
+                NSLog(@"[SCCapture] Pipeline mode %s requires macOS 14+; using direct display capture",
+                      macos_sck_pipeline_mode_name(pipelinePlan.mode));
+            }
+#else
+            NSLog(@"[SCCapture] Pipeline mode %s requires macOS 14 SDK; using direct display capture",
+                  macos_sck_pipeline_mode_name(pipelinePlan.mode));
+#endif
+        }
         // Always use kCMTimeZero: prevents vblank jitter drops on native-rate displays and
         // avoids SCK's hardware timer counting SCFrameStatusIdle callbacks on sub-native rates
         // (which are paced in software after filtering idle frames).
@@ -538,11 +582,12 @@ API_AVAILABLE(macos(12.3))
             '\0',
         };
         NSString *summary = [NSString stringWithFormat:
-            @"source=%dx%d -> sck=%lux%lu -> target=%dx%d at %dHz (display=%.2fHz, pacing=%s, downscale=%s, qdepth=%ld, pixfmt=%s, colorSpace=%s, colorMatrix=%s)",
+            @"source=%dx%d -> sck=%lux%lu -> target=%dx%d at %dHz (display=%.2fHz, pacing=%s, pipeline=%s, downscale=%s, qdepth=%ld, pixfmt=%s, colorSpace=%s, colorMatrix=%s)",
             captureSourceWidth, captureSourceHeight,
             (unsigned long) config.width, (unsigned long) config.height,
             captureWidth, captureHeight, captureFrameRate,
-            displayHz, pacingLabel, macos_metal_downscale_mode_name(activeDownscaleMode),
+            displayHz, pacingLabel, macos_sck_pipeline_mode_name(pipelinePlan.mode),
+            macos_metal_downscale_mode_name(activeDownscaleMode),
             (long) config.queueDepth,
             fourcc, appliedColorSpace, appliedColorMatrix];
         NSString *summaryCopy = [summary copy];
@@ -635,8 +680,75 @@ API_AVAILABLE(macos(12.3))
             return nil;
         }
 
+        if (pipelinePlan.exclude_privacy_indicator) {
+            [self schedulePrivacyIndicatorRefreshForStream:self.stream
+                                                 displayID:self.displayID
+                                                   delayMs:500
+                                                allowRetry:YES];
+        }
+
         return self.captureSignal;
     }
+}
+
+- (void)schedulePrivacyIndicatorRefreshForStream:(SCStream *)startedStream
+                                       displayID:(CGDirectDisplayID)targetDisplayID
+                                         delayMs:(int64_t)delayMs
+                                      allowRetry:(BOOL)allowRetry {
+    __weak SCCapture *weakSelf = self;
+    dispatch_after(
+        dispatch_time(DISPATCH_TIME_NOW, delayMs * NSEC_PER_MSEC),
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+        ^{
+            SCCapture *strongSelf = weakSelf;
+            if (!strongSelf) {
+                return;
+            }
+            @synchronized(strongSelf) {
+                if (strongSelf.stopping || strongSelf.stream != startedStream) {
+                    return;
+                }
+            }
+            [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *contentError) {
+                if (contentError || !content) {
+                    return;
+                }
+                NSArray<SCWindow *> *lateExcluded = privacyIndicatorWindows(content);
+                if (lateExcluded.count == 0) {
+                    if (allowRetry) {
+                        [strongSelf schedulePrivacyIndicatorRefreshForStream:startedStream
+                                                                   displayID:targetDisplayID
+                                                                     delayMs:1000
+                                                                  allowRetry:NO];
+                    }
+                    return;
+                }
+                SCDisplay *refreshedDisplay = nil;
+                for (SCDisplay *candidate in content.displays) {
+                    if (candidate.displayID == targetDisplayID) {
+                        refreshedDisplay = candidate;
+                        break;
+                    }
+                }
+                if (!refreshedDisplay) {
+                    return;
+                }
+                SCContentFilter *updatedFilter = [[SCContentFilter alloc] initWithDisplay:refreshedDisplay
+                                                                         excludingWindows:lateExcluded];
+                @synchronized(strongSelf) {
+                    if (strongSelf.stopping || strongSelf.stream != startedStream) {
+                        return;
+                    }
+                    [startedStream updateContentFilter:updatedFilter completionHandler:^(NSError *updateError) {
+                        if (updateError) {
+                            NSLog(@"[SCCapture] Failed to exclude privacy indicator window: %@",
+                                  updateError.localizedDescription);
+                        }
+                    }];
+                }
+            }];
+        }
+    );
 }
 
 - (void)stopCapture {
