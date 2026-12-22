@@ -50,6 +50,24 @@
   - Python 静态/脚本单测 **10/10**、Web `vue-tsc` 通过、`npm test` **182/182**、Swift **25/25**、C++ **532 运行 / 524 通过 / 8 跳过 / 0 失败**（3 项旧配置跳过清零）、`build/Mizar.app` 打包签名与 3 阶段隔离冒烟全通过。
   - 产物体积对比：`build/assets/web` 由 1.9M 降至 1.8M；`build/mizar-core` 40M、`build/vd_helper` 80K、`build/Mizar.app` 53M。
 
+### 阶段三平台收敛与实机编码基准（2026-12-23）
+
+- **macOS 15 基线收敛（11、12）**：
+  - 清理 `av_audio.mm`、`microphone.mm`、`display.mm`、`metal_downscaler.mm`、`vt_encoder.mm`、`misc.mm`、`vd_helper.m`、`sc_capture.{h,m}` 中在 macOS 15.0 下恒真/不可达的低版本运行时分支与过时弱链接/告警屏蔽，完整保留 SDK 编译守卫、硬件能力探测、属性失败返回检查与 SCK 高刷管线（`sc_capture_pipeline.h`）。
+  - 核实 `SCCapture` 唯一调用方为 `display.mm`（始终 `captureAudio:NO`、`audioCallback:nil`），移除 `SCCapture` 闲置 `audioQueue`、`audioCallback`、`captureAudio`、`SCStreamOutputTypeAudio` 注册与回调。
+  - 移除失效的非 macOS CMake 选项与死分支（`FreeBSD`、`CUDA_INHERIT_COMPILE_OPTIONS`、`CMAKE_CUDA_STANDARD`、非 Apple `BOOST_USE_STATIC` 分支与 `WIN32` `nvhttp.cpp` debug 块），保留 `SUNSHINE_ENABLE_TRAY`、`SUNSHINE_BUILD_HOMEBREW`、`SUNSHINE_PACKAGE_MACOS`、`SUNSHINE_CONFIGURE_ONLY`。
+- **音频路由选择顺序核实（`microphone.mm`）**：
+  1. `audio_sink` 为空或 `system` → 优先 Core Audio System Tap（200 ms 环形缓冲 + 时钟漂移补偿 + 主机静音）。
+  2. Tap 失败或指定了具名输入 → 请求麦克风权限 → 优先匹配具名输入设备。
+  3. 未指定具名且请求系统音频 → 仅自动探测未被客户端麦克风重定向占用的 `BlackHole` 设备（排除 `active_mic_redirect_device_name_` 或 `stream_mic` 预留 `virtual_sink`），**绝不自动回退到物理麦克风**。
+  4. 仍不可用 → 报错返回 `nullptr` 并输出可用输入列表与 System Audio Recording 权限提示。
+- **全量验证与实机硬件基准**：
+  - `make check-all`（`-DBUILD_WERROR=ON` 零警告）：Python **10/10**、Web `vue-tsc` & **182/182**、Swift **25/25**、C++ **532 运行 / 524 通过 / 8 跳过 / 0 失败**、`build/Mizar.app` 打包签名与 3 阶段隔离冒烟全通过。
+  - `MIZAR_RUN_BENCHMARKS=1 ./scripts/test.sh --no-build '--gtest_filter=MacosPixelBufferLock.*:VtEncoderLive.*'`：**16/16 全部通过**（`MacosPixelBufferLock` 3/3 + `VtEncoderLive` 13/13）：
+    - `ZeroLagRatchetUnderFpsTransitions`（1440p120）：`base_120fps avg=5.03ms p95=5.50ms`、`wake_120fps avg=5.49ms p95=5.98ms`；
+    - `HevcMotion005HardSceneCutsPeakAndBitstreamAudit`：`1080p60_30M_C05` 140 帧 0 丢帧 0 非请求关键帧（avg 24.1 Mbps）；`4K120_150M_C10` 280 帧 0 丢帧 0 非请求关键帧（avg 128.1 Mbps）。
+  - **未测项**：物理/虚拟显示器交互切换、长时系统音频静音恢复及外部客户端实机互通留待人工设备验收。
+
 每项使用明确状态。**通过**必须有执行结果。**失败**保留最小复现与影响。**跳过**记录运行器原因。**排除**记录过滤器。**待测**标明所缺环境或权限。**不适用**说明产品未提供的可选能力。源代码对照仅能确认实现存在。
 
 ## 2. 各阶段需要什么证据

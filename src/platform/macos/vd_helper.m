@@ -775,13 +775,9 @@ static double measurePotentialEDR(CGDirectDisplayID displayID, BOOL expectHDR) {
       NSNumber *num = screen.deviceDescription[@"NSScreenNumber"];
       if (num && num.unsignedIntValue == displayID) {
         foundScreen = YES;
-        if (@available(macOS 10.15, *)) {
-          potEDR = screen.maximumPotentialExtendedDynamicRangeColorComponentValue;
-          curEDR = screen.maximumExtendedDynamicRangeColorComponentValue;
-          if (@available(macOS 11.0, *)) {
-            refEDR = screen.maximumReferenceExtendedDynamicRangeColorComponentValue;
-          }
-        }
+        potEDR = screen.maximumPotentialExtendedDynamicRangeColorComponentValue;
+        curEDR = screen.maximumExtendedDynamicRangeColorComponentValue;
+        refEDR = screen.maximumReferenceExtendedDynamicRangeColorComponentValue;
         break;
       }
     }

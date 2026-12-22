@@ -16,22 +16,6 @@ option(BUILD_WERROR "Enable -Werror flag." OFF)
 option(SUNSHINE_CONFIGURE_ONLY "Configure special files only, then exit." OFF)
 
 option(SUNSHINE_ENABLE_TRAY "Enable system tray icon." ON)
-
-if(APPLE)
-    option(BOOST_USE_STATIC "Use static boost libraries." OFF)
-else()
-    option(BOOST_USE_STATIC "Use static boost libraries." ON)
-endif()
-
-option(CUDA_INHERIT_COMPILE_OPTIONS
-        "When building CUDA code, inherit compile options from the main project." ON)
-
-if(UNIX)
-    option(SUNSHINE_BUILD_HOMEBREW
-            "Enable a Homebrew build." OFF)
-endif()
-
-if(APPLE)
-    option(SUNSHINE_PACKAGE_MACOS
-            "Should only be used when creating a macOS package/dmg." OFF)
-endif()
+option(BOOST_USE_STATIC "Use static boost libraries." OFF)
+option(SUNSHINE_BUILD_HOMEBREW "Enable a Homebrew build." OFF)
+option(SUNSHINE_PACKAGE_MACOS "Should only be used when creating a macOS package/dmg." OFF)

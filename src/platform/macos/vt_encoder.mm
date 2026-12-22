@@ -1885,12 +1885,8 @@ namespace video {
     // AllowFrameReordering=false + PrioritizeEncodingSpeedOverQuality=true holds full sustained clock
     // with 0-frame buffering across H.264 and HEVC.
     set_vt_bool(session, kVTCompressionPropertyKey_RealTime, false);
-    if (@available(macOS 10.14, *)) {
-      set_vt_bool(session, kVTCompressionPropertyKey_MaximizePowerEfficiency, false);
-    }
-    if (@available(macOS 11.0, *)) {
-      set_vt_bool(session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, true);
-    }
+    set_vt_bool(session, kVTCompressionPropertyKey_MaximizePowerEfficiency, false);
+    set_vt_bool(session, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, true);
     set_vt_bool(session, kVTCompressionPropertyKey_AllowTemporalCompression, true);
     set_vt_bool(session, kVTCompressionPropertyKey_AllowFrameReordering, false);
     set_vt_bool(session, kVTCompressionPropertyKey_AllowOpenGOP, false);
@@ -1928,15 +1924,13 @@ namespace video {
 
       // Guardrail #2: Prevent Apple HW HEVC from auto-emitting UNSPEC62 on plain HLG or
       // duplicating our scene-adaptive Metal-analyzed Dolby Vision 8.4 RPU.
-      if (@available(macOS 11.0, *)) {
-        const OSStatus ins_status = VTSessionSetProperty(
-          session,
-          kVTCompressionPropertyKey_HDRMetadataInsertionMode,
-          kVTHDRMetadataInsertionMode_None
-        );
-        if (ins_status != noErr) {
-          BOOST_LOG(debug) << "VideoToolbox: HDRMetadataInsertionMode=None returned status="sv << ins_status;
-        }
+      const OSStatus ins_status = VTSessionSetProperty(
+        session,
+        kVTCompressionPropertyKey_HDRMetadataInsertionMode,
+        kVTHDRMetadataInsertionMode_None
+      );
+      if (ins_status != noErr) {
+        BOOST_LOG(debug) << "VideoToolbox: HDRMetadataInsertionMode=None returned status="sv << ins_status;
       }
     } else {
       const OSStatus profile_status = VTSessionSetProperty(
@@ -1963,12 +1957,10 @@ namespace video {
 
     // Reference buffer count (H.264 >= 2 avoids Apple Silicon all-IDR/M1 stall; HEVC defaults to 1)
     const int ref_count = vt::resolve_ref_buffer_count(config.videoFormat, config.numRefFrames);
-    if (@available(macOS 13.0, *)) {
-      const OSStatus ref_status = set_vt_int(session, kVTCompressionPropertyKey_ReferenceBufferCount, ref_count);
-      if (ref_status != noErr) {
-        BOOST_LOG(debug) << "VideoToolbox: ReferenceBufferCount="sv << ref_count
-                         << " returned status="sv << ref_status;
-      }
+    const OSStatus ref_status = set_vt_int(session, kVTCompressionPropertyKey_ReferenceBufferCount, ref_count);
+    if (ref_status != noErr) {
+      BOOST_LOG(debug) << "VideoToolbox: ReferenceBufferCount="sv << ref_count
+                       << " returned status="sv << ref_status;
     }
 
     // Rate control: AverageBitRate (+ adaptive 1.25x-1.40x dual-tuple 1.0s + 0.20s DataRateLimits
@@ -2002,20 +1994,18 @@ namespace video {
       if (have_hdr_metadata) {
         const auto mdcv = vt::pack_hdr10_mdcv(hdr_metadata);
         const auto clli = vt::pack_hdr10_clli(hdr_metadata);
-        if (@available(macOS 11.0, *)) {
-          if (mdcv) {
-            CFDataRef mdcv_data = CFDataCreate(kCFAllocatorDefault, mdcv->data(), static_cast<CFIndex>(mdcv->size()));
-            if (mdcv_data) {
-              VTSessionSetProperty(session, kVTCompressionPropertyKey_MasteringDisplayColorVolume, mdcv_data);
-              CFRelease(mdcv_data);
-            }
+        if (mdcv) {
+          CFDataRef mdcv_data = CFDataCreate(kCFAllocatorDefault, mdcv->data(), static_cast<CFIndex>(mdcv->size()));
+          if (mdcv_data) {
+            VTSessionSetProperty(session, kVTCompressionPropertyKey_MasteringDisplayColorVolume, mdcv_data);
+            CFRelease(mdcv_data);
           }
-          if (clli) {
-            CFDataRef clli_data = CFDataCreate(kCFAllocatorDefault, clli->data(), static_cast<CFIndex>(clli->size()));
-            if (clli_data) {
-              VTSessionSetProperty(session, kVTCompressionPropertyKey_ContentLightLevelInfo, clli_data);
-              CFRelease(clli_data);
-            }
+        }
+        if (clli) {
+          CFDataRef clli_data = CFDataCreate(kCFAllocatorDefault, clli->data(), static_cast<CFIndex>(clli->size()));
+          if (clli_data) {
+            VTSessionSetProperty(session, kVTCompressionPropertyKey_ContentLightLevelInfo, clli_data);
+            CFRelease(clli_data);
           }
         }
 

@@ -896,13 +896,8 @@ namespace platf {
           BOOST_LOG(error) << "\t"sv << [name UTF8String];
         }
 
-        if (@available(macOS 14.2, *)) {
-          BOOST_LOG(info) << "Tip: For system audio capture, grant System Audio Recording permission in System Settings -> Privacy & Security."sv;
-          BOOST_LOG(info) << "     Set audio_sink = system in your config to use Core Audio System Tap."sv;
-        } else {
-          BOOST_LOG(info) << "Tip: To capture system audio on older macOS, install BlackHole (brew install blackhole-2ch)"sv;
-          BOOST_LOG(info) << "     Then set it as the output device in System Settings, or use a Multi-Output Device."sv;
-        }
+        BOOST_LOG(info) << "Tip: For system audio capture, grant System Audio Recording permission in System Settings -> Privacy & Security."sv;
+        BOOST_LOG(info) << "     Set audio_sink = system in your config to use Core Audio System Tap."sv;
 
         return nullptr;
       }
@@ -917,23 +912,16 @@ namespace platf {
 
     bool is_sink_available(const std::string &sink) override {
       if (macos::is_system_audio_sink(sink)) {
-        if (@available(macOS 14.2, *)) {
-          return true;
-        }
+        return true;
       }
 
-      // Check for physical input devices
+      // Check for physical or virtual input devices
       return [AVAudio findMicrophone:[NSString stringWithUTF8String:sink.c_str()]] != nil;
     }
 
     std::optional<sink_t> sink_info() override {
       sink_t sink;
-
-      // Report available audio sources
-      if (@available(macOS 14.2, *)) {
-        sink.host = "System Audio (Core Audio Tap)";
-      }
-
+      sink.host = "System Audio (Core Audio Tap)";
       return sink;
     }
   };

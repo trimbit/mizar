@@ -1,7 +1,7 @@
 /**
  * @file src/platform/macos/sc_capture.h
- * @brief Declarations for ScreenCaptureKit-based capture on macOS 12.3+.
- * @details This implementation captures both video AND system audio using ScreenCaptureKit.
+ * @brief Declarations for ScreenCaptureKit-based video capture on macOS 15+.
+ * @details System audio is captured separately via Core Audio System Tap / AVFoundation.
  */
 #pragma once
 
@@ -9,7 +9,6 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <CoreMedia/CoreMedia.h>
 
-API_AVAILABLE(macos(12.3))
 @interface SCCapture : NSObject <SCStreamDelegate, SCStreamOutput>
 
 #define kMaxDisplays 32
@@ -45,19 +44,15 @@ API_AVAILABLE(macos(12.3))
 @property (nonatomic, assign) int frameHeight;
 @property (nonatomic, assign) int sourceWidth;
 @property (nonatomic, assign) int sourceHeight;
-@property (nonatomic, assign) BOOL captureAudio;
 @property (nonatomic, assign) BOOL showsCursor;
 
 @property (nonatomic, strong) SCStream *stream;
 @property (nonatomic, strong) SCShareableContent *shareableContent;
 @property (nonatomic, strong) dispatch_queue_t videoQueue;
-@property (nonatomic, strong) dispatch_queue_t audioQueue;
 
 typedef bool (^VideoFrameCallbackBlock)(CMSampleBufferRef);
-typedef void (^AudioSampleCallbackBlock)(CMSampleBufferRef);
 
 @property (nonatomic, copy) VideoFrameCallbackBlock videoCallback;
-@property (nonatomic, copy) AudioSampleCallbackBlock audioCallback;
 @property (nonatomic, strong) dispatch_semaphore_t captureSignal;
 @property (nonatomic, assign) BOOL stopping;
 
@@ -66,8 +61,7 @@ typedef void (^AudioSampleCallbackBlock)(CMSampleBufferRef);
 + (BOOL)isAvailable;
 
 - (instancetype)initWithDisplay:(CGDirectDisplayID)displayID
-                      frameRate:(int)frameRate
-                   captureAudio:(BOOL)captureAudio;
+                      frameRate:(int)frameRate;
 
 - (void)setFrameWidth:(int)frameWidth frameHeight:(int)frameHeight;
 
@@ -81,8 +75,7 @@ typedef void (^AudioSampleCallbackBlock)(CMSampleBufferRef);
          lastOtherStatus:(NSInteger *)lastOtherStatus;
 /// Human-readable summary of the active SCStreamConfiguration (for sunshine.log).
 - (NSString *)lastCaptureConfigSummary;
-- (dispatch_semaphore_t)captureVideo:(VideoFrameCallbackBlock)videoCallback
-                         audioCallback:(AudioSampleCallbackBlock)audioCallback;
+- (dispatch_semaphore_t)captureVideo:(VideoFrameCallbackBlock)videoCallback;
 - (void)stopCapture;
 - (BOOL)updateShowsCursor:(BOOL)showsCursor;
 

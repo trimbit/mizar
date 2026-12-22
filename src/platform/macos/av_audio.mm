@@ -237,35 +237,12 @@ namespace platf {
   using namespace std::literals;
   BOOST_LOG(debug) << "Discovering microphones"sv;
 
-  if ([[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:((NSOperatingSystemVersion) {10, 15, 0})]) {
-    BOOST_LOG(debug) << "Using modern AVCaptureDeviceDiscoverySession API"sv;
-    // This will generate a warning about AVCaptureDeviceDiscoverySession being
-    // unavailable before macOS 10.15, but we have a guard to prevent it from
-    // being called on those earlier systems.
-    // Unfortunately the supported way to silence this warning, using @available,
-    // produces linker errors for __isPlatformVersionAtLeast, so we have to use
-    // a different method.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
-    AVCaptureDeviceDiscoverySession *discoverySession = [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal]
-                                                                                                               mediaType:AVMediaTypeAudio
-                                                                                                                position:AVCaptureDevicePositionUnspecified];
-    NSArray *devices = discoverySession.devices;
-    BOOST_LOG(debug) << "Found "sv << [devices count] << " devices using discovery session"sv;
-    return devices;
-#pragma clang diagnostic pop
-  } else {
-    BOOST_LOG(debug) << "Using legacy AVCaptureDevice API"sv;
-    // We're intentionally using a deprecated API here specifically for versions
-    // of macOS where it's not deprecated, so we can ignore any deprecation
-    // warnings:
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    NSArray *devices = [AVCaptureDevice devicesWithMediaType:AVMediaTypeAudio];
-    BOOST_LOG(debug) << "Found "sv << [devices count] << " devices using legacy API"sv;
-    return devices;
-#pragma clang diagnostic pop
-  }
+  AVCaptureDeviceDiscoverySession *discoverySession = [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:@[AVCaptureDeviceTypeMicrophone, AVCaptureDeviceTypeExternal]
+                                                                                                             mediaType:AVMediaTypeAudio
+                                                                                                              position:AVCaptureDevicePositionUnspecified];
+  NSArray *devices = discoverySession.devices;
+  BOOST_LOG(debug) << "Found "sv << [devices count] << " devices using discovery session"sv;
+  return devices;
 }
 
 + (NSArray<NSString *> *)microphoneNames {
@@ -613,14 +590,8 @@ namespace platf {
 - (int)initializeSystemTapContext:(UInt32)sampleRate frameSize:(UInt32)frameSize channels:(UInt8)channels {
   using namespace std::literals;
 
-  // Check macOS version requirement
-  if (![[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:((NSOperatingSystemVersion) {14, 0, 0})]) {
-    BOOST_LOG(error) << "macOS version requirement not met (need 14.0+)"sv;
-    return -1;
-  }
-
   NSOperatingSystemVersion version = [[NSProcessInfo processInfo] operatingSystemVersion];
-  BOOST_LOG(debug) << "macOS version check passed (running "sv << version.majorVersion << "."sv << version.minorVersion << "."sv << version.patchVersion << ")"sv;
+  BOOST_LOG(debug) << "Initializing Core Audio system tap (macOS "sv << version.majorVersion << "."sv << version.minorVersion << "."sv << version.patchVersion << ")"sv;
 
   // Initialize Core Audio objects
   self->tapObjectID = kAudioObjectUnknown;

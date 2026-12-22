@@ -89,49 +89,46 @@ namespace platf {
    * @return Area ratio clamped to [0.0, 1.0], or -1.0 when dirty-rect metadata is unavailable.
    */
   static float compute_dirty_area_ratio(CMSampleBufferRef sampleBuffer, std::int32_t width, std::int32_t height) {
-    if (@available(macOS 12.3, *)) {
-      if (!sampleBuffer || width <= 0 || height <= 0) {
-        return -1.0f;
-      }
-      CFArrayRef attachmentsArray = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false);
-      if (!attachmentsArray || CFArrayGetCount(attachmentsArray) <= 0) {
-        return -1.0f;
-      }
-      CFDictionaryRef attachments = (CFDictionaryRef) CFArrayGetValueAtIndex(attachmentsArray, 0);
-      if (!attachments || CFGetTypeID(attachments) != CFDictionaryGetTypeID()) {
-        return -1.0f;
-      }
-      CFTypeRef dirtyRef = CFDictionaryGetValue(attachments, (__bridge const void *) SCStreamFrameInfoDirtyRects);
-      if (!dirtyRef || CFGetTypeID(dirtyRef) != CFArrayGetTypeID()) {
-        return -1.0f;
-      }
-      CFArrayRef dirtyRects = (CFArrayRef) dirtyRef;
-      const CFIndex count = CFArrayGetCount(dirtyRects);
-      double dirtyArea = 0.0;
-      for (CFIndex i = 0; i < count; ++i) {
-        CFTypeRef entry = CFArrayGetValueAtIndex(dirtyRects, i);
-        if (!entry) {
-          continue;
-        }
-        CGRect rect = CGRectZero;
-        bool parsed = false;
-        if (CFGetTypeID(entry) == CFDictionaryGetTypeID()) {
-          parsed = CGRectMakeWithDictionaryRepresentation((CFDictionaryRef) entry, &rect);
-        } else if ([(__bridge id) entry isKindOfClass:[NSValue class]]) {
-          NSValue *val = (__bridge NSValue *) entry;
-          if (std::strcmp([val objCType], @encode(CGRect)) == 0) {
-            [val getValue:&rect];
-            parsed = true;
-          }
-        }
-        if (parsed && rect.size.width > 0.0 && rect.size.height > 0.0) {
-          dirtyArea += static_cast<double>(rect.size.width) * static_cast<double>(rect.size.height);
-        }
-      }
-      const double totalArea = static_cast<double>(width) * static_cast<double>(height);
-      return static_cast<float>(std::clamp(dirtyArea / totalArea, 0.0, 1.0));
+    if (!sampleBuffer || width <= 0 || height <= 0) {
+      return -1.0f;
     }
-    return -1.0f;
+    CFArrayRef attachmentsArray = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false);
+    if (!attachmentsArray || CFArrayGetCount(attachmentsArray) <= 0) {
+      return -1.0f;
+    }
+    CFDictionaryRef attachments = (CFDictionaryRef) CFArrayGetValueAtIndex(attachmentsArray, 0);
+    if (!attachments || CFGetTypeID(attachments) != CFDictionaryGetTypeID()) {
+      return -1.0f;
+    }
+    CFTypeRef dirtyRef = CFDictionaryGetValue(attachments, (__bridge const void *) SCStreamFrameInfoDirtyRects);
+    if (!dirtyRef || CFGetTypeID(dirtyRef) != CFArrayGetTypeID()) {
+      return -1.0f;
+    }
+    CFArrayRef dirtyRects = (CFArrayRef) dirtyRef;
+    const CFIndex count = CFArrayGetCount(dirtyRects);
+    double dirtyArea = 0.0;
+    for (CFIndex i = 0; i < count; ++i) {
+      CFTypeRef entry = CFArrayGetValueAtIndex(dirtyRects, i);
+      if (!entry) {
+        continue;
+      }
+      CGRect rect = CGRectZero;
+      bool parsed = false;
+      if (CFGetTypeID(entry) == CFDictionaryGetTypeID()) {
+        parsed = CGRectMakeWithDictionaryRepresentation((CFDictionaryRef) entry, &rect);
+      } else if ([(__bridge id) entry isKindOfClass:[NSValue class]]) {
+        NSValue *val = (__bridge NSValue *) entry;
+        if (std::strcmp([val objCType], @encode(CGRect)) == 0) {
+          [val getValue:&rect];
+          parsed = true;
+        }
+      }
+      if (parsed && rect.size.width > 0.0 && rect.size.height > 0.0) {
+        dirtyArea += static_cast<double>(rect.size.width) * static_cast<double>(rect.size.height);
+      }
+    }
+    const double totalArea = static_cast<double>(width) * static_cast<double>(height);
+    return static_cast<float>(std::clamp(dirtyArea / totalArea, 0.0, 1.0));
   }
 
   /**
@@ -211,9 +208,7 @@ namespace platf {
       const NSNumber *screen_number = screen.deviceDescription[@"NSScreenNumber"];
       if (screen_number.unsignedIntValue == display_id) {
         found_screen = true;
-        if (@available(macOS 10.15, *)) {
-          found_edr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue;
-        }
+        found_edr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue;
         break;
       }
     }
@@ -343,7 +338,7 @@ namespace platf {
           return false;
         }
         return true;
-      } audioCallback:nil];
+      }];
 
       if (!signal) {
         BOOST_LOG(warning) << "SCCapture failed to start video capture; waking display and requesting reinitialization..."sv;
@@ -675,10 +670,10 @@ namespace platf {
     }
     BOOST_LOG(info) << "Configuring selected display ("sv << selected_display_id << ") to stream"sv;
 
-    // ScreenCaptureKit capture backend (macOS 14+ native capture path).
+    // ScreenCaptureKit capture backend (macOS 15+ native capture path).
     auto disp = std::make_shared<sc_display_t>();
     disp->display_id = selected_display_id;
-    disp->sc_capture = [[SCCapture alloc] initWithDisplay:selected_display_id frameRate:config.framerate captureAudio:NO];
+    disp->sc_capture = [[SCCapture alloc] initWithDisplay:selected_display_id frameRate:config.framerate];
 
     if (!disp->sc_capture) {
       BOOST_LOG(error) << "SCCapture setup failed for display "sv << selected_display_id;

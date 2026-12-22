@@ -29,12 +29,12 @@
 |---|---|---|
 | [#6291 设备菜单](https://github.com/SunshineStream/Sunshine/pull/6291) | `9ecd3cf`、Admin 设置页、音频设备枚举 | 重名、拔插、失效持久设备与虚拟设备列表。只补缺失交互 |
 | [#6288 更新检查](https://github.com/SunshineStream/Sunshine/pull/6288) | 本地配置解析及宿主发布方式 | 仅借鉴严格布尔解析。自动更新和发布机制超出本轮范围 |
-| [#6209 HDR10](https://github.com/SunshineStream/Sunshine/pull/6209) | `eaca647`、`b12dd70`、[HDR 实现说明](../macos-hdr.md) | 逐项比对采集动态范围、色彩矩阵、位深、元数据、SDR 回切、虚拟显示器 EDR。不要用静态声明覆盖动态结果 |
-| [#6214 指针可见性](https://github.com/SunshineStream/Sunshine/pull/6214) | `e890800`、`60a2a0e` | 硬件指针、软件指针、显示切换和多会话退出。每次切换只触发必要的重配，避免重新引入重复重启 |
-| [#6249 VT 4K60](https://github.com/SunshineStream/Sunshine/pull/6249) | `ba0c3f9`、`225809e`、实时 VT 测试 | 对照吞吐、排队深度、编码时延、IDR 峰值。增加 4K60 对照，同时复核 1440p120 与 4K120 |
-| [#6160 隐私指示器](https://github.com/SunshineStream/Sunshine/pull/6160) | `0791377`、`aeadaa2`、[SCK 管线说明](../macos-sck-capture.md) | 确认已覆盖相同捕获路径与显示模式，区分串流画面与系统本地隐私提示；保护全屏直采（`direct`）与 >300 Hz `ignore_shadows` / `exclude_indicator` 管线，避免重新引入窗口排除带来的 4K120 GPU 合成开销 |
-| [#6213 音频丢失](https://github.com/SunshineStream/Sunshine/pull/6213) | `0791377` 的 200ms 环形缓冲及 `f7ce4ef` | 比较生产、消费、拥塞及唤醒逻辑。相同容量不能证明修复等价，复测长时音画同步 |
-| [#6159 启动重试](https://github.com/SunshineStream/Sunshine/pull/6159) | `sc_capture.m`、`capture_guard.mm` | 区分暂时不可用、权限拒绝和会话已取消。只对可恢复故障有限重试，不能留下旧流 |
+| [#6209 HDR10](https://github.com/SunshineStream/Sunshine/pull/6209) | `eaca647`、`b12dd70`、[HDR 实现说明](../macos-hdr.md) | **已覆盖（本地更完整）**：本地已实现 `captureDynamicRange` + Rec.2100 PQ/HLG + `vd_helper` 10x EDR + Metal 2-pass HDR10+/DV 8.4 RPU 与 ST.2086/CLLI SEI，`VtEncoderLive.HevcHdr10EncodeAndFfmpegDecodeRoundtrip` 实测通过 |
+| [#6214 指针可见性](https://github.com/SunshineStream/Sunshine/pull/6214) | `e890800`、`60a2a0e` | **已覆盖**：本地已实现实时 `updateShowsCursor:` 并移除导致双次 SCK 重启的竞态事件 |
+| [#6249 VT 4K60](https://github.com/SunshineStream/Sunshine/pull/6249) | `ba0c3f9`、`225809e`、实时 VT 测试 | **已覆盖（本地已超越至 1440p120 / 4K120）**：本地通过 `RealTime=false + MaximizePowerEfficiency=false + PrioritizeEncodingSpeedOverQuality=true + kMaxInFlight=2` 绕开 `rtvc`，`VtEncoderLive.*` 实测 1440p120 avg 5.03ms、4K120 280 帧 0 丢帧 |
+| [#6160 隐私指示器](https://github.com/SunshineStream/Sunshine/pull/6160) | `0791377`、`aeadaa2`、`c751d44`、[SCK 管线说明](../macos-sck-capture.md) | **已按更优策略覆盖**：默认 `<=300 Hz` 走全屏直采（省 1.4–3.1 ms 4K120 GPU 合成），`>300 Hz` 走 `ignore_shadows`，并保留 `MIZAR_MACOS_SCK_PIPELINE=exclude_indicator` 开关；不倒回无条件窗口排除 |
+| [#6213 音频丢失](https://github.com/SunshineStream/Sunshine/pull/6213) | `0791377`、`f7ce4ef`、`av_audio.mm:550` | **已覆盖**：`av_audio.mm` 环形缓冲已采用 200 ms（`platf::audio_ring_frames`）+ 无锁 `audio_consumer_gate` 唤醒，避免上游原 30 ms 静默丢音 |
+| [#6159 启动重试](https://github.com/SunshineStream/Sunshine/pull/6159) | `sc_capture.m`、`capture_guard.mm` | **暂缓（架构不同）**：上游解决的是失败后永久翻回 AVFoundation 的 `backend_policy_t`；Mizar 已无 AVFoundation 画面回退，且已有 `findDisplayWithIDRetrying:` 与 `macos_wait_for_display_in_sck`，不盲目移植 `sc_capture_loop` |
 | [原生 VT](https://github.com/SunshineStream/Sunshine/commit/207a4b6d3d7c8eb562f0169b9788b1732aa32c20) | `ba0c3f9`、现有 VT 编码器 | 对比能力探测、资源所有权和收尾，默认实现都不提供 AV1 编码 |
 | [SCK 基础实现](https://github.com/SunshineStream/Sunshine/commit/d48326113000210a8e301261167a60f76583118d) | 本地旧 Lumen 衍生的 `sc_capture.m`、`sc_capture_pipeline.h` | 比较状态、停止顺序和错误处理。不要覆盖 HiDPI、HDR、空闲节流以及新落地的全屏直采与 >300 Hz 高刷管线 |
 | [Core Audio Tap](https://github.com/SunshineStream/Sunshine/commit/0d3be0bb1ec2fc3d0bf3774dee834e98353e7e03) | `f7ce4ef`、`de5a965` | 比较静音、时钟漂移、聚合设备释放和显式设备选择 |

@@ -91,68 +91,66 @@ namespace {
     int dst_w,
     int dst_h
   ) {
-    if (@available(macOS 12.3, *)) {
-      if (!src_sample || !dst_sample || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) {
-        return;
-      }
-      CFArrayRef src_attachments = CMSampleBufferGetSampleAttachmentsArray(src_sample, false);
-      if (!src_attachments || CFArrayGetCount(src_attachments) <= 0) {
-        return;
-      }
-      CFDictionaryRef src_dict = (CFDictionaryRef) CFArrayGetValueAtIndex(src_attachments, 0);
-      if (!src_dict || CFGetTypeID(src_dict) != CFDictionaryGetTypeID()) {
-        return;
-      }
-      CFTypeRef dirty_ref = CFDictionaryGetValue(src_dict, (__bridge const void *) SCStreamFrameInfoDirtyRects);
-      if (!dirty_ref || CFGetTypeID(dirty_ref) != CFArrayGetTypeID()) {
-        return;
-      }
-      CFArrayRef src_rects = (CFArrayRef) dirty_ref;
-      const CFIndex count = CFArrayGetCount(src_rects);
-      NSMutableArray *scaled_rects = [NSMutableArray arrayWithCapacity:(NSUInteger) count];
-      const double sx = static_cast<double>(dst_w) / static_cast<double>(src_w);
-      const double sy = static_cast<double>(dst_h) / static_cast<double>(src_h);
+    if (!src_sample || !dst_sample || src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0) {
+      return;
+    }
+    CFArrayRef src_attachments = CMSampleBufferGetSampleAttachmentsArray(src_sample, false);
+    if (!src_attachments || CFArrayGetCount(src_attachments) <= 0) {
+      return;
+    }
+    CFDictionaryRef src_dict = (CFDictionaryRef) CFArrayGetValueAtIndex(src_attachments, 0);
+    if (!src_dict || CFGetTypeID(src_dict) != CFDictionaryGetTypeID()) {
+      return;
+    }
+    CFTypeRef dirty_ref = CFDictionaryGetValue(src_dict, (__bridge const void *) SCStreamFrameInfoDirtyRects);
+    if (!dirty_ref || CFGetTypeID(dirty_ref) != CFArrayGetTypeID()) {
+      return;
+    }
+    CFArrayRef src_rects = (CFArrayRef) dirty_ref;
+    const CFIndex count = CFArrayGetCount(src_rects);
+    NSMutableArray *scaled_rects = [NSMutableArray arrayWithCapacity:(NSUInteger) count];
+    const double sx = static_cast<double>(dst_w) / static_cast<double>(src_w);
+    const double sy = static_cast<double>(dst_h) / static_cast<double>(src_h);
 
-      for (CFIndex i = 0; i < count; ++i) {
-        CFTypeRef entry = CFArrayGetValueAtIndex(src_rects, i);
-        if (!entry) {
-          continue;
-        }
-        CGRect rect = CGRectZero;
-        bool parsed = false;
-        if (CFGetTypeID(entry) == CFDictionaryGetTypeID()) {
-          parsed = CGRectMakeWithDictionaryRepresentation((CFDictionaryRef) entry, &rect);
-        } else if ([(__bridge id) entry isKindOfClass:[NSValue class]]) {
-          NSValue *val = (__bridge NSValue *) entry;
-          if (std::strcmp([val objCType], @encode(CGRect)) == 0) {
-            [val getValue:&rect];
-            parsed = true;
-          }
-        }
-        if (parsed && rect.size.width > 0.0 && rect.size.height > 0.0) {
-          CGRect scaled = CGRectMake(
-            rect.origin.x * sx,
-            rect.origin.y * sy,
-            rect.size.width * sx,
-            rect.size.height * sy
-          );
-          CFDictionaryRef dict_rep = CGRectCreateDictionaryRepresentation(scaled);
-          if (dict_rep) {
-            [scaled_rects addObject:(__bridge_transfer id) dict_rep];
-          }
+    for (CFIndex i = 0; i < count; ++i) {
+      CFTypeRef entry = CFArrayGetValueAtIndex(src_rects, i);
+      if (!entry) {
+        continue;
+      }
+      CGRect rect = CGRectZero;
+      bool parsed = false;
+      if (CFGetTypeID(entry) == CFDictionaryGetTypeID()) {
+        parsed = CGRectMakeWithDictionaryRepresentation((CFDictionaryRef) entry, &rect);
+      } else if ([(__bridge id) entry isKindOfClass:[NSValue class]]) {
+        NSValue *val = (__bridge NSValue *) entry;
+        if (std::strcmp([val objCType], @encode(CGRect)) == 0) {
+          [val getValue:&rect];
+          parsed = true;
         }
       }
-
-      CFArrayRef dst_attachments = CMSampleBufferGetSampleAttachmentsArray(dst_sample, true);
-      if (dst_attachments && CFArrayGetCount(dst_attachments) > 0) {
-        CFMutableDictionaryRef dst_dict = (CFMutableDictionaryRef) CFArrayGetValueAtIndex(dst_attachments, 0);
-        if (dst_dict && CFGetTypeID(dst_dict) == CFDictionaryGetTypeID()) {
-          CFDictionarySetValue(
-            dst_dict,
-            (__bridge const void *) SCStreamFrameInfoDirtyRects,
-            (__bridge const void *) scaled_rects
-          );
+      if (parsed && rect.size.width > 0.0 && rect.size.height > 0.0) {
+        CGRect scaled = CGRectMake(
+          rect.origin.x * sx,
+          rect.origin.y * sy,
+          rect.size.width * sx,
+          rect.size.height * sy
+        );
+        CFDictionaryRef dict_rep = CGRectCreateDictionaryRepresentation(scaled);
+        if (dict_rep) {
+          [scaled_rects addObject:(__bridge_transfer id) dict_rep];
         }
+      }
+    }
+
+    CFArrayRef dst_attachments = CMSampleBufferGetSampleAttachmentsArray(dst_sample, true);
+    if (dst_attachments && CFArrayGetCount(dst_attachments) > 0) {
+      CFMutableDictionaryRef dst_dict = (CFMutableDictionaryRef) CFArrayGetValueAtIndex(dst_attachments, 0);
+      if (dst_dict && CFGetTypeID(dst_dict) == CFDictionaryGetTypeID()) {
+        CFDictionarySetValue(
+          dst_dict,
+          (__bridge const void *) SCStreamFrameInfoDirtyRects,
+          (__bridge const void *) scaled_rects
+        );
       }
     }
   }
