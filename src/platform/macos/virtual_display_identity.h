@@ -42,12 +42,17 @@ extern "C" {
 /** Fixed vendor ID stamped on every Mizar virtual display ("MZ" = 0x4D5A). */
 #define MIZAR_VD_VENDOR_ID 0x4D5Au
 
-/**
- * @brief Fixed product ID shared by all native 1x Mizar virtual display geometries.
- * @details HiDPI geometries derive deterministic product IDs >= 0x10000000u in
- * virtual_display_geometry.cpp so native and HiDPI product spaces never overlap.
- */
+/** Fixed product ID shared by all native 1x Mizar virtual display geometries. */
 #define MIZAR_VD_NATIVE_PRODUCT_ID 0x4D01u
+
+/**
+ * @brief Bounded deterministic product-ID pool for HiDPI virtual displays.
+ * @details Maps all HiDPI (logical, backing) geometries into a fixed pool so
+ * ColorSync entries stay strictly capped (at most POOL_SIZE HiDPI records + 1
+ * native record) even under arbitrary window resizing or scale sweeps.
+ */
+#define MIZAR_VD_HIDPI_PRODUCT_ID_BASE 0x10000000u
+#define MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE 32u
 
 /**
  * @brief Serial-number base ("MZR\0" = 0x4D5A5200). Slot N maps to (BASE + 1 + N).

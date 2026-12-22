@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <initializer_list>
 #include <limits>
+#include <set>
 #include <string>
 #include <utility>
 #include <src/config.h>
@@ -243,6 +244,25 @@ TEST(VirtualDisplayIdentity, HiDpiGeometrySurvivesABAReturn) {
   EXPECT_NE(id_a1.product_id, id_b.product_id);
   EXPECT_EQ(id_a1.product_id, id_a2.product_id);
   EXPECT_EQ(id_a1.serial_num, id_a2.serial_num);
+}
+
+TEST(VirtualDisplayIdentity, HiDpiProductIdPoolIsStrictlyBounded) {
+  std::set<std::uint32_t> unique_ids;
+  for (int w = 1600; w <= 3840; w += 16) {
+    const int h = (w * 9) / 16;
+    const auto geom = virtual_display::calculate(w, h, 60, 1.5);
+    ASSERT_TRUE(geom.has_value());
+    if (!geom->hidpi) {
+      continue;
+    }
+    const auto pid = virtual_display::product_id(*geom);
+    EXPECT_GE(pid, MIZAR_VD_HIDPI_PRODUCT_ID_BASE);
+    EXPECT_LT(pid, MIZAR_VD_HIDPI_PRODUCT_ID_BASE + MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE);
+    EXPECT_NE(pid, MIZAR_VD_NATIVE_PRODUCT_ID);
+    unique_ids.insert(pid);
+  }
+  EXPECT_FALSE(unique_ids.empty());
+  EXPECT_LE(unique_ids.size(), MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE);
 }
 
 TEST(VirtualDisplayIdentity, HiDpiIdentityRepeatsStably) {

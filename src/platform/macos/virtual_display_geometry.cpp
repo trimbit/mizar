@@ -253,8 +253,10 @@ namespace virtual_display {
     hash_value(hash, static_cast<std::uint32_t>(geometry.backing_width));
     hash_value(hash, static_cast<std::uint32_t>(geometry.backing_height));
 
-    // Keep the value non-zero and strictly disjoint from MIZAR_VD_NATIVE_PRODUCT_ID.
-    return (hash & 0x7fffffffu) | 0x10000000u;
+    // Keep the value strictly disjoint from MIZAR_VD_NATIVE_PRODUCT_ID and
+    // hard-bounded to MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE slots so ColorSync
+    // ICC files cannot grow unboundedly under arbitrary resize/scale changes.
+    return MIZAR_VD_HIDPI_PRODUCT_ID_BASE + (hash % MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE);
   }
 
   identity_t identity_for_geometry(const geometry_t &geometry, std::uint32_t slot) {
