@@ -20,13 +20,13 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
   │    ├─ ScreenCaptureKit (SCStream) captures virtual display (NV12 / P010 IOSurface)
   │    ├─ Optional Metal MPS downscaler (Lanczos luma + Bilinear 4:2:0 chroma for fractional HiDPI; bypassed on 1:1 / 2x)
   │    ├─ Optional 2-pass Metal luminance analyzer (HDR10+ / Dolby Vision RPU)
-  │    ├─ Native VTCompressionSession (H.264 / HEVC / AV1, zero-copy CVPixelBuffer)
+  │    ├─ Native VTCompressionSession (H.264 / HEVC, zero-copy CVPixelBuffer)
   │    ├─ Parallel capture/encode threads + bounded 2-frame async backpressure
   │    └─ Moonlight UDP (with dynamic/auto FEC & video pacing) or WebRTC DTLS-SRTP
   │
   ├─ Audio Pipeline
-  │    ├─ Core Audio System Tap (macOS 14.2+, drift compensation & host mute)
-  │    ├─ ScreenCaptureKit minimal SCStream fallback (macOS 12.3+)
+  │    ├─ Core Audio System Tap (macOS 15+, drift compensation & host mute)
+  │    ├─ AVFoundation explicit/virtual device capture (e.g. BlackHole)
   │    ├─ TPCircularBuffer → FEC-aligned silence gate → Opus → Network
   │    └─ Client microphone stream → mic_mixer → CoreAudio AUHAL virtual mic
   │
@@ -64,14 +64,14 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 
 | File(s) | Responsibility |
 |---------|----------------|
-| `src/video.h` / `.cpp` & `src/cbs.h` / `.cpp` | Native `VTCompressionSession` integration (`h264_vt`/`hevc_vt`/`av1_vt`), raw-buffer CBS VUI validation/patching, `PARALLEL_ENCODING`, and staged idle FPS ramp-down |
+| `src/video.h` / `.cpp` & `src/cbs.h` / `.cpp` | Native `VTCompressionSession` integration (`h264_vt`/`hevc_vt`; default macOS build does not enable AV1 encoding), raw-buffer CBS VUI validation/patching, `PARALLEL_ENCODING`, and staged idle FPS ramp-down |
 | `src/audio_silence_gate.h` & `src/audio.h` / `.cpp` | Cross-platform `silence_gate_t` (`1000 ms` initial warmup, `500 ms` silence hangover, 4-packet audio FEC block alignment, `CONTINUOUS_AUDIO` bypass) |
 | `src/abr.*`, `src/video_fec.*`, `src/video_pacing.h` | Adaptive bitrate (host ceiling clamping/restoration), sliding-window Reed-Solomon dynamic/auto video FEC, and UDP large-frame video pacing |
 | `src/hdr_negotiation.h` | Dynamic HDR RTSP negotiation (`X-SS-Dynamic-HDR`) |
 | `src/clipboard.*`, `src/clipboard_file_offer.*`, `src/clipboard_file_pull.*` | Foundation `0x5508` clipboard protocol and paired mTLS chunked file offer/pull endpoints |
 | `src/web_files/web_files.h` / `.cpp` | Zero-host-dependency sandboxed HTTPS `/api/files/*` transfer core (canonical path checks, symlink escape rejection, Windows reserved-name filtering, injected sensitive-path blacklist) |
 | `src/webrtc/webrtc_protocol.*`, `webrtc_rtp.*`, `webrtc_host.*`, `src/webrtc_transport.*` | `libdatachannel` WebRTC transport split into pure protocol/SDP/ICE/TURN and RTP/RTCP/RTX cores plus a macOS host session bridge |
-| `src_assets/common/assets/web/admin/*` & `play/*` | Unified Vue 3 + TypeScript SPA (`index.html`, including lazy-loaded `/play` WebRTC client consuming `/api/webrtc/config`) |
+| `src_assets/common/assets/web/admin/*` & `play/*` | Unified Vue 3 SPA (`index.html`): `admin/*` is type-checked via `vue-tsc --noEmit`; lazy-loaded `/play` WebRTC client (`play/*`, currently JS/Vue) consumes `/api/webrtc/config` |
 | `cmake/compile_definitions/macos.cmake` & `cmake/dependencies/common.cmake` | macOS frameworks (ScreenCaptureKit, VideoToolbox, Core Audio, Metal, MetalPerformanceShaders, IOKit), helper targets, and Opus include path fix |
 
 ---
@@ -197,7 +197,9 @@ framework (which ignores `IOHIDEventDummyService`).
 ### 8. Browser WebRTC (`/play`) & Sandboxed File Transfer
 
 - **WebRTC Core (`src/webrtc/`):** Uses `libdatachannel` (`libjuice` ICE,
-  `libsrtp`, `usrsctp`) for AV1/H.265/H.264 video up to 500 Mbps, configurable
+  `libsrtp`, `usrsctp`) for H.265/H.264 video up to 500 Mbps (AV1 protocol
+  constants are reserved for multi-host compatibility; default macOS builds
+  encode H.264/HEVC), configurable
   Opus audio, RTX retransmission cache, RTCP NACK/PLI/FIR/RR handling,
   input/clipboard data channels, and remote/local synced cursor shapes. See
   [docs/webrtc-public-direct.md](webrtc-public-direct.md) for STUN/TURN and

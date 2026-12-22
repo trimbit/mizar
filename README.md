@@ -18,9 +18,9 @@ Connect from [Moonlight](https://moonlight-stream.org/) clients (including VoidL
 ## Key Capabilities
 
 - **Native macOS App Shell (`Mizar.app`)**: Menu bar & console window, guided TCC permission onboarding, Login Item management (`SMAppService`), local control IPC, and sanitized diagnostics export.
-- **Headless Virtual Displays & Hardware Encoding**: Spawns an isolated `vd_helper` subprocess to create a `CGVirtualDisplay` matching the client's resolution, refresh rate, and HiDPI scale on connect (with Metal MPS Lanczos downscaling for fractional HiDPI and native HDR support), feeding zero-copy IOSurfaces into VideoToolbox (H.264 / HEVC / AV1).
+- **Headless Virtual Displays & Hardware Encoding**: Spawns an isolated `vd_helper` subprocess to create a `CGVirtualDisplay` matching the client's resolution, refresh rate, and HiDPI scale on connect (with Metal MPS Lanczos downscaling for fractional HiDPI and native HDR support), feeding zero-copy IOSurfaces into VideoToolbox (H.264 / HEVC).
 - **Native System Audio**: Defaults to Core Audio System Tap (no virtual audio driver required) with clock drift compensation, host mute, and FEC-aligned silence gating.
-- **Zero-Install WebRTC Client (`/play`)**: Stream directly in a browser at `https://<mac-ip>:47990/play` with AV1/HEVC/H.264, display fit presets, custom virtual buttons, bidirectional clipboard sync, and sandboxed file transfer.
+- **Zero-Install WebRTC Client (`/play`)**: Stream directly in a browser at `https://<mac-ip>:47990/play` with H.264 / HEVC (default macOS build does not enable AV1 encoding), display fit presets, custom virtual buttons, bidirectional clipboard sync, and sandboxed file transfer.
 
 ---
 

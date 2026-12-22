@@ -9,7 +9,7 @@ pull request.
 ## Prerequisites
 
 - **Hardware:** Apple Silicon Mac (M1 / M2 / M3 / M4, `arm64`)
-- **OS:** macOS 14 (Sonoma) or later (macOS 15+ for HDR virtual displays)
+- **OS:** macOS 15 (Sequoia) or later (`LSMinimumSystemVersion=15.0`)
 - **Toolchain:** Xcode Command Line Tools (`xcode-select --install`)
 - **Homebrew dependencies:**
   ```bash
@@ -24,17 +24,23 @@ pull request.
 # Build C++ core, Web UI, tests, and build/Mizar.app
 make build
 
-# Run the complete local quality gate (same checks as CI)
+# Run the complete local quality gate (shared static gates with CI/Release)
 make check-all
 ```
+
+> **Note on Local vs CI / Release gates:** Local `make check-all` runs the full
+> C++ suite (no hardware filter) and warns on host-newer Homebrew dylibs. CI and
+> Release share `./scripts/check.sh --static-only`, apply the headless runner
+> filter (`--gtest_filter=-MouseInputs/*:Configurations/AudioTest.*`), and
+> enforce `--strict-minos` on `macos-15` runners.
 
 Targeted workflows:
 ```bash
 make build-core   # Fast C++ incremental rebuild
 make build-web    # Fast Web UI rebuild
-make typecheck    # Vue + TypeScript static check (vue-tsc --noEmit)
+make typecheck    # Vue + TypeScript static check (vue-tsc --noEmit, currently admin/*)
 make test-web     # Web UI unit tests (node --test tests/web/*.mjs)
-make test-swift   # Swift host shell tests (swift test --package-path macos/MizarApp)
+make test-swift   # Swift host shell tests (build/.swift-build scratch path)
 make test-cpp     # Isolated-HOME C++ GoogleTest suite (./scripts/test.sh)
 make package      # Bundle & verify build/Mizar.app
 ```

@@ -36,6 +36,20 @@
   - **独立打包与冒烟**：`build/Mizar.app` 打包、12 个 dylib 重定位（零 `/opt/homebrew`）、`codesign --verify --deep --strict` 及 `smoke-test-app.sh` 3 阶段全通过（本地主机 Homebrew dylib minos 26.0 告警属预期，严格 `<= 15.0` 由 macOS 15 CI/Release `--strict-minos` 强制）。
   - **未覆盖 / 待测项**：真实客户端（Moonlight/VoidLink/Moonlight V+）实机互通、远端 macOS 15 CI runner 实跑、硬件基准 `MIZAR_RUN_BENCHMARKS=1` 仍为待测，留待后续对应阶段覆盖。
 
+### 阶段二清理与验收记录（2026-12-23）
+
+- **配置与语言测试迁移（24、16）**：
+  - `tests/integration/test_config_consistency.cpp` 迁至真实 `src/config.cpp`（72 项）↔ `config_schema`（63 项）↔ `admin/i18n/{en,zh}.ts` `settings.groups`/`settings.schema`（63 项）与 9 项合法内部路径/证书/状态例外，原 3 项跳过的旧页面测试全部转为有效通过测试；注入缺字段、缺中英文翻译、未知分组和断链 `depends_on` 均验证可准确失败。
+  - `src_assets/common/assets/web/public/assets/locale/{en,zh}.json` 移除 12 个旧管理端死 section（共 908 条无消费者词条），仅保留活跃 `play.*`（各 591 项，32K）；`test_locale_consistency.cpp` 补齐双语键与 `{placeholder}` 占位符对称校验。
+  - `tests/web/test_runtime_regressions.mjs` 移除已不存在的 `play.html` 死分支，直接断言 `index.html` 的 viewport meta。
+- **依赖、资源与文档清理（13–15、28–29）**：
+  - 删除 `src/round_robin.h`（含 CMake 登记）、`third-party/nv-codec-headers/`（9 个跟踪文件）、`src_assets/common/assets/desktop-alt.png`、`src_assets/common/assets/web/public/images/mizar-icon-256.png`。
+  - `package.json` 移除 `date-fns`、`dompurify`、`marked`、`vue3-simple-icons`；`package-lock.json` 从 207 降至 193 个包（净删 14 个，含 `bootstrap` / `vite-plugin-ejs` 及传递依赖，0 新增、0 无关版本升级）；`NOTICE` 与实际分发依赖对齐（仅保留 `vue`、`vue-i18n`、`lucide-vue-next`）。
+  - 修正 `README.md`、`README.zh-CN.md`、`docs/architecture.md`、`src/platform/macos/microphone.mm` 与 `CONTRIBUTING.md` 中过时的 AV1、ScreenCaptureKit 音频回退、TypeScript 覆盖范围、macOS 15+ 基线与本地/CI 差异描述。
+- **全量验证结果（干净 `npm ci --ignore-scripts` + `make check-all` 全通过）**：
+  - Python 静态/脚本单测 **10/10**、Web `vue-tsc` 通过、`npm test` **182/182**、Swift **25/25**、C++ **532 运行 / 524 通过 / 8 跳过 / 0 失败**（3 项旧配置跳过清零）、`build/Mizar.app` 打包签名与 3 阶段隔离冒烟全通过。
+  - 产物体积对比：`build/assets/web` 由 1.9M 降至 1.8M；`build/mizar-core` 40M、`build/vd_helper` 80K、`build/Mizar.app` 53M。
+
 每项使用明确状态。**通过**必须有执行结果。**失败**保留最小复现与影响。**跳过**记录运行器原因。**排除**记录过滤器。**待测**标明所缺环境或权限。**不适用**说明产品未提供的可选能力。源代码对照仅能确认实现存在。
 
 ## 2. 各阶段需要什么证据

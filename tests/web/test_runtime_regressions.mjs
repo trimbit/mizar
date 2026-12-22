@@ -1026,25 +1026,14 @@ test('Custom buttons editor and streaming stage block accidental browser page zo
       viewportSrc.includes("viewportMeta.setAttribute('content', defaultViewportContent)"),
     'useStageViewport must lock viewport meta while streaming and restore on disconnect'
   );
-  const macPlayHtmlPath = path.join(PLAY_DIR, '..', 'play.html');
-  const winIndexHtmlPath = path.join(PLAY_DIR, '..', 'index.html');
-  if (fs.existsSync(macPlayHtmlPath)) {
-    const playHtmlSrc = fs.readFileSync(macPlayHtmlPath, 'utf8');
-    assert.ok(
-      playHtmlSrc.includes('viewport-fit=cover') &&
-        playHtmlSrc.includes('black-translucent') &&
-        playHtmlSrc.includes('replace(/<meta\\s+name="viewport"'),
-      'play.html must strip duplicate header viewport meta and enforce viewport-fit=cover + black-translucent'
-    );
-  } else {
-    const indexHtmlSrc = fs.readFileSync(winIndexHtmlPath, 'utf8');
-    const viewportTags = indexHtmlSrc.match(/<meta\s+name="viewport"/gi) || [];
-    assert.equal(viewportTags.length, 1, 'Windows index.html must contain exactly one viewport meta tag');
-    assert.ok(
-      indexHtmlSrc.includes('viewport-fit=cover') && indexHtmlSrc.includes('black-translucent'),
-      'Windows index.html must enforce viewport-fit=cover + black-translucent'
-    );
-  }
+  const indexHtmlPath = path.join(PLAY_DIR, '..', 'index.html');
+  const indexHtmlSrc = fs.readFileSync(indexHtmlPath, 'utf8');
+  const viewportTags = indexHtmlSrc.match(/<meta\s+name="viewport"/gi) || [];
+  assert.equal(viewportTags.length, 1, 'SPA index.html must contain exactly one viewport meta tag');
+  assert.ok(
+    indexHtmlSrc.includes('viewport-fit=cover') && indexHtmlSrc.includes('black-translucent'),
+    'SPA index.html must enforce viewport-fit=cover + black-translucent'
+  );
 });
 
 test('Switcher micro-bar forces visible cursor across non-button gaps and isolates mousemove/wheel', () => {

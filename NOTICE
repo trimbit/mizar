@@ -123,18 +123,8 @@ bundled and linked dependencies are compatible with GPL-3.0-only.
   Copyright (c) Michael Tyson
   Path: third-party/TPCircularBuffer/TPCircularBuffer.h
 
-- nv-codec-headers
-  License: MIT License
-  Path: third-party/nv-codec-headers/include/ffnvcodec/nvEncodeAPI.h
-
 --- Web UI (npm) Dependencies ---
 
-- bootstrap — MIT License
 - vue — MIT License
 - vue-i18n — MIT License
-- marked — MIT License
-- date-fns — MIT License
-- vue3-simple-icons — MIT License
 - lucide-vue-next — ISC License
-- dompurify — Dual-licensed under MPL-2.0 or Apache-2.0 (used under terms
-  compatible with GPL-3.0-only)

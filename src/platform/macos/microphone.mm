@@ -2,9 +2,8 @@
  * @file src/platform/macos/microphone.mm
  * @brief Definitions for microphone/audio capture and virtual microphone output on macOS.
  * @details Supports:
- *   - System audio capture via Core Audio System Tap (macOS 14.2+, preferred, with drift compensation & host mute)
- *   - System audio capture via ScreenCaptureKit (macOS 12.3+, fallback)
- *   - BlackHole / physical microphone capture via AVFoundation
+ *   - System audio capture via Core Audio System Tap (preferred, with drift compensation & host mute)
+ *   - BlackHole / explicit audio device capture via AVFoundation
  *   - Virtual microphone output via CoreAudio AUHAL (e.g. BlackHole 2ch / Mizar Microphone)
  */
 // standard includes
