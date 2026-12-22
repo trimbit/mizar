@@ -4,7 +4,7 @@
 
 ## 证据怎么读
 
-- 本地路径和行号以 `60a2a0e` 为准。文件重排后用 `git show 60a2a0e:路径` 和函数名对照。短提交号属于 Mizar 仓库，远端提交带链接。
+- 本地路径和行号以原始审查基线 `60a2a0e` 为准。文件重排后用 `git show 60a2a0e:路径` 和函数名对照。基线之后已合入 `3398dd8`（虚拟显示 32-slot PID 池）、`aeadaa2`（SCK 全屏直采）、`ccb1bb1`（移动虚拟按键编辑器）、`0320bac`（WebRTC 500 FPS 上限）与 `c751d44`（SCK >300 Hz 高刷管线与 `sc_capture_pipeline.h`）；涉及这些路径的条目须按最新代码复核行号与现状。短提交号属于 Mizar 仓库，远端提交带链接。
 - **复现**指基线审查曾实际观察到的结果。**源码**指路径或逻辑差异，影响范围须进一步验证。**候选**指仍需编译、运行或检查消费者的处置建议。历史结果不代表新版本已经验收。
 - **低**通常需要静态检查、编译或局部单测。**中**涉及持久化、跨语言、浏览器或打包。**高**涉及真实客户端、并发、设备或性能。
 - 本地根提交 `0579331` 只证明导入时的内容。先对照 Sunshine 历史和旧 Lumen 存档，再看本地新增差异。当前 Lumax 与原始导入没有逐文件一一对应关系。未确认来源处不推定作者。
@@ -28,14 +28,14 @@
 
 ## 构建与配置
 
-### 01　同步锁与当前共享代码不一致
+### 01　旧同步锁持续阻塞 Mac 端门禁（决策弃用）
 
-**复现 · 阶段 1、5、6 · 中**　`make check` 在 [check.sh](../../scripts/check.sh#L50) 的 Mac 锁检查停止。Mizar 在 `99fd690` 引入同步工具，`6b1a6ef` 更新锁后，`f4e8071`、`27ba190`、`9c9b9ee` 等继续修改共享内容。两个上游没有这套下游同步流程。
+**复现 · 阶段 1（门禁调整时移除） · 低**　`make check` 在 [check.sh](../../scripts/check.sh#L50) 的 Mac 锁检查停止。Mizar 在 `99fd690` 引入同步工具，`6b1a6ef` 更新锁后，`f4e8071`、`27ba190`、`9c9b9ee` 及基线之后的 Play 改动继续修改共享内容（基线 `60a2a0e` 为 14 项漂移，后续已进一步扩大）。两个上游没有这套下游同步流程。
 
-- 9 个实现文件为 `CustomButtonsEditor.vue`、`CustomButtonsInspector.vue`、`CustomButtonsOverlay.vue`、`CustomButtonsTransferModal.vue`、`PlayApp.vue`、`custom_buttons.js`、`play_settings.js`、`use_stream_session.js`、`webrtc_session.js`。
+- 基线时漂移的 9 个实现文件为 `CustomButtonsEditor.vue`、`CustomButtonsInspector.vue`、`CustomButtonsOverlay.vue`、`CustomButtonsTransferModal.vue`、`PlayApp.vue`、`custom_buttons.js`、`play_settings.js`、`use_stream_session.js`、`webrtc_session.js`。
 - 3 个测试为 `test_custom_buttons.mjs`、`test_play_settings.mjs`、`test_runtime_regressions.mjs`。另外 2 项是英、中语言 JSON 的 `play` 子树。
 
-能证实 Mac 内容偏离上次锁记录，不能推断 Windows 当前磁盘内容。先保留差异证据，再分开本地模块完整性和真实下游接收验证。用修改、漏文件、语言子树和受保护文件样例验证。参见[迁移清单](web-module.md)。
+**处置决定**：当前明确聚焦 Mac 端，不再维护旧逐文件同步锁，也不要求为兼容旧同步流程拆分双仓锁检查或保留过渡通道。后续在阶段一调整门禁时，直接从 `check.sh` 和 CI 移除同步锁检查并清理旧同步脚本与锁文件（历史记录保留在 Git 中）。Web 独立打包仍按阶段五独立推进，见[模块方案](web-module.md)。
 
 ### 02　增量构建报告旧提交
 
@@ -130,7 +130,7 @@ Lumax [438188ce](https://github.com/saxlamen/Lumax/commit/438188ce9f33611b7dc83b
 
 ### 12　两条 ScreenCaptureKit 音频路径被混淆
 
-**候选 · 阶段 3 · 高**　初始导入中 [显示采集](../../src/platform/macos/display.mm#L681) 已设 `captureAudio:NO`，系统音频另走 `SCAudioCapture`。后者在 `f7ce4ef` 引入 Tap 之后由 `de5a965` 删除。保留至今的是 [SCCapture](../../src/platform/macos/sc_capture.m#L570) 内部的音频队列、输出注册和回调；显示端仍传 `audioCallback:nil`。
+**候选 · 阶段 3 · 高**　初始导入中 [显示采集](../../src/platform/macos/display.mm#L681) 已设 `captureAudio:NO`，系统音频另走 `SCAudioCapture`。后者在 `f7ce4ef` 引入 Tap 之后由 `de5a965` 删除。保留至今的是 [SCCapture](../../src/platform/macos/sc_capture.m#L570) 内部的音频队列、输出注册和回调；显示端仍传 `audioCallback:nil`。注：基线之后 `aeadaa2` 及 SCK 高刷管线已调整 `sc_capture.m` 的采集过滤和行号，但内部 `audioQueue` / `SCStreamOutputTypeAudio` 仍存在，清理时须按最新源码核对，并保护新的全屏直采与 >300 Hz 管线。
 
 [旧 Lumen](https://github.com/saxlamen/Lumax/blob/59e7c46d57888ccd961afa64f5cd07fd85d8d30d/src/platform/macos/microphone.mm#L235) 有独立音频回退。当前 [Sunshine](https://github.com/SunshineStream/Sunshine/blob/93cf1bca8637a174084aaa37c15d9f86b8722a66/src/platform/macos/microphone.mm#L118) 和 [Lumax](https://github.com/saxlamen/Lumax/blob/75980fe0db31786a992cbfdca54d16547fdd9a95/src/platform/macos/microphone.mm#L128) 在 Tap 失败时处理不同。本地 [microphone.mm](../../src/platform/macos/microphone.mm#L841) 还有 AVFoundation 和 BlackHole 流程。只删除经验证未使用的一条，验证授权和输入选择。
 
@@ -159,7 +159,7 @@ Lumax [438188ce](https://github.com/saxlamen/Lumax/commit/438188ce9f33611b7dc83b
 
 **候选 · 阶段 2、5 · 中**　[Admin 语言入口](../../src_assets/common/assets/web/admin/i18n/index.ts#L45) 合并 `play` 子树。`6b1a6ef` 整合后，每种语言的 1,040 个叶子中 586 个属 Play，另 454 个需分类。两种语言的 908 个非 Play 词条只是审查范围，部分仍被旧测试读取。
 
-先替换配置测试，再查动态键、直接 HTTP 访问和同步规则。按消费者迁移，逐语言比较缺失键和插值参数。当前上游管理端仍有自己的消费者，不能直接复制其语言目录。
+先替换配置测试，再查动态键和直接 HTTP 访问（不再受旧同步规则约束）。按消费者迁移，逐语言比较缺失键和插值参数。当前上游管理端仍有自己的消费者，不能直接复制其语言目录。
 
 ## 兼容、生命周期与重复规则
 
@@ -201,11 +201,11 @@ Lumax [438188ce](https://github.com/saxlamen/Lumax/commit/438188ce9f33611b7dc83b
 
 统一 Swift 侧未就绪时的默认值；拿到可信的实际端口后统一切换。验证自定义端口、重启端口变化、二维码、WebView 目标以及受信来源限制。不要改变 Moonlight 协议端口映射。
 
-### 22　码率上下限和单位分散
+### 22　码率与帧率上下限及单位分散
 
-**源码 · 阶段 4、5 · 中**　本地 `64d5eb6` 在 [Play 设置](../../src_assets/common/assets/web/play/play_settings.js#L8)、[控制消息](../../src/webrtc_transport.cpp#L1217)和[会话创建](../../src/webrtc_transport.cpp#L3168)分别处理 500 Mbps 与 500000 Kbps。当前上限相同，属于未来漂移风险。上游无本地 WebRTC 对应。
+**源码 · 阶段 4、5 · 中**　本地 `64d5eb6` 在 [Play 设置](../../src_assets/common/assets/web/play/play_settings.js#L8)、[控制消息](../../src/webrtc_transport.cpp#L1217)和[会话创建](../../src/webrtc_transport.cpp#L3168)分别处理 500 Mbps 与 500000 Kbps；基线之后 `0320bac` 又在 `stream.cpp`、`webrtc_transport.{h,cpp}` 和 `play_settings.js` 中分别将 WebRTC 帧率上限提升至 500 FPS。当前上下限一致，但多处重复定义属于漂移风险。上游无本地 WebRTC 对应。
 
-后端统一可用范围和宿主动态上限，前端显示时换算。确定固定协议范围、管理员上限、客户端请求和 ABR 实际发送值的先后关系。覆盖无上限配置、最小值、边界及会话中修改。保持原生 FEC 预算与 WebRTC 预算分离。
+后端统一可用范围（码率与帧率上限）和宿主动态上限，前端显示时换算。确定固定协议范围、管理员上限、客户端请求和 ABR 实际发送值的先后关系。覆盖无上限配置、最小值、高帧率与边界及会话中修改。保持原生 FEC 预算与 WebRTC 预算分离。
 
 ### 23　相似实现不一定共享语义
 
@@ -246,7 +246,7 @@ Sunshine [d23336dc](https://github.com/SunshineStream/Sunshine/commit/d23336dc4d
 
 | 基线检查 | [本地](../../scripts/check.sh) | [普通 CI](../../.github/workflows/ci.yml) | [Release](../../.github/workflows/release.yml) |
 |---|---|---|---|
-| 同步脚本单测 / Mac 锁 | 有 | 有 | 未见对应调用 |
+| 同步脚本单测 / Mac 锁 | 有（按第 01 项待移除） | 有（按第 01 项待移除） | 未见对应调用 |
 | 打包门禁 Python 单测 | 有 | 未见对应调用 | 未见对应调用 |
 | Web 类型与单测、Swift | 有 | 有 | 有 |
 | C++ | 默认完整 | 排除指定鼠标和音频用例 | 同普通 CI |
@@ -275,7 +275,7 @@ Sunshine [d23336dc](https://github.com/SunshineStream/Sunshine/commit/d23336dc4d
 | [中文 README](../../README.zh-CN.md)、[英文 README](../../README.md)、[架构](../architecture.md) | `4e72c3b`、`8a1c9b5` 等描述 AV1；以第 28 项的编码探测为准 |
 | 架构音频图和 microphone.mm 文件头 | `c701110` 等历史说明与 `de5a965` 后的实际回退不同；按第 12 项复核 |
 | 架构 Web 技术栈 | `6b1a6ef` 合并入口未带来 Play 全量检查；以实际类型检查文件为准 |
-| [双平台契约](../dual-platform-sync.md) | 文档写死 fileTransfer，`f791aa6` 后应与运行时开关一致；见 [能力响应](../../src/confighttp.cpp#L1901) |
+| [双平台契约](../dual-platform-sync.md) | 按第 01 项决策随旧同步机制一并弃用；运行时能力契约见 [Web 模块设计](web-module.md) 与 [能力响应](../../src/confighttp.cpp#L1901) |
 | [贡献指南](../../CONTRIBUTING.md) | `4e72c3b` 后各门禁变化；按第 26 项列明差异 |
 | NOTICE 和配置测试注释 | 新管理端与 Schema 已替代部分消费者；按第 14、16、24 项核实清单 |
 
