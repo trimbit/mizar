@@ -223,5 +223,5 @@ working around several toolchain quirks (handled automatically by
 3. **Opus Include Path:** `cmake/dependencies/common.cmake` resolves the parent
    include directory so `#include <opus/opus_multistream.h>` compiles cleanly.
 
-For maintainer details on cross-platform shared modules, see
-[docs/dual-platform-sync.md](dual-platform-sync.md).
+For the modular Web streaming package design, see
+[docs/maintenance/web-module.md](maintenance/web-module.md).

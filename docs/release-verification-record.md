@@ -34,7 +34,7 @@ Before starting L3 manual checks, the exact release commit must pass `make check
 
 | Gate | Scope | Expected Evidence | Local / CI Status |
 | --- | --- | --- | --- |
-| L1 Static & Packaging Gates | `bash -n`, `shellcheck`, `test_sync_mizar_shared.py`, `test_packaging_gates.py`, Version SSOT & `.macOS(.v15)` / `LSMinimumSystemVersion=15.0` | `scripts/check.sh` Steps 1–2 | Automated in `make check-all` |
+| L1 Static & Packaging Gates | `bash -n`, `shellcheck`, `tests/scripts/test_*.py`, Version SSOT & `.macOS(.v15)` / `LSMinimumSystemVersion=15.0` | `scripts/check.sh --static-only` (Steps 1–2) | Automated in `make check-all`, CI & Release |
 | L1 Web Typecheck & Unit/Contract Tests | `vue-tsc --noEmit`, `tests/web/*.mjs` (including `test_bridge_contract.mjs` WKWebView ↔ Admin bridge/onboarding/token/restart contract) | `npm run typecheck && npm test` | Automated in `make check-all` |
 | L1 Swift Host Shell Tests | `MizarCoreTests` + `EngineLifecycleTests` (IPC contract, generation isolation, >=4 restarts without crash backoff, token rotation, orphan prevention) | `swift test --package-path macos/MizarApp` | Automated in `make check-all` |
 | L1 C++ Engine Tests (Isolated `HOME`) | GoogleTest suite via `./scripts/test.sh` (bundle asset resolution, 05a initial setup auth, 10 `/play` isolation & switches, IPC restart/shutdown, virtual display identity) | `./scripts/test.sh` | Automated in `make check-all` |

@@ -1,7 +1,34 @@
 # common target definitions
 # this file will also load platform specific macros
 
+# Refresh git-derived build version header at build time using an always-run
+# custom command with Ninja restat semantics: if the header contents do not
+# change, Ninja prunes downstream rebuilds; if git HEAD/dirty changes, only
+# main.cpp and confighttp.cpp recompile in the very same build invocation.
+set(MIZAR_BUILD_VERSION_SENTINEL "${CMAKE_BINARY_DIR}/generated/.mizar_build_version.always")
+add_custom_command(
+        OUTPUT "${MIZAR_BUILD_VERSION_SENTINEL}"
+        COMMAND "${CMAKE_COMMAND}" -E true
+        VERBATIM)
+set_source_files_properties("${MIZAR_BUILD_VERSION_SENTINEL}" PROPERTIES SYMBOLIC TRUE)
+
+add_custom_command(
+        OUTPUT "${MIZAR_BUILD_VERSION_HEADER}"
+        DEPENDS "${MIZAR_BUILD_VERSION_SENTINEL}"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+            "-DOUTPUT_FILE=${MIZAR_BUILD_VERSION_HEADER}"
+            "-DBASE_VERSION=${MIZAR_BASE_VERSION}"
+            "-DBRANCH_OVERRIDE=${GITHUB_BRANCH}"
+            "-DBUILD_VERSION_OVERRIDE=${BUILD_VERSION}"
+            "-DCOMMIT_OVERRIDE=${GITHUB_COMMIT}"
+            "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+            -P "${MIZAR_BUILD_VERSION_SCRIPT}"
+        COMMENT "Checking build version metadata"
+        VERBATIM)
+
 add_executable(sunshine ${SUNSHINE_TARGET_FILES})
+target_include_directories(sunshine PRIVATE "${MIZAR_GENERATED_INCLUDE_DIR}")
 foreach(dep ${SUNSHINE_TARGET_DEPENDENCIES})
     add_dependencies(sunshine ${dep})  # compile these before sunshine
 endforeach()
@@ -47,15 +74,20 @@ endif()
 #WebUI build
 find_program(NPM npm REQUIRED)
 
+set(NPM_INSTALL_SUBCOMMAND "install")
+if(EXISTS "${CMAKE_SOURCE_DIR}/package-lock.json")
+    set(NPM_INSTALL_SUBCOMMAND "ci")
+endif()
+
 set(NPM_INSTALL_FLAGS "--ignore-scripts")
 if (NPM_OFFLINE)
-    set(NPM_INSTALL_FLAGS "${NPM_INSTALL_FLAGS} --offline")
+    list(APPEND NPM_INSTALL_FLAGS "--offline")
 endif()
 
 add_custom_target(web-ui ALL
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         COMMENT "Installing NPM Dependencies and Building the Web UI"
-        COMMAND "$<$<BOOL:${WIN32}>:cmd;/C>" "${NPM}" install ${NPM_INSTALL_FLAGS}
+        COMMAND "$<$<BOOL:${WIN32}>:cmd;/C>" "${NPM}" ${NPM_INSTALL_SUBCOMMAND} ${NPM_INSTALL_FLAGS}
         COMMAND "${CMAKE_COMMAND}" -E env "SUNSHINE_BUILD_HOMEBREW=${NPM_BUILD_HOMEBREW}" "SUNSHINE_SOURCE_ASSETS_DIR=${NPM_SOURCE_ASSETS_DIR}" "SUNSHINE_ASSETS_DIR=${NPM_ASSETS_DIR}" "$<$<BOOL:${WIN32}>:cmd;/C>" "${NPM}" run build  # cmake-lint: disable=C0301
         COMMAND_EXPAND_LISTS
         VERBATIM)
@@ -72,14 +104,12 @@ if (BUILD_TESTS)
     list(APPEND SUNSHINE_SOURCE_PROP_DIRS "${CMAKE_SOURCE_DIR}/tests")
 endif()
 
-# Scope git-derived version macros to the only translation units that use them
-if (DEFINED SUNSHINE_VERSION_DEFINITIONS)
-    set_source_files_properties(
-            "${CMAKE_SOURCE_DIR}/src/main.cpp"
-            "${CMAKE_SOURCE_DIR}/src/confighttp.cpp"
-            DIRECTORY ${SUNSHINE_SOURCE_PROP_DIRS}
-            PROPERTIES COMPILE_DEFINITIONS "${SUNSHINE_VERSION_DEFINITIONS}")
-endif()
+# Only translation units that include mizar_build_version.h depend on the generated header
+set_source_files_properties(
+        "${CMAKE_SOURCE_DIR}/src/main.cpp"
+        "${CMAKE_SOURCE_DIR}/src/confighttp.cpp"
+        DIRECTORY ${SUNSHINE_SOURCE_PROP_DIRS}
+        PROPERTIES OBJECT_DEPENDS "${MIZAR_BUILD_VERSION_HEADER}")
 
 # src/upnp
 set_source_files_properties("${CMAKE_SOURCE_DIR}/src/upnp.cpp"

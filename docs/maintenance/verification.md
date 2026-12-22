@@ -4,19 +4,37 @@
 
 ## 1. 基线与证据等级
 
-以下数字来自 `60a2a0e` 的历史审查，供重测对照。编写计划时未重新运行工程测试。阶段一必须记录新的环境与结果，不能把下表当成实施后通过的证明。
+以下首张表来自 `60a2a0e` 的历史审查，第二张表为阶段一在 `31670e4` 及阶段一工程修复后的实测记录。
+
+### 历史审查参照（`60a2a0e`）
 
 | 项目 | 历史结果 | 使用限制 |
 |---|---|---|
 | 首方代码规模 | 核心 72,291 行，Play 33,044 行，Admin 10,988 行，Swift 宿主源码 5,039 行，测试 30,377 行 | 不含第三方；只看职责和维护范围变化，不设删行配额 |
-| `make check` | 第一步旧同步锁失败 | 按最新决定该同步锁不再作为 Mac 门禁要求，待阶段一调整门禁时移除 |
-| Python | 13 项通过 | 包含打包门禁测试及待弃用的同步脚本单测 |
+| `make check` | 第一步旧同步锁失败 | 按最新决定该同步锁不再作为 Mac 门禁要求，已于阶段一移除 |
+| Python | 13 项通过 | 包含打包门禁测试及已弃用的同步脚本单测 |
 | `make typecheck` | 成功，Admin 42 个文件，Play 0 | 必须另核对文件范围 |
 | Web | 181 项通过 | 不等于真实浏览器和 WebRTC 互通 |
 | Swift | 25 项通过 | 未覆盖所有 macOS 设备与权限状态 |
-| `make build-core` | 增量构建成功，版本字段仍为 `0.3.0-4ccc596` | 需要复现和修复版本滞后 |
+| `make build-core` | 增量构建成功，版本字段仍为 `0.3.0-4ccc596` | 已在阶段一修复为构建期头文件刷新 |
 | C++ | 按当时 CI 过滤执行 520 项，513 通过、7 跳过 | 过滤掉的鼠标和音频用例另计。跳过包含 3 项旧配置测试和 4 项需显式启用的硬件测试 |
 | 独立打包、真实上游客户端、Windows 组合、性能 | 本轮基线无完整实测 | 必须分别建立证据 |
+
+### 阶段一实测基线与验收记录（2026-12-23）
+
+- **环境**：macOS 26.6.2 (25G83) arm64 · Apple clang 21.0.0 · Swift 6.4.4 · CMake 4.4.3 · Node v26.8.1 · npm 11.19.0 · Python 3.12.14 · 签名证书 `Mizar Local Development`。
+- **修复前基线复现（`31670e4`）**：
+  - `make build-core` 后 `./build/mizar-core --version` 输出过期版本 `0.3.0-0320bac-dirty commit: `（复现第 02 项）。
+  - 产物体积：`build/mizar-core` 40M、`build/vd_helper` 80K、`build/assets/web` 1.9M、`build/Mizar.app` 53M。
+  - 03/04 隔离复现：`src/config.cpp:486` 将 `abc1`、`10`、`enable` 解析为 `true`；`src/config.cpp:1073` 允许 `port = 1019`（映射 HTTPS 端口 `1014 < 1024`，正确下限应为 `1029`）；隔离 `mizar.conf` 下 `mizar-core` 读入原始值并按启动解析生效（待阶段四统一修复）。
+- **阶段一修复后验收（`make check-all` 全量通过）**：
+  - **静态门禁（`./scripts/check.sh --static-only`）**：`bash -n`、`shellcheck`、`VERSION.txt`/`package.json`/`Info.plist`/`Package.swift` SSOT、Python 10/10 通过（6 项 `test_packaging_gates.py` + 4 项 `test_build_and_gates.py`，覆盖 git 元数据切换/脏树/无改动不改 mtime、FFmpeg 旧缓存隔离/切版本/损坏归档拒收/显式路径、以及本地/CI/Release 公共入口与 `.swift-build` 一致性）。
+  - **Web**：`vue-tsc --noEmit` 通过（当前范围仍为 `admin=42, play=0`，待阶段五纳入 Play）；`npm test` 182/182 通过。
+  - **Swift**：`swift test --package-path macos/MizarApp --scratch-path build/.swift-build` 25/25 通过。
+  - **C++（`./scripts/test.sh` 隔离 HOME，无过滤）**：532 项运行，**521 通过、11 跳过、0 失败**（跳过明细：3 项旧页面 `ConfigConsistencyTest.*`、4 项需 `MIZAR_RUN_BENCHMARKS=1` 的 `MacosPixelBufferLock.*`/`VtEncoderLive.*`、4 项 `MouseInputs/MouseHIDTest.*`）。
+  - **增量元数据与缓存实测**：修复后 `mizar-core --version` 输出 `0.3.0-31670e4-dirty commit: 31670e4`；紧接着无改动二次 `make build-core` 重编 **0 个 `.o`**；`build/build.ninja` 实测链接至 `_deps/ffmpeg-v2026.1207.15500/Darwin-arm64-ffmpeg/ffmpeg/lib/libavcodec.a`。
+  - **独立打包与冒烟**：`build/Mizar.app` 打包、12 个 dylib 重定位（零 `/opt/homebrew`）、`codesign --verify --deep --strict` 及 `smoke-test-app.sh` 3 阶段全通过（本地主机 Homebrew dylib minos 26.0 告警属预期，严格 `<= 15.0` 由 macOS 15 CI/Release `--strict-minos` 强制）。
+  - **未覆盖 / 待测项**：真实客户端（Moonlight/VoidLink/Moonlight V+）实机互通、远端 macOS 15 CI runner 实跑、硬件基准 `MIZAR_RUN_BENCHMARKS=1` 仍为待测，留待后续对应阶段覆盖。
 
 每项使用明确状态。**通过**必须有执行结果。**失败**保留最小复现与影响。**跳过**记录运行器原因。**排除**记录过滤器。**待测**标明所缺环境或权限。**不适用**说明产品未提供的可选能力。源代码对照仅能确认实现存在。
 
@@ -52,8 +70,8 @@ make check-all
 `make check-all` 是阶段验收入口。调查单项失败时按需运行以下已有命令，避免在同一环境无变化时反复全量构建。
 
 ~~~bash
-python3 -B -m unittest tests/scripts/test_sync_mizar_shared.py tests/scripts/test_packaging_gates.py
-python3 -B scripts/sync_mizar_shared.py --check-mac-only
+./scripts/check.sh --static-only
+python3 -B -m unittest discover -s tests/scripts -p 'test_*.py'
 make typecheck
 make test-web
 make build-web
@@ -62,9 +80,9 @@ make build-core
 ./scripts/test.sh
 ~~~
 
-- 当前测试脚本只检查二进制是否存在，因此先用 `make build-core` 更新。始终通过 `scripts/test.sh` 或项目 Make 入口提供隔离 HOME。不得直接运行测试二进制。
+- `./scripts/test.sh` 默认先触发一次增量 C++ 构建（`scripts/build.sh --no-web`）以防跑旧二进制；刚构建完紧接着测试时可传 `--no-build`。始终通过 `scripts/test.sh` 或 `make test-cpp` 提供隔离 HOME，不得直接运行测试二进制。
 - 无硬件的 CI 对照可使用 `./scripts/test.sh '--gtest_filter=-MouseInputs/*:Configurations/AudioTest.*'`。这只复现历史过滤范围，不能代替未排除的结果。
-- 上述 `sync_mizar_shared.py --check-mac-only` 与 `test_sync_mizar_shared.py` 已按第 01 项决策弃用；在阶段一正式调整门禁前，若本地运行仍触发该步，不将其视为 Mac 端构建质量失败，调整门禁后移除这两条命令。
+- 旧同步脚本与同步锁已于阶段一移除，静态门禁统一收口在 `./scripts/check.sh --static-only`。
 - 独立构建 App 验证使用仓库打包和冒烟脚本。遵循[发布记录](../release-verification-record.md)区分打包测试、硬件测试与真实分发。不要为跑测试安装应用、触发生产发布或改变真实 TCC 授权。
 
 ### 构建与缓存实验

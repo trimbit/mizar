@@ -39,7 +39,7 @@ test-cpp:
 	./scripts/test.sh
 
 test-swift:
-	swift test --package-path macos/MizarApp
+	swift test --package-path macos/MizarApp --scratch-path "$${MIZAR_BUILD_DIR:-build}/.swift-build"
 
 test-web:
 	npm test

@@ -107,6 +107,9 @@
 
 | 日期与基线 | 对端项目、平台及版本 | 上游变更或能力 | 本地入口与提交 | 默认及扩展预期 | 证据、实测结果与差异 | 决定及下次复核条件 |
 |---|---|---|---|---|---|---|
-| 待实施填写 | 待核实 | 待核实 | 待核实 | 待核实 | 待测 | 待决定 |
+| 2026-12-23 (`31670e4`) | Sunshine `master` (`93cf1bca`) | `93cf1bca...master` `ahead_by=0`（无新提交） | `31670e4`（含 `c751d44`） | 维持 12 项首批对照任务 | GitHub API 实测确认无新提交 | 阶段三移植前再次复核 |
+| 2026-12-23 (`31670e4`) | 官方 Moonlight (`moonlight-qt` `v6.2.0`, 2026-10-04) | 标准配对/RTSP/视频/输入基线 | `nvhttp.cpp` / `rtsp.cpp` | 无扩展声明时基础串流完整可用 | 源码+发布版核对，实机互通待测 | 阶段四协议变动前复核实机 |
+| 2026-12-23 (`31670e4`) | VoidLink (`The-Fried-Fish/VoidLink-previously-moonlight-zwm`, GitHub 最新 tag `9.0.2-ImprovedCustomSwipe`, App Store 持续更新) | `useVdd`、`display_name`、`customScreenMode` | `nvhttp.cpp` / `test_nvhttp.cpp` | 显示枚举、虚拟屏切换与退出恢复 | 发布源码/参数核对；App Store 最新版闭源分发差异待实机核实 | 阶段三/四显示与协议变动前复核 |
+| 2026-12-23 (`31670e4`) | Moonlight V+ (`qiin2333/moonlight-vplus` `v12.18.19-rc.4`, 2026-12-20) | 高刷/高码率、实时调码率、麦克风重定向、空间音频/振动（高级扩展对接 Foundation Sunshine） | `stream.cpp` / `rtsp.cpp` / `nvhttp.cpp` | 基础串流兼容，仅按已协商字段启用扩展 | 发布说明与源码核对，实机互通待测 | 阶段四协议矩阵细化时复核 |
 
 证据区分源码确认、自动测试、真实互通、未测、不适用。升级时保留上一已验证组合，使用同一组场景比较新版，遇到差异可定位到具体宿主、模块或客户端版本。

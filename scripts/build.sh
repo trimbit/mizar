@@ -53,7 +53,15 @@ build_web_ui() {
     mkdir -p "$target_root/assets/web"
     (
         cd "$MIZAR_DIR"
-        if [ ! -f "node_modules/.package-lock.json" ] || [ "package-lock.json" -nt "node_modules/.package-lock.json" ]; then
+        if [ -f "package-lock.json" ]; then
+            local lock_sha=""
+            local stamp_file="node_modules/.mizar-npm-lock.sha256"
+            lock_sha="$(shasum -a 256 package-lock.json | awk '{print $1}')"
+            if [ ! -d "node_modules" ] || [ ! -f "$stamp_file" ] || [ "$(cat "$stamp_file" 2>/dev/null || true)" != "$lock_sha" ]; then
+                npm ci --ignore-scripts
+                printf '%s\n' "$lock_sha" > "$stamp_file"
+            fi
+        elif [ ! -d "node_modules" ]; then
             npm install --ignore-scripts
         fi
         SUNSHINE_BUILD_HOMEBREW="" \

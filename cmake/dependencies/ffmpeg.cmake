@@ -13,14 +13,16 @@ if(NOT DEFINED FFMPEG_PREPARED_BINARIES)
     set(FFMPEG_RELEASE_TAG "v2026.1207.15500")
     set(FFMPEG_RELEASE_URL "https://github.com/${FFMPEG_GITHUB_REPO}/releases/download/${FFMPEG_RELEASE_TAG}")
     set(FFMPEG_VERSION_DIR "${FFMPEG_DOWNLOAD_DIR}/ffmpeg-${FFMPEG_RELEASE_TAG}")
+    set(FFMPEG_ARCHIVE_NAME "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}-ffmpeg.tar.gz")
     message(STATUS "Using pinned FFmpeg from ${FFMPEG_GITHUB_REPO} tag: ${FFMPEG_RELEASE_TAG}")
 
-    # Set extraction directory and prepared binaries path
-    set(FFMPEG_EXTRACT_DIR "${FFMPEG_DOWNLOAD_DIR}")
+    # Set extraction directory isolated by both release tag and archive name
+    string(REGEX REPLACE "\\.tar\\.gz$" "" FFMPEG_ARCHIVE_STEM "${FFMPEG_ARCHIVE_NAME}")
+    set(FFMPEG_EXTRACT_DIR "${FFMPEG_VERSION_DIR}/${FFMPEG_ARCHIVE_STEM}")
     set(FFMPEG_PREPARED_BINARIES "${FFMPEG_EXTRACT_DIR}/ffmpeg")
+    set(FFMPEG_STAMP_FILE "${FFMPEG_EXTRACT_DIR}/.ffmpeg-extracted.stamp")
 
     # Set the archive filename based on architecture
-    set(FFMPEG_ARCHIVE_NAME "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}-ffmpeg.tar.gz")
     set(FFMPEG_ARCHIVE_PATH "${FFMPEG_VERSION_DIR}/${FFMPEG_ARCHIVE_NAME}")
     set(FFMPEG_DOWNLOAD_URL "${FFMPEG_RELEASE_URL}/${FFMPEG_ARCHIVE_NAME}")
 
@@ -32,8 +34,20 @@ if(NOT DEFINED FFMPEG_PREPARED_BINARIES)
         message(FATAL_ERROR "No pinned SHA256 configured for FFmpeg archive '${FFMPEG_ARCHIVE_NAME}' (tag ${FFMPEG_RELEASE_TAG}). Provide -DFFMPEG_PREPARED_BINARIES=<path> or pin its SHA256.")
     endif()
 
-    # Check if already downloaded and extracted
-    if(NOT EXISTS "${FFMPEG_PREPARED_BINARIES}/lib/libavcodec.a")
+    set(_FFMPEG_EXPECTED_STAMP "${FFMPEG_RELEASE_TAG}:${FFMPEG_ARCHIVE_NAME}:${FFMPEG_EXPECTED_SHA256}")
+    set(_FFMPEG_CACHE_VALID FALSE)
+    if(EXISTS "${FFMPEG_PREPARED_BINARIES}/lib/libavcodec.a" AND EXISTS "${FFMPEG_STAMP_FILE}")
+        file(READ "${FFMPEG_STAMP_FILE}" _FFMPEG_ACTUAL_STAMP)
+        string(STRIP "${_FFMPEG_ACTUAL_STAMP}" _FFMPEG_ACTUAL_STAMP)
+        if(_FFMPEG_ACTUAL_STAMP STREQUAL "${_FFMPEG_EXPECTED_STAMP}")
+            set(_FFMPEG_CACHE_VALID TRUE)
+        else()
+            message(STATUS "Extracted FFmpeg stamp mismatch at ${FFMPEG_EXTRACT_DIR}; re-extracting.")
+        endif()
+    endif()
+
+    # Check if already downloaded and extracted for this exact release tag, archive, and digest
+    if(NOT _FFMPEG_CACHE_VALID)
         set(_FFMPEG_NEED_DOWNLOAD TRUE)
         if(EXISTS "${FFMPEG_ARCHIVE_PATH}")
             file(SHA256 "${FFMPEG_ARCHIVE_PATH}" _FFMPEG_CACHED_SHA256)
@@ -69,7 +83,9 @@ if(NOT DEFINED FFMPEG_PREPARED_BINARIES)
             endif()
         endif()
 
-        # Extract the archive
+        # Extract the archive into a clean version+archive isolated directory
+        file(REMOVE_RECURSE "${FFMPEG_EXTRACT_DIR}")
+        file(MAKE_DIRECTORY "${FFMPEG_EXTRACT_DIR}")
         message(STATUS "Extracting FFmpeg binaries to ${FFMPEG_EXTRACT_DIR}")
         file(ARCHIVE_EXTRACT  # cmake-lint: disable=E1126
             INPUT "${FFMPEG_ARCHIVE_PATH}"
@@ -78,9 +94,11 @@ if(NOT DEFINED FFMPEG_PREPARED_BINARIES)
 
         # Verify extraction
         if(NOT EXISTS "${FFMPEG_PREPARED_BINARIES}/lib/libavcodec.a")
+            file(REMOVE_RECURSE "${FFMPEG_EXTRACT_DIR}")
             message(FATAL_ERROR "FFmpeg extraction failed or unexpected directory structure")
         endif()
 
+        file(WRITE "${FFMPEG_STAMP_FILE}" "${_FFMPEG_EXPECTED_STAMP}\n")
         message(STATUS "FFmpeg binaries successfully downloaded, verified, and extracted")
     else()
         message(STATUS "Using existing FFmpeg binaries at ${FFMPEG_PREPARED_BINARIES}")
@@ -112,6 +130,9 @@ if(NOT DEFINED FFMPEG_PREPARED_BINARIES)
 else()
     # User provided FFMPEG_PREPARED_BINARIES path
     message(STATUS "Using user-specified FFmpeg binaries at ${FFMPEG_PREPARED_BINARIES}")
+    if(NOT EXISTS "${FFMPEG_PREPARED_BINARIES}/lib/libavcodec.a")
+        message(FATAL_ERROR "User-specified FFMPEG_PREPARED_BINARIES is missing lib/libavcodec.a: ${FFMPEG_PREPARED_BINARIES}")
+    endif()
 
     # Set base FFmpeg libraries (always required)
     set(FFMPEG_LIBRARIES

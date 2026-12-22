@@ -149,8 +149,25 @@ list(APPEND SUNSHINE_DEFINITIONS PROJECT_NAME="${PROJECT_NAME}")
 list(APPEND SUNSHINE_DEFINITIONS PROJECT_VERSION_MAJOR="${PROJECT_VERSION_MAJOR}")
 list(APPEND SUNSHINE_DEFINITIONS PROJECT_VERSION_MINOR="${PROJECT_VERSION_MINOR}")
 list(APPEND SUNSHINE_DEFINITIONS PROJECT_VERSION_PATCH="${PROJECT_VERSION_PATCH}")
-# Keep git-derived version macros scoped to files that actually read them so
-# commits or dirty-tree changes do not invalidate every compiled object file.
-set(SUNSHINE_VERSION_DEFINITIONS
-    PROJECT_VERSION="${PROJECT_VERSION}"
-    PROJECT_VERSION_COMMIT="${GITHUB_COMMIT}")
+
+# Generate build-time version header so git HEAD/dirty updates refresh only the
+# translation units that include it without invalidating configure caches.
+set(MIZAR_GENERATED_INCLUDE_DIR "${CMAKE_BINARY_DIR}/generated")
+set(MIZAR_BUILD_VERSION_HEADER "${MIZAR_GENERATED_INCLUDE_DIR}/mizar_build_version.h")
+set(MIZAR_BUILD_VERSION_SCRIPT "${CMAKE_SOURCE_DIR}/cmake/prep/generate_build_version.cmake")
+
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DSOURCE_DIR=${CMAKE_SOURCE_DIR}"
+        "-DOUTPUT_FILE=${MIZAR_BUILD_VERSION_HEADER}"
+        "-DBASE_VERSION=${MIZAR_BASE_VERSION}"
+        "-DBRANCH_OVERRIDE=${GITHUB_BRANCH}"
+        "-DBUILD_VERSION_OVERRIDE=${BUILD_VERSION}"
+        "-DCOMMIT_OVERRIDE=${GITHUB_COMMIT}"
+        "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+        -P "${MIZAR_BUILD_VERSION_SCRIPT}"
+    RESULT_VARIABLE _mizar_ver_gen_rc
+)
+if(NOT _mizar_ver_gen_rc EQUAL 0)
+    message(FATAL_ERROR "Failed to generate ${MIZAR_BUILD_VERSION_HEADER}")
+endif()

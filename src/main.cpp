@@ -30,6 +30,7 @@
 #endif
 #include "logging.h"
 #include "main.h"
+#include "mizar_build_version.h"
 #include "nvhttp.h"
 #include "process.h"
 #include "system_tray.h"

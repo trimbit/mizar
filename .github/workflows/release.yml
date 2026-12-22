@@ -87,36 +87,17 @@ jobs:
         run: |
           brew install cmake ninja ccache pkg-config node boost openssl@3 opus miniupnpc shellcheck
 
-      - name: Check scripts, VERSION SSOT & macOS 15.0 baseline
-        run: |
-          bash -n scripts/*.sh
-          shellcheck -S warning scripts/*.sh
-          python3 - <<'PY'
-          import json, plistlib, re
-          from pathlib import Path
-
-          version = Path("VERSION.txt").read_text().strip()
-          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), (
-              f"VERSION.txt ({version!r}) must be MAJOR.MINOR.PATCH"
-          )
-          pkg_ver = json.loads(Path("package.json").read_text())["version"]
-          assert pkg_ver == version, f"package.json ({pkg_ver}) != VERSION.txt ({version})"
-          plist = plistlib.loads(Path("macos/MizarApp/Resources/Info.plist").read_bytes())
-          for key in ("CFBundleShortVersionString", "CFBundleVersion"):
-              assert plist[key] == version, f"Info.plist {key} ({plist[key]}) != VERSION.txt ({version})"
-          assert plist.get("LSMinimumSystemVersion") == "15.0", (
-              f"Info.plist LSMinimumSystemVersion ({plist.get('LSMinimumSystemVersion')!r}) != '15.0'"
-          )
-          pkg_swift = Path("macos/MizarApp/Package.swift").read_text()
-          assert ".macOS(.v15)" in pkg_swift, "macos/MizarApp/Package.swift must declare .macOS(.v15)"
-          PY
+      - name: Run shared static, script & VERSION/macOS 15.0 baseline gates
+        run: ./scripts/check.sh --static-only
 
       - name: Install Web dependencies & run pre-release checks
+        env:
+          MIZAR_BUILD_DIR: ${{ github.workspace }}/build-release
         run: |
           npm ci --ignore-scripts
           npm run typecheck
           npm test
-          swift test --package-path macos/MizarApp
+          swift test --package-path macos/MizarApp --scratch-path "${MIZAR_BUILD_DIR}/.swift-build"
 
       - name: Configure optional self-signed codesign identity
         id: sign
@@ -160,12 +141,14 @@ jobs:
           echo "mode=${SIGNING_MODE}" >> "$GITHUB_OUTPUT"
           echo "keychain=${KEYCHAIN_PATH}" >> "$GITHUB_OUTPUT"
 
+      # Explicit Release differences vs local `make check`: clean build-release dir,
+      # headless CI gtest filter, --strict-minos enforcement, and pinned/ad-hoc signing.
       - name: Build, test, bundle & verify Mizar.app
         env:
           MIZAR_BUILD_DIR: ${{ github.workspace }}/build-release
         run: |
           ./scripts/build.sh --reconfigure
-          ./scripts/test.sh '--gtest_filter=-MouseInputs/*:Configurations/AudioTest.*'
+          ./scripts/test.sh --no-build '--gtest_filter=-MouseInputs/*:Configurations/AudioTest.*'
           ./scripts/build-mizar-app.sh \
             --skip-core \
             --strict-minos \
