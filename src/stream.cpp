@@ -4372,8 +4372,7 @@ namespace stream {
       if (session.state.load(std::memory_order_acquire) != state_e::RUNNING || !session.video.fps_cap_events) {
         return false;
       }
-      const int sanitized = (max_fps > 0) ? std::clamp(max_fps, 1, 240) : 0;
-      session.video.fps_cap_events->raise(sanitized);
+      session.video.fps_cap_events->raise(webrtc::clamp_fps_cap(max_fps));
       return true;
     }
 

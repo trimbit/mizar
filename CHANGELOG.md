@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Raise the WebRTC client’s custom frame rate and live frame rate cap from 240 to 500 FPS.
 - Show Moonlight pairings and web logins in one Clients list with live stream details, per-client access controls and automatic PIN prompts for incoming pairings.
 - Remove time limits and the remember-me switch for web logins. Migrate valid saved logins and refresh the browser cookie when the console or player opens.
 - Settings now support grouped navigation, bilingual search, four stream presets, per-field resets, pending restart indicators, draft review and portable backups.

@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +25,17 @@
 #include "webrtc_startup_idr.h"
 
 namespace webrtc {
+  inline constexpr int max_stream_fps = 500;
+
+  constexpr int clamp_offer_fps(int fps) noexcept {
+    return std::clamp(fps, 15, max_stream_fps);
+  }
+
+  // A zero live cap restores the negotiated rate. Background caps can go below 15 FPS.
+  constexpr int clamp_fps_cap(int fps) noexcept {
+    return std::clamp(fps, 0, max_stream_fps);
+  }
+
   struct offer_request_t {
     std::string browser_id;
     std::string sdp;

@@ -358,6 +358,19 @@ TEST(WebRtcTransportTest, AbrFollowsFoundationPacketLossPolicyNotRttJitter) {
   abr::cleanup(client);
 }
 
+TEST(WebRtcTransportTest, HighRefreshOffersAndLiveCapsShareTheSameCeiling) {
+  for (const int fps : {240, 300, 500}) {
+    EXPECT_EQ(webrtc::clamp_offer_fps(fps), fps);
+    EXPECT_EQ(webrtc::clamp_fps_cap(fps), fps);
+  }
+  EXPECT_EQ(webrtc::clamp_offer_fps(501), 500);
+  EXPECT_EQ(webrtc::clamp_fps_cap(501), 500);
+  EXPECT_EQ(webrtc::clamp_offer_fps(1), 15);
+  EXPECT_EQ(webrtc::clamp_fps_cap(1), 1);
+  EXPECT_EQ(webrtc::clamp_fps_cap(0), 0);
+  EXPECT_EQ(webrtc::clamp_fps_cap(-1), 0);
+}
+
 TEST(WebRtcTransportTest, CreateSessionHandlesSparseExtmapOfferWithoutThrowing) {
   webrtc::offer_request_t req {};
   req.sdp =

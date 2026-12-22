@@ -87,7 +87,7 @@ export const RESOLUTION_PRESETS = [
 
 export const FPS_OPTIONS = [30, 60, 90, 120, 144];
 export const FPS_MIN = 15;
-export const FPS_MAX = 240;
+export const FPS_MAX = 500;
 export const DEFAULT_FPS = 60;
 export const BACKGROUND_FPS_MODES = ['off', 'hidden', 'blur'];
 export const BACKGROUND_FPS_OPTIONS = [1, 5, 10, 15, 30];
