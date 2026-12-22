@@ -120,6 +120,8 @@ make check-all   # Full quality gate: shellcheck, VERSION SSOT, vue-tsc, Web/Swi
 
 See [docs/development-standards.md](docs/development-standards.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit conventions, versioning, cross-boundary contracts, and the release regression checklist.
 
+The [maintenance plan (Chinese)](docs/maintenance-plan.zh-CN.md) covers upstream Sunshine updates, client compatibility checks, and independent delivery of the Web streaming module.
+
 ---
 
 ## Uninstall

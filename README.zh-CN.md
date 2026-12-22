@@ -85,6 +85,8 @@ make check-all   # 全栈质量门禁：shellcheck、VERSION 一致性、vue-tsc
 
 完整工程规范、分支提交约定、跨模块契约与发版回归清单见 [docs/development-standards.md](docs/development-standards.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+[六阶段维护方案](docs/maintenance-plan.zh-CN.md)说明如何跟进 Sunshine、验证客户端兼容性，以及将 Web 串流模块独立交付给 Sunshine 基地版。
+
 ---
 
 ## 卸载
