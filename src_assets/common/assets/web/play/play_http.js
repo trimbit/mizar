@@ -75,7 +75,13 @@ export function getCsrfHeaders() {
   return readFallbackCsrfHeaders();
 }
 
-export function postJson(url, bodyObj, { headers = {}, keepalive = false, signal } = {}) {
+/**
+ * @param {string} url
+ * @param {unknown} bodyObj
+ * @param {{ headers?: Record<string, string>, keepalive?: boolean, signal?: AbortSignal }} [options]
+ */
+export function postJson(url, bodyObj, { headers = {}, keepalive = false, signal = undefined } = {}) {
+  /** @type {RequestInit} */
   const init = {
     method: 'POST',
     credentials: 'same-origin',

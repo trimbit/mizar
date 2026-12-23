@@ -2107,3 +2107,53 @@ test('classifyFreezeDelta and WebRtcStreamSession filter idle freezes client-sid
   assert.equal(reported.freezeCount, 3);
   assert.equal(reported.idleFreezeCount, 5);
 });
+
+test('play/ stays decoupled from admin/ and keeps minimal-capability host downgrade clean', () => {
+  const playDir = fileURLToPath(new URL('../../src_assets/common/assets/web/play', import.meta.url));
+  const entries = fs.readdirSync(playDir).filter((name) => /\.(js|ts|vue)$/.test(name));
+  assert.ok(entries.length >= 38, `expected full play/ module set, got ${entries.length}`);
+
+  for (const name of entries) {
+    const src = fs.readFileSync(path.join(playDir, name), 'utf8');
+    assert.equal(
+      /from\s+['"]\.\.\/admin\b|import\s*\(\s*['"]\.\.\/admin\b/.test(src),
+      false,
+      `play/${name} must not reverse-import admin/`
+    );
+  }
+
+  const overlaySrc = fs.readFileSync(path.join(playDir, 'CustomButtonsOverlay.vue'), 'utf8');
+  assert.equal(
+    /\bclearInspectorSession\b/.test(overlaySrc),
+    false,
+    'CustomButtonsOverlay.vue must not call removed clearInspectorSession()'
+  );
+
+  const minimalCaps = normalizeServerCapabilities({ capabilities: {} });
+  assert.deepEqual(
+    {
+      hidpiScale: minimalCaps.hidpiScale,
+      localCursor: minimalCaps.localCursor,
+      adaptiveResolution: minimalCaps.adaptiveResolution,
+      virtualDisplay: minimalCaps.virtualDisplay,
+      mic: minimalCaps.mic,
+      clipboard: minimalCaps.clipboard,
+      fileTransfer: minimalCaps.fileTransfer,
+      canConfigureUploadDir: minimalCaps.canConfigureUploadDir,
+      displayP3: minimalCaps.displayP3,
+      hdr: minimalCaps.hdr,
+    },
+    {
+      hidpiScale: false,
+      localCursor: false,
+      adaptiveResolution: false,
+      virtualDisplay: false,
+      mic: false,
+      clipboard: false,
+      fileTransfer: false,
+      canConfigureUploadDir: false,
+      displayP3: false,
+      hdr: false,
+    }
+  );
+});

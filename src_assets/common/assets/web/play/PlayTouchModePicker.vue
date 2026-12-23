@@ -30,7 +30,7 @@
           max="3.0"
           step="0.1"
           :value="sensitivity"
-          @input="emit('update:sensitivity', Number($event.target.value))"
+          @input="onSensitivityInput"
         />
       </div>
     </template>
@@ -57,7 +57,7 @@
           max="3.0"
           step="0.1"
           :value="sensitivity"
-          @input="emit('update:sensitivity', Number($event.target.value))"
+          @input="onSensitivityInput"
         />
       </div>
     </template>
@@ -80,7 +80,7 @@ const props = defineProps({
   variant: {
     type: String,
     default: 'drawer',
-    validator: (v) => ['popover', 'drawer'].includes(v),
+    validator: (v) => ['popover', 'drawer'].includes(String(v)),
   },
   showSensitivity: { type: Boolean, default: true },
 });
@@ -88,6 +88,11 @@ const props = defineProps({
 const emit = defineEmits(['select', 'update:sensitivity']);
 
 const formattedSensitivity = computed(() => Number(props.sensitivity || 1.5).toFixed(1));
+
+function onSensitivityInput(event) {
+  const input = /** @type {HTMLInputElement | null} */ (event?.target);
+  if (input) emit('update:sensitivity', Number(input.value));
+}
 </script>
 
 <style scoped>

@@ -387,7 +387,10 @@ function resolveStorage(explicitStorage) {
   }
 }
 
-export function loadPlaySettings({ storage, isCoarsePointer = false } = {}) {
+/**
+ * @param {{ storage?: Storage | null, isCoarsePointer?: boolean }} [options]
+ */
+export function loadPlaySettings({ storage = undefined, isCoarsePointer = false } = {}) {
   const defaults = createDefaultPlayForm({ isCoarsePointer });
   const store = resolveStorage(storage);
   if (!store) return defaults;
@@ -400,7 +403,11 @@ export function loadPlaySettings({ storage, isCoarsePointer = false } = {}) {
   }
 }
 
-export function savePlaySettings(form, { storage } = {}) {
+/**
+ * @param {Record<string, any>} form
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function savePlaySettings(form, { storage = undefined } = {}) {
   const store = resolveStorage(storage);
   if (!store) return false;
   try {
@@ -477,7 +484,10 @@ function cacheHudOrientations(store, orientations) {
   }
 }
 
-export function loadHudPosition({ storage, orientation } = {}) {
+/**
+ * @param {{ storage?: Storage | null, orientation?: string }} [options]
+ */
+export function loadHudPosition({ storage = undefined, orientation = undefined } = {}) {
   const fallback = { custom: false, x: 0, y: 10 };
   const store = resolveStorage(storage);
   if (!store) return fallback;
@@ -544,7 +554,11 @@ export function loadHudPosition({ storage, orientation } = {}) {
   return fallback;
 }
 
-export function saveHudPosition(pos, { storage, orientation } = {}) {
+/**
+ * @param {Record<string, any>} pos
+ * @param {{ storage?: Storage | null, orientation?: string }} [options]
+ */
+export function saveHudPosition(pos, { storage = undefined, orientation = undefined } = {}) {
   const store = resolveStorage(storage);
   if (!store) return false;
   try {
@@ -814,7 +828,11 @@ export function resolveHudPixelPosition(
   };
 }
 
-export function resolveHudAutoHideEdge(hudPos, { enabled = false, orientation } = {}) {
+/**
+ * @param {Record<string, any> | null | undefined} hudPos
+ * @param {{ enabled?: boolean, orientation?: string }} [options]
+ */
+export function resolveHudAutoHideEdge(hudPos, { enabled = false, orientation = undefined } = {}) {
   if (!enabled) return 'none';
   if (!hudPos || typeof hudPos !== 'object') return 'top';
 
@@ -900,7 +918,12 @@ export function selectedAppId(apps, selection) {
  * Purely derive effective stream options from persisted user preferences + current host capabilities.
  * Never mutates the persisted `form` object so temporary host constraints never overwrite localStorage.
  */
-export function deriveEffectivePlayOptions(form, serverConfig, { hasTurnRelay } = {}) {
+/**
+ * @param {Record<string, any>} form
+ * @param {Record<string, any> | null | undefined} serverConfig
+ * @param {{ hasTurnRelay?: boolean }} [options]
+ */
+export function deriveEffectivePlayOptions(form, serverConfig, { hasTurnRelay = undefined } = {}) {
   if (!form || typeof form !== 'object') return {};
   const effective = { ...form };
   if (!serverConfig || typeof serverConfig !== 'object') {
@@ -1273,6 +1296,14 @@ export function clampViewportPan({ scale, panX, panY, viewportWidth, viewportHei
   };
 }
 
+/**
+ * @param {{
+ *   viewport: { scale: number, panX: number, panY: number },
+ *   gesture?: { scaleFactor?: number, panDx?: number, panDy?: number, cx?: number, cy?: number },
+ *   viewportWidth: number,
+ *   viewportHeight: number,
+ * }} params
+ */
 export function computeViewportGesture({ viewport, gesture = {}, viewportWidth, viewportHeight }) {
   const { scaleFactor = 1, panDx = 0, panDy = 0, cx = 0, cy = 0 } = gesture;
   const prevScale = viewport.scale;
@@ -1390,7 +1421,10 @@ export function normalizeCustomScenePresets(raw) {
   return out;
 }
 
-export function loadCustomScenePresets({ storage } = {}) {
+/**
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function loadCustomScenePresets({ storage = undefined } = {}) {
   const store = resolveStorage(storage);
   if (!store) return [];
   try {
@@ -1402,7 +1436,11 @@ export function loadCustomScenePresets({ storage } = {}) {
   }
 }
 
-export function saveCustomScenePresets(presets, { storage } = {}) {
+/**
+ * @param {any[]} presets
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function saveCustomScenePresets(presets, { storage = undefined } = {}) {
   const store = resolveStorage(storage);
   if (!store) return false;
   try {
@@ -1447,7 +1485,10 @@ export function deleteCustomScenePreset(presets, id) {
   return (Array.isArray(presets) ? presets : []).filter((p) => p && p.id !== id);
 }
 
-export function exportFullPlayBackup({ form, customPresets = [], hudConfig = null, customButtons = null } = {}) {
+/**
+ * @param {{ form?: Record<string, any>, customPresets?: any[], hudConfig?: any, customButtons?: any }} [params]
+ */
+export function exportFullPlayBackup({ form = undefined, customPresets = [], hudConfig = null, customButtons = null } = {}) {
   return {
     schema: PLAY_BACKUP_SCHEMA,
     version: 1,

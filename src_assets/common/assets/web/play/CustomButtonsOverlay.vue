@@ -924,7 +924,6 @@ function pruneSelection() {
 
 function clearSelection() {
   selectedIds.clear();
-  clearInspectorSession();
 }
 
 function isButtonActiveVisual(btn) {

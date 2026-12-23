@@ -291,7 +291,7 @@
                 class="cb-select cb-canvas-select"
                 :value="state.activeProfileId"
                 :aria-label="$t('play.custom_profile')"
-                @change="emit('select-profile', $event.target.value)"
+                @change="onProfileSelectChange"
               >
                 <option v-for="p in profiles" :key="p.id" :value="p.id">
                   {{ p.name }} ({{ p.buttons.length }})
@@ -520,7 +520,7 @@ import {
 
 const props = defineProps({
   state: { type: Object, required: true },
-  profiles: { type: Array, required: true },
+  profiles: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), required: true },
   activeProfile: { type: Object, default: null },
   hostPlatform: { type: String, default: '' },
   collapsed: { type: Boolean, default: false },
@@ -598,7 +598,15 @@ const dragging = ref(false);
 const windowPos = ref(null); // { x, y } in px once user drags window (desktop)
 const pillPos = ref(null); // { x, y } in px once user drags collapsed pill (mobile)
 const portraitDock = ref('bottom'); // 'bottom' | 'top'
-const portraitHeightPct = ref(EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct);
+const portraitHeightPct = ref(Number(EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct));
+
+/**
+ * @param {Event} event
+ */
+function onProfileSelectChange(event) {
+  const select = /** @type {HTMLSelectElement | null} */ (event?.target);
+  if (select) emit('select-profile', select.value);
+}
 const portraitDragHeightPx = ref(null);
 const portraitDragHint = ref(''); // '' | 'collapse' | 'flip'
 const landscapeDock = ref('right'); // 'right' | 'left'

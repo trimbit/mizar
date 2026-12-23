@@ -264,7 +264,16 @@ export function normalizeServerCapabilities(cfg = {}) {
   };
 }
 
-export function buildOfferPayload(options = {}, sdp = '', { micActive = false, effectiveForceRelay = false, clientId } = {}) {
+/**
+ * @param {Record<string, any>} [options]
+ * @param {string} [sdp]
+ * @param {{ micActive?: boolean, effectiveForceRelay?: boolean, clientId?: string }} [meta]
+ */
+export function buildOfferPayload(
+  options = {},
+  sdp = '',
+  { micActive = false, effectiveForceRelay = false, clientId = undefined } = {}
+) {
   const resolvedClientId = CLIENT_ID_RE.test(String(clientId || '').trim())
     ? String(clientId).trim()
     : getOrCreateClientId();
@@ -1442,7 +1451,10 @@ export class WebRtcStreamSession {
     }
   }
 
-  setStatsPollingMode({ uiVisible, abrActive, jitterMode } = {}) {
+  /**
+   * @param {{ uiVisible?: boolean, abrActive?: boolean, jitterMode?: string }} [options]
+   */
+  setStatsPollingMode({ uiVisible = undefined, abrActive = undefined, jitterMode = undefined } = {}) {
     if (typeof uiVisible === 'boolean') {
       this.statsUiVisible = uiVisible;
     }
@@ -1536,7 +1548,9 @@ export class WebRtcStreamSession {
     try {
       if (this.closed || this.pc !== pc) return;
 
+      /** @type {any} */
       let videoInbound = null;
+      /** @type {any} */
       let selectedPair = null;
       let transportSelectedPairId = null;
 

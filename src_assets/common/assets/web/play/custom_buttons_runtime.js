@@ -16,9 +16,24 @@ import {
 import { MODIFIER_OPTIONS, modifiersToMask } from './custom_buttons.js';
 import { supportsTriggerMode } from './custom_buttons_layout.js';
 
+/**
+ * @param {{
+ *   getSession?: () => any,
+ *   getActiveButtons?: () => any[],
+ *   isStreaming?: () => boolean,
+ *   isEditing?: () => boolean,
+ *   vibrate?: () => void,
+ *   toggledIds?: Set<any>,
+ *   autoTapTimers?: Map<any, any>,
+ *   setIntervalFn?: typeof setInterval,
+ *   clearIntervalFn?: typeof clearInterval,
+ *   delayFn?: (ms: number) => Promise<void>,
+ *   onSwitcherChange?: (switcher: any) => void,
+ * }} [options]
+ */
 export function createCustomButtonsRuntime({
-  getSession,
-  getActiveButtons,
+  getSession = () => null,
+  getActiveButtons = () => [],
   isStreaming = () => true,
   isEditing = () => false,
   vibrate = () => {},

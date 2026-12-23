@@ -82,17 +82,35 @@ export function isNativeClientPasteEvent(e, isMacClient) {
 }
 
 export class PlayClipboardController {
+  /**
+   * @param {{
+   *   isStreaming?: () => boolean,
+   *   isEnabled?: () => boolean,
+   *   isCustomButtonsEditing?: () => boolean,
+   *   getSession?: () => any,
+   *   getInputHandler?: () => any,
+   *   getHostPlatform?: () => string,
+   *   onToast?: (msg: string, opts?: any) => void,
+   *   isMacClient?: boolean,
+   *   navigatorObj?: any,
+   *   documentObj?: any,
+   *   pasteFallbackDelayMs?: number,
+   *   syncSettleDelayTextMs?: number,
+   *   syncSettleDelayPngMs?: number,
+   *   compoundCoalesceMs?: number,
+   * }} [options]
+   */
   constructor({
-    isStreaming,
-    isEnabled,
-    isCustomButtonsEditing,
-    getSession,
-    getInputHandler,
-    getHostPlatform,
-    onToast,
-    isMacClient,
-    navigatorObj,
-    documentObj,
+    isStreaming = undefined,
+    isEnabled = undefined,
+    isCustomButtonsEditing = undefined,
+    getSession = undefined,
+    getInputHandler = undefined,
+    getHostPlatform = undefined,
+    onToast = undefined,
+    isMacClient = undefined,
+    navigatorObj = undefined,
+    documentObj = undefined,
     pasteFallbackDelayMs = 90,
     syncSettleDelayTextMs = 45,
     syncSettleDelayPngMs = 60,

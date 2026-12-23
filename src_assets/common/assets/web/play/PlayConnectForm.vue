@@ -107,7 +107,7 @@
                   id="play-app"
                   class="mz-select"
                   :value="effectiveSelectedAppId"
-                  @change="form.appid = Number($event.target.value)"
+                  @change="onAppSelectChange"
                   :disabled="loadingConfig || connecting || apps.length === 0"
                   required
                 >
@@ -887,9 +887,9 @@ const { t } = useI18n();
 const props = defineProps({
   form: { type: Object, required: true },
   serverConfig: { type: Object, required: true },
-  apps: { type: Array, required: true },
-  availableCodecs: { type: Array, required: true },
-  customScenePresets: { type: Array, default: () => [] },
+  apps: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), required: true },
+  availableCodecs: { type: /** @type {import('vue').PropType<string[]>} */ (Array), required: true },
+  customScenePresets: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), default: () => [] },
   windowResolution: { type: Object, required: true },
   logicalPreview: { type: Object, required: true },
   localCursorSupported: { type: Boolean, default: true },
@@ -932,6 +932,11 @@ function startSaveScenePreset() {
   nextTick(() => {
     presetNameInputRef.value?.focus();
   });
+}
+
+function onAppSelectChange(event) {
+  const select = /** @type {HTMLSelectElement | null} */ (event?.target);
+  if (select) props.form.appid = Number(select.value);
 }
 
 function cancelSaveScenePreset() {

@@ -83,10 +83,10 @@ const props = defineProps({
   variant: {
     type: String,
     default: 'drawer',
-    validator: (v) => ['popover', 'drawer'].includes(v),
+    validator: (v) => ['popover', 'drawer'].includes(String(v)),
   },
   presets: {
-    type: Array,
+    type: /** @type {import('vue').PropType<Array<{ label: string, width: number, height: number }>>} */ (Array),
     default: () => [
       { label: '720p', width: 1280, height: 720 },
       { label: '1080p', width: 1920, height: 1080 },

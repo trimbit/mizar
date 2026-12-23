@@ -335,7 +335,7 @@
             class="play-hud-split-main"
             :class="{ active: form.muteAudio }"
             :title="$t('play.mute_audio')"
-            @pointerdown="startBtnLongPress($event, 'audio', $event.currentTarget.parentElement)"
+            @pointerdown="startSplitLongPress($event, 'audio')"
             @pointerup="cancelBtnLongPress"
             @pointercancel="cancelBtnLongPress"
             @pointerleave="cancelBtnLongPress"
@@ -350,7 +350,7 @@
             :class="{ active: activePopover === 'audio' }"
             :aria-expanded="activePopover === 'audio'"
             :title="$t('play.hud_popover_audio')"
-            @click.stop="togglePopover('audio', $event.currentTarget.parentElement)"
+            @click.stop="toggleSplitPopover('audio', $event)"
           >
             <ChevronDown :size="11" />
           </button>
@@ -406,7 +406,7 @@
             class="play-hud-split-main"
             :class="{ active: customButtonsEnabled }"
             :title="$t('play.custom_buttons_toggle')"
-            @pointerdown="startBtnLongPress($event, 'customButtons', $event.currentTarget.parentElement)"
+            @pointerdown="startSplitLongPress($event, 'customButtons')"
             @pointerup="cancelBtnLongPress"
             @pointercancel="cancelBtnLongPress"
             @pointerleave="cancelBtnLongPress"
@@ -420,7 +420,7 @@
             :class="{ active: activePopover === 'customButtons' }"
             :aria-expanded="activePopover === 'customButtons'"
             :title="$t('play.hud_popover_custom_buttons')"
-            @click.stop="togglePopover('customButtons', $event.currentTarget.parentElement)"
+            @click.stop="toggleSplitPopover('customButtons', $event)"
           >
             <ChevronDown :size="11" />
           </button>
@@ -1414,7 +1414,28 @@ watch(pillRef, (el) => {
 
 /* ---------- Orientation-Aware Normalized Positioning & Drag ---------- */
 
-function applyResolvedPosition({ applyDock } = {}) {
+/**
+ * @param {Event} event
+ * @param {string} name
+ */
+function startSplitLongPress(event, name) {
+  const el = /** @type {HTMLElement | null} */ (event?.currentTarget);
+  startBtnLongPress(event, name, el?.parentElement || null);
+}
+
+/**
+ * @param {string} name
+ * @param {Event} event
+ */
+function toggleSplitPopover(name, event) {
+  const el = /** @type {HTMLElement | null} */ (event?.currentTarget);
+  togglePopover(name, el?.parentElement || null);
+}
+
+/**
+ * @param {{ applyDock?: boolean }} [options]
+ */
+function applyResolvedPosition({ applyDock = undefined } = {}) {
   if (!hudRef.value) return;
   const rect = hudRef.value.getBoundingClientRect();
   if (!rect.width && !rect.height) return;

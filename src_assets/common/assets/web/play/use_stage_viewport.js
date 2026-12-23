@@ -81,17 +81,20 @@ export function useStageViewport({
     form.scaleMode === 'native' ? 'contain' : form.videoFitMode || 'contain'
   );
 
+  /** @type {import('vue').ComputedRef<import('vue').CSSProperties>} */
   const videoStyle = computed(() =>
-    computeVideoPresentationStyle({
-      scaleMode: form.scaleMode,
-      videoFitMode: form.videoFitMode,
-      videoWidth: stats.videoWidth || negotiated.value?.width || 0,
-      videoHeight: stats.videoHeight || negotiated.value?.height || 0,
-      viewportWidth: windowSize.width,
-      viewportHeight: windowSize.height,
-      dpr: windowSize.dpr,
-      portraitSplit: isPortraitSplitActive.value,
-    })
+    /** @type {import('vue').CSSProperties} */ (
+      computeVideoPresentationStyle({
+        scaleMode: form.scaleMode,
+        videoFitMode: form.videoFitMode,
+        videoWidth: stats.videoWidth || negotiated.value?.width || 0,
+        videoHeight: stats.videoHeight || negotiated.value?.height || 0,
+        viewportWidth: windowSize.width,
+        viewportHeight: windowSize.height,
+        dpr: windowSize.dpr,
+        portraitSplit: isPortraitSplitActive.value,
+      })
+    )
   );
 
   const viewportTransform = computed(() => {

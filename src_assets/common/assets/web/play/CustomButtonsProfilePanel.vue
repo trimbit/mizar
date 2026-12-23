@@ -140,7 +140,7 @@
           :value="dock.label"
           :placeholder="$t('play.custom_drawer_preview')"
           maxlength="14"
-          @change="emit('rename-dock', { dockId: dock.id, label: $event.target.value })"
+          @change="onDockLabelChange(dock.id, $event)"
         />
         <span class="cb-pm-dock-count">{{ dockButtonCount(dock.id) }}</span>
         <button
@@ -167,7 +167,7 @@
         <input
           type="checkbox"
           :checked="idleDim"
-          @change="emit('toggle-idle-dim', $event.target.checked)"
+          @change="onIdleDimChange"
         />
         <span>{{ $t('play.custom_idle_dim') }}</span>
       </label>
@@ -176,7 +176,7 @@
         <input
           type="checkbox"
           :checked="showFloatingBall"
-          @change="emit('toggle-show-floating-ball', $event.target.checked)"
+          @change="onShowFloatingBallChange"
         />
         <span>{{ $t('play.custom_show_fab') }}</span>
       </label>
@@ -220,10 +220,10 @@ import {
 } from 'lucide-vue-next';
 
 const props = defineProps({
-  profiles: { type: Array, required: true },
+  profiles: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), required: true },
   activeProfileId: { type: String, default: '' },
-  activeDocks: { type: Array, default: () => [] },
-  activeButtons: { type: Array, default: () => [] },
+  activeDocks: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), default: () => [] },
+  activeButtons: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), default: () => [] },
   idleDim: { type: Boolean, default: true },
   showFloatingBall: { type: Boolean, default: true },
 });
@@ -249,6 +249,21 @@ const emit = defineEmits([
 
 function dockButtonCount(dockId) {
   return (props.activeButtons || []).filter((b) => b.dockId === dockId).length;
+}
+
+function onDockLabelChange(dockId, event) {
+  const input = /** @type {HTMLInputElement | null} */ (event?.target);
+  if (input) emit('rename-dock', { dockId, label: input.value });
+}
+
+function onIdleDimChange(event) {
+  const input = /** @type {HTMLInputElement | null} */ (event?.target);
+  if (input) emit('toggle-idle-dim', input.checked);
+}
+
+function onShowFloatingBallChange(event) {
+  const input = /** @type {HTMLInputElement | null} */ (event?.target);
+  if (input) emit('toggle-show-floating-ball', input.checked);
 }
 
 const newProfileName = ref('');

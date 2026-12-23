@@ -265,7 +265,10 @@ const props = defineProps({
   customButtonsEditing: { type: Boolean, default: false },
   customButtonsState: { type: Object, default: null },
   openCustomDockIds: { type: Object, default: null },
-  visibleCustomProfiles: { type: Array, default: () => [] },
+  visibleCustomProfiles: {
+    type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array),
+    default: () => [],
+  },
 });
 
 const streamLimits = computed(() => resolveHostStreamLimits(props.serverConfig));

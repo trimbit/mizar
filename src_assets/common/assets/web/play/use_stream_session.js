@@ -92,6 +92,7 @@ export function useStreamSession({
   const connecting = computed(() => phase.value === 'starting' || phase.value === 'stopping');
   const disconnectingAll = ref(false);
   const connectionState = ref('new');
+  /** @type {Record<string, any>} */
   const reconnectState = reactive({});
   const reconnecting = computed(() => reconnectState.status === 'attempting');
   const adaptiveResState = reactive({

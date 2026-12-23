@@ -85,6 +85,17 @@
   - C++ 隔离测试 **536 运行 / 528 通过 / 8 跳过 / 0 失败**（新增 `ConfigParsingSemantics.*` 3 项 + `WebRtcTransportLimits.*` 1 项全通过）；
   - `build/Mizar.app` 打包、重定位、严格签名与 3 阶段隔离冒烟全通过。
 
+### 阶段五 Play 前端类型化与边界验收（2026-12-23）
+
+- **Play 全面纳入 `vue-tsc` 与宿主边界收口（09、10、22）**：
+  - 新增 `tsconfig.play.json`（`allowJs: true`、`checkJs: true`）与 `play/web-apis.d.ts`（`Navigator.keyboard` 声明），更新 `package.json` `typecheck` 为 `vue-tsc --noEmit && vue-tsc -p tsconfig.play.json --noEmit`；实测 `--listFilesOnly` 覆盖 **Admin 42 + Play 39**（20 `.vue` + 18 `.js` + 1 `.d.ts`）全部源文件。
+  - 收紧 `admin/play-shims.d.ts` 为精确的 `PlayApp.vue` Props/Emits/Slots 契约（`streaming-change: (streaming: boolean) => void`、`navbar` slot），消除 `Record<string, unknown>` 宽泛声明；单测守护 `play/` 零反向依赖 `admin/`。
+  - 修复类型检查暴露的 218 处告警，包括真实运行时缺陷：`CustomButtonsOverlay.vue` `clearSelection()` 调用已被 `27ba190` 删除的 `clearInspectorSession()`（会抛 `ReferenceError`），以及 `PlayApp.vue` `serverConfig` 遗漏 `clipboardAck` 初始响应式字段；补齐 `play_http.js`、`file_transfer.js`、`play_clipboard.js`、`play_settings.js`、`input_handler.js`、`moonlight_input.js`、`custom_buttons_runtime.js`、`webrtc_session.js`、`use_stage_viewport.js`、`use_stream_session.js` 及 10 个 `.vue` 组件的 JSDoc/PropType 与 DOM 事件目标处理。
+  - **负向验证**：向 `play/` 临时注入非法选项字段 `postJson('/x', {}, { nonexistentFlag: true })`，实测 `vue-tsc -p tsconfig.play.json --noEmit` 以退出码 2 精确拦截（`TS2353`）。
+- **全量验证结果（`make check-all` 全通过）**：
+  - Python **10/10**、Web `vue-tsc`（Admin 42 + Play 39）零报错、`npm test` **184/184**（含 `play/` 零反向依赖 `admin/`、无残留 `clearInspectorSession` 与最小能力宿主 `capabilities: {}` 降级断言）、Swift **25/25**、C++ 隔离测试 **536 运行 / 528 通过 / 8 跳过 / 0 失败**；
+  - `build/Mizar.app` 打包、重定位、严格签名与 3 阶段隔离冒烟全通过；产物体积保持 `build/assets/web` 1.8M、`build/Mizar.app` 53M（零膨胀）。
+
 每项使用明确状态。**通过**必须有执行结果。**失败**保留最小复现与影响。**跳过**记录运行器原因。**排除**记录过滤器。**待测**标明所缺环境或权限。**不适用**说明产品未提供的可选能力。源代码对照仅能确认实现存在。
 
 ## 2. 各阶段需要什么证据

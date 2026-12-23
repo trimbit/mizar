@@ -254,7 +254,7 @@
         :max="PANEL_BLUR_MAX"
         :step="PANEL_BLUR_STEP"
         :value="effectivePanelBlur"
-        @input="setHudPanelBlur(config, Number($event.target.value))"
+        @input="onPanelBlurInput"
       />
     </div>
 
@@ -529,6 +529,14 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['set-hud-state', 'reset-position', 'reset-defaults']);
+
+/**
+ * @param {Event} event
+ */
+function onPanelBlurInput(event) {
+  const input = /** @type {HTMLInputElement | null} */ (event?.target);
+  if (input) setHudPanelBlur(props.config, Number(input.value));
+}
 
 const btnListRef = ref(null);
 const draggingBtnId = ref(null);

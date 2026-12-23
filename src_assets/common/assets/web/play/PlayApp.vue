@@ -448,6 +448,7 @@ const serverConfig = reactive({
   micEnabled: false,
   clipboardEnabled: false,
   clipboardBlobSupported: false,
+  clipboardAck: false,
   defaultPacketsize: 1200,
   iceServers: [],
   hasTurnRelay: false,

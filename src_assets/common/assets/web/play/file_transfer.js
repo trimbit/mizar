@@ -15,6 +15,7 @@ async function parseJsonResponse(res) {
     data = null;
   }
   if (!res.ok || !data || typeof data !== 'object' || data.status === false) {
+    /** @type {Error & { status?: number }} */
     const err = new Error(
       (data && typeof data === 'object' && data.error) ||
         (!res.ok ? `HTTP ${res.status}` : `Invalid JSON response (HTTP ${res.status})`)
@@ -25,7 +26,11 @@ async function parseJsonResponse(res) {
   return data;
 }
 
-export async function listFiles(path = '', { includeHidden = false, signal } = {}) {
+/**
+ * @param {string} [path]
+ * @param {{ includeHidden?: boolean, signal?: AbortSignal }} [options]
+ */
+export async function listFiles(path = '', { includeHidden = false, signal = undefined } = {}) {
   const params = new URLSearchParams();
   if (path) params.set('path', path);
   if (includeHidden) params.set('hidden', '1');
@@ -89,15 +94,32 @@ export function computePacingDelayMs(bytesSent, elapsedMs, maxBytesPerSecond) {
 
 /**
  * Upload a browser File object in sequential binary chunks with per-chunk retry and abort cleanup.
+ * @param {File} file
+ * @param {{
+ *   dir?: string,
+ *   maxFileSize?: number,
+ *   maxBytesPerSecond?: number,
+ *   now?: () => number,
+ *   onProgress?: (progress: { loaded: number, total: number, pct: number }) => void,
+ *   signal?: AbortSignal,
+ * }} [options]
  */
 export async function uploadFileChunked(
   file,
-  { dir = '', maxFileSize = MAX_FILE_SIZE_BYTES, maxBytesPerSecond = 0, now = () => Date.now(), onProgress, signal } = {}
+  {
+    dir = '',
+    maxFileSize = MAX_FILE_SIZE_BYTES,
+    maxBytesPerSecond = 0,
+    now = () => Date.now(),
+    onProgress = undefined,
+    signal = undefined,
+  } = {}
 ) {
   if (!file) {
     throw new Error('No file provided');
   }
   if (file.size > maxFileSize) {
+    /** @type {Error & { code?: string }} */
     const err = new Error(`File exceeds limit (${formatFileSize(maxFileSize)})`);
     err.code = 'FILE_TOO_LARGE';
     throw err;

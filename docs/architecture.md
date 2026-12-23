@@ -71,7 +71,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 | `src/clipboard.*`, `src/clipboard_file_offer.*`, `src/clipboard_file_pull.*` | Foundation `0x5508` clipboard protocol and paired mTLS chunked file offer/pull endpoints |
 | `src/web_files/web_files.h` / `.cpp` | Zero-host-dependency sandboxed HTTPS `/api/files/*` transfer core (canonical path checks, symlink escape rejection, Windows reserved-name filtering, injected sensitive-path blacklist) |
 | `src/webrtc/webrtc_protocol.*`, `webrtc_rtp.*`, `webrtc_host.*`, `src/webrtc_transport.*` | `libdatachannel` WebRTC transport split into pure protocol/SDP/ICE/TURN and RTP/RTCP/RTX cores plus a macOS host session bridge |
-| `src_assets/common/assets/web/admin/*` & `play/*` | Unified Vue 3 SPA (`index.html`): `admin/*` is type-checked via `vue-tsc --noEmit`; lazy-loaded `/play` WebRTC client (`play/*`, currently JS/Vue) consumes `/api/webrtc/config` |
+| `src_assets/common/assets/web/admin/*` & `play/*` | Unified Vue 3 SPA (`index.html`): `admin/*` is strictly type-checked via `tsconfig.json` and lazy-loaded `/play` (`play/*`, zero reverse dependency on `admin/*`) is type-checked via `tsconfig.play.json` (`checkJs`) |
 | `cmake/compile_definitions/macos.cmake` & `cmake/dependencies/common.cmake` | macOS frameworks (ScreenCaptureKit, VideoToolbox, Core Audio, Metal, MetalPerformanceShaders, IOKit), helper targets, and Opus include path fix |
 
 ---

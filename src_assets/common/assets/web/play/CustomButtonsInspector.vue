@@ -121,7 +121,7 @@
         <select
           class="cb-select"
           :value="button.vk"
-          @change="onSelectKeyVk(button, Number($event.target.value))"
+          @change="onSelectKeyVk(button, Number(readTargetValue($event)))"
         >
           <option v-if="button.type === 'combo'" :value="0">—</option>
           <optgroup v-for="g in keyGroups" :key="g.group" :label="g.group">
@@ -138,7 +138,7 @@
         <select
           class="cb-select"
           :value="button.mouseButton"
-          @change="onSelectMouseButton(button, Number($event.target.value))"
+          @change="onSelectMouseButton(button, Number(readTargetValue($event)))"
         >
           <option v-for="m in MOUSE_BUTTON_OPTIONS" :key="m.value" :value="m.value">
             {{ m.label }}
@@ -153,7 +153,7 @@
           <select
             class="cb-select"
             :value="button.scrollDir"
-            @change="onSelectScrollDir(button, $event.target.value)"
+            @change="onSelectScrollDir(button, readTargetValue($event))"
           >
             <option v-for="s in SCROLL_DIRECTION_OPTIONS" :key="s.value" :value="s.value">
               {{ s.label }}
@@ -194,7 +194,7 @@
         </div>
 
         <div v-for="(step, sIdx) in button.macroSteps" :key="sIdx" class="cb-macro-step">
-          <span class="cb-macro-idx">{{ sIdx + 1 }}</span>
+          <span class="cb-macro-idx">{{ Number(sIdx) + 1 }}</span>
 
           <template v-if="step.kind === 'delay'">
             <span class="cb-ins-label">ms</span>
@@ -218,7 +218,7 @@
                 {{ m.symbol }}
               </button>
             </div>
-            <select class="cb-select cb-macro-key" :value="step.vk" @change="onSelectMacroStepVk(step, Number($event.target.value))">
+            <select class="cb-select cb-macro-key" :value="step.vk" @change="onSelectMacroStepVk(step, Number(readTargetValue($event)))">
               <optgroup v-for="g in keyGroups" :key="g.group" :label="g.group">
                 <option v-for="k in g.keys" :key="k.vk" :value="k.vk">{{ k.label }}</option>
               </optgroup>
@@ -237,7 +237,7 @@
         <select
           class="cb-select"
           :value="button.action"
-          @change="onSelectClientAction(button, $event.target.value)"
+          @change="onSelectClientAction(button, readTargetValue($event))"
         >
           <option v-for="a in CLIENT_ACTION_OPTIONS" :key="a.value" :value="a.value">
             {{ $t(a.labelKey) }}
@@ -472,7 +472,7 @@
                 max="1"
                 step="0.05"
                 :value="button.opacity ?? globalOpacity"
-                @input="button.opacity = Number($event.target.value)"
+                @input="button.opacity = Number(readTargetValue($event))"
               />
               <button
                 v-if="button.opacity !== null"
@@ -498,7 +498,7 @@
               max="40"
               step="2"
               :value="button.borderRadius ?? (button.shape === 'rounded' ? 10 : 40)"
-              @input="button.borderRadius = Number($event.target.value)"
+              @input="button.borderRadius = Number(readTargetValue($event))"
             />
           </div>
 
@@ -631,7 +631,7 @@ const ACTION_TYPES = [
 
 const props = defineProps({
   button: { type: Object, default: null },
-  docks: { type: Array, default: () => [] },
+  docks: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), default: () => [] },
   geometry: { type: Object, default: null },
   hostPlatform: { type: String, default: '' },
   globalOpacity: { type: Number, default: 0.85 },
@@ -657,6 +657,14 @@ const emit = defineEmits([
 const isRecordingKey = ref(false);
 const showStyleSection = ref(false);
 const showPositionSection = ref(false);
+
+/**
+ * @param {Event} event
+ */
+function readTargetValue(event) {
+  const el = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (event?.target);
+  return el ? el.value : '';
+}
 
 const modifierOptions = computed(() => getModifierOptionsForPlatform(props.hostPlatform));
 const keyGroups = computed(() => getKeyGroupsForPlatform(props.hostPlatform));

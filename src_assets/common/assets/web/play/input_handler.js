@@ -93,7 +93,40 @@ function detectControllerType(id = '') {
   return CONTROLLER_TYPE.XBOX;
 }
 
+/**
+ * @typedef {object} StreamInputOptions
+ * @property {'desktop' | 'gaming'} [mouseMode]
+ * @property {boolean} [reverseScroll]
+ * @property {boolean} [swapCtrlMeta]
+ * @property {boolean} [swapMouseButtons]
+ * @property {'ios' | 'direct' | 'trackpad'} [touchMode]
+ * @property {number} [trackpadSensitivity]
+ * @property {boolean} [enableGamepad]
+ * @property {boolean} [swapGamepadButtons]
+ * @property {'contain' | 'cover' | 'fill'} [fitMode]
+ * @property {boolean} [virtualTrackpadCursor]
+ */
+
 export class StreamInputHandler {
+  /**
+   * @param {{
+   *   targetEl: any,
+   *   videoEl: any,
+   *   session: any,
+   *   isHudElement?: (el: any) => boolean,
+   *   onPointerLockChange?: (locked: boolean) => void,
+   *   onRequestPointerLock?: (() => void) | null,
+   *   onShortcut?: ((shortcut: any, payload?: any) => void) | null,
+   *   onPasteShortcut?: ((e: any, combo?: any) => any) | null,
+   *   onCancelPaste?: (() => void) | null,
+   *   onTouchAnchor?: ((payload: any) => void) | null,
+   *   onTouchFeedback?: ((payload: any) => void) | null,
+   *   onViewportGesture?: ((payload: any) => void) | null,
+   *   onVirtualCursorMove?: ((payload: any) => void) | null,
+   *   getViewportScale?: () => number,
+   *   options?: StreamInputOptions,
+   * }} params
+   */
   constructor({
     targetEl,
     videoEl,
@@ -177,6 +210,9 @@ export class StreamInputHandler {
     this.touch = createInitialTouchState();
   }
 
+  /**
+   * @param {StreamInputOptions} [patch]
+   */
   updateOptions(patch = {}) {
     if (!patch || typeof patch !== 'object') return;
     if (patch.mouseMode === 'desktop' || patch.mouseMode === 'gaming') {

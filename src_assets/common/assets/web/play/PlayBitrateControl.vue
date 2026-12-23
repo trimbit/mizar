@@ -71,9 +71,12 @@ const props = defineProps({
   variant: {
     type: String,
     default: 'drawer',
-    validator: (v) => ['popover', 'drawer', 'form'].includes(v),
+    validator: (v) => ['popover', 'drawer', 'form'].includes(String(v)),
   },
-  presets: { type: Array, default: () => [] },
+  presets: {
+    type: /** @type {import('vue').PropType<number[]>} */ (Array),
+    default: () => [],
+  },
   minMbps: { type: Number, default: BITRATE_MIN_MBPS },
   maxMbps: { type: Number, default: BITRATE_MAX_MBPS },
   showHeader: { type: Boolean, default: true },

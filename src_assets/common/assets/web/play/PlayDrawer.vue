@@ -100,12 +100,12 @@ const props = defineProps({
   size: {
     type: String,
     default: 'md',
-    validator: (v) => ['sm', 'md', 'lg'].includes(v),
+    validator: (v) => ['sm', 'md', 'lg'].includes(String(v)),
   },
   preferredSide: {
     type: String,
     default: 'right',
-    validator: (v) => ['left', 'right'].includes(v),
+    validator: (v) => ['left', 'right'].includes(String(v)),
   },
   closeTitle: {
     type: String,
