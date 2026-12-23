@@ -9,8 +9,11 @@
 #import "sc_capture_pacing.h"
 #import "sc_capture_pipeline.h"
 #import "virtual_display.h"
+#import "virtual_display_identity.h"
 
 // system includes
+#import <IOKit/graphics/IOGraphicsLib.h>
+#import <dlfcn.h>
 #import <math.h>
 #import <os/lock.h>
 #import <time.h>
@@ -125,6 +128,117 @@ static NSArray<SCWindow *> *privacyIndicatorWindows(SCShareableContent *content)
     return YES;
 }
 
+static NSString *extractPreferredProductName(NSDictionary *info) {
+    if (![info isKindOfClass:[NSDictionary class]]) {
+        return nil;
+    }
+    NSDictionary *names = info[@kDisplayProductName];
+    if (![names isKindOfClass:[NSDictionary class]] || names.count == 0) {
+        return nil;
+    }
+    NSString *localeId = [NSLocale currentLocale].localeIdentifier;
+    NSArray<NSString *> *preferredKeys = localeId.length > 0
+        ? @[localeId, @"en_US", @"en"]
+        : @[@"en_US", @"en"];
+    for (NSString *key in preferredKeys) {
+        id val = names[key];
+        if ([val isKindOfClass:[NSString class]]) {
+            NSString *trimmed = [(NSString *)val stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (trimmed.length > 0) {
+                return trimmed;
+            }
+        }
+    }
+    for (id val in [names allValues]) {
+        if ([val isKindOfClass:[NSString class]]) {
+            NSString *trimmed = [(NSString *)val stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (trimmed.length > 0) {
+                return trimmed;
+            }
+        }
+    }
+    return nil;
+}
+
+static NSString *lookupDisplayNameFromCoreDisplayOrIOKit(CGDirectDisplayID displayID) {
+    // 1. CoreDisplay_DisplayCreateInfoDictionary works reliably on Apple Silicon (including headless /
+    //    background threads where AppKit's [NSScreen screens] may lag behind WindowServer).
+    typedef CFDictionaryRef (*CoreDisplayCreateInfoFn)(CGDirectDisplayID);
+    static CoreDisplayCreateInfoFn createInfoFn = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        createInfoFn = (CoreDisplayCreateInfoFn)dlsym(RTLD_DEFAULT, "CoreDisplay_DisplayCreateInfoDictionary");
+    });
+    if (createInfoFn) {
+        CFDictionaryRef info = createInfoFn(displayID);
+        if (info) {
+            NSString *name = extractPreferredProductName((__bridge NSDictionary *)info);
+            CFRelease(info);
+            if (name.length > 0) {
+                return name;
+            }
+        }
+    }
+
+    // 2. Fallback: match vendor/model/serial via IOKit IODisplayConnect.
+    const uint32_t targetVendor = CGDisplayVendorNumber(displayID);
+    const uint32_t targetModel = CGDisplayModelNumber(displayID);
+    const uint32_t targetSerial = CGDisplaySerialNumber(displayID);
+    if (targetVendor == 0 && targetModel == 0) {
+        return nil;
+    }
+    io_iterator_t iter = IO_OBJECT_NULL;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IODisplayConnect"), &iter) != KERN_SUCCESS) {
+        return nil;
+    }
+    NSString *matchedName = nil;
+    io_service_t service = IO_OBJECT_NULL;
+    while ((service = IOIteratorNext(iter)) != IO_OBJECT_NULL) {
+        CFDictionaryRef info = IODisplayCreateInfoDictionary(service, kIODisplayOnlyPreferredName);
+        IOObjectRelease(service);
+        if (!info) {
+            continue;
+        }
+        NSDictionary *dict = (__bridge NSDictionary *)info;
+        const uint32_t vendor = [dict[@kDisplayVendorID] unsignedIntValue];
+        const uint32_t model = [dict[@kDisplayProductID] unsignedIntValue];
+        const uint32_t serial = [dict[@kDisplaySerialNumber] unsignedIntValue];
+        if (vendor == targetVendor && model == targetModel && (targetSerial == 0 || serial == targetSerial)) {
+            matchedName = extractPreferredProductName(dict);
+            CFRelease(info);
+            if (matchedName.length > 0) {
+                break;
+            }
+        } else {
+            CFRelease(info);
+        }
+    }
+    IOObjectRelease(iter);
+    return matchedName;
+}
+
+static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
+    if (CGDisplayIsBuiltin(displayID)) {
+        return @"Built-in Display";
+    }
+    size_t w = CGDisplayPixelsWide(displayID);
+    size_t h = CGDisplayPixelsHigh(displayID);
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
+    if (mode) {
+        size_t pw = CGDisplayModeGetPixelWidth(mode);
+        size_t ph = CGDisplayModeGetPixelHeight(mode);
+        if (pw > 0 && ph > 0) {
+            w = pw;
+            h = ph;
+        }
+        CFRelease(mode);
+    }
+    if (w > 0 && h > 0) {
+        return [NSString stringWithFormat:@"macOS Display (%zux%zu)", w, h];
+    }
+    return @"macOS Display";
+}
+
 + (NSArray<NSDictionary *> *)displayNames {
     CGDirectDisplayID displays[kMaxDisplays];
     uint32_t count;
@@ -135,10 +249,14 @@ static NSArray<SCWindow *> *privacyIndicatorWindows(SCShareableContent *content)
     NSMutableArray *result = [NSMutableArray array];
 
     for (uint32_t i = 0; i < count; i++) {
+        NSString *displayName = [self getDisplayName:displays[i]];
+        if (displayName.length == 0) {
+            displayName = fallbackDisplayName(displays[i]);
+        }
         [result addObject:@{
             @"id": [NSNumber numberWithUnsignedInt:displays[i]],
             @"name": [NSString stringWithFormat:@"%d", displays[i]],
-            @"displayName": [self getDisplayName:displays[i]] ?: @"Unknown Display",
+            @"displayName": displayName,
         }];
     }
 
@@ -146,12 +264,25 @@ static NSArray<SCWindow *> *privacyIndicatorWindows(SCShareableContent *content)
 }
 
 + (NSString *)getDisplayName:(CGDirectDisplayID)displayID {
+    if (displayID == 0) {
+        return nil;
+    }
+    if (displayID == virtual_display_get_id()) {
+        return @MIZAR_VD_DISPLAY_NAME;
+    }
     for (NSScreen *screen in [NSScreen screens]) {
         if ([screen.deviceDescription[@"NSScreenNumber"] isEqualToNumber:[NSNumber numberWithUnsignedInt:displayID]]) {
-            return screen.localizedName;
+            NSString *trimmed = [screen.localizedName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (trimmed.length > 0) {
+                return trimmed;
+            }
         }
     }
-    return nil;
+    NSString *edidName = lookupDisplayNameFromCoreDisplayOrIOKit(displayID);
+    if (edidName.length > 0) {
+        return edidName;
+    }
+    return fallbackDisplayName(displayID);
 }
 
 - (instancetype)initWithDisplay:(CGDirectDisplayID)displayID

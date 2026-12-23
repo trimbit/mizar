@@ -162,6 +162,9 @@
               </span>
             </span>
             <span v-if="scaleUpdating" class="play-drawer-meta">…</span>
+            <span v-else-if="streaming && !activeDisplayIsVirtual" class="play-drawer-meta">
+              {{ $t('play.hidpi_virtual_only_hint') }}
+            </span>
             <span v-else-if="liveMaxHidpiScale < 1.995" class="play-drawer-meta">
               max {{ formatScaleLabel(liveMaxHidpiScale) }}
             </span>
@@ -174,7 +177,8 @@
               class="play-chip"
               :class="{ active: Math.abs(liveScale - opt.value) < 0.005 }"
               :style="opt.value > liveMaxHidpiScale + 0.015 ? { opacity: 0.55 } : undefined"
-              :disabled="scaleUpdating"
+              :disabled="scaleUpdating || (streaming && !activeDisplayIsVirtual)"
+              :title="streaming && !activeDisplayIsVirtual ? $t('play.hidpi_virtual_only_hint') : ''"
               @click="emit('select-live-scale', opt.value)"
             >
               {{ opt.label }}
@@ -337,9 +341,9 @@
               v-if="streaming && hasVirtualDisplay"
               type="button"
               class="play-drawer-inline-btn play-drawer-inline-btn-danger"
-              :title="$t('play.destroy_virtual_display')"
-              :aria-label="$t('play.destroy_virtual_display')"
-              :disabled="displayBusy"
+              :title="physicalDisplays.length === 0 ? $t('play.virtual_display_destroy_no_physical') : $t('play.destroy_virtual_display')"
+              :aria-label="physicalDisplays.length === 0 ? $t('play.virtual_display_destroy_no_physical') : $t('play.destroy_virtual_display')"
+              :disabled="displayBusy || physicalDisplays.length === 0"
               @click="emit('destroy-virtual-display')"
             >
               <Trash2 :size="11" />

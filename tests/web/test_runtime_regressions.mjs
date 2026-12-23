@@ -1788,8 +1788,17 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
   );
   assert.match(displaysSrc, /const activeDisplayIndex = ref\(-1\)/);
   assert.match(displaysSrc, /function refreshHostDisplays\(/);
+  assert.match(displaysSrc, /multiple_sessions/);
+  assert.match(displaysSrc, /display_switch_failed/);
   assert.match(streamSrc, /onDisplaysChanged:/);
   assert.match(drawerSrc, /emit\('refresh-host-displays'\)/);
+  assert.match(drawerSrc, /displayBusy \|\| physicalDisplays\.length === 0/);
+  assert.match(drawerSrc, /hidpi_virtual_only_hint/);
+  const playAppSrc = fs.readFileSync(
+    path.resolve(here, '../../src_assets/common/assets/web/play/PlayApp.vue'),
+    'utf8'
+  );
+  assert.match(playAppSrc, /form\.targetDisplay = 'auto'/);
 });
 
 test('HUD live custom resolution and portrait split adaptation/no-lift wiring', () => {

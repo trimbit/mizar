@@ -863,16 +863,22 @@ const KeyCodeMap kKeyCodesMap[] = {
     const auto vd_id = virtual_display_get_id();
     const auto active_display = resolve_active_stream_display_id(macos_input);
     const bool on_virtual_display = (vd_id != 0 && active_display == static_cast<CGDirectDisplayID>(vd_id));
+    const auto bounds = CGDisplayBounds(active_display);
+    const CGPoint display_center {
+      bounds.origin.x + bounds.size.width * 0.5,
+      bounds.origin.y + bounds.size.height * 0.5,
+    };
     std::lock_guard lock {macos_input->virtual_mouse_mutex};
     if (on_virtual_display) {
-      const auto bounds = CGDisplayBounds(active_display);
       if (macos_input->virtual_mouse_display != active_display) {
         macos_input->virtual_mouse_display = active_display;
         macos_input->virtual_mouse_location_valid = false;
       }
       if (!macos_input->virtual_mouse_location_valid) {
-        const bool snap_inside = config::input.mouse_confine_to_stream_display && !CGRectContainsPoint(bounds, current);
-        macos_input->virtual_mouse_location = snap_inside ? bounds.origin : current;
+        const bool snap_inside = config::input.mouse_confine_to_stream_display &&
+          bounds.size.width >= 1.0 && bounds.size.height >= 1.0 &&
+          !CGRectContainsPoint(bounds, current);
+        macos_input->virtual_mouse_location = snap_inside ? display_center : current;
         macos_input->virtual_mouse_location_valid = true;
       }
       return util::point_t {
@@ -883,6 +889,14 @@ const KeyCodeMap kKeyCodesMap[] = {
 
     macos_input->virtual_mouse_display = 0;
     macos_input->virtual_mouse_location_valid = false;
+    if (config::input.mouse_confine_to_stream_display &&
+        bounds.size.width >= 1.0 && bounds.size.height >= 1.0 &&
+        !CGRectContainsPoint(bounds, current)) {
+      return util::point_t {
+        display_center.x,
+        display_center.y
+      };
+    }
     return util::point_t {
       current.x,
       current.y

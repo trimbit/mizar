@@ -1828,6 +1828,14 @@ namespace webrtc {
         if (closed_.load(std::memory_order_acquire)) {
           return;
         }
+        if (stream::total_active_session_count() > 1) {
+          send_control_json({
+            {"type", "display_switched"},
+            {"ok", false},
+            {"reason", "multiple_sessions"},
+          });
+          return;
+        }
         if (display_op_in_flight_.exchange(true, std::memory_order_acq_rel)) {
           send_control_json({
             {"type", "display_switched"},
@@ -1848,54 +1856,60 @@ namespace webrtc {
           if (self->closed_.load(std::memory_order_acquire)) {
             return;
           }
+          if (stream::total_active_session_count() > 1) {
+            self->send_control_json({
+              {"type", "display_switched"},
+              {"ok", false},
+              {"reason", "multiple_sessions"},
+            });
+            return;
+          }
 
           std::string resolved_id = display_id;
           bool created_vd = false;
           if (target == "virtual") {
-            auto vd_id = platf::virtual_display_get_id();
-            if (vd_id == 0) {
-              int w = self->cfg_.initial_width;
-              int h = self->cfg_.initial_height;
-              int fps = self->cfg_.target_fps;
-              double scale = self->cfg_.scale;
-              {
-                std::lock_guard lg {self->resize_mutex_};
-                const auto base = self->adaptive_res_.base_step();
-                if (base.width > 0 && base.height > 0) {
-                  w = base.width;
-                  h = base.height;
-                }
-                scale = self->cfg_.scale;
+            const auto prev_vd_id = platf::virtual_display_get_id();
+            int w = self->cfg_.initial_width;
+            int h = self->cfg_.initial_height;
+            int fps = self->cfg_.target_fps;
+            double scale = self->cfg_.scale;
+            {
+              std::lock_guard lg {self->resize_mutex_};
+              const auto base = self->adaptive_res_.base_step();
+              if (base.width > 0 && base.height > 0) {
+                w = base.width;
+                h = base.height;
               }
-              const bool enable_hdr = (self->cfg_.rtp_color_space.transfer == 16 || self->cfg_.rtp_color_space.transfer == 18);
-              double actual_scale = scale;
-              vd_id = display_device::ensure_virtual_display(
-                config::video,
-                w,
-                h,
-                fps,
-                scale,
-                enable_hdr,
-                &actual_scale,
-                self->cfg_.session_id
-              );
-              if (vd_id == 0) {
-                BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id << "]: failed to create virtual display on demand"sv;
-                self->send_control_json({
-                  {"type", "display_switched"},
-                  {"ok", false},
-                  {"target", "virtual"},
-                  {"reason", "virtual_display_create_failed"},
-                });
-                self->push_displays_async();
-                return;
-              }
-              {
-                std::lock_guard lg {self->resize_mutex_};
-                self->cfg_.scale = actual_scale;
-              }
-              created_vd = true;
+              scale = self->cfg_.scale;
             }
+            const bool enable_hdr = (self->cfg_.rtp_color_space.transfer == 16 || self->cfg_.rtp_color_space.transfer == 18);
+            double actual_scale = scale;
+            const auto vd_id = display_device::ensure_virtual_display(
+              config::video,
+              w,
+              h,
+              fps,
+              scale,
+              enable_hdr,
+              &actual_scale,
+              self->cfg_.session_id
+            );
+            if (vd_id == 0) {
+              BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id << "]: failed to create virtual display on demand"sv;
+              self->send_control_json({
+                {"type", "display_switched"},
+                {"ok", false},
+                {"target", "virtual"},
+                {"reason", "virtual_display_create_failed"},
+              });
+              self->push_displays_async();
+              return;
+            }
+            {
+              std::lock_guard lg {self->resize_mutex_};
+              self->cfg_.scale = actual_scale;
+            }
+            created_vd = (prev_vd_id == 0 || vd_id != prev_vd_id);
             resolved_id = std::to_string(vd_id);
           }
 
@@ -1908,19 +1922,45 @@ namespace webrtc {
             return;
           }
 
-          BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id << "]: hot-switching capture display to id="sv
-                          << resolved_id << (created_vd ? " (created virtual display)"sv : ""sv);
-          mail::man->event<std::string>(mail::switch_display_target)->raise(resolved_id);
-
-          // Wait briefly for captureThread to complete reinitialization onto the requested display.
-          const auto deadline = std::chrono::steady_clock::now() + 2500ms;
-          while (!self->closed_.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+          // Skip redundant capture reinit if captureThread has already converged on resolved_id
+          // (for example, on headless Macs where creating a virtual display immediately removes
+          // the fallback framebuffer and triggers captureThread recovery onto the new virtual display).
+          auto current_active_str = []() {
             const auto active_id = video::active_display_id();
-            const std::string active_str = active_id != 0 ? std::to_string(active_id) : video::active_display_name();
-            if (active_str == resolved_id) {
-              break;
+            return active_id != 0 ? std::to_string(active_id) : video::active_display_name();
+          };
+          bool switched = (current_active_str() == resolved_id);
+          if (!switched) {
+            BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id << "]: hot-switching capture display to id="sv
+                            << resolved_id << (created_vd ? " (created virtual display)"sv : ""sv);
+            mail::man->event<std::string>(mail::switch_display_target)->raise(resolved_id);
+
+            // Wait briefly for captureThread to complete reinitialization onto the requested display.
+            const auto deadline = std::chrono::steady_clock::now() + 2500ms;
+            while (!self->closed_.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+              if (current_active_str() == resolved_id) {
+                switched = true;
+                break;
+              }
+              std::this_thread::sleep_for(50ms);
             }
-            std::this_thread::sleep_for(50ms);
+          } else {
+            BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id << "]: capture already active on display id="sv
+                            << resolved_id << (created_vd ? " (created virtual display)"sv : ""sv);
+          }
+
+          const std::string actual_active = current_active_str();
+          if (!switched) {
+            BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id << "]: timed out switching capture display to id="sv
+                               << resolved_id << " (active="sv << actual_active << ")"sv;
+            self->send_control_json({
+              {"type", "display_switched"},
+              {"ok", false},
+              {"reason", "switch_timeout"},
+              {"displayId", actual_active},
+            });
+            self->push_displays_async();
+            return;
           }
 
           const auto disp_infos = platf::enumerate_displays(platf::mem_type_e::unknown);
@@ -1947,6 +1987,14 @@ namespace webrtc {
         if (closed_.load(std::memory_order_acquire)) {
           return;
         }
+        if (stream::total_active_session_count() > 1) {
+          send_control_json({
+            {"type", "virtual_display_destroyed"},
+            {"ok", false},
+            {"reason", "multiple_sessions"},
+          });
+          return;
+        }
         if (display_op_in_flight_.exchange(true, std::memory_order_acq_rel)) {
           send_control_json({
             {"type", "virtual_display_destroyed"},
@@ -1965,6 +2013,14 @@ namespace webrtc {
             self->display_op_in_flight_.store(false, std::memory_order_release);
           });
           if (self->closed_.load(std::memory_order_acquire)) {
+            return;
+          }
+          if (stream::total_active_session_count() > 1) {
+            self->send_control_json({
+              {"type", "virtual_display_destroyed"},
+              {"ok", false},
+              {"reason", "multiple_sessions"},
+            });
             return;
           }
 

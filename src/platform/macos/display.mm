@@ -195,11 +195,14 @@ namespace platf {
    */
   static double display_potential_edr(CGDirectDisplayID display_id) {
     const bool is_virtual_display = (display_id != 0 && display_id == platf::virtual_display_get_id());
-    const double vd_edr = is_virtual_display ? platf::virtual_display_get_edr_headroom() : 1.0;
-    if (is_virtual_display && vd_edr > 1.0) {
-      BOOST_LOG(info) << "Using vd_helper-measured EDR headroom ("sv << vd_edr
-                      << "x) for virtual display "sv << display_id;
-      return vd_edr;
+    if (is_virtual_display) {
+      const double vd_edr = platf::virtual_display_get_edr_headroom();
+      if (vd_edr > 1.0) {
+        BOOST_LOG(info) << "Using vd_helper-measured EDR headroom ("sv << vd_edr
+                        << "x) for virtual display "sv << display_id;
+        return vd_edr;
+      }
+      return 1.0;
     }
 
     double found_edr = 1.0;
@@ -783,9 +786,11 @@ namespace platf {
       display_info_t info;
       info.display_name = id_str ? id_str.UTF8String : std::to_string(display_id);
       info.device_id = info.display_name;
-      info.friendly_name = friendly ? friendly.UTF8String : info.display_name;
       info.is_primary = (display_id == main_id);
       info.is_virtual = (vd_id != 0 && display_id == vd_id);
+      info.friendly_name = info.is_virtual
+        ? std::string("Mizar Virtual Display")
+        : ((friendly && friendly.length > 0) ? friendly.UTF8String : info.display_name);
 
       if (auto mode = CGDisplayCopyDisplayMode(display_id)) {
         const auto logical_w = CGDisplayModeGetWidth(mode);

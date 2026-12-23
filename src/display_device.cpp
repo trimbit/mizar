@@ -217,7 +217,12 @@ namespace display_device {
     if (!::virtual_display_get_actual_mode(&actual_logical_w, &actual_logical_h, &actual_backing_w, &actual_backing_h)) {
       return fallback_scale;
     }
-    if (actual_logical_w <= 0 || actual_logical_h <= 0) {
+    if (actual_logical_w <= 0 || actual_logical_h <= 0 || actual_backing_w <= 0 || actual_backing_h <= 0) {
+      return fallback_scale;
+    }
+    // If vd_helper still holds a warm display from an earlier session with different backing
+    // dimensions, do not divide the new session's stream size by the stale display's logical size.
+    if (actual_backing_w != stream_width || actual_backing_h != stream_height) {
       return fallback_scale;
     }
     if (actual_backing_w == actual_logical_w && actual_backing_h == actual_logical_h) {

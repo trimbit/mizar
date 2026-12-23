@@ -79,8 +79,15 @@ export function useHostDisplays({ serverConfig, isStreaming, getSession, showHud
   function handleDisplaySwitched(msg) {
     displayBusy.value = false;
     if (msg?.ok === false) {
+      if (typeof msg?.displayId === 'string' && msg.displayId) {
+        activeDisplayId.value = msg.displayId;
+      }
       if (msg.reason === 'virtual_display_create_failed') {
         showHudToast?.(tr('play.virtual_display_create_failed', 'Failed to create virtual display'));
+      } else if (msg.reason === 'multiple_sessions') {
+        showHudToast?.(tr('play.display_switch_multiple_sessions', 'Cannot switch display while multiple sessions are active'));
+      } else if (msg.reason !== 'busy') {
+        showHudToast?.(tr('play.display_switch_failed', 'Failed to switch display'));
       }
       return;
     }
@@ -110,6 +117,8 @@ export function useHostDisplays({ serverConfig, isStreaming, getSession, showHud
     if (msg?.ok === false) {
       if (msg.reason === 'no_physical_display') {
         showHudToast?.(tr('play.virtual_display_destroy_no_physical', 'Cannot destroy virtual display: no physical display available'));
+      } else if (msg.reason === 'multiple_sessions') {
+        showHudToast?.(tr('play.virtual_display_destroy_multiple_sessions', 'Cannot destroy virtual display while multiple sessions are active'));
       } else {
         showHudToast?.(tr('play.virtual_display_destroy_failed', 'Failed to destroy virtual display'));
       }
@@ -133,18 +142,9 @@ export function useHostDisplays({ serverConfig, isStreaming, getSession, showHud
     } else if (typeof target === 'object' && target !== null && (target.id || target.displayId || target.name)) {
       const displayId = String(target.displayId || target.id || target.name);
       sent = Boolean(session.switchDisplayTarget?.({ displayId }));
-      if (sent) {
-        activeDisplayId.value = displayId;
-        if (typeof target.index === 'number' && target.index >= 0) {
-          activeDisplayIndex.value = target.index;
-        }
-      }
       label = target.label || target.name || displayId;
     } else if (typeof target === 'number' && Number.isInteger(target) && target >= 0) {
       sent = Boolean(session.switchDisplay?.(target));
-      if (sent) {
-        activeDisplayIndex.value = target;
-      }
       const matched = serverConfig.displays.find((d) => d.index === target);
       label = matched?.label || matched?.name || `Display #${target + 1}`;
     }

@@ -804,6 +804,15 @@ async function loadConfig() {
       hasVirtualDisplay: cfg.hasVirtualDisplay,
       virtualDisplayId: cfg.virtualDisplayId,
     });
+    if (
+      form.targetDisplay &&
+      !['auto', 'virtual', 'primary'].includes(form.targetDisplay) &&
+      !serverConfig.displays.some(
+        (d) => !d.isVirtual && (d.id === form.targetDisplay || d.name === form.targetDisplay)
+      )
+    ) {
+      form.targetDisplay = 'auto';
+    }
     if (!isStreaming.value && displaysCtx.activeDisplayIndex.value < 0) {
       displaysCtx.activeDisplayIndex.value = -1;
     }

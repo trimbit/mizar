@@ -6,6 +6,7 @@
 
 #include <src/config.h>
 #include <src/display_device.h>
+#include <src/platform/common.h>
 #include <src/rtsp.h>
 #include <src/video.h>
 
@@ -118,4 +119,17 @@ TEST(DisplayDeviceTests, ResolveInitialDisplayOutputHandlesAutoAndOverrides) {
   // Explicit per-session useVdd=false + specific outputName targets that physical display.
   cfg.outputName = "2";
   EXPECT_EQ(video::resolve_initial_display_output(cfg, "1", 99u), "2");
+}
+
+TEST(DisplayDeviceTests, EnumerateDisplaysProvidesReadableFriendlyNames) {
+  const auto displays = platf::enumerate_displays(platf::mem_type_e::unknown);
+  for (const auto &d : displays) {
+    EXPECT_FALSE(d.display_name.empty());
+    EXPECT_FALSE(d.friendly_name.empty());
+    EXPECT_NE(d.friendly_name, "Unknown Display");
+    EXPECT_NE(d.friendly_name, d.display_name);
+    if (d.is_virtual) {
+      EXPECT_EQ(d.friendly_name, "Mizar Virtual Display");
+    }
+  }
 }

@@ -1263,9 +1263,11 @@ namespace video {
 
               // Process any pending display switch (target ID takes precedence over index)
               std::string target_display_name;
+              bool explicit_display_switch = false;
               while (switch_display_target_event->peek()) {
                 if (auto req = switch_display_target_event->pop(0ms); req && !req->empty()) {
                   target_display_name = *req;
+                  explicit_display_switch = true;
                 }
               }
               if (!target_display_name.empty()) {
@@ -1280,6 +1282,7 @@ namespace video {
                 }
               } else if (switch_display_event->peek()) {
                 display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
+                explicit_display_switch = true;
               }
 
               // Drain any pending dynamic resize requests before recreating display capture
@@ -1301,6 +1304,16 @@ namespace video {
               reset_display(disp, encoder.platform_formats->dev_type, chosen_display_name, capture_ctxs.front().config);
               if (disp) {
                 sync_active_display_from_backend(disp, display_names, display_p);
+                const std::string synced_name = active_display_name();
+                const auto &prev_output = capture_ctxs.front().config.outputName;
+                const bool prev_output_gone = !prev_output.empty() &&
+                  std::find(display_names.begin(), display_names.end(), prev_output) == display_names.end();
+                if (!synced_name.empty() && (explicit_display_switch || prev_output_gone)) {
+                  for (auto &c : capture_ctxs) {
+                    c.config.outputName = synced_name;
+                    c.config.useVdd.reset();
+                  }
+                }
                 break;
               }
             }
