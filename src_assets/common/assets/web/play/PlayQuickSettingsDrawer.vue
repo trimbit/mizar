@@ -1045,22 +1045,6 @@ defineExpose({
   gap: 6px;
 }
 
-.play-drawer-inline-btn-danger {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  font-size: 11px;
-  color: #fda4af;
-  border-color: rgba(244, 63, 94, 0.32);
-}
-
-.play-drawer-inline-btn-danger:hover:not(:disabled) {
-  background: rgba(244, 63, 94, 0.16);
-  border-color: rgba(244, 63, 94, 0.5);
-  color: #ffe4e6;
-}
-
 .play-drawer-inline-btn {
   display: inline-flex;
   align-items: center;
@@ -1085,6 +1069,25 @@ defineExpose({
 .play-drawer-inline-btn:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+.play-drawer-inline-btn.play-drawer-inline-btn-danger {
+  width: auto;
+  height: 22px;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.35);
+}
+
+.play-drawer-inline-btn.play-drawer-inline-btn-danger:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #ffe4e6;
 }
 
 .play-chip-sub {
