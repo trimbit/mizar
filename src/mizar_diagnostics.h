@@ -1,0 +1,30 @@
+/**
+ * @file src/mizar_diagnostics.h
+ * @brief Mizar-specific non-realtime diagnostics, endpoint discovery, log redaction,
+ *        and host health checks extracted from confighttp.cpp.
+ */
+#pragma once
+
+// standard includes
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// lib includes
+#include <nlohmann/json.hpp>
+
+namespace mizar_diagnostics {
+  nlohmann::json discover_endpoints(std::uint16_t web_port);
+  std::vector<std::string> read_log_lines_tail(const std::string &path, std::size_t max_lines);
+  std::string redact_home_path(std::string_view text);
+  std::string redact_diagnostic_text(std::string_view text);
+  bool is_sensitive_diagnostic_config_key(std::string_view key);
+  nlohmann::json redact_config_for_diagnostics(std::string_view secret_mask);
+  nlohmann::json build_doctor_report(
+    std::int64_t uptime_sec,
+    std::string generated_at_iso,
+    bool has_loopback_companion
+  );
+}  // namespace mizar_diagnostics

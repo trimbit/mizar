@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Native menus, permission prompts and engine states follow the macOS app language in English and Simplified Chinese.
 - `make dmg` creates local DMG and ZIP packages with SHA-256 checksums. The packaging script verifies both copies of the app and the Applications link in the mounted image.
 - **Native macOS Host Shell (`Mizar.app`)**: SwiftUI/WKWebView desktop application (`io.github.trimbit.mizar`) supervising `mizar-core` and `vd_helper` with menu bar controls, onboarding, Login Item (`SMAppService`), local Unix socket IPC, and sanitized diagnostic export.
-- **Vue 3 + TypeScript Admin SPA**: Replaced legacy admin UI with a unified Mizar console (Overview, Devices, Apps, Settings, Diagnostics, Logs) with Chinese/English localization and strict `vue-tsc` typechecking.
+- **Vue 3 + TypeScript Admin SPA & Type-Checked `/play`**: Unified Mizar console (`admin/*`, strict `tsconfig.json`) and lazy-loaded `/play` WebRTC client (`play/*`, `tsconfig.play.json` `checkJs`, zero reverse dependency on `admin/*`) with Chinese/English localization and full `vue-tsc` coverage.
 - **Metal MPS Lanczos Fractional HiDPI Downscaler**: Resolves virtual display backing size from `vd_helper` and performs hardware Lanczos downscaling for crisp fractional HiDPI capture.
 - **Unified Engineering Standards & CI/Release**: Added single-source `VERSION.txt`, root `Makefile`, `scripts/check.sh`, full-stack CI (C++, Swift, Web TS/unit tests, `Mizar.app` bundle verification), `scripts/smoke-test-app.sh` isolated standalone bundle smoke testing, arm64 Mach-O `minos` verification, and hardened `Mizar.app` DMG release workflow with strict version metadata validation and isolated C++ unit tests.
 
@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The host shell reports missing bundled assets and configuration failures separately from a normal shutdown, without repeated restarts.
 - Saving the clipboard switch now starts or stops the macOS worker and discards pending output on disable. File transfer requests use a consistent permission and directory policy.
 - Remote access indicators and sharing actions now reflect the active listener and access policy. Streaming-only sessions no longer show administrator upload-directory controls.
+- Removed the hardcoded 150 ms detached sleep threads in HTTP `/api/restart` and `/api/shutdown` in favor of response-completion callbacks, unified Swift `CoreProcessSupervisor.terminate` into a single deadline budget, and fixed a dangling `clearInspectorSession()` call in `CustomButtonsOverlay.vue`.
 
 ## [0.2.1] - 2026-12-14
 

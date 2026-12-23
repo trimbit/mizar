@@ -96,6 +96,20 @@
   - Python **10/10**、Web `vue-tsc`（Admin 42 + Play 39）零报错、`npm test` **184/184**（含 `play/` 零反向依赖 `admin/`、无残留 `clearInspectorSession` 与最小能力宿主 `capabilities: {}` 降级断言）、Swift **25/25**、C++ 隔离测试 **536 运行 / 528 通过 / 8 跳过 / 0 失败**；
   - `build/Mizar.app` 打包、重定位、严格签名与 3 阶段隔离冒烟全通过；产物体积保持 `build/assets/web` 1.8M、`build/Mizar.app` 53M（零膨胀）。
 
+### 阶段六 Mizar 扩展隔离、退出生命周期与综合回归验收（2026-12-23）
+
+- **HTTP 非实时模块提取与退出生命周期治理（06、18、19）**：
+  - 将 `src/confighttp.cpp` 中的 Mizar 专属非实时诊断、网络端点发现、日志/配置脱敏与 `build_doctor_report` 提取为独立模块 `src/mizar_diagnostics.{h,cpp}`（`src/confighttp.cpp` 从 5,771 行降至 5,170 行，净减 601 行），完整保留上游路由入口、鉴权守卫次序与 JSON 契约。
+  - 消除 `confighttp.cpp` 中 `postShutdown` 与 `restart` 的硬编码 `150ms` 脱离等待线程，改为 `send_json_and_trigger`（`close_connection_after_response = true` + 2s 写超时兜底 + Simple-Web-Server `response->send(cb)` 写完成回调 + 单次原子保护），确保 HTTPS 200 响应真实写回后再触发退出/重启。
+  - 统一 Swift `CoreProcessSupervisor.terminate` 为单一截止时间预算 `totalDeadline`（IPC 请求 + 宽限分片 + `SIGTERM` 等待共享同一总预算，不再叠加 `0.4s` + 完整 `timeout`），并新增 `testSupervisorTerminateRespectsUnifiedDeadlineBudget` 验证慢 IPC/顽固进程按期升级 `SIGKILL` 与正常 IPC 退出跳过 `SIGTERM/SIGKILL`。
+  - 复核 `webrtc_transport.cpp` 线程停止逻辑，保留必要的防自 join 保护与无回归实时媒体路径。
+- **全量回归与硬件基准实测**：
+  - 静态门禁（`bash -n`、`shellcheck`、`VERSION` SSOT、Python **10/10**）、Web `vue-tsc`（Admin 42 + Play 39）与 `npm test` **184/184**、Swift **26/26**、C++ 隔离测试 **536 运行 / 528 通过 / 8 跳过 / 0 失败**（`-DBUILD_WERROR=ON` 零警告）。
+  - 独立 `build/Mizar.app` 打包签名与 3 阶段隔离冒烟全通过，新增实机 HTTPS `POST /api/restart`（200 JSON + 退出码 85）与 `POST /api/shutdown`（200 JSON + 退出码 0）端到端验证。
+  - `MIZAR_RUN_BENCHMARKS=1` 实机硬件基准 **16/16 全通过**：1440p120 `base_120fps avg=5.12ms p95=5.57ms`、`wake_120fps avg=5.46ms p95=5.79ms`；`1080p60_30M_C05` 140 帧 0 丢帧 0 非请求关键帧（avg 23.8 Mbps）；`4K120_150M_C10` 280 帧 0 丢帧 0 非请求关键帧（avg 126.7 Mbps）。
+  - 产物体积对比：`build/mizar-core` 40M、`build/vd_helper` 80K、`build/assets/web` 1.8M、`build/Mizar.app` 53M（相较阶段一基线 Web 体积由 1.9M 降至 1.8M，其余持平）。
+- **单列后续/待验项**：真实外部 Moonlight/VoidLink/Moonlight V+ 实机交互验收、远端 macOS 15 CI runner 严格 `--strict-minos` 实跑、以及后续在下游 Windows 基地版仓库按小侵入方式按需复用新版 `play/` 与纯协议模块。
+
 每项使用明确状态。**通过**必须有执行结果。**失败**保留最小复现与影响。**跳过**记录运行器原因。**排除**记录过滤器。**待测**标明所缺环境或权限。**不适用**说明产品未提供的可选能力。源代码对照仅能确认实现存在。
 
 ## 2. 各阶段需要什么证据

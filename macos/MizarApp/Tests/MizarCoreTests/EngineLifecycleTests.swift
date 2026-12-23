@@ -982,6 +982,83 @@ final class EngineLifecycleTests: XCTestCase {
         }
         XCTAssertTrue(cleanedUp, "Core and its child helper must exit cleanly after host shell dies")
     }
+
+    func testSupervisorTerminateRespectsUnifiedDeadlineBudget() {
+        final class StubbornMockProcess: ManagedCoreProcess, @unchecked Sendable {
+            private let lock = NSLock()
+            private var _running = true
+            private var _terminated = false
+            private var _forceKilled = false
+
+            var processIdentifier: Int32 { 7777 }
+            var isRunning: Bool {
+                lock.lock(); defer { lock.unlock() }
+                return _running
+            }
+            var terminated: Bool {
+                lock.lock(); defer { lock.unlock() }
+                return _terminated
+            }
+            var forceKilled: Bool {
+                lock.lock(); defer { lock.unlock() }
+                return _forceKilled
+            }
+
+            func terminate() {
+                lock.lock(); _terminated = true; lock.unlock()
+                // Intentionally ignore SIGTERM to exercise SIGKILL escalation.
+            }
+
+            func forceKill() {
+                lock.lock(); _forceKilled = true; _running = false; lock.unlock()
+            }
+
+            func exitCleanly() {
+                lock.lock(); _running = false; lock.unlock()
+            }
+        }
+
+        // Case 1: Slow IPC + stubborn process must still escalate to SIGKILL inside a single total budget.
+        let stubborn = StubbornMockProcess()
+        let slowClient = MockControlTransport()
+        slowClient.shutdownHandler = {
+            Thread.sleep(forTimeInterval: 0.08)
+            return ShutdownResult(shuttingDown: true, instanceId: "stubborn", pid: 7777, generation: 1)
+        }
+
+        let start = Date()
+        CoreProcessSupervisor.terminate(stubborn, client: slowClient, restart: false, timeout: 0.25)
+        let elapsed = Date().timeIntervalSince(start)
+
+        XCTAssertEqual(slowClient.shutdownCallCount, 1)
+        XCTAssertTrue(stubborn.terminated, "Must attempt SIGTERM before SIGKILL")
+        XCTAssertTrue(stubborn.forceKilled, "Must escalate to SIGKILL when deadline expires")
+        XCTAssertFalse(stubborn.isRunning)
+        XCTAssertLessThan(
+            elapsed,
+            0.42,
+            "Unified deadline budget must not stack IPC grace + full SIGTERM timeout (elapsed=\(elapsed)s)"
+        )
+
+        // Case 2: Process exiting promptly on IPC shutdown skips SIGTERM and SIGKILL.
+        let cleanProc = StubbornMockProcess()
+        let fastClient = MockControlTransport()
+        fastClient.shutdownHandler = {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.02) {
+                cleanProc.exitCleanly()
+            }
+            return ShutdownResult(shuttingDown: true, instanceId: "clean", pid: 7777, generation: 2)
+        }
+
+        let cleanStart = Date()
+        CoreProcessSupervisor.terminate(cleanProc, client: fastClient, restart: false, timeout: 1.0)
+        let cleanElapsed = Date().timeIntervalSince(cleanStart)
+
+        XCTAssertEqual(fastClient.shutdownCallCount, 1)
+        XCTAssertFalse(cleanProc.terminated, "Clean IPC exit must not send SIGTERM")
+        XCTAssertFalse(cleanProc.forceKilled, "Clean IPC exit must not send SIGKILL")
+        XCTAssertLessThan(cleanElapsed, 0.35)
+    }
 }
 
 private final class TestRealProcessBox: ManagedCoreProcess, @unchecked Sendable {

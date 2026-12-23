@@ -593,9 +593,34 @@ def verify_local_only_states() -> None:
                 assert state["networkListening"] is listening
                 assert state["remoteAccessAllowed"] is (policy == "lan")
             assert not query_control_socket(sock, {"cmd": "status"})["data"]["remoteAccessEnabled"]
+            # Exercise response-completion-driven HTTP exit paths (no fixed 150ms sleep)
+            if bind == "127.0.0.1":
+                r_status, _, r_body = https_request(
+                    "POST",
+                    port + 1,
+                    "/api/restart",
+                    "{}",
+                    {"X-Mizar-Local-Token": token, "Content-Type": "application/json"},
+                )
+                assert r_status == 200, f"HTTP POST /api/restart expected 200, got {r_status}"
+                r_json = json.loads(r_body)
+                assert r_json.get("status") is True and r_json.get("restarting") is True, f"Unexpected HTTP restart reply: {r_json}"
+                assert proc.wait(timeout=10.0) == 85, "HTTP POST /api/restart must exit with code 85"
+            else:
+                s_status, _, s_body = https_request(
+                    "POST",
+                    port + 1,
+                    "/api/shutdown",
+                    "",
+                    {"X-Mizar-Local-Token": token},
+                )
+                assert s_status == 200, f"HTTP POST /api/shutdown expected 200, got {s_status}"
+                s_json = json.loads(s_body)
+                assert s_json.get("status") is True, f"Unexpected HTTP shutdown reply: {s_json}"
+                assert proc.wait(timeout=10.0) == 0, "HTTP POST /api/shutdown must exit cleanly with code 0"
         finally:
             stop_core(proc, sock)
-    print("[smoke]   OK: local-only listener and access policy agree across HTTP and IPC.")
+    print("[smoke]   OK: local-only listener, access policy, and HTTP restart(85)/shutdown(0) agree across HTTP and IPC.")
 
 
 def run_negative_missing_assets_fresh() -> None:

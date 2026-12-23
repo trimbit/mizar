@@ -166,7 +166,7 @@ Web 串流公共实现 ─ 协议、媒体发送、可选扩展
 ### 分步推进与接入检查
 
 1. [x] **Mac 端 Play 前端边界收口与类型化（阶段五主线）**　确保 `play/` 零反向依赖 `admin/`，收紧 `PlayApp.vue` 宿主契约声明，将全部 Play `.vue`/`.js`（39 文件）纳入 `vue-tsc` 静态检查，并验证完整宿主与基础能力宿主下的降级行为。
-2. [ ] **后端保持现位清晰边界（不强拆 Mac 后端）**　Mizar 维持现有 `src/webrtc/*` 与 `webrtc_host.h` 结构，仅在阶段六整理 `confighttp` 非实时 Mizar 扩展与生命周期回收，不为外部宿主做无收益的物理目录搬家。
+2. [x] **后端保持现位清晰边界（不强拆 Mac 后端）**　Mizar 维持现有 `src/webrtc/*` 与 `webrtc_host.h` 结构，阶段六已完成 `confighttp` 非实时诊断模块提取（`mizar_diagnostics.{h,cpp}`）与退出生命周期治理，不为外部宿主做无收益的物理目录搬家。
 3. [ ] **Windows 基地版按需小侵入复用（后续外部项）**　后续在下游 Windows 基地版仓库自编译时，按需复用新版 `play/`（挂载在独立 `src_assets/common/play/`）与纯协议文件（`webrtc_protocol/rtp/pacer/startup_idr`、`web_files`），保留 Windows 侧独立路由与薄宿主适配层，不阻塞当前 Mac 端交付。
 
 回退时恢复上一可用包与适配组合，重新构建，检查入口、首帧、输入、释放和旧设置。若新旧两种路由有冲突，先撤回新入口注册，禁止并行写同一会话和资源。
