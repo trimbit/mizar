@@ -6,13 +6,45 @@ import { normalizeHostDisplays } from './webrtc_session.js';
  * Relies on server-pushed `{ type: 'displays' }` control messages plus explicit
  * `list_displays` requests on channel open / drawer open (zero blind polling timers).
  */
-export function useHostDisplays({ serverConfig, isStreaming, getSession, showHudToast, isUnmounted }) {
+export function useHostDisplays({ serverConfig, isStreaming, getSession, showHudToast, isUnmounted, t }) {
   const activeDisplayIndex = ref(-1);
+  const activeDisplayId = ref('');
+  const hasVirtualDisplay = ref(false);
+  const virtualDisplayId = ref('');
   const displaysRefreshing = ref(false);
+  const displayBusy = ref(false);
 
-  function applyHostDisplaysSnapshot(rawDisplays, activeIndexRaw = -1) {
-    const snap = normalizeHostDisplays(rawDisplays, activeIndexRaw);
+  const tr = (key, fallback, params) => {
+    if (typeof t === 'function') {
+      const translated = t(key, params);
+      if (translated && translated !== key) return translated;
+    }
+    return fallback;
+  };
+
+  function applyHostDisplaysSnapshot(rawDisplays, activeIndexRaw = -1, meta = {}) {
+    const activeIdRaw = typeof meta.activeDisplayId === 'string' ? meta.activeDisplayId.trim() : '';
+    const snap = normalizeHostDisplays(rawDisplays, activeIndexRaw, activeIdRaw);
     serverConfig.displays = snap.displays;
+    if (typeof meta.hasVirtualDisplay === 'boolean') {
+      hasVirtualDisplay.value = meta.hasVirtualDisplay;
+    } else {
+      hasVirtualDisplay.value = snap.displays.some((d) => d.isVirtual);
+    }
+    if (typeof meta.virtualDisplayId === 'string') {
+      virtualDisplayId.value = meta.virtualDisplayId.trim();
+    } else {
+      const vd = snap.displays.find((d) => d.isVirtual);
+      virtualDisplayId.value = vd?.id || vd?.name || '';
+    }
+    if (activeIdRaw) {
+      activeDisplayId.value = activeIdRaw;
+    } else if (snap.activeIndex >= 0) {
+      const activeDisp = snap.displays.find((d) => d.index === snap.activeIndex);
+      activeDisplayId.value = activeDisp?.id || activeDisp?.name || '';
+    } else if (!isStreaming.value) {
+      activeDisplayId.value = '';
+    }
     if (snap.activeIndex >= 0) {
       activeDisplayIndex.value = snap.activeIndex;
     } else if (
@@ -36,41 +68,120 @@ export function useHostDisplays({ serverConfig, isStreaming, getSession, showHud
 
   function handleDisplaysChanged(msg) {
     displaysRefreshing.value = false;
-    applyHostDisplaysSnapshot(msg?.displays, msg?.activeIndex);
+    displayBusy.value = false;
+    applyHostDisplaysSnapshot(msg?.displays, msg?.activeIndex, {
+      activeDisplayId: msg?.activeDisplayId,
+      hasVirtualDisplay: msg?.hasVirtualDisplay,
+      virtualDisplayId: msg?.virtualDisplayId,
+    });
   }
 
   function handleDisplaySwitched(msg) {
-    if (typeof msg?.index === 'number') {
+    displayBusy.value = false;
+    if (msg?.ok === false) {
+      if (msg.reason === 'virtual_display_create_failed') {
+        showHudToast?.(tr('play.virtual_display_create_failed', 'Failed to create virtual display'));
+      }
+      return;
+    }
+    if (typeof msg?.displayId === 'string' && msg.displayId) {
+      activeDisplayId.value = msg.displayId;
+    }
+    if (typeof msg?.index === 'number' && msg.index >= 0) {
       activeDisplayIndex.value = msg.index;
-      const matched = serverConfig.displays.find((d) => d.index === msg.index);
-      const suffix = matched?.label ? ` (${matched.label})` : '';
-      showHudToast?.(`Display #${msg.index + 1}${suffix}`);
+    }
+    if (msg?.isVirtual) {
+      showHudToast?.(tr('play.switched_to_virtual_display', 'Virtual Display'));
+      return;
+    }
+    const matched =
+      (msg?.displayId && serverConfig.displays.find((d) => d.id === msg.displayId || d.name === msg.displayId)) ||
+      (typeof msg?.index === 'number' && serverConfig.displays.find((d) => d.index === msg.index));
+    if (matched) {
+      const label = matched.label || matched.name || `#${matched.index + 1}`;
+      showHudToast?.(label);
+    } else if (typeof msg?.index === 'number' && msg.index >= 0) {
+      showHudToast?.(`Display #${msg.index + 1}`);
     }
   }
 
-  function switchHostDisplay(idx) {
-    const session = getSession?.();
-    if (session?.switchDisplay(idx)) {
-      activeDisplayIndex.value = idx;
-      const matched = serverConfig.displays.find((d) => d.index === idx);
-      const suffix = matched?.label ? ` (${matched.label})` : '';
-      showHudToast?.(`Switching to Display #${idx + 1}${suffix}...`);
+  function handleVirtualDisplayDestroyed(msg) {
+    displayBusy.value = false;
+    if (msg?.ok === false) {
+      if (msg.reason === 'no_physical_display') {
+        showHudToast?.(tr('play.virtual_display_destroy_no_physical', 'Cannot destroy virtual display: no physical display available'));
+      } else {
+        showHudToast?.(tr('play.virtual_display_destroy_failed', 'Failed to destroy virtual display'));
+      }
+      return;
     }
+    hasVirtualDisplay.value = false;
+    virtualDisplayId.value = '';
+    if (msg?.existed !== false) {
+      showHudToast?.(tr('play.virtual_display_destroyed', 'Virtual display destroyed'));
+    }
+  }
+
+  function switchHostDisplay(target) {
+    const session = getSession?.();
+    if (!session) return;
+    let sent = false;
+    let label = '';
+    if (target === 'virtual' || target?.target === 'virtual') {
+      sent = Boolean(session.switchDisplayTarget?.({ target: 'virtual' }));
+      label = tr('play.virtual_display_label', 'Virtual Display');
+    } else if (typeof target === 'object' && target !== null && (target.id || target.displayId || target.name)) {
+      const displayId = String(target.displayId || target.id || target.name);
+      sent = Boolean(session.switchDisplayTarget?.({ displayId }));
+      if (sent) {
+        activeDisplayId.value = displayId;
+        if (typeof target.index === 'number' && target.index >= 0) {
+          activeDisplayIndex.value = target.index;
+        }
+      }
+      label = target.label || target.name || displayId;
+    } else if (typeof target === 'number' && Number.isInteger(target) && target >= 0) {
+      sent = Boolean(session.switchDisplay?.(target));
+      if (sent) {
+        activeDisplayIndex.value = target;
+      }
+      const matched = serverConfig.displays.find((d) => d.index === target);
+      label = matched?.label || matched?.name || `Display #${target + 1}`;
+    }
+    if (sent) {
+      displayBusy.value = true;
+      showHudToast?.(tr('play.switching_display', `Switching to ${label}...`, { name: label }));
+    }
+  }
+
+  function destroyVirtualDisplay() {
+    const session = getSession?.();
+    if (!session?.destroyVirtualDisplay?.()) return;
+    displayBusy.value = true;
+    showHudToast?.(tr('play.destroying_virtual_display', 'Destroying virtual display...'));
   }
 
   function resetDisplayState() {
     displaysRefreshing.value = false;
+    displayBusy.value = false;
     activeDisplayIndex.value = -1;
+    activeDisplayId.value = '';
   }
 
   return {
     activeDisplayIndex,
+    activeDisplayId,
+    hasVirtualDisplay,
+    virtualDisplayId,
     displaysRefreshing,
+    displayBusy,
     applyHostDisplaysSnapshot,
     refreshHostDisplays,
     handleDisplaysChanged,
     handleDisplaySwitched,
+    handleVirtualDisplayDestroyed,
     switchHostDisplay,
+    destroyVirtualDisplay,
     resetDisplayState,
   };
 }

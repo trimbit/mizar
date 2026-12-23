@@ -57,15 +57,124 @@ namespace display_device {
   void revert_configuration() {
   }
 
+  bool should_use_virtual_display(
+    const config::video_t &video_config,
+    const rtsp_stream::launch_session_t &session
+  ) {
+    if (session.use_vdd.has_value()) {
+      return *session.use_vdd;
+    }
+    if (!session.display_name.empty()) {
+      return false;
+    }
+    if (!video_config.output_name.empty()) {
+      return false;
+    }
+    return video_config.virtual_display == "enabled";
+  }
+
+  std::uint32_t ensure_virtual_display(
+    const config::video_t &video_config,
+    int width,
+    int height,
+    int fps,
+    double requested_scale,
+    bool enable_hdr,
+    double *out_actual_scale,
+    std::string_view client_desc
+  ) {
+    if (width <= 0 || height <= 0 || fps <= 0) {
+      return 0;
+    }
+
+    const std::string desc = client_desc.empty() ? std::string("session") : std::string(client_desc);
+    auto geometry = virtual_display::calculate(width, height, fps, requested_scale);
+    if (!geometry) {
+      BOOST_LOG(warning) << "HiDPI virtual display geometry is outside safe limits: stream="
+                         << width << "x" << height << "@" << fps
+                         << ", client=" << desc
+                         << ", requested_scale=" << requested_scale
+                         << ". Falling back to native 1x display.";
+      geometry = virtual_display::calculate(width, height, fps, 1.0);
+      if (!geometry) {
+        BOOST_LOG(error) << "Native virtual display geometry is also outside safe limits: stream="
+                         << width << "x" << height << "@" << fps;
+        return 0;
+      }
+    }
+
+    const auto vd_identity = virtual_display::identity_for_geometry(*geometry, MIZAR_VD_PRIMARY_SLOT);
+    const auto requested_range = platf::macos_hdr::dynamic_range_from_view(video_config.vt.capture_dynamic_range_macos);
+    const bool effective_hdr = platf::macos_hdr::virtual_display_should_enable_hdr({
+      .range = requested_range,
+      .platform_supports_hdr = platf::macos_platform_supports_hdr_capture(),
+      .session_requests_hdr = enable_hdr,
+    });
+    BOOST_LOG(info) << "Virtual display geometry: stream=" << geometry->stream_width << "x" << geometry->stream_height
+                    << "@" << geometry->refresh_rate << ", client=" << desc
+                    << ", requested_scale=" << requested_scale
+                    << ", effective_scale=" << geometry->effective_scale
+                    << (geometry->clamped ? " (clamped to macOS 800x525 HiDPI floor)" : "")
+                    << ", logical=" << geometry->logical_width << "x" << geometry->logical_height
+                    << ", backing=" << geometry->backing_width << "x" << geometry->backing_height
+                    << ", hidpi=" << (geometry->hidpi ? "yes" : "no")
+                    << ", hdr=" << (effective_hdr ? "yes" : "no")
+                    << ", identity vendor=0x" << std::hex << vd_identity.vendor_id << std::dec
+                    << " (" << vd_identity.vendor_id << ") product=0x" << std::hex << vd_identity.product_id << std::dec
+                    << " (" << vd_identity.product_id << ") serial=0x" << std::hex << vd_identity.serial_num << std::dec
+                    << " (" << vd_identity.serial_num << ")";
+
+    // Ensure display and window server are awake before creating virtual display
+    platf::wake_display();
+
+    bool reused = false;
+    auto vd_id = ::virtual_display_create_ex(
+      geometry->stream_width,
+      geometry->stream_height,
+      geometry->refresh_rate,
+      geometry->logical_width,
+      geometry->logical_height,
+      geometry->backing_width,
+      geometry->backing_height,
+      vd_identity.product_id,
+      effective_hdr,
+      &reused
+    );
+    if (vd_id != 0) {
+      const double live_scale = actual_virtual_display_scale(width, height, geometry->effective_scale);
+      if (out_actual_scale) {
+        *out_actual_scale = live_scale;
+      }
+      if (geometry->hidpi && live_scale <= 1.001) {
+        BOOST_LOG(warning) << "Virtual display " << vd_id << " requested HiDPI (scale=" << geometry->effective_scale
+                           << ", logical=" << geometry->logical_width << "x" << geometry->logical_height
+                           << ") but fell back to native 1x (" << width << "x" << height << ")";
+      }
+      BOOST_LOG(info) << (reused ? "Reused warm virtual display " : "Created virtual display ")
+                      << vd_id << " (" << width << "x" << height << "@" << fps << "Hz, scale="
+                      << live_scale << ", hdr="
+                      << (effective_hdr ? "yes" : "no") << ", edr_headroom=" << platf::virtual_display_get_edr_headroom() << "x)"
+                      << " identity vendor=" << vd_identity.vendor_id << " product=" << vd_identity.product_id
+                      << " serial=" << vd_identity.serial_num << " (CGDirectDisplayID " << vd_id << " is volatile, not identity)";
+      if (!reused) {
+        // Wait until WindowServer / ScreenCaptureKit reports the virtual display as capturable.
+        // Returns immediately once ready (typically <200ms) instead of sleeping a fixed 5s.
+        if (!platf::wait_for_virtual_display_ready(vd_id, 5000)) {
+          BOOST_LOG(warning) << "Virtual display " << vd_id
+                             << " was not confirmed by ScreenCaptureKit within 5000ms; continuing to capture anyway";
+        }
+      }
+    } else {
+      BOOST_LOG(warning) << "Failed to create virtual display, falling back to existing display";
+    }
+    return vd_id;
+  }
+
   void create_virtual_display(
     const config::video_t &video_config,
     const rtsp_stream::launch_session_t &session
   ) {
-    // Per-session `useVdd` overrides the host default; an explicit `display_name`
-    // without `useVdd` targets that display instead of spinning up a virtual one.
-    const bool want_virtual_display = session.use_vdd.has_value()
-      ? *session.use_vdd
-      : (session.display_name.empty() && video_config.virtual_display == "enabled");
+    const bool want_virtual_display = should_use_virtual_display(video_config, session);
 
     // Clean up any warm virtual display when virtual display is not wanted for this session,
     // unless the client explicitly asked for that warm virtual display by ID.
@@ -84,82 +193,16 @@ namespace display_device {
       const auto client_desc = session.client_name.empty()
         ? session.unique_id
         : (session.client_name + " (" + session.unique_id + ")");
-      auto geometry = virtual_display::calculate(session.width, session.height, session.fps, requested_scale);
-      if (!geometry) {
-        BOOST_LOG(warning) << "HiDPI virtual display geometry is outside safe limits: stream="
-                           << session.width << "x" << session.height << "@" << session.fps
-                           << ", client=" << client_desc
-                           << ", requested_scale=" << requested_scale
-                           << ". Falling back to native 1x display.";
-        geometry = virtual_display::calculate(session.width, session.height, session.fps, 1.0);
-        if (!geometry) {
-          BOOST_LOG(error) << "Native virtual display geometry is also outside safe limits: stream="
-                           << session.width << "x" << session.height << "@" << session.fps;
-          return;
-        }
-      }
-
-      const auto vd_identity = virtual_display::identity_for_geometry(*geometry, MIZAR_VD_PRIMARY_SLOT);
-      const auto requested_range = platf::macos_hdr::dynamic_range_from_view(video_config.vt.capture_dynamic_range_macos);
-      const bool enable_hdr = platf::macos_hdr::virtual_display_should_enable_hdr({
-        .range = requested_range,
-        .platform_supports_hdr = platf::macos_platform_supports_hdr_capture(),
-        .session_requests_hdr = session.enable_hdr,
-      });
-      BOOST_LOG(info) << "Virtual display geometry: stream=" << geometry->stream_width << "x" << geometry->stream_height
-                      << "@" << geometry->refresh_rate << ", client=" << client_desc
-                      << ", requested_scale=" << requested_scale
-                      << ", effective_scale=" << geometry->effective_scale
-                      << (geometry->clamped ? " (clamped to macOS 800x525 HiDPI floor)" : "")
-                      << ", logical=" << geometry->logical_width << "x" << geometry->logical_height
-                      << ", backing=" << geometry->backing_width << "x" << geometry->backing_height
-                      << ", hidpi=" << (geometry->hidpi ? "yes" : "no")
-                      << ", hdr=" << (enable_hdr ? "yes" : "no")
-                      << ", identity vendor=0x" << std::hex << vd_identity.vendor_id << std::dec
-                      << " (" << vd_identity.vendor_id << ") product=0x" << std::hex << vd_identity.product_id << std::dec
-                      << " (" << vd_identity.product_id << ") serial=0x" << std::hex << vd_identity.serial_num << std::dec
-                      << " (" << vd_identity.serial_num << ")";
-
-      // Ensure display and window server are awake before creating virtual display
-      platf::wake_display();
-
-      bool reused = false;
-      auto vd_id = ::virtual_display_create_ex(
-        geometry->stream_width,
-        geometry->stream_height,
-        geometry->refresh_rate,
-        geometry->logical_width,
-        geometry->logical_height,
-        geometry->backing_width,
-        geometry->backing_height,
-        vd_identity.product_id,
-        enable_hdr,
-        &reused
+      ensure_virtual_display(
+        video_config,
+        session.width,
+        session.height,
+        session.fps,
+        requested_scale,
+        session.enable_hdr,
+        nullptr,
+        client_desc
       );
-      if (vd_id != 0) {
-        const double live_scale = actual_virtual_display_scale(session.width, session.height, geometry->effective_scale);
-        if (geometry->hidpi && live_scale <= 1.001) {
-          BOOST_LOG(warning) << "Virtual display " << vd_id << " requested HiDPI (scale=" << geometry->effective_scale
-                             << ", logical=" << geometry->logical_width << "x" << geometry->logical_height
-                             << ") but fell back to native 1x (" << session.width << "x" << session.height << ")";
-        }
-        BOOST_LOG(info) << (reused ? "Reused warm virtual display " : "Created virtual display ")
-                        << vd_id << " (" << session.width << "x" << session.height << "@" << session.fps << "Hz, scale="
-                        << live_scale << ", hdr="
-                        << (enable_hdr ? "yes" : "no") << ", edr_headroom=" << platf::virtual_display_get_edr_headroom() << "x)"
-                        << " identity vendor=" << vd_identity.vendor_id << " product=" << vd_identity.product_id
-                        << " serial=" << vd_identity.serial_num << " (CGDirectDisplayID " << vd_id << " is volatile, not identity)";
-        if (!reused) {
-          // Wait until WindowServer / ScreenCaptureKit reports the virtual display as capturable.
-          // Returns immediately once ready (typically <200ms) instead of sleeping a fixed 5s.
-          if (!platf::wait_for_virtual_display_ready(vd_id, 5000)) {
-            BOOST_LOG(warning) << "Virtual display " << vd_id
-                               << " was not confirmed by ScreenCaptureKit within 5000ms; continuing to capture anyway";
-          }
-        }
-      } else {
-        BOOST_LOG(warning) << "Failed to create virtual display, falling back to existing display";
-      }
     }
   }
 
@@ -195,7 +238,7 @@ namespace display_device {
     bool enable_hdr,
     double *out_actual_scale
   ) {
-    if (video_config.virtual_display != "enabled" || width <= 0 || height <= 0 || fps <= 0) {
+    if (width <= 0 || height <= 0 || fps <= 0) {
       return false;
     }
     if (platf::virtual_display_get_id() == 0) {

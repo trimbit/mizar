@@ -230,6 +230,7 @@ export function computeEffectiveBackgroundFpsCap({
 export function createDefaultPlayForm({ isCoarsePointer = false } = {}) {
   return {
     appid: 0,
+    targetDisplay: 'auto',
     displayMode: 'windowed',
     resolution: '1920x1080',
     customWidth: 1920,
@@ -292,6 +293,9 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
     return out;
   }
 
+  if (typeof saved.targetDisplay === 'string' && saved.targetDisplay.trim()) {
+    out.targetDisplay = saved.targetDisplay.trim();
+  }
   if (['windowed', 'fullscreen'].includes(saved.displayMode)) out.displayMode = saved.displayMode;
   if (typeof saved.resolution === 'string') out.resolution = saved.resolution;
   if (typeof saved.customWidth === 'number' && saved.customWidth >= 640 && saved.customWidth <= 7680) {
@@ -1176,6 +1180,19 @@ export function buildConnectOptions(form, serverConfig, { width, height, iceServ
   );
   const fps = clampStreamFps(effective.fps, DEFAULT_FPS, maxFps);
   const caps = serverConfig?.capabilities || {};
+  const rawTarget = typeof form?.targetDisplay === 'string' ? form.targetDisplay.trim() : 'auto';
+  let useVdd = null;
+  let displayName = '';
+  if (rawTarget === 'virtual') {
+    useVdd = caps.virtualDisplay ? true : null;
+  } else if (rawTarget === 'primary') {
+    useVdd = false;
+  } else if (rawTarget && rawTarget !== 'auto') {
+    useVdd = false;
+    displayName = rawTarget;
+  } else if (caps.virtualDisplay && effective.useVdd === true) {
+    useVdd = true;
+  }
   return {
     bitrateMbps,
     options: {
@@ -1186,7 +1203,8 @@ export function buildConnectOptions(form, serverConfig, { width, height, iceServ
       scale: caps.hidpiScale ? effective.scale : 1.0,
       codec: effective.codec,
       appid: effective.appid,
-      useVdd: caps.virtualDisplay ? Boolean(effective.useVdd) : false,
+      useVdd,
+      displayName,
       customScreenMode: caps.virtualDisplay ? effective.customScreenMode : -1,
       enableMic: Boolean(effective.enableMic && serverConfig?.micEnabled),
       enableClipboard: Boolean(effective.enableClipboard && serverConfig?.clipboardEnabled),

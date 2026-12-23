@@ -253,6 +253,9 @@
         :has-active-mic="hasActiveMic"
         :mic-muted="micMuted"
         :active-display-index="activeDisplayIndex"
+        :active-display-id="activeDisplayId"
+        :has-virtual-display="hasVirtualDisplay"
+        :display-busy="displayBusy"
         :displays-refreshing="displaysRefreshing"
         :effective-cursor-mode="effectiveCursorMode"
         :local-cursor-supported="localCursorSupported"
@@ -278,6 +281,7 @@
         @select-live-scale="selectLiveScale"
         @apply-video-profile="applyVideoProfileInStream"
         @switch-host-display="switchHostDisplay"
+        @destroy-virtual-display="destroyVirtualDisplay"
         @refresh-host-displays="refreshHostDisplays"
         @select-cursor-mode="selectCursorMode"
         @toggle-host-cursor="toggleHostCursor"
@@ -439,6 +443,8 @@ const serverConfig = reactive({
   apps: [],
   codecs: ['hevc', 'h264'],
   displays: [],
+  defaultDisplayMode: 'virtual',
+  defaultOutputName: '',
   hostCursor: true,
   activeSessions: 0,
   runningAppId: 0,
@@ -675,6 +681,7 @@ const displaysCtx = useHostDisplays({
   getSession: () => streamCtx?.getSession() || null,
   showHudToast,
   isUnmounted: () => isUnmounted,
+  t,
 });
 
 const viewportCtx = useStageViewport({
@@ -790,11 +797,14 @@ async function loadConfig() {
     const legacyApp = serverConfig.apps.find((app) => app.index === form.appid);
     if (legacyApp?.id != null) form.appid = selectedAppId(serverConfig.apps, form.appid);
     serverConfig.codecs = Array.isArray(cfg.codecs) && cfg.codecs.length > 0 ? cfg.codecs : ['h264'];
-    const displaySnap = normalizeHostDisplays(cfg.displays, cfg.activeDisplayIndex);
-    serverConfig.displays = displaySnap.displays;
-    if (displaySnap.activeIndex >= 0) {
-      displaysCtx.activeDisplayIndex.value = displaySnap.activeIndex;
-    } else if (!isStreaming.value) {
+    serverConfig.defaultDisplayMode = cfg.defaultDisplayMode === 'physical' ? 'physical' : 'virtual';
+    serverConfig.defaultOutputName = typeof cfg.defaultOutputName === 'string' ? cfg.defaultOutputName : '';
+    displaysCtx.applyHostDisplaysSnapshot(cfg.displays, cfg.activeDisplayIndex, {
+      activeDisplayId: cfg.activeDisplayId,
+      hasVirtualDisplay: cfg.hasVirtualDisplay,
+      virtualDisplayId: cfg.virtualDisplayId,
+    });
+    if (!isStreaming.value && displaysCtx.activeDisplayIndex.value < 0) {
       displaysCtx.activeDisplayIndex.value = -1;
     }
     serverConfig.hostCursor = cfg.hostCursor !== false;
@@ -873,9 +883,13 @@ streamCtx = useStreamSession({
 
 const {
   activeDisplayIndex,
+  activeDisplayId,
+  hasVirtualDisplay,
+  displayBusy,
   displaysRefreshing,
   refreshHostDisplays,
   switchHostDisplay,
+  destroyVirtualDisplay,
 } = displaysCtx;
 
 const {

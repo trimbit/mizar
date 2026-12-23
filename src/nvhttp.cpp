@@ -1405,7 +1405,9 @@ namespace nvhttp {
       launch_session->height = profile.height;
     }
     if (profile.fps) launch_session->fps = profile.fps;
-    if (profile.virtual_display) launch_session->use_vdd = profile.virtual_display;
+    if (profile.virtual_display && !launch_session->use_vdd.has_value() && launch_session->display_name.empty()) {
+      launch_session->use_vdd = profile.virtual_display;
+    }
     if (profile.host_audio) launch_session->host_audio = *profile.host_audio;
   }
 

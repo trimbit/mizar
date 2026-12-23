@@ -552,28 +552,18 @@
               </label>
             </div>
 
-            <!-- Virtual Display & Screen Mode (capability-gated) -->
-            <div v-if="serverConfig.capabilities.virtualDisplay" class="play-grid play-grid-2 play-grid-align-center">
-              <div class="mz-field">
-                <label for="play-screen-mode" class="mz-label">{{ $t('play.screen_mode') }}</label>
-                <select id="play-screen-mode" class="mz-select" v-model.number="form.customScreenMode" :disabled="connecting">
-                  <option :value="-1">{{ $t('play.screen_mode_follow_host') }}</option>
-                  <option :value="0">{{ $t('play.screen_mode_no_change') }}</option>
-                  <option :value="1">{{ $t('play.screen_mode_activate') }}</option>
-                  <option :value="2">{{ $t('play.screen_mode_primary') }}</option>
-                  <option :value="3">{{ $t('play.screen_mode_only') }}</option>
-                  <option :value="4">{{ $t('play.screen_mode_secondary') }}</option>
-                </select>
-              </div>
-
-              <div class="mz-field">
-                <label class="play-switch" for="play-use-vdd">
-                  <input id="play-use-vdd" class="play-switch-input" type="checkbox" v-model="form.useVdd" :disabled="connecting" />
-                  <span class="play-switch-track" aria-hidden="true"></span>
-                  <span class="play-switch-label">{{ $t('play.use_vdd') }}</span>
-                </label>
-                <div class="mz-hint">{{ $t('play.use_vdd_hint') }}</div>
-              </div>
+            <!-- Target Display Selection (aligned with Moonlight V+ / VoidLink) -->
+            <div v-if="serverConfig.capabilities.virtualDisplay || physicalDisplays.length > 0" class="mz-field">
+              <label for="play-target-display" class="mz-label">{{ $t('play.target_display') }}</label>
+              <select id="play-target-display" class="mz-select" v-model="form.targetDisplay" :disabled="connecting">
+                <option value="auto">{{ followHostDisplayLabel }}</option>
+                <option v-if="serverConfig.capabilities.virtualDisplay" value="virtual">{{ $t('play.target_display_virtual') }}</option>
+                <option value="primary">{{ $t('play.target_display_primary') }}</option>
+                <option v-for="d in physicalDisplays" :key="d.id || d.name || d.index" :value="d.id || d.name">
+                  {{ formatPhysicalDisplayOption(d) }}
+                </option>
+              </select>
+              <div class="mz-hint">{{ $t('play.target_display_hint') }}</div>
             </div>
           </div>
 
@@ -1044,6 +1034,27 @@ const activeResolutionLabel = computed(() => {
   }
   return '';
 });
+
+const physicalDisplays = computed(() =>
+  (props.serverConfig?.displays || []).filter((d) => !d.isVirtual && (d.id || d.name))
+);
+
+const followHostDisplayLabel = computed(() => {
+  const mode =
+    props.serverConfig?.defaultDisplayMode === 'physical'
+      ? (props.serverConfig?.defaultOutputName
+          ? (physicalDisplays.value.find(
+              (d) => d.id === props.serverConfig.defaultOutputName || d.name === props.serverConfig.defaultOutputName
+            )?.label || props.serverConfig.defaultOutputName)
+          : t('play.target_display_primary'))
+      : t('play.virtual_display_label');
+  return t('play.target_display_follow_host', { mode });
+});
+
+function formatPhysicalDisplayOption(d) {
+  const base = d.label || d.name || `#${d.index + 1}`;
+  return d.isPrimary ? `${base} · ${t('play.primary_badge')}` : base;
+}
 
 const activeSessionBadges = computed(() => {
   const sessions = Array.isArray(props.serverConfig?.sessions) ? props.serverConfig.sessions : [];

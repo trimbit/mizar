@@ -519,33 +519,42 @@ TEST(ConfigParsingSemantics, StartupSettingsAndPendingRestartNormalizeEffectiveV
   const config::settings_map_t raw_startup {
     {"port", "1019"},            // out of range -> effective default 47989
     {"upnp", "abc1"},            // invalid bool -> effective default disabled
-    {"virtual_display_scale", "1"},  // numerically equal to default 1.0
+    {"idle_stage1_delay", "2.0"},  // numerically equal to default 2
   };
   config::remember_startup_settings(raw_startup);
 
   const auto display = config::startup_display_values();
   EXPECT_EQ(display.at("port"), "47989");
   EXPECT_EQ(display.at("upnp"), "disabled");
-  EXPECT_EQ(display.at("virtual_display_scale"), "1.0");
+  EXPECT_EQ(display.at("idle_stage1_delay"), "2");
+  // Live-applied display/input settings must not require a host restart.
+  EXPECT_FALSE(display.contains("virtual_display"));
+  EXPECT_FALSE(display.contains("virtual_display_scale"));
+  EXPECT_FALSE(display.contains("output_name"));
+  EXPECT_FALSE(display.contains("mouse_confine_to_stream_display"));
 
   // Equivalent spellings must not trigger false pending-restart alerts.
   const config::settings_map_t equivalent_saved {
     {"port", "47989"},
     {"upnp", "false"},
-    {"virtual_display_scale", "1.0"},
+    {"idle_stage1_delay", "2"},
+    {"virtual_display", "disabled"},
+    {"virtual_display_scale", "1.75"},
+    {"output_name", "69733248"},
+    {"mouse_confine_to_stream_display", "disabled"},
   };
   EXPECT_TRUE(config::pending_restart_fields(equivalent_saved).empty());
 
   // Non-default equivalent floating-point spellings must also normalize identically.
   const config::settings_map_t non_default_startup {
-    {"virtual_display_scale", "1.5"},
     {"idle_stage1_delay", "5"},
+    {"idle_stage1_fps", "7.5"},
     {"hdr_max_luminance_macos", "1000.0"},
   };
   config::remember_startup_settings(non_default_startup);
   const config::settings_map_t non_default_equivalent_saved {
-    {"virtual_display_scale", "1.50"},
     {"idle_stage1_delay", "5.0"},
+    {"idle_stage1_fps", "7.50"},
     {"hdr_max_luminance_macos", "1000"},
   };
   EXPECT_TRUE(config::pending_restart_fields(non_default_equivalent_saved).empty());

@@ -1809,16 +1809,25 @@ namespace confighttp {
     codecs.push_back("h264");
 
     nlohmann::json displays = nlohmann::json::array();
-    const auto disp_names = platf::display_names(platf::mem_type_e::unknown);
-    const auto active_disp_name = video::active_display_name();
+    const auto disp_infos = platf::enumerate_displays(platf::mem_type_e::unknown);
+    const auto active_id = video::active_display_id();
+    const std::string active_id_str = active_id != 0 ? std::to_string(active_id) : video::active_display_name();
+    const auto vd_id = platf::virtual_display_get_id();
+    const std::string vd_id_str = vd_id != 0 ? std::to_string(vd_id) : std::string {};
     int active_display_index = -1;
-    for (std::size_t i = 0; i < disp_names.size(); ++i) {
-      if (!active_disp_name.empty() && disp_names[i] == active_disp_name) {
+    for (std::size_t i = 0; i < disp_infos.size(); ++i) {
+      const auto &d = disp_infos[i];
+      if (!active_id_str.empty() && d.display_name == active_id_str) {
         active_display_index = static_cast<int>(i);
       }
+      const std::string &label = d.friendly_name.empty() ? d.display_name : d.friendly_name;
       displays.push_back({
         {"index", static_cast<int>(i)},
-        {"name", disp_names[i]},
+        {"id", d.display_name},
+        {"name", d.display_name},
+        {"label", label},
+        {"isPrimary", d.is_primary},
+        {"isVirtual", d.is_virtual},
       });
     }
 
@@ -1890,7 +1899,7 @@ namespace confighttp {
       {"hidpiScale", true},
       {"localCursor", true},
       {"adaptiveResolution", true},
-      {"virtualDisplay", false},
+      {"virtualDisplay", true},
       {"mic", mic_enabled},
       {"clipboard", clipboard_enabled},
       {"clipboardBlob", clipboard_enabled},
@@ -1933,6 +1942,11 @@ namespace confighttp {
       {"codecs", std::move(codecs)},
       {"displays", std::move(displays)},
       {"activeDisplayIndex", active_display_index},
+      {"activeDisplayId", active_id_str},
+      {"hasVirtualDisplay", vd_id != 0},
+      {"virtualDisplayId", vd_id_str},
+      {"defaultDisplayMode", (config::video.virtual_display == "enabled" && config::video.output_name.empty()) ? "virtual" : "physical"},
+      {"defaultOutputName", config::video.output_name},
       {"hostCursor", display_cursor},
       {"activeSessions", stream::total_active_session_count()},
       {"runningAppId", running_app_id},
@@ -2003,6 +2017,16 @@ namespace confighttp {
       offer_req.scale = body.value("scale", 1.0);
       offer_req.codec = body.value("codec", std::string("auto"));
       offer_req.appid = body.value("appid", 0);
+      if (const auto it = body.find("useVdd"); it != body.end() && it->is_boolean()) {
+        offer_req.use_vdd = it->get<bool>();
+      }
+      if (const auto it = body.find("displayName"); it != body.end() && it->is_string()) {
+        offer_req.display_name = it->get<std::string>();
+      } else if (const auto it = body.find("display_name"); it != body.end() && it->is_string()) {
+        offer_req.display_name = it->get<std::string>();
+      } else if (const auto it = body.find("displayId"); it != body.end() && it->is_string()) {
+        offer_req.display_name = it->get<std::string>();
+      }
       offer_req.enable_mic = body.value("enableMic", false);
       offer_req.enable_clipboard = config::input.clipboard_sync && body.value("enableClipboard", true);
       offer_req.host_audio = body.value("hostAudio", false);
@@ -3336,9 +3360,11 @@ namespace confighttp {
           auto &opts = field["options"];
           std::unordered_map<std::string, int> name_counts;
           for (const auto &d : displays) {
+            if (d.is_virtual) continue;
             ++name_counts[d.friendly_name.empty() ? d.display_name : d.friendly_name];
           }
           for (const auto &d : displays) {
+            if (d.is_virtual) continue;
             std::string label = d.friendly_name.empty() ? d.display_name : d.friendly_name;
             if (name_counts[label] > 1 && d.display_name != label) {
               label += " (" + d.display_name + ")";
@@ -3498,9 +3524,47 @@ namespace confighttp {
           }
         }
 
+        auto parse_runtime_bool = [](const nlohmann::json &val, bool fallback) -> bool {
+          if (val.is_boolean()) {
+            return val.get<bool>();
+          }
+          if (val.is_number_integer()) {
+            const auto n = val.get<std::int64_t>();
+            if (n == 1) {
+              return true;
+            }
+            if (n == 0) {
+              return false;
+            }
+            return fallback;
+          }
+          if (val.is_string()) {
+            if (const auto parsed = config::parse_bool_strict(val.get<std::string>())) {
+              return *parsed;
+            }
+          }
+          return fallback;
+        };
+
+        const bool next_virtual_display = [&]() {
+          if (auto it = input_tree.find("virtual_display"); it != input_tree.end() && !it->is_null()) {
+            return parse_runtime_bool(*it, config::video.virtual_display == "enabled");
+          }
+          return config::video.virtual_display == "enabled";
+        }();
+        std::string next_output_name;
+        if (!next_virtual_display) {
+          if (auto it = input_tree.find("output_name"); it != input_tree.end() && it->is_string()) {
+            next_output_name = it->get<std::string>();
+          }
+        }
+
         std::stringstream config_stream;
         for (const auto &[k, v] : input_tree.items()) {
           if (k == "web_file_transfer_dir") {
+            continue;
+          }
+          if (k == "output_name" && next_virtual_display) {
             continue;
           }
           if (v.is_null()) {
@@ -3535,27 +3599,33 @@ namespace confighttp {
         }
 
         file_handler::write_file_atomic(config::sunshine.config_file, config_stream.str());
-        auto parse_runtime_bool = [](const nlohmann::json &val, bool fallback) -> bool {
-          if (val.is_boolean()) {
-            return val.get<bool>();
-          }
-          if (val.is_number_integer()) {
-            const auto n = val.get<std::int64_t>();
-            if (n == 1) {
-              return true;
-            }
-            if (n == 0) {
-              return false;
-            }
-            return fallback;
-          }
-          if (val.is_string()) {
-            if (const auto parsed = config::parse_bool_strict(val.get<std::string>())) {
-              return *parsed;
+        config::video.virtual_display = next_virtual_display ? "enabled" : "disabled";
+        config::video.output_name = next_output_name;
+        if (auto it = input_tree.find("virtual_display_scale"); it != input_tree.end() && !it->is_null()) {
+          double parsed_scale = 0.0;
+          bool valid_scale = false;
+          if (it->is_number()) {
+            parsed_scale = it->get<double>();
+            valid_scale = std::isfinite(parsed_scale) && parsed_scale >= 1.0 && parsed_scale <= 2.0;
+          } else if (it->is_string()) {
+            try {
+              const auto &s = it->get_ref<const std::string &>();
+              std::size_t idx = 0;
+              parsed_scale = std::stod(s, &idx);
+              valid_scale = (idx == s.size()) && std::isfinite(parsed_scale) && parsed_scale >= 1.0 && parsed_scale <= 2.0;
+            } catch (...) {
             }
           }
-          return fallback;
-        };
+          if (valid_scale) {
+            config::video.virtual_display_scale = parsed_scale;
+          }
+        }
+        if (auto it = input_tree.find("mouse_confine_to_stream_display"); it != input_tree.end() && !it->is_null()) {
+          config::input.mouse_confine_to_stream_display = parse_runtime_bool(*it, config::input.mouse_confine_to_stream_display);
+        }
+        if ((!next_virtual_display || !next_output_name.empty()) && stream::total_active_session_count() == 0) {
+          platf::virtual_display_destroy();
+        }
         if (auto it = input_tree.find("web_file_transfer"); it != input_tree.end() && !it->is_null()) {
           const bool prev_ft = config::sunshine.web_file_transfer;
           config::sunshine.web_file_transfer = parse_runtime_bool(*it, prev_ft);

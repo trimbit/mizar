@@ -69,12 +69,41 @@ namespace display_device {
   void revert_configuration();
 
   /**
+   * @brief Decide whether a session should create/use the macOS virtual display.
+   *
+   * Priority order:
+   * 1. Explicit per-session `session.use_vdd` (true = virtual, false = physical)
+   * 2. Explicit per-session `session.display_name` (non-empty = target that display)
+   * 3. Explicit host default `video_config.output_name` (non-empty = target that physical display)
+   * 4. Host default `video_config.virtual_display == "enabled"`
+   */
+  [[nodiscard]] bool should_use_virtual_display(
+    const config::video_t &video_config,
+    const rtsp_stream::launch_session_t &session
+  );
+
+  /**
    * @brief Create a virtual display matching the client's requested resolution (macOS only).
    * @param video_config User's video related configuration.
    * @param session Session information containing width, height, and fps.
    * @note Must be called AFTER probe_encoders() to avoid capturing an unready display.
    */
   void create_virtual_display(const config::video_t &video_config, const rtsp_stream::launch_session_t &session);
+
+  /**
+   * @brief Create or reuse a macOS virtual display on demand (used for session startup and live hot-switching).
+   * @return Active CGDirectDisplayID on success, or 0 on failure.
+   */
+  std::uint32_t ensure_virtual_display(
+    const config::video_t &video_config,
+    int width,
+    int height,
+    int fps,
+    double requested_scale,
+    bool enable_hdr = false,
+    double *out_actual_scale = nullptr,
+    std::string_view client_desc = {}
+  );
 
   /**
    * @brief Dynamically resize the active macOS virtual display without disconnecting the stream.

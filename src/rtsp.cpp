@@ -1279,6 +1279,7 @@ namespace rtsp_stream {
       config.monitor.clientMaxBrightness = session.client_max_brightness;
       config.monitor.clientMinBrightness = session.client_min_brightness;
       config.monitor.clientMaxAverageBrightness = session.client_max_average_brightness;
+      config.monitor.useVdd = session.use_vdd;
       config.monitor.outputName = (session.use_vdd && *session.use_vdd) ? std::string {} : session.display_name;
 
       configuredBitrateKbps = util::from_view(args.at("x-ml-video.configuredBitrateKbps"sv));

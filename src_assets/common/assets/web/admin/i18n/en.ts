@@ -599,12 +599,12 @@ export default {
         desc: 'Commands executed on the host before a stream starts and after it ends.',
       },
       virtual_display: {
-        label: 'Virtual Display',
-        desc: 'Automatically create a virtual display matching the client resolution.',
+        label: 'Default to Virtual Display',
+        desc: 'Automatically create a virtual display matching client resolution (applies immediately; clients can override or hot-switch live).',
       },
       virtual_display_scale: {
-        label: 'Default Scale',
-        desc: 'Range 1.0 to 2.0 (e.g. 1.5 or 2.0 for Retina sharpness). Applied to Moonlight clients without a per-device override.',
+        label: 'Default Virtual Display Scale',
+        desc: 'Range 1.0 to 2.0 (e.g. 1.5 or 2.0 for Retina sharpness). Applies immediately.',
       },
       capture_dynamic_range_macos: {
         label: 'HDR Dynamic Range',
@@ -631,8 +631,8 @@ export default {
         desc: 'Minimum framerate during deep idle (default 0.25 FPS).',
       },
       output_name: {
-        label: 'Capture Physical Display',
-        desc: 'Select a specific physical display, or Auto to use the primary/virtual display.',
+        label: 'Default Physical Display',
+        desc: 'Physical display captured when virtual display default is off; Auto uses the main physical display (applies immediately).',
       },
       hdr_max_luminance_macos: {
         label: 'HDR Max Luminance (nits)',
@@ -708,7 +708,7 @@ export default {
       },
       mouse_confine_to_stream_display: {
         label: 'Confine Pointer to Stream Display',
-        desc: 'Keep the remote cursor inside the active stream display.',
+        desc: 'Keep the remote cursor inside the active stream display (applies immediately; disable to move across monitors).',
       },
       controller: {
         label: 'Gamepad Input',

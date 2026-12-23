@@ -851,13 +851,14 @@ namespace video {
     platf::mem_type_e dev_type,
     std::vector<std::string> &display_names,
     int &current_display_index,
-    const std::string &preferred_output = {}
+    const std::string &preferred_output = {},
+    bool allow_host_output_fallback = true
   ) {
     // It is possible that the output name may be empty even if it wasn't before (device disconnected) or vice-versa
     const auto output_name {
-      preferred_output.empty()
-        ? display_device::map_output_name(config::video.output_name)
-        : display_device::map_output_name(preferred_output)
+      !preferred_output.empty()
+        ? display_device::map_output_name(preferred_output)
+        : (allow_host_output_fallback ? display_device::map_output_name(config::video.output_name) : std::string {})
     };
     std::string current_display_name;
 
@@ -906,16 +907,67 @@ namespace video {
   namespace {
     std::mutex active_display_mutex;
     std::string active_display_name_value;
+    std::atomic<std::uint32_t> active_display_id_value {0};
 
-    void set_active_display_name(std::string name) {
+    void set_active_display(std::string name, std::uint32_t id) {
+      active_display_id_value.store(id, std::memory_order_release);
       std::lock_guard lg {active_display_mutex};
       active_display_name_value = std::move(name);
+    }
+
+    void sync_active_display_from_backend(
+      const std::shared_ptr<platf::display_t> &disp,
+      const std::vector<std::string> &display_names,
+      int &display_p
+    ) {
+      const std::uint32_t native_id = disp ? disp->native_display_id() : 0;
+      std::string name;
+      if (native_id != 0) {
+        const std::string id_str = std::to_string(native_id);
+        for (int i = 0; i < static_cast<int>(display_names.size()); ++i) {
+          if (display_names[i] == id_str) {
+            display_p = i;
+            break;
+          }
+        }
+        name = id_str;
+      } else if (display_p >= 0 && display_p < static_cast<int>(display_names.size())) {
+        name = display_names[display_p];
+      }
+      set_active_display(std::move(name), native_id);
     }
   }  // namespace
 
   std::string active_display_name() {
     std::lock_guard lg {active_display_mutex};
     return active_display_name_value;
+  }
+
+  std::uint32_t active_display_id() {
+    return active_display_id_value.load(std::memory_order_acquire);
+  }
+
+  std::string resolve_initial_display_output(
+    const config_t &capture_config,
+    const std::string &host_output_name,
+    std::uint32_t active_virtual_display_id
+  ) {
+    if (capture_config.useVdd.has_value()) {
+      if (*capture_config.useVdd) {
+        return active_virtual_display_id != 0 ? std::to_string(active_virtual_display_id) : std::string {};
+      }
+      return display_device::map_output_name(capture_config.outputName);
+    }
+    if (!capture_config.outputName.empty()) {
+      return display_device::map_output_name(capture_config.outputName);
+    }
+    if (!host_output_name.empty()) {
+      return display_device::map_output_name(host_output_name);
+    }
+    if (active_virtual_display_id != 0) {
+      return std::to_string(active_virtual_display_id);
+    }
+    return {};
   }
 
   void captureThread(
@@ -939,10 +991,11 @@ namespace video {
     });
 
     auto switch_display_event = mail::man->event<int>(mail::switch_display);
+    auto switch_display_target_event = mail::man->event<std::string>(mail::switch_display_target);
     auto reinit_capture_event = mail::man->event<resize_t>(mail::reinit_capture);
 
     auto clear_active_display = util::fail_guard([]() {
-      set_active_display_name({});
+      set_active_display({}, 0);
     });
 
     // Wait for the initial capture context or a request to stop the queue
@@ -956,17 +1009,22 @@ namespace video {
     // get the most up-to-date list available monitors
     std::vector<std::string> display_names;
     int display_p = -1;
-    const auto &requested_output = capture_ctxs.front().config.outputName;
-    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, requested_output);
+    const std::string resolved_output = resolve_initial_display_output(
+      capture_ctxs.front().config,
+      config::video.output_name,
+      platf::virtual_display_get_id()
+    );
+    const bool allow_host_fallback = !capture_ctxs.front().config.useVdd.has_value();
+    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, resolved_output, allow_host_fallback);
     const std::string initial_display_name =
-      (!requested_output.empty() && display_names[display_p] != requested_output)
-        ? requested_output
+      (!resolved_output.empty() && display_names[display_p] != resolved_output)
+        ? resolved_output
         : display_names[display_p];
     auto disp = platf::display(encoder.platform_formats->dev_type, initial_display_name, capture_ctxs.front().config);
     if (!disp) {
       return;
     }
-    set_active_display_name(display_names[display_p]);
+    sync_active_display_from_backend(disp, display_names, display_p);
     display_wp = disp;
 
     struct pool_slot_t {
@@ -1046,7 +1104,7 @@ namespace video {
 
     auto pull_free_image_callback = [&](std::shared_ptr<platf::img_t> &img_out) -> bool {
       img_out.reset();
-      if (reinit_capture_event->peek()) {
+      if (reinit_capture_event->peek() || switch_display_event->peek() || switch_display_target_event->peek()) {
         artificial_reinit = true;
         return false;
       }
@@ -1135,7 +1193,7 @@ namespace video {
           capture_ctxs.emplace_back(std::move(*capture_ctx_queue->pop()));
         }
 
-        if (switch_display_event->peek()) {
+        if (switch_display_event->peek() || switch_display_target_event->peek()) {
           artificial_reinit = true;
           return false;
         }
@@ -1195,7 +1253,7 @@ namespace video {
               // only support a single display session per device/application.
               disp.reset();
 
-              // Refresh display names since a display removal might have caused the reinitialization
+              // Refresh display names since a display removal or virtual display creation might have caused the reinitialization
               refresh_displays(
                 encoder.platform_formats->dev_type,
                 display_names,
@@ -1203,8 +1261,24 @@ namespace video {
                 capture_ctxs.front().config.outputName
               );
 
-              // Process any pending display switch with the new list of displays
-              if (switch_display_event->peek()) {
+              // Process any pending display switch (target ID takes precedence over index)
+              std::string target_display_name;
+              while (switch_display_target_event->peek()) {
+                if (auto req = switch_display_target_event->pop(0ms); req && !req->empty()) {
+                  target_display_name = *req;
+                }
+              }
+              if (!target_display_name.empty()) {
+                for (int i = 0; i < static_cast<int>(display_names.size()); ++i) {
+                  if (display_names[i] == target_display_name) {
+                    display_p = i;
+                    break;
+                  }
+                }
+                while (switch_display_event->peek()) {
+                  (void) switch_display_event->pop(0ms);
+                }
+              } else if (switch_display_event->peek()) {
                 display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
               }
 
@@ -1218,10 +1292,15 @@ namespace video {
                 }
               }
 
+              const std::string chosen_display_name =
+                (!target_display_name.empty() && display_names[display_p] != target_display_name)
+                  ? target_display_name
+                  : display_names[display_p];
+
               // reset_display() will sleep between retries
-              reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
+              reset_display(disp, encoder.platform_formats->dev_type, chosen_display_name, capture_ctxs.front().config);
               if (disp) {
-                set_active_display_name(display_names[display_p]);
+                sync_active_display_from_backend(disp, display_names, display_p);
                 break;
               }
             }

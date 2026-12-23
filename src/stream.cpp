@@ -4415,6 +4415,16 @@ namespace stream {
         return true;
       }
 
+      // Only resize the virtual display when it is active and currently being captured.
+      const auto vd_id = platf::virtual_display_get_id();
+      const auto active_id = video::active_display_id();
+      if (vd_id == 0 || (active_id != 0 && active_id != vd_id)) {
+        width_io = session.config.monitor.width;
+        height_io = session.config.monitor.height;
+        scale_io = session.virtual_display_scale;
+        return false;
+      }
+
       double actual_scale = target_effective_scale;
       const bool vd_ok = display_device::resize_virtual_display(
         config::video,

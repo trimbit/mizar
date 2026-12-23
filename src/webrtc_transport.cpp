@@ -39,6 +39,7 @@ extern char **environ;
 #include "clipboard.h"
 #include "config.h"
 #include "crypto.h"
+#include "display_device.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
@@ -1324,8 +1325,12 @@ namespace webrtc {
           } else if (type == "list_displays") {
             push_displays_async();
           } else if (type == "switch_display") {
+            const std::string target = json_string_or(msg, "target", "");
+            const std::string display_id = json_string_or(msg, "displayId", "");
             const int idx = json_int_or(msg, "index", -1);
-            if (idx >= 0) {
+            if (target == "virtual" || !display_id.empty()) {
+              handle_switch_display_target_async(target, display_id);
+            } else if (idx >= 0) {
               BOOST_LOG(info) << "WebRTC ["sv << cfg_.session_id << "]: switching display to index="sv << idx;
               mail::man->event<int>(mail::switch_display)->raise(idx);
               send_control_json({
@@ -1339,6 +1344,8 @@ namespace webrtc {
                 }
               }, 250ms);
             }
+          } else if (type == "destroy_virtual_display") {
+            handle_destroy_virtual_display_async();
           } else if (type == "host_action") {
             const auto action = json_string_or(msg, "action", "");
             bool ok = false;
@@ -1781,27 +1788,260 @@ namespace webrtc {
               return;
             }
             nlohmann::json displays_json = nlohmann::json::array();
-            const auto disp_names = platf::display_names(platf::mem_type_e::unknown);
-            const auto active_disp_name = video::active_display_name();
+            const auto disp_infos = platf::enumerate_displays(platf::mem_type_e::unknown);
+            const auto active_id = video::active_display_id();
+            const std::string active_id_str = active_id != 0 ? std::to_string(active_id) : video::active_display_name();
+            const auto vd_id = platf::virtual_display_get_id();
+            const std::string vd_id_str = vd_id != 0 ? std::to_string(vd_id) : std::string {};
             int active_idx = -1;
-            for (std::size_t i = 0; i < disp_names.size(); ++i) {
-              if (!active_disp_name.empty() && disp_names[i] == active_disp_name) {
+            for (std::size_t i = 0; i < disp_infos.size(); ++i) {
+              const auto &d = disp_infos[i];
+              if (!active_id_str.empty() && d.display_name == active_id_str) {
                 active_idx = static_cast<int>(i);
               }
+              const std::string &label = d.friendly_name.empty() ? d.display_name : d.friendly_name;
               displays_json.push_back({
                 {"index", static_cast<int>(i)},
-                {"name", disp_names[i]},
+                {"id", d.display_name},
+                {"name", d.display_name},
+                {"label", label},
+                {"isPrimary", d.is_primary},
+                {"isVirtual", d.is_virtual},
               });
             }
             self->send_control_json({
               {"type", "displays"},
               {"displays", std::move(displays_json)},
               {"activeIndex", active_idx},
+              {"activeDisplayId", active_id_str},
+              {"hasVirtualDisplay", vd_id != 0},
+              {"virtualDisplayId", vd_id_str},
             });
           }
           if (again && !self->closed_.load(std::memory_order_acquire)) {
             self->push_displays_async();
           }
+        });
+      }
+
+      void handle_switch_display_target_async(std::string target, std::string display_id) {
+        if (closed_.load(std::memory_order_acquire)) {
+          return;
+        }
+        if (display_op_in_flight_.exchange(true, std::memory_order_acq_rel)) {
+          send_control_json({
+            {"type", "display_switched"},
+            {"ok", false},
+            {"reason", "busy"},
+          });
+          return;
+        }
+        auto self_weak = weak_from_this();
+        task_pool.push([self_weak, target = std::move(target), display_id = std::move(display_id)]() {
+          auto self = self_weak.lock();
+          if (!self) {
+            return;
+          }
+          auto reset_guard = util::fail_guard([&self]() {
+            self->display_op_in_flight_.store(false, std::memory_order_release);
+          });
+          if (self->closed_.load(std::memory_order_acquire)) {
+            return;
+          }
+
+          std::string resolved_id = display_id;
+          bool created_vd = false;
+          if (target == "virtual") {
+            auto vd_id = platf::virtual_display_get_id();
+            if (vd_id == 0) {
+              int w = self->cfg_.initial_width;
+              int h = self->cfg_.initial_height;
+              int fps = self->cfg_.target_fps;
+              double scale = self->cfg_.scale;
+              {
+                std::lock_guard lg {self->resize_mutex_};
+                const auto base = self->adaptive_res_.base_step();
+                if (base.width > 0 && base.height > 0) {
+                  w = base.width;
+                  h = base.height;
+                }
+                scale = self->cfg_.scale;
+              }
+              const bool enable_hdr = (self->cfg_.rtp_color_space.transfer == 16 || self->cfg_.rtp_color_space.transfer == 18);
+              double actual_scale = scale;
+              vd_id = display_device::ensure_virtual_display(
+                config::video,
+                w,
+                h,
+                fps,
+                scale,
+                enable_hdr,
+                &actual_scale,
+                self->cfg_.session_id
+              );
+              if (vd_id == 0) {
+                BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id << "]: failed to create virtual display on demand"sv;
+                self->send_control_json({
+                  {"type", "display_switched"},
+                  {"ok", false},
+                  {"target", "virtual"},
+                  {"reason", "virtual_display_create_failed"},
+                });
+                self->push_displays_async();
+                return;
+              }
+              {
+                std::lock_guard lg {self->resize_mutex_};
+                self->cfg_.scale = actual_scale;
+              }
+              created_vd = true;
+            }
+            resolved_id = std::to_string(vd_id);
+          }
+
+          if (resolved_id.empty()) {
+            self->send_control_json({
+              {"type", "display_switched"},
+              {"ok", false},
+              {"reason", "invalid_target"},
+            });
+            return;
+          }
+
+          BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id << "]: hot-switching capture display to id="sv
+                          << resolved_id << (created_vd ? " (created virtual display)"sv : ""sv);
+          mail::man->event<std::string>(mail::switch_display_target)->raise(resolved_id);
+
+          // Wait briefly for captureThread to complete reinitialization onto the requested display.
+          const auto deadline = std::chrono::steady_clock::now() + 2500ms;
+          while (!self->closed_.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+            const auto active_id = video::active_display_id();
+            const std::string active_str = active_id != 0 ? std::to_string(active_id) : video::active_display_name();
+            if (active_str == resolved_id) {
+              break;
+            }
+            std::this_thread::sleep_for(50ms);
+          }
+
+          const auto disp_infos = platf::enumerate_displays(platf::mem_type_e::unknown);
+          int switched_idx = -1;
+          for (std::size_t i = 0; i < disp_infos.size(); ++i) {
+            if (disp_infos[i].display_name == resolved_id) {
+              switched_idx = static_cast<int>(i);
+              break;
+            }
+          }
+          self->send_control_json({
+            {"type", "display_switched"},
+            {"ok", true},
+            {"index", switched_idx},
+            {"displayId", resolved_id},
+            {"isVirtual", target == "virtual" || (platf::virtual_display_get_id() != 0 && resolved_id == std::to_string(platf::virtual_display_get_id()))},
+            {"createdVirtualDisplay", created_vd},
+          });
+          self->push_displays_async();
+        });
+      }
+
+      void handle_destroy_virtual_display_async() {
+        if (closed_.load(std::memory_order_acquire)) {
+          return;
+        }
+        if (display_op_in_flight_.exchange(true, std::memory_order_acq_rel)) {
+          send_control_json({
+            {"type", "virtual_display_destroyed"},
+            {"ok", false},
+            {"reason", "busy"},
+          });
+          return;
+        }
+        auto self_weak = weak_from_this();
+        task_pool.push([self_weak]() {
+          auto self = self_weak.lock();
+          if (!self) {
+            return;
+          }
+          auto reset_guard = util::fail_guard([&self]() {
+            self->display_op_in_flight_.store(false, std::memory_order_release);
+          });
+          if (self->closed_.load(std::memory_order_acquire)) {
+            return;
+          }
+
+          const auto vd_id = platf::virtual_display_get_id();
+          if (vd_id == 0) {
+            self->send_control_json({
+              {"type", "virtual_display_destroyed"},
+              {"ok", true},
+              {"existed", false},
+            });
+            self->push_displays_async();
+            return;
+          }
+
+          const std::string vd_id_str = std::to_string(vd_id);
+          const auto disp_infos = platf::enumerate_displays(platf::mem_type_e::unknown);
+          std::string fallback_physical_id;
+          for (const auto &d : disp_infos) {
+            if (d.is_virtual || d.display_name == vd_id_str) {
+              continue;
+            }
+            if (d.is_primary) {
+              fallback_physical_id = d.display_name;
+              break;
+            }
+            if (fallback_physical_id.empty()) {
+              fallback_physical_id = d.display_name;
+            }
+          }
+
+          const auto active_id = video::active_display_id();
+          if (active_id == vd_id) {
+            if (fallback_physical_id.empty()) {
+              BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id
+                                 << "]: refusing to destroy virtual display because no physical display is available"sv;
+              self->send_control_json({
+                {"type", "virtual_display_destroyed"},
+                {"ok", false},
+                {"reason", "no_physical_display"},
+              });
+              self->push_displays_async();
+              return;
+            }
+            BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id
+                            << "]: switching capture from virtual display "sv << vd_id
+                            << " to physical display "sv << fallback_physical_id << " before destroying virtual display"sv;
+            mail::man->event<std::string>(mail::switch_display_target)->raise(fallback_physical_id);
+            const auto deadline = std::chrono::steady_clock::now() + 2500ms;
+            bool switched = false;
+            while (!self->closed_.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+              if (video::active_display_id() != vd_id) {
+                switched = true;
+                break;
+              }
+              std::this_thread::sleep_for(50ms);
+            }
+            if (!switched) {
+              BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id
+                                 << "]: timed out switching off virtual display before destroy"sv;
+              self->send_control_json({
+                {"type", "virtual_display_destroyed"},
+                {"ok", false},
+                {"reason", "switch_timeout"},
+              });
+              self->push_displays_async();
+              return;
+            }
+          }
+
+          platf::virtual_display_destroy();
+          BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id << "]: destroyed virtual display "sv << vd_id << " on demand"sv;
+          self->send_control_json({
+            {"type", "virtual_display_destroyed"},
+            {"ok", true},
+            {"existed", true},
+          });
+          self->push_displays_async();
         });
       }
 
@@ -2482,6 +2722,7 @@ namespace webrtc {
       std::atomic<bool> stream_started_notified_ {false};
       std::atomic<bool> list_displays_in_flight_ {false};
       std::atomic<bool> list_displays_requeue_ {false};
+      std::atomic<bool> display_op_in_flight_ {false};
       std::atomic<bool> host_action_in_flight_ {false};
       mutable std::mutex pacer_path_mutex_;
       pacer_path_state_t pacer_path_state_;
@@ -3209,6 +3450,8 @@ namespace webrtc {
     launch_session->fps = fps;
     launch_session->gcmap = 0;
     launch_session->appid = resolved_appid;
+    launch_session->use_vdd = req.use_vdd;
+    launch_session->display_name = req.display_name;
     const auto audio_cfg = normalize_audio_settings(
       req.audio_bitrate_kbps,
       req.audio_packet_duration_ms,
@@ -3416,6 +3659,8 @@ namespace webrtc {
     stream_cfg.monitor.allowHdr = (negotiated_profile.hdr_mode != "sdr");
     stream_cfg.monitor.chromaSamplingType = negotiated_profile.chroma_sampling_type;
     stream_cfg.monitor.enableIntraRefresh = 0;
+    stream_cfg.monitor.useVdd = req.use_vdd;
+    stream_cfg.monitor.outputName = (req.use_vdd && *req.use_vdd) ? std::string {} : req.display_name;
 
     stream_cfg.packetsize = packetsize;
     stream_cfg.minRequiredFecPackets = 0;
@@ -3434,7 +3679,7 @@ namespace webrtc {
     sink_cfg.enable_clipboard = req.enable_clipboard;
     double effective_scale = scale;
 #ifdef __APPLE__
-    if (config::video.virtual_display == "enabled") {
+    if (display_device::should_use_virtual_display(config::video, *launch_session)) {
       if (const auto geom = virtual_display::calculate(width, height, fps, scale)) {
         effective_scale = geom->effective_scale;
       }

@@ -543,6 +543,13 @@ namespace platf {
 
     virtual int dummy_img(img_t *img) = 0;
 
+    /**
+     * @brief Return the platform-native display identifier being captured, or 0 if unavailable.
+     */
+    [[nodiscard]] virtual std::uint32_t native_display_id() const {
+      return 0;
+    }
+
     virtual std::unique_ptr<avcodec_encode_device_t> make_avcodec_encode_device(pix_fmt_e pix_fmt) {
       return nullptr;
     }
@@ -688,6 +695,7 @@ namespace platf {
     std::string device_id;
     std::string friendly_name;
     bool is_primary {false};
+    bool is_virtual {false};
     std::optional<int> current_scale_percent;
   };
 

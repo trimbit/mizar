@@ -599,12 +599,12 @@ export default {
         desc: '串流开始前与结束后自动执行的本机命令。',
       },
       virtual_display: {
-        label: '启用虚拟显示器',
-        desc: '按客户端分辨率自动创建匹配的虚拟屏幕。',
+        label: '默认使用虚拟显示器',
+        desc: '按客户端分辨率自动创建匹配的虚拟屏幕（保存后立即生效；客户端连接前与串流中均可覆盖热切）。',
       },
       virtual_display_scale: {
-        label: '默认缩放',
-        desc: '范围 1.0 至 2.0（例如 1.5 或 2.0 用于 Retina 清晰度）；未单独配置的 Moonlight 设备默认使用此倍率。',
+        label: '虚拟显示器默认缩放',
+        desc: '范围 1.0 至 2.0（例如 1.5 或 2.0 用于 Retina 清晰度），保存后立即生效。',
       },
       capture_dynamic_range_macos: {
         label: 'HDR 动态范围',
@@ -631,8 +631,8 @@ export default {
         desc: '深度静止时的最低保底发帧率（默认 0.25 FPS）。',
       },
       output_name: {
-        label: '指定物理显示器',
-        desc: '选择要捕获的物理显示器；选自动则使用主显示器或虚拟显示器。',
+        label: '默认物理显示器',
+        desc: '关闭默认虚拟显示器时要捕获的物理屏幕；选自动则使用主物理显示器（保存后立即生效）。',
       },
       hdr_max_luminance_macos: {
         label: 'HDR 最大亮度 (nits)',
@@ -708,7 +708,7 @@ export default {
       },
       mouse_confine_to_stream_display: {
         label: '将指针限制在串流屏幕内',
-        desc: '防止远程光标滑出虚拟显示器进入其他屏幕。',
+        desc: '防止远程光标滑出当前串流屏幕进入其他显示器（保存后立即生效，关闭可跨屏移动）。',
       },
       controller: {
         label: '游戏手柄输入',

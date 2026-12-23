@@ -248,7 +248,7 @@ export function normalizeServerCapabilities(cfg = {}) {
     hidpiScale: pick('hidpiScale', isMac || isWin),
     localCursor: pick('localCursor', isMac && !isWin),
     adaptiveResolution: pick('adaptiveResolution', isMac && !isWin),
-    virtualDisplay: pick('virtualDisplay', isWin),
+    virtualDisplay: pick('virtualDisplay', isMac || isWin),
     mic: pick('mic', Boolean(cfg?.micEnabled)),
     clipboard: pick('clipboard', Boolean(cfg?.clipboardEnabled)),
     fileTransfer: pick('fileTransfer', legacyFileTransfer),
@@ -288,7 +288,8 @@ export function buildOfferPayload(
     scale: options.scale,
     codec: options.codec,
     appid: options.appid,
-    useVdd: Boolean(options.useVdd),
+    useVdd: typeof options.useVdd === 'boolean' ? options.useVdd : null,
+    displayName: typeof options.displayName === 'string' ? options.displayName.trim() : '',
     customScreenMode: normalizeCustomScreenMode(options.customScreenMode),
     enableMic: Boolean(micActive),
     enableClipboard: Boolean(options.enableClipboard),
@@ -465,7 +466,7 @@ export function waitForIceGathering(pc, timeoutMs = ICE_GATHER_TIMEOUT_MS, optio
   });
 }
 
-export function normalizeHostDisplays(rawDisplays, activeIndexRaw = -1) {
+export function normalizeHostDisplays(rawDisplays, activeIndexRaw = -1, activeDisplayIdRaw = '') {
   const displays = [];
   if (Array.isArray(rawDisplays)) {
     for (let i = 0; i < rawDisplays.length; i += 1) {
@@ -473,24 +474,35 @@ export function normalizeHostDisplays(rawDisplays, activeIndexRaw = -1) {
       if (!item || typeof item !== 'object') continue;
       const idx = Number.isInteger(item.index) && item.index >= 0 ? item.index : i;
       const name = typeof item.name === 'string' ? item.name.trim() : '';
+      const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : name;
       const rawLabel = typeof item.label === 'string' ? item.label.trim() : '';
       const label = rawLabel && rawLabel !== name ? rawLabel : '';
+      const isPrimary = Boolean(item.isPrimary ?? item.primary);
+      const isVirtual = Boolean(item.isVirtual);
       displays.push({
         index: idx,
+        id,
         name,
         label,
-        primary: Boolean(item.primary),
+        primary: isPrimary,
+        isPrimary,
+        isVirtual,
       });
     }
   }
+  const activeIdStr = typeof activeDisplayIdRaw === 'string' ? activeDisplayIdRaw.trim() : '';
   const parsedActive =
     typeof activeIndexRaw === 'number' && Number.isInteger(activeIndexRaw) && activeIndexRaw >= 0
       ? activeIndexRaw
       : -1;
-  const activeIndex =
+  let activeIndex =
     parsedActive >= 0 && (displays.length === 0 || displays.some((d) => d.index === parsedActive))
       ? parsedActive
       : -1;
+  if (activeIndex < 0 && activeIdStr) {
+    const matched = displays.find((d) => d.id === activeIdStr || d.name === activeIdStr);
+    if (matched) activeIndex = matched.index;
+  }
   return { displays, activeIndex };
 }
 
@@ -1033,6 +1045,8 @@ export class WebRtcStreamSession {
       this.callbacks.onDisplaySwitched?.(msg);
     } else if (msg.type === 'displays') {
       this.callbacks.onDisplaysChanged?.(msg);
+    } else if (msg.type === 'virtual_display_destroyed') {
+      this.callbacks.onVirtualDisplayDestroyed?.(msg);
     } else if (msg.type === 'host_cursor') {
       this.callbacks.onHostCursorChanged?.(msg);
     } else if (msg.type === 'cursor_mode') {
@@ -1142,6 +1156,23 @@ export class WebRtcStreamSession {
 
   switchDisplay(index) {
     return this.sendControlJson({ type: 'switch_display', index: Number(index) });
+  }
+
+  switchDisplayTarget({ target = '', displayId = '', index = -1 } = {}) {
+    if (target === 'virtual') {
+      return this.sendControlJson({ type: 'switch_display', target: 'virtual' });
+    }
+    if (typeof displayId === 'string' && displayId.trim()) {
+      return this.sendControlJson({ type: 'switch_display', displayId: displayId.trim() });
+    }
+    if (typeof index === 'number' && Number.isInteger(index) && index >= 0) {
+      return this.sendControlJson({ type: 'switch_display', index });
+    }
+    return false;
+  }
+
+  destroyVirtualDisplay() {
+    return this.sendControlJson({ type: 'destroy_virtual_display' });
   }
 
   requestDisplays() {

@@ -251,6 +251,10 @@ namespace platf {
       return hdr_capture;
     }
 
+    [[nodiscard]] std::uint32_t native_display_id() const override {
+      return static_cast<std::uint32_t>(display_id);
+    }
+
     /**
      * @brief Fill in the HDR10 metadata for a captured macOS screen.
      *
@@ -766,6 +770,7 @@ namespace platf {
   std::vector<display_info_t> enumerate_displays(mem_type_e /*hwdevice_type*/) {
     std::vector<display_info_t> result;
     const auto main_id = CGMainDisplayID();
+    const auto vd_id = platf::virtual_display_get_id();
     auto display_array = [SCCapture displayNames];
     result.reserve([display_array count]);
 
@@ -780,6 +785,7 @@ namespace platf {
       info.device_id = info.display_name;
       info.friendly_name = friendly ? friendly.UTF8String : info.display_name;
       info.is_primary = (display_id == main_id);
+      info.is_virtual = (vd_id != 0 && display_id == vd_id);
 
       if (auto mode = CGDisplayCopyDisplayMode(display_id)) {
         const auto logical_w = CGDisplayModeGetWidth(mode);

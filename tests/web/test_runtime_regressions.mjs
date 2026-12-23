@@ -708,6 +708,7 @@ test('getOrCreateClientId persists stable UUID and buildOfferPayload forwards us
       codec: 'hevc',
       appid: 0,
       useVdd: true,
+      displayName: '69733248',
       customScreenMode: 3,
       enableClipboard: true,
       enableAdaptiveResolution: true,
@@ -717,11 +718,13 @@ test('getOrCreateClientId persists stable UUID and buildOfferPayload forwards us
   );
   assert.equal(payload.clientId, first);
   assert.equal(payload.useVdd, true);
+  assert.equal(payload.displayName, '69733248');
   assert.equal(payload.customScreenMode, 3);
   assert.equal(payload.enableAdaptiveResolution, true);
 
   const fallbackPayload = buildOfferPayload({ customScreenMode: 99 }, 'v=0...', { clientId: 'bad!' });
-  assert.equal(fallbackPayload.useVdd, false);
+  assert.equal(fallbackPayload.useVdd, null);
+  assert.equal(fallbackPayload.displayName, '');
   assert.equal(fallbackPayload.customScreenMode, -1);
   assert.equal(fallbackPayload.enableAdaptiveResolution, false);
   assert.match(fallbackPayload.clientId, /^[A-Za-z0-9_-]{8,64}$/);
@@ -779,7 +782,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       hidpiScale: true,
       localCursor: true,
       adaptiveResolution: true,
-      virtualDisplay: false,
+      virtualDisplay: true,
       mic: false,
       clipboard: true,
       fileTransfer: true,
@@ -1694,15 +1697,21 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
   assert.equal(normalized.displays.length, 3);
   assert.deepEqual(normalized.displays[0], {
     index: 0,
+    id: '\\\\.\\DISPLAY1',
     name: '\\\\.\\DISPLAY1',
     label: 'ROG PG27AQDM',
     primary: true,
+    isPrimary: true,
+    isVirtual: false,
   });
   assert.deepEqual(normalized.displays[1], {
     index: 1,
+    id: '\\\\.\\DISPLAY2',
     name: '\\\\.\\DISPLAY2',
     label: 'ZakoHDR',
     primary: false,
+    isPrimary: false,
+    isVirtual: false,
   });
   // Identical label and name collapses label to empty to avoid duplicate text in chips
   assert.equal(normalized.displays[2].label, '');
@@ -1713,9 +1722,13 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
 
   const sent = [];
   let receivedDisplays = null;
+  let receivedDestroy = null;
   const session = new WebRtcStreamSession({
     onDisplaysChanged: (msg) => {
       receivedDisplays = msg;
+    },
+    onVirtualDisplayDestroyed: (msg) => {
+      receivedDestroy = msg;
     },
   });
   session.controlChannel = {
@@ -1726,20 +1739,38 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
     },
   };
   assert.equal(session.requestDisplays(), true);
-  assert.deepEqual(sent, [{ type: 'list_displays' }]);
+  assert.equal(session.switchDisplayTarget({ target: 'virtual' }), true);
+  assert.equal(session.switchDisplayTarget({ displayId: '69734406' }), true);
+  assert.equal(session.destroyVirtualDisplay(), true);
+  assert.deepEqual(sent, [
+    { type: 'list_displays' },
+    { type: 'switch_display', target: 'virtual' },
+    { type: 'switch_display', displayId: '69734406' },
+    { type: 'destroy_virtual_display' },
+  ]);
 
   session._handleControlMessage(
     JSON.stringify({
       type: 'displays',
       displays: [
         { index: 0, name: '\\\\.\\DISPLAY1', label: 'Primary', primary: true },
-        { index: 1, name: '\\\\.\\DISPLAY2', label: 'ZakoHDR', primary: false },
+        { index: 1, name: '\\\\.\\DISPLAY2', label: 'ZakoHDR', primary: false, isVirtual: true },
       ],
       activeIndex: 1,
     })
   );
   assert.equal(receivedDisplays?.activeIndex, 1);
   assert.equal(receivedDisplays?.displays?.length, 2);
+
+  session._handleControlMessage(
+    JSON.stringify({
+      type: 'virtual_display_destroyed',
+      ok: true,
+      existed: true,
+    })
+  );
+  assert.equal(receivedDestroy?.ok, true);
+  assert.equal(receivedDestroy?.existed, true);
 
   // Source wiring check: useHostDisplays + useStreamSession refresh displays on drawer open / control ready and never default activeDisplayIndex to 0
   const here = path.dirname(fileURLToPath(import.meta.url));

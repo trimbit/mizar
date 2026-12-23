@@ -89,7 +89,7 @@ Web 串流公共实现 ─ 协议、媒体发送、可选扩展
 
 - 新适配层明确声明可选能力。`false` 始终生效；未知字段忽略；新宿主未声明可选能力时不提供对应操作。不得凭平台名推断访问权限。
 - 旧宿主如已提供 `micEnabled`、`clipboardEnabled`、`fileTransferEnabled`，只在已验证的兼容入口映射。过渡前记录旧响应样例，避免升级后静默丢功能。新旧字段冲突时优先明确的能力声明，实际请求仍由服务端授权。
-- 区分“可调整虚拟显示”“当前正在使用虚拟显示”和“宿主可内部创建虚拟显示”。当前 Mac 的 `virtualDisplay: false` 不能用来推断平台没有虚拟显示实现。
+- 区分“可调整虚拟显示”“当前正在使用虚拟显示（`hasVirtualDisplay`）”和“宿主支持虚拟显示能力（`capabilities.virtualDisplay`）”。Mac 宿主现已声明 `virtualDisplay: true` 并支持按会话选择与串流中热切/销毁虚拟显示。
 - 编码能力取宿主探测、浏览器支持与本次会话约束的交集。10 位、HDR、4:4:4 分开判断。不要因存在 AV1 协商常量就显示 AV1。
 - Web 插件登录沿用宿主入口。复用 [play_http.js](../../src_assets/common/assets/web/play/play_http.js) 的请求头提供能力。明确配置读取、上传、停止和页面离开时的行为，避免要求两个宿主共享 Cookie 名或令牌。
 

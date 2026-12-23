@@ -332,31 +332,57 @@
       <div v-if="streaming || serverConfig.displays.length > 0" class="play-drawer-section">
         <div class="play-drawer-label-row">
           <div class="play-drawer-label">{{ $t('play.host_display') }}</div>
-          <button
-            type="button"
-            class="play-drawer-inline-btn"
-            :title="$t('play.refresh_displays')"
-            :aria-label="$t('play.refresh_displays')"
-            :disabled="displaysRefreshing"
-            @click="emit('refresh-host-displays')"
-          >
-            <RefreshCw :size="11" :class="{ 'play-ui-spin': displaysRefreshing }" />
-          </button>
+          <div class="play-drawer-label-actions">
+            <button
+              v-if="streaming && hasVirtualDisplay"
+              type="button"
+              class="play-drawer-inline-btn play-drawer-inline-btn-danger"
+              :title="$t('play.destroy_virtual_display')"
+              :aria-label="$t('play.destroy_virtual_display')"
+              :disabled="displayBusy"
+              @click="emit('destroy-virtual-display')"
+            >
+              <Trash2 :size="11" />
+              <span>{{ $t('play.destroy_virtual_display') }}</span>
+            </button>
+            <button
+              type="button"
+              class="play-drawer-inline-btn"
+              :title="$t('play.refresh_displays')"
+              :aria-label="$t('play.refresh_displays')"
+              :disabled="displaysRefreshing"
+              @click="emit('refresh-host-displays')"
+            >
+              <RefreshCw :size="11" :class="{ 'play-ui-spin': displaysRefreshing }" />
+            </button>
+          </div>
         </div>
         <div class="play-drawer-chips">
           <button
-            v-for="d in serverConfig.displays"
-            :key="d.index"
+            v-if="streaming && serverConfig.capabilities?.virtualDisplay"
             type="button"
             class="play-chip"
-            :class="{ active: activeDisplayIndex === d.index }"
-            :title="d.label && d.name && d.label !== d.name ? `#${d.index + 1} ${d.label} (${d.name})` : (d.label || d.name || `#${d.index + 1}`)"
-            @click="emit('switch-host-display', d.index)"
+            :class="{ active: activeDisplayIsVirtual }"
+            :disabled="displayBusy"
+            :title="$t('play.virtual_display_label')"
+            @click="emit('switch-host-display', 'virtual')"
           >
-            <Monitor :size="12" class="play-chip-icon" />#{{ d.index + 1 }}<span v-if="d.label" class="play-chip-sub"> · {{ d.label }}</span>
+            <Monitor :size="12" class="play-chip-icon" />{{ $t('play.virtual_display_label') }}
           </button>
           <button
-            v-if="streaming && serverConfig.displays.length === 0"
+            v-for="d in physicalDisplays"
+            :key="d.id || d.name || d.index"
+            type="button"
+            class="play-chip"
+            :class="{ active: isPhysicalDisplayActive(d) }"
+            :disabled="displayBusy"
+            :title="d.label && d.name && d.label !== d.name ? `${d.label} (${d.name})` : (d.label || d.name || `#${d.index + 1}`)"
+            @click="emit('switch-host-display', d)"
+          >
+            <Monitor :size="12" class="play-chip-icon" />{{ d.label || d.name || `#${d.index + 1}` }}<span v-if="d.isPrimary" class="play-chip-sub"> · {{ $t('play.primary_badge') }}</span>
+          </button>
+          <button
+            v-if="streaming && physicalDisplays.length === 0 && !serverConfig.capabilities?.virtualDisplay"
             type="button"
             class="play-chip"
             @click="emit('switch-host-display', 0)"
@@ -699,6 +725,7 @@ import {
   Power,
   RefreshCw,
   SlidersHorizontal,
+  Trash2,
   Tv,
   Volume2,
   VolumeX,
@@ -748,6 +775,9 @@ const props = defineProps({
   hasActiveMic: { type: Boolean, default: false },
   micMuted: { type: Boolean, default: false },
   activeDisplayIndex: { type: Number, default: -1 },
+  activeDisplayId: { type: String, default: '' },
+  hasVirtualDisplay: { type: Boolean, default: false },
+  displayBusy: { type: Boolean, default: false },
   displaysRefreshing: { type: Boolean, default: false },
   effectiveCursorMode: { type: String, default: 'remote' },
   localCursorSupported: { type: Boolean, default: true },
@@ -764,6 +794,26 @@ const liveMaxHidpiScale = computed(() => {
   if (!props.isMacHost || !props.currentResolution) return 2.0;
   return computeMacOsMaxHidpiScale(props.currentResolution.width, props.currentResolution.height);
 });
+
+const physicalDisplays = computed(() =>
+  (props.serverConfig?.displays || []).filter((d) => !d.isVirtual)
+);
+
+const activeDisplayIsVirtual = computed(() => {
+  const list = props.serverConfig?.displays || [];
+  const active =
+    (props.activeDisplayId && list.find((d) => d.id === props.activeDisplayId || d.name === props.activeDisplayId)) ||
+    (props.activeDisplayIndex >= 0 ? list.find((d) => d.index === props.activeDisplayIndex) : null);
+  return Boolean(active?.isVirtual);
+});
+
+function isPhysicalDisplayActive(d) {
+  if (!d) return false;
+  if (props.activeDisplayId) {
+    return d.id === props.activeDisplayId || d.name === props.activeDisplayId;
+  }
+  return props.activeDisplayIndex === d.index;
+}
 
 const emit = defineEmits([
   'close',
@@ -784,6 +834,7 @@ const emit = defineEmits([
   'select-live-scale',
   'apply-video-profile',
   'switch-host-display',
+  'destroy-virtual-display',
   'refresh-host-displays',
   'select-cursor-mode',
   'select-touch-mode',
@@ -982,6 +1033,28 @@ defineExpose({
 
 .play-drawer-label-row .play-drawer-label {
   margin-bottom: 0;
+}
+
+.play-drawer-label-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.play-drawer-inline-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.32);
+}
+
+.play-drawer-inline-btn-danger:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.5);
+  color: #ffe4e6;
 }
 
 .play-drawer-inline-btn {

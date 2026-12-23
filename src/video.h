@@ -94,6 +94,7 @@ namespace video {
     // explicitly marked SDR-only (e.g. WebRTC 10-bit SDR or Moonlight hdrMode=0 + 10-bit).
     bool allowHdr {true};
     std::string outputName {};
+    std::optional<bool> useVdd {};
 
     bool requests_10bit() const {
       return dynamicRange > 0;
@@ -711,6 +712,21 @@ namespace video {
    * @brief Return the display name currently being captured, or empty if idle.
    */
   std::string active_display_name();
+
+  /**
+   * @brief Return the platform-native display ID currently being captured, or 0 if idle.
+   */
+  std::uint32_t active_display_id();
+
+  /**
+   * @brief Resolve the initial display output target for captureThread given per-session
+   *        overrides, global host output_name, and any active virtual display ID.
+   */
+  [[nodiscard]] std::string resolve_initial_display_output(
+    const config_t &capture_config,
+    const std::string &host_output_name,
+    std::uint32_t active_virtual_display_id
+  );
 
   bool validate_encoder(encoder_t &encoder, bool expect_failure);
 

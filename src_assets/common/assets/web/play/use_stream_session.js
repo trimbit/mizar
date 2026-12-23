@@ -609,6 +609,7 @@ export function useStreamSession({
       }),
       onDisplaySwitched: guard((msg) => displaysCtx.handleDisplaySwitched(msg)),
       onDisplaysChanged: guard((msg) => displaysCtx.handleDisplaysChanged(msg)),
+      onVirtualDisplayDestroyed: guard((msg) => displaysCtx.handleVirtualDisplayDestroyed(msg)),
       onChannelReady: guard((label) => {
         if (label === 'control') {
           cursorShapeCache.clear();

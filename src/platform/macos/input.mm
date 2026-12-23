@@ -35,6 +35,7 @@
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/utility.h"
+#include "src/video.h"
 #include "src/platform/macos/gamepad.h"
 #include "src/platform/macos/hid_gamepad.h"
 #include "src/platform/macos/keyboard_input.h"
@@ -834,6 +835,21 @@ const KeyCodeMap kKeyCodesMap[] = {
     return CGPoint {clamped.x, clamped.y};
   }
 
+  namespace {
+    CGDirectDisplayID resolve_active_stream_display_id(const macos_input_t *host) {
+      if (is_screen_locked()) {
+        return CGMainDisplayID();
+      }
+      if (const auto active_id = video::active_display_id(); active_id != 0) {
+        return static_cast<CGDirectDisplayID>(active_id);
+      }
+      if (const auto vd_id = virtual_display_get_id(); vd_id != 0) {
+        return static_cast<CGDirectDisplayID>(vd_id);
+      }
+      return host ? host->display : CGMainDisplayID();
+    }
+  }  // namespace
+
   // returns current mouse location:
   util::point_t get_mouse_loc(input_t &input) {
     // Creating a new event every time to avoid any reuse risk
@@ -845,15 +861,18 @@ const KeyCodeMap kKeyCodesMap[] = {
     }
 
     const auto vd_id = virtual_display_get_id();
+    const auto active_display = resolve_active_stream_display_id(macos_input);
+    const bool on_virtual_display = (vd_id != 0 && active_display == static_cast<CGDirectDisplayID>(vd_id));
     std::lock_guard lock {macos_input->virtual_mouse_mutex};
-    if (vd_id) {
-      const auto bounds = CGDisplayBounds((CGDirectDisplayID)vd_id);
-      if (macos_input->virtual_mouse_display != (CGDirectDisplayID)vd_id) {
-        macos_input->virtual_mouse_display = (CGDirectDisplayID)vd_id;
+    if (on_virtual_display) {
+      const auto bounds = CGDisplayBounds(active_display);
+      if (macos_input->virtual_mouse_display != active_display) {
+        macos_input->virtual_mouse_display = active_display;
         macos_input->virtual_mouse_location_valid = false;
       }
       if (!macos_input->virtual_mouse_location_valid) {
-        macos_input->virtual_mouse_location = CGRectContainsPoint(bounds, current) ? current : bounds.origin;
+        const bool snap_inside = config::input.mouse_confine_to_stream_display && !CGRectContainsPoint(bounds, current);
+        macos_input->virtual_mouse_location = snap_inside ? bounds.origin : current;
         macos_input->virtual_mouse_location_valid = true;
       }
       return util::point_t {
@@ -886,9 +905,10 @@ const KeyCodeMap kKeyCodesMap[] = {
 
     const auto macos_input = static_cast<macos_input_t *>(input.get());
 
-    // Use virtual display if active, otherwise configured display
-    auto vd_id = virtual_display_get_id();
-    const auto display = vd_id ? (CGDirectDisplayID)vd_id : macos_input->display;
+    // Follow the exact display currently captured by ScreenCaptureKit
+    const auto display = resolve_active_stream_display_id(macos_input);
+    const auto vd_id = virtual_display_get_id();
+    const bool on_virtual_display = (vd_id != 0 && display == static_cast<CGDirectDisplayID>(vd_id));
 
     // get display bounds for current display
     const CGRect display_bounds = CGDisplayBounds(display);
@@ -912,11 +932,16 @@ const KeyCodeMap kKeyCodesMap[] = {
                       << display_bounds.size.height << "]"sv;
     }
 
-    if (vd_id) {
+    {
       std::lock_guard lock {macos_input->virtual_mouse_mutex};
-      macos_input->virtual_mouse_display = display;
-      macos_input->virtual_mouse_location = location;
-      macos_input->virtual_mouse_location_valid = true;
+      if (on_virtual_display) {
+        macos_input->virtual_mouse_display = display;
+        macos_input->virtual_mouse_location = location;
+        macos_input->virtual_mouse_location_valid = true;
+      } else {
+        macos_input->virtual_mouse_display = 0;
+        macos_input->virtual_mouse_location_valid = false;
+      }
     }
 
     CGEventRef event = CGEventCreateMouseEvent(macos_input->source, type, location, button);
@@ -974,10 +999,7 @@ const KeyCodeMap kKeyCodesMap[] = {
   ) {
     wake_display_if_asleep();
     const auto macos_input = static_cast<macos_input_t *>(input.get());
-    // Use virtual display if one is active, otherwise use configured display
-    auto vd_id = virtual_display_get_id();
-    bool is_locked = is_screen_locked();
-    const auto display = (vd_id && !is_locked) ? (CGDirectDisplayID)vd_id : macos_input->display;
+    const auto display = resolve_active_stream_display_id(macos_input);
 
     CGRect display_bounds = CGDisplayBounds(display);
     if (!std::isfinite(x) || !std::isfinite(y) ||
@@ -986,10 +1008,10 @@ const KeyCodeMap kKeyCodesMap[] = {
     }
     const auto bounds = to_display_bounds(display_bounds);
     util::point_t location;
-    if (vd_id && !is_locked) {
-      // Sunshine's absolute coordinates are in the stream target space. A
-      // HiDPI virtual display's WindowServer coordinates are logical points,
-      // so map by normalized position exactly once and clamp inside bounds.
+    if (touch_port.width > 0 && touch_port.height > 0) {
+      // Sunshine's absolute coordinates are in stream target space, while macOS WindowServer
+      // coordinates are logical points. Mapping by normalized position handles virtual displays,
+      // Retina physical displays, and live display switches uniformly.
       location = macos_input::map_abs_mouse_to_bounds(x, y, touch_port.width, touch_port.height, bounds);
     } else {
       location = macos_input::clamp_point_to_bounds(
@@ -1110,11 +1132,7 @@ const KeyCodeMap kKeyCodesMap[] = {
     }
 
     CGDirectDisplayID active_stream_display_id(const macos_input_t *host) {
-      const auto vd_id = virtual_display_get_id();
-      if (vd_id && !is_screen_locked()) {
-        return static_cast<CGDirectDisplayID>(vd_id);
-      }
-      return host ? host->display : CGMainDisplayID();
+      return resolve_active_stream_display_id(host);
     }
 
     double active_stream_display_refresh_hz(const macos_input_t *host) {
@@ -1290,9 +1308,10 @@ const KeyCodeMap kKeyCodesMap[] = {
         return;
       }
       const auto vd_id = virtual_display_get_id();
-      if (vd_id && !is_screen_locked()) {
+      const auto active_display = resolve_active_stream_display_id(st.host);
+      if (vd_id != 0 && active_display == static_cast<CGDirectDisplayID>(vd_id)) {
         std::lock_guard lock {st.host->virtual_mouse_mutex};
-        st.host->virtual_mouse_display = static_cast<CGDirectDisplayID>(vd_id);
+        st.host->virtual_mouse_display = active_display;
         st.host->virtual_mouse_location = location;
         st.host->virtual_mouse_location_valid = true;
       }

@@ -59,6 +59,8 @@ namespace webrtc {
     double scale = 1.0;
     std::string codec = "auto";  // "auto" | "hevc" | "h264"
     int appid = 0;
+    std::optional<bool> use_vdd;
+    std::string display_name;
     bool enable_mic = false;
     bool enable_clipboard = true;
     bool host_audio = false;

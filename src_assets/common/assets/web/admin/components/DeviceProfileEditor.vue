@@ -30,6 +30,7 @@ function changeSize() {
 }
 async function save() {
   const next = { ...profile.value };
+  delete next.virtualDisplay;
   if (!custom.value) next.width = next.height = 0;
   next.fps = Number(next.fps);
   next.maxKbps = Number(next.maxKbps);
@@ -58,13 +59,6 @@ async function save() {
       </label>
       <div class="mz-hint mono">{{ t('devices.deviceId') }} · {{ device.uuid }}</div>
       <div class="fields">
-        <label class="mz-field"><span class="mz-label">{{ t('devices.screen') }}</span>
-          <select v-model="profile.virtualDisplay" class="mz-select">
-            <option :value="undefined">{{ t('devices.defaults') }}</option>
-            <option :value="true">{{ t('devices.virtual') }}</option>
-            <option :value="false">{{ t('devices.physical') }}</option>
-          </select>
-        </label>
         <label class="mz-field"><span class="mz-label">{{ t('devices.hostAudio') }}</span>
           <select v-model="profile.hostAudio" class="mz-select">
             <option :value="undefined">{{ t('devices.defaults') }}</option>

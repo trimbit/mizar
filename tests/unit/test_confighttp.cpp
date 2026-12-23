@@ -1303,8 +1303,10 @@ TEST_F(ConfigHttpTest, WebRtcConfigReturnsPlatformCapabilitiesAndIntegerAppIds) 
   EXPECT_TRUE(caps.at("hidpiScale").get<bool>());
   EXPECT_TRUE(caps.at("localCursor").get<bool>());
   EXPECT_TRUE(caps.at("adaptiveResolution").get<bool>());
-  EXPECT_FALSE(caps.at("virtualDisplay").get<bool>());
+  EXPECT_TRUE(caps.at("virtualDisplay").get<bool>());
   EXPECT_TRUE(caps.at("fileTransfer").get<bool>());
+  EXPECT_TRUE(body.contains("defaultDisplayMode") && body.at("defaultDisplayMode").is_string());
+  EXPECT_TRUE(body.contains("hasVirtualDisplay") && body.at("hasVirtualDisplay").is_boolean());
   EXPECT_EQ(caps.at("mic").get<bool>(), body.at("micEnabled").get<bool>());
   EXPECT_EQ(caps.at("clipboard").get<bool>(), body.at("clipboardEnabled").get<bool>());
 }

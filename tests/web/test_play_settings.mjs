@@ -298,6 +298,43 @@ test('resolution, HiDPI logical preview, and buildConnectOptions respect capabil
   assert.equal(winBuilt.options.enableMic, true);
   assert.equal(winBuilt.options.enableClipboard, false);
   assert.equal(winBuilt.options.forceRelay, true);
+
+  // Target display selection maps cleanly into useVdd / displayName tri-state
+  const autoForm = createDefaultPlayForm();
+  const autoBuilt = buildConnectOptions(
+    autoForm,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(autoBuilt.options.useVdd, null);
+  assert.equal(autoBuilt.options.displayName, '');
+
+  autoForm.targetDisplay = 'virtual';
+  const vdBuilt = buildConnectOptions(
+    autoForm,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(vdBuilt.options.useVdd, true);
+  assert.equal(vdBuilt.options.displayName, '');
+
+  autoForm.targetDisplay = 'primary';
+  const primaryBuilt = buildConnectOptions(
+    autoForm,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(primaryBuilt.options.useVdd, false);
+  assert.equal(primaryBuilt.options.displayName, '');
+
+  autoForm.targetDisplay = '69733248';
+  const physicalBuilt = buildConnectOptions(
+    autoForm,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(physicalBuilt.options.useVdd, false);
+  assert.equal(physicalBuilt.options.displayName, '69733248');
 });
 
 test('stats helpers, HUD clamping, viewport gesture, and keyboard lift math behave accurately', () => {
