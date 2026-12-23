@@ -35,16 +35,11 @@
 #include <unordered_map>
 
 #ifndef _WIN32
-  #include <arpa/inet.h>
-  #include <ifaddrs.h>
-  #include <net/if.h>
   #include <netinet/in.h>
   #include <sys/stat.h>
   #include <unistd.h>
 #endif
 #ifdef __APPLE__
-  #include <libproc.h>
-  #include <mach-o/dyld.h>
   #include "platform/macos/host_metrics.h"
   #include "platform/macos/misc.h"
 #endif
@@ -4213,6 +4208,7 @@ namespace confighttp {
     static std::atomic<bool> shutdown_scheduled {false};
     auto shutdown_event = mail::man ? mail::man->event<bool>(mail::shutdown) : nullptr;
     if (!shutdown_event || shutdown_scheduled.exchange(true, std::memory_order_acq_rel)) {
+      response->close_connection_after_response = true;
       response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
       return;
     }
@@ -4461,6 +4457,7 @@ namespace confighttp {
 
     static std::atomic<bool> restart_scheduled {false};
     if (restart_scheduled.exchange(true, std::memory_order_acq_rel)) {
+      response->close_connection_after_response = true;
       response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
       return;
     }

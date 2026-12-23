@@ -1058,6 +1058,56 @@ final class EngineLifecycleTests: XCTestCase {
         XCTAssertFalse(cleanProc.terminated, "Clean IPC exit must not send SIGTERM")
         XCTAssertFalse(cleanProc.forceKilled, "Clean IPC exit must not send SIGKILL")
         XCTAssertLessThan(cleanElapsed, 0.35)
+
+        // Case 3: Slow IPC consuming >40% of budget must not starve SIGTERM before SIGKILL.
+        final class GracefulSigtermProcess: ManagedCoreProcess, @unchecked Sendable {
+            private let lock = NSLock()
+            private var _running = true
+            private var _terminated = false
+            private var _forceKilled = false
+
+            var processIdentifier: Int32 { 7778 }
+            var isRunning: Bool {
+                lock.lock(); defer { lock.unlock() }
+                return _running
+            }
+            var terminated: Bool {
+                lock.lock(); defer { lock.unlock() }
+                return _terminated
+            }
+            var forceKilled: Bool {
+                lock.lock(); defer { lock.unlock() }
+                return _forceKilled
+            }
+
+            func terminate() {
+                lock.lock(); _terminated = true; lock.unlock()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.04) {
+                    self.lock.lock()
+                    self._running = false
+                    self.lock.unlock()
+                }
+            }
+
+            func forceKill() {
+                lock.lock(); _forceKilled = true; _running = false; lock.unlock()
+            }
+        }
+
+        let gracefulProc = GracefulSigtermProcess()
+        let verySlowIpc = MockControlTransport()
+        verySlowIpc.shutdownHandler = {
+            Thread.sleep(forTimeInterval: 0.16)
+            return ShutdownResult(shuttingDown: true, instanceId: "slow-ipc", pid: 7778, generation: 3)
+        }
+
+        let slowIpcStart = Date()
+        CoreProcessSupervisor.terminate(gracefulProc, client: verySlowIpc, restart: false, timeout: 0.30)
+        let slowIpcElapsed = Date().timeIntervalSince(slowIpcStart)
+
+        XCTAssertTrue(gracefulProc.terminated, "Slow IPC must escalate to SIGTERM once IPC slice elapsed")
+        XCTAssertFalse(gracefulProc.forceKilled, "Slow IPC must preserve remaining budget for graceful SIGTERM exit")
+        XCTAssertLessThan(slowIpcElapsed, 0.35)
     }
 }
 

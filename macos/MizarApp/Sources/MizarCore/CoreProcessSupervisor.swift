@@ -117,15 +117,15 @@ enum CoreProcessSupervisor {
 
     static func terminate(_ proc: ManagedCoreProcess, client: ControlTransport, restart: Bool, timeout: TimeInterval) {
         guard proc.isRunning else { return }
+        let start = Date()
         let clampedTimeout = max(0, timeout)
-        let totalDeadline = Date().addingTimeInterval(clampedTimeout)
+        let totalDeadline = start.addingTimeInterval(clampedTimeout)
+        let ipcGraceDeadline = start.addingTimeInterval(min(0.4, clampedTimeout * 0.4))
         if restart {
             _ = try? client.requestRestart()
         } else {
             _ = try? client.requestShutdown()
         }
-        let ipcGraceSlice = min(0.4, clampedTimeout * 0.4)
-        let ipcGraceDeadline = min(Date().addingTimeInterval(ipcGraceSlice), totalDeadline)
         while proc.isRunning && Date() < ipcGraceDeadline {
             Thread.sleep(forTimeInterval: 0.02)
         }

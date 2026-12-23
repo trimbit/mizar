@@ -33,6 +33,7 @@
 #include <Simple-Web-Server/client_https.hpp>
 #include <Simple-Web-Server/crypto.hpp>
 #include <Simple-Web-Server/server_https.hpp>
+#include <src/mizar_diagnostics.h>
 
 // local includes
 #include <src/clipboard.h>
@@ -2477,4 +2478,33 @@ TEST(AssetsDirResolutionTest, BundledExecutableAlwaysUsesBundleResourcesWithoutF
     platf::assets_dir_for_executable("/tmp/mizar/build/mizar-core"),
     std::filesystem::path(SUNSHINE_ASSETS_DIR)
   );
+}
+
+TEST(MizarDiagnosticsTest, RedactionTailAndLoopbackEndpointsWorkDirectly) {
+  EXPECT_TRUE(mizar_diagnostics::is_sensitive_diagnostic_config_key("webrtc_ice_servers"));
+  EXPECT_TRUE(mizar_diagnostics::is_sensitive_diagnostic_config_key("API_KEY"));
+  EXPECT_FALSE(mizar_diagnostics::is_sensitive_diagnostic_config_key("min_threads"));
+
+  const std::string redacted = mizar_diagnostics::redact_diagnostic_text("prefix token=supersecret trailing");
+  EXPECT_EQ(redacted, "prefix [REDACTED]");
+  const std::string turn_redacted = mizar_diagnostics::redact_diagnostic_text("ice turns:user:pass@turn.example.com:443");
+  EXPECT_EQ(turn_redacted, "ice [REDACTED]");
+
+  const auto tmp_log = std::filesystem::temp_directory_path() / "mizar_diag_tail_test.log";
+  {
+    std::ofstream out(tmp_log, std::ios::binary);
+    out << "line1\r\nline2\nline3\r\nline4\n";
+  }
+  const auto lines = mizar_diagnostics::read_log_lines_tail(tmp_log.string(), 2);
+  std::error_code ec;
+  std::filesystem::remove(tmp_log, ec);
+  ASSERT_EQ(lines.size(), 2u);
+  EXPECT_EQ(lines[0], "line3");
+  EXPECT_EQ(lines[1], "line4");
+
+  const auto endpoints = mizar_diagnostics::discover_endpoints(47990);
+  ASSERT_TRUE(endpoints.is_array());
+  ASSERT_FALSE(endpoints.empty());
+  EXPECT_EQ(endpoints[0].at("kind"), "loopback");
+  EXPECT_EQ(endpoints[0].at("playUrl"), "https://127.0.0.1:47990/play");
 }
