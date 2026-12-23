@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { effectScope, ref } from 'vue';
-import { createDefaultPlayForm } from '../../src_assets/common/assets/web/play/play_settings.js';
+import {
+  buildConnectOptions,
+  createDefaultPlayForm,
+  resolveHostStreamLimits,
+} from '../../src_assets/common/assets/web/play/play_settings.js';
 import { createStreamState, useStreamSession } from '../../src_assets/common/assets/web/play/use_stream_session.js';
 import { fileURLToPath } from 'node:url';
 import {
@@ -824,8 +828,12 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
   );
 
   // Minimal modern host declaring an empty capabilities object must fail closed on optional features
+  // even if legacy top-level flags are set.
   assert.deepEqual(
     normalizeServerCapabilities({
+      micEnabled: true,
+      clipboardEnabled: true,
+      fileTransferEnabled: true,
       capabilities: {},
     }),
     {
@@ -870,6 +878,54 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       maxBitrateKbps: 80000,
     }
   );
+});
+
+test('resolveHostStreamLimits and buildConnectOptions enforce host bitrate and FPS ceilings', () => {
+  const serverConfig = {
+    codecs: ['h264', 'hevc'],
+    capabilities: normalizeServerCapabilities({
+      capabilities: {
+        maxFps: 120,
+        minBitrateKbps: 2500,
+        maxBitrateKbps: 50000,
+      },
+    }),
+  };
+
+  assert.deepEqual(resolveHostStreamLimits(serverConfig), {
+    minBitrateMbps: 3,
+    maxBitrateMbps: 50,
+    maxFps: 120,
+  });
+
+  const highForm = {
+    ...createDefaultPlayForm(),
+    fps: 300,
+    bitrateMbps: 200,
+  };
+  const highBuilt = buildConnectOptions(highForm, serverConfig, {
+    width: 1920,
+    height: 1080,
+    iceServers: [],
+    hasTurnRelay: false,
+  });
+  assert.equal(highBuilt.bitrateMbps, 50);
+  assert.equal(highBuilt.options.bitrateKbps, 50000);
+  assert.equal(highBuilt.options.fps, 120);
+
+  const lowForm = {
+    ...createDefaultPlayForm(),
+    fps: 60,
+    bitrateMbps: 1,
+  };
+  const lowBuilt = buildConnectOptions(lowForm, serverConfig, {
+    width: 1920,
+    height: 1080,
+    iceServers: [],
+    hasTurnRelay: false,
+  });
+  assert.equal(lowBuilt.bitrateMbps, 3);
+  assert.equal(lowBuilt.options.bitrateKbps, 3000);
 });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

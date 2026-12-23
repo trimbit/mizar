@@ -94,7 +94,7 @@ jobs:
         env:
           MIZAR_BUILD_DIR: ${{ github.workspace }}/build-release
         run: |
-          npm ci --ignore-scripts
+          ./scripts/build.sh --install-web-deps
           npm run typecheck
           npm test
           swift test --package-path macos/MizarApp --scratch-path "${MIZAR_BUILD_DIR}/.swift-build"

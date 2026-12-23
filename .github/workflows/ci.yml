@@ -33,7 +33,7 @@ jobs:
         run: ./scripts/check.sh --static-only
 
       - name: Install Web dependencies
-        run: npm ci --ignore-scripts
+        run: ./scripts/build.sh --install-web-deps
 
       - name: Run Web TypeScript typecheck & unit tests
         run: |

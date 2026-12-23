@@ -63,6 +63,8 @@
           variant="drawer"
           :model-value="liveBitrateMbps"
           :presets="BITRATE_QUICK_PRESETS"
+          :min-mbps="streamLimits.minBitrateMbps"
+          :max-mbps="streamLimits.maxBitrateMbps"
           @update:model-value="emit('update:liveBitrateMbps', $event)"
           @commit="emit('commit-live-bitrate', $event)"
         >
@@ -712,6 +714,7 @@ import {
   HIDPI_SCALE_OPTIONS,
   computeMacOsMaxHidpiScale,
   formatScaleLabel,
+  resolveHostStreamLimits,
 } from './play_settings.js';
 
 const BITRATE_QUICK_PRESETS = [5, 10, 20, 40, 80, 150, 300];
@@ -754,6 +757,8 @@ const props = defineProps({
   viewportScale: { type: Number, default: 1 },
   disconnectingAll: { type: Boolean, default: false },
 });
+
+const streamLimits = computed(() => resolveHostStreamLimits(props.serverConfig));
 
 const liveMaxHidpiScale = computed(() => {
   if (!props.isMacHost || !props.currentResolution) return 2.0;

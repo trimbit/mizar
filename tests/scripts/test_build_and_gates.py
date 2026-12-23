@@ -257,6 +257,7 @@ class FfmpegCacheIsolationTests(unittest.TestCase):
 class SharedGatesConsistencyTests(unittest.TestCase):
     def test_workflows_and_makefile_share_static_gate_and_swift_scratch_path(self) -> None:
         check_sh = (REPO_ROOT / "scripts" / "check.sh").read_text()
+        build_sh = (REPO_ROOT / "scripts" / "build.sh").read_text()
         ci_yml = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text()
         release_yml = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text()
         makefile = (REPO_ROOT / "Makefile").read_text()
@@ -264,6 +265,9 @@ class SharedGatesConsistencyTests(unittest.TestCase):
         self.assertIn("--static-only", check_sh)
         self.assertIn("./scripts/check.sh --static-only", ci_yml)
         self.assertIn("./scripts/check.sh --static-only", release_yml)
+        self.assertIn("--install-web-deps", build_sh)
+        self.assertIn("./scripts/build.sh --install-web-deps", ci_yml)
+        self.assertIn("./scripts/build.sh --install-web-deps", release_yml)
 
         for name, content in (
             ("check.sh", check_sh),

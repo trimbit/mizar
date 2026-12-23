@@ -59,6 +59,8 @@
           variant="popover"
           :model-value="liveBitrateMbps"
           :presets="HUD_BITRATE_PRESETS"
+          :min-mbps="streamLimits.minBitrateMbps"
+          :max-mbps="streamLimits.maxBitrateMbps"
           @update:model-value="emit('update:liveBitrateMbps', $event)"
           @commit="emit('commit-live-bitrate', $event)"
         />
@@ -241,6 +243,7 @@ import {
 import PlayBitrateControl from './PlayBitrateControl.vue';
 import PlayResolutionPicker from './PlayResolutionPicker.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
+import { resolveHostStreamLimits } from './play_settings.js';
 
 const HUD_BITRATE_PRESETS = [8, 15, 25, 40, 80];
 
@@ -264,6 +267,8 @@ const props = defineProps({
   openCustomDockIds: { type: Object, default: null },
   visibleCustomProfiles: { type: Array, default: () => [] },
 });
+
+const streamLimits = computed(() => resolveHostStreamLimits(props.serverConfig));
 
 const emit = defineEmits([
   'volume-change',

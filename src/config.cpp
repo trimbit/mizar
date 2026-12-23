@@ -1063,7 +1063,7 @@ namespace config {
     }
 
     double repeat_frequency {0};
-    double_between_f(vars, "key_repeat_frequency", repeat_frequency, {0, std::numeric_limits<double>::max()});
+    double_between_f(vars, "key_repeat_frequency", repeat_frequency, {0.0, 200.0});
 
     if (repeat_frequency > 0) {
       config::input.key_repeat_period = std::chrono::duration<double> {1 / repeat_frequency};

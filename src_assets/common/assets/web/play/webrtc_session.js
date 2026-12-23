@@ -238,7 +238,6 @@ export function normalizeServerCapabilities(cfg = {}) {
     };
   };
   const legacyFileTransfer = typeof cfg?.fileTransferEnabled === 'boolean' ? cfg.fileTransferEnabled : true;
-  const explicitFileTransferFallback = typeof cfg?.fileTransferEnabled === 'boolean' ? cfg.fileTransferEnabled : false;
   const minBitrateKbps = pickPositiveInt('minBitrateKbps', 1000, 500, 500000);
   const maxBitrateKbps = pickPositiveInt('maxBitrateKbps', 500000, minBitrateKbps, 500000);
   return {
@@ -248,7 +247,7 @@ export function normalizeServerCapabilities(cfg = {}) {
     virtualDisplay: pick('virtualDisplay', isWin),
     mic: pick('mic', Boolean(cfg?.micEnabled)),
     clipboard: pick('clipboard', Boolean(cfg?.clipboardEnabled)),
-    fileTransfer: pick('fileTransfer', legacyFileTransfer, explicitFileTransferFallback),
+    fileTransfer: pick('fileTransfer', legacyFileTransfer),
     canConfigureUploadDir: pick('canConfigureUploadDir', false),
     displayP3: pick('displayP3', isMac && !isWin),
     hdr: pick('hdr', false),

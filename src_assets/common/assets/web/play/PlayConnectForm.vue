@@ -284,7 +284,7 @@
                   :disabled="connecting"
                   @change="onFpsPresetChange"
                 >
-                  <option v-for="fpsVal in FPS_OPTIONS" :key="fpsVal" :value="fpsVal">{{ fpsVal }} FPS</option>
+                  <option v-for="fpsVal in availableFpsOptions" :key="fpsVal" :value="fpsVal">{{ fpsVal }} FPS</option>
                   <option value="custom">{{ $t('play.fps_custom') }}</option>
                 </select>
                 <div v-if="customFpsMode" class="play-sub-field">
@@ -295,7 +295,7 @@
                       type="number"
                       class="mz-input play-input-sm"
                       :min="FPS_MIN"
-                      :max="FPS_MAX"
+                      :max="streamLimits.maxFps"
                       step="1"
                       :aria-label="$t('play.custom_fps')"
                       v-model.number="form.fps"
@@ -304,7 +304,7 @@
                     />
                     <span class="play-affix-unit">FPS</span>
                   </div>
-                  <div class="mz-hint">{{ $t('play.custom_fps_range_hint', { min: FPS_MIN, max: FPS_MAX }) }}</div>
+                  <div class="mz-hint">{{ $t('play.custom_fps_range_hint', { min: FPS_MIN, max: streamLimits.maxFps }) }}</div>
                 </div>
               </div>
 
@@ -358,6 +358,8 @@
                 <PlayBitrateControl
                   variant="form"
                   input-id="play-bitrate"
+                  :min-mbps="streamLimits.minBitrateMbps"
+                  :max-mbps="streamLimits.maxBitrateMbps"
                   :disabled="connecting"
                   v-model="form.bitrateMbps"
                 />
@@ -869,6 +871,7 @@ import {
   FPS_MAX,
   FPS_MIN,
   FPS_OPTIONS,
+  resolveHostStreamLimits,
   HIDPI_SCALE_OPTIONS,
   RESOLUTION_MAX_HEIGHT,
   RESOLUTION_MAX_WIDTH,
@@ -962,6 +965,8 @@ async function onBackupFileSelected(event) {
   }
 }
 
+const streamLimits = computed(() => resolveHostStreamLimits(props.serverConfig));
+const availableFpsOptions = computed(() => FPS_OPTIONS.filter((v) => v <= streamLimits.value.maxFps));
 const hasActiveSessions = computed(() => Number(props.serverConfig?.activeSessions || 0) > 0);
 const customFpsMode = ref(!FPS_OPTIONS.includes(Number(props.form.fps)));
 const customFpsInputRef = ref(null);
@@ -970,7 +975,7 @@ watch(
   () => props.form.fps,
   (val) => {
     const n = Number(val);
-    if (Number.isFinite(n) && n > 0 && !FPS_OPTIONS.includes(n)) {
+    if (Number.isFinite(n) && n > 0 && !availableFpsOptions.value.includes(n)) {
       customFpsMode.value = true;
     }
   }
@@ -980,7 +985,7 @@ function onFpsPresetChange(event) {
   const value = event.target.value;
   if (value === 'custom') {
     customFpsMode.value = true;
-    props.form.fps = clampStreamFps(props.form.fps);
+    props.form.fps = clampStreamFps(props.form.fps, undefined, streamLimits.value.maxFps);
     nextTick(() => {
       customFpsInputRef.value?.focus();
       customFpsInputRef.value?.select();
@@ -988,11 +993,11 @@ function onFpsPresetChange(event) {
     return;
   }
   customFpsMode.value = false;
-  props.form.fps = clampStreamFps(Number(value));
+  props.form.fps = clampStreamFps(Number(value), undefined, streamLimits.value.maxFps);
 }
 
 function onCustomFpsBlur() {
-  props.form.fps = clampStreamFps(props.form.fps);
+  props.form.fps = clampStreamFps(props.form.fps, undefined, streamLimits.value.maxFps);
 }
 
 function handleSubmit() {

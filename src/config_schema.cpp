@@ -9,6 +9,9 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 #include <unordered_map>
 
 #include "config.h"
@@ -82,7 +85,11 @@ namespace config {
           return std::string(field.default_value);
         }
       }
-      return buf;
+      const double canonical = (parsed == 0.0) ? 0.0 : parsed;
+      std::ostringstream oss;
+      oss.imbue(std::locale::classic());
+      oss << std::setprecision(12) << canonical;
+      return oss.str();
     }
 
     if (field.type == "enum"sv) {

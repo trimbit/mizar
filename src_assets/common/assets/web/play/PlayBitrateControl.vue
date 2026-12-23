@@ -6,8 +6,8 @@
         <input
           type="number"
           class="mz-input play-bitrate-num-input tabular"
-          :min="BITRATE_MIN_MBPS"
-          :max="BITRATE_MAX_MBPS"
+          :min="effectiveMin"
+          :max="effectiveMax"
           step="1"
           :value="modelValue"
           :disabled="disabled"
@@ -29,9 +29,9 @@
       </slot>
     </div>
 
-    <div v-if="presets.length" class="play-bitrate-presets">
+    <div v-if="visiblePresets.length" class="play-bitrate-presets">
       <button
-        v-for="mbps in presets"
+        v-for="mbps in visiblePresets"
         :key="mbps"
         type="button"
         class="play-ui-chip play-ui-chip-compact"
@@ -47,8 +47,8 @@
       :id="inputId || undefined"
       type="range"
       class="play-ui-range play-bitrate-range"
-      :min="BITRATE_MIN_MBPS"
-      :max="BITRATE_MAX_MBPS"
+      :min="effectiveMin"
+      :max="effectiveMax"
       step="1"
       :value="modelValue"
       :disabled="disabled"
@@ -57,15 +57,13 @@
     />
 
     <div v-if="variant === 'form'" class="play-bitrate-scale tabular">
-      <span>{{ BITRATE_MIN_MBPS }} Mbps</span>
-      <span>50 Mbps</span>
-      <span>150 Mbps</span>
-      <span>{{ BITRATE_MAX_MBPS }} Mbps</span>
+      <span v-for="tick in scaleTicks" :key="tick">{{ tick }} Mbps</span>
     </div>
   </div>
 </template>
 
 <script setup>
+import { computed } from 'vue';
 import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS } from './play_settings.js';
 
 const props = defineProps({
@@ -76,6 +74,8 @@ const props = defineProps({
     validator: (v) => ['popover', 'drawer', 'form'].includes(v),
   },
   presets: { type: Array, default: () => [] },
+  minMbps: { type: Number, default: BITRATE_MIN_MBPS },
+  maxMbps: { type: Number, default: BITRATE_MAX_MBPS },
   showHeader: { type: Boolean, default: true },
   disabled: { type: Boolean, default: false },
   inputId: { type: String, default: '' },
@@ -83,10 +83,44 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'commit']);
 
+const effectiveMin = computed(() => {
+  const n = Number(props.minMbps);
+  return Number.isFinite(n) && n > 0
+    ? Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(n)))
+    : BITRATE_MIN_MBPS;
+});
+
+const effectiveMax = computed(() => {
+  const n = Number(props.maxMbps);
+  const maxVal =
+    Number.isFinite(n) && n > 0
+      ? Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(n)))
+      : BITRATE_MAX_MBPS;
+  return Math.max(effectiveMin.value, maxVal);
+});
+
+const visiblePresets = computed(() =>
+  props.presets.filter((mbps) => mbps >= effectiveMin.value && mbps <= effectiveMax.value)
+);
+
+const scaleTicks = computed(() => {
+  const lo = effectiveMin.value;
+  const hi = effectiveMax.value;
+  if (lo === BITRATE_MIN_MBPS && hi === BITRATE_MAX_MBPS) {
+    return [1, 50, 150, 500];
+  }
+  if (hi - lo <= 3) {
+    return [lo, hi];
+  }
+  const t1 = Math.round(lo + (hi - lo) * 0.25);
+  const t2 = Math.round(lo + (hi - lo) * 0.6);
+  return Array.from(new Set([lo, t1, t2, hi]));
+});
+
 function parseMbps(raw) {
   const num = Number(raw);
   if (!Number.isFinite(num)) return props.modelValue;
-  return Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(num)));
+  return Math.max(effectiveMin.value, Math.min(effectiveMax.value, Math.round(num)));
 }
 
 function onRangeInput(event) {

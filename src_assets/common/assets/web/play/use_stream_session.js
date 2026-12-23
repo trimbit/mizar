@@ -13,6 +13,7 @@ import { StreamInputHandler, getVideoContentRect } from './input_handler.js';
 import {
   BITRATE_MAX_MBPS,
   BITRATE_MIN_MBPS,
+  resolveHostStreamLimits,
   RESOLUTION_PRESETS,
   SCALE_MAX,
   SCALE_MIN,
@@ -1034,7 +1035,8 @@ export function useStreamSession({
   function commitLiveBitrate(nextMbps) {
     const candidate =
       typeof nextMbps === 'number' && Number.isFinite(nextMbps) ? nextMbps : Number(liveBitrateMbps.value);
-    const mbps = Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(candidate || 20)));
+    const { minBitrateMbps, maxBitrateMbps } = resolveHostStreamLimits(serverConfig);
+    const mbps = Math.max(minBitrateMbps, Math.min(maxBitrateMbps, Math.round(candidate || 20)));
     if (activeSession.value?.setBitrate(mbps * 1000)) {
       form.bitrateMbps = mbps;
     } else {

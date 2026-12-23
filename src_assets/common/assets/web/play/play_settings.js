@@ -141,15 +141,40 @@ export function formatScaleLabel(scale) {
   return matched ? matched.label : `${s.toFixed(2).replace(/\.?0+$/, '')}×`;
 }
 
-export function clampStreamFps(fps, fallback = DEFAULT_FPS) {
+export function clampStreamFps(fps, fallback = DEFAULT_FPS, maxFps = FPS_MAX) {
+  const ceiling =
+    Number.isFinite(Number(maxFps)) && Number(maxFps) >= FPS_MIN
+      ? Math.max(FPS_MIN, Math.min(FPS_MAX, Math.round(Number(maxFps))))
+      : FPS_MAX;
+  const boundedFallback = Math.max(FPS_MIN, Math.min(ceiling, Math.round(Number(fallback) || DEFAULT_FPS)));
   if (fps === '' || fps === null || fps === undefined || typeof fps === 'boolean') {
-    return fallback;
+    return boundedFallback;
   }
   const n = Number(fps);
   if (!Number.isFinite(n) || n <= 0) {
-    return fallback;
+    return boundedFallback;
   }
-  return Math.max(FPS_MIN, Math.min(FPS_MAX, Math.round(n)));
+  return Math.max(FPS_MIN, Math.min(ceiling, Math.round(n)));
+}
+
+export function resolveHostStreamLimits(serverConfig) {
+  const caps = serverConfig?.capabilities;
+  const rawMinKbps = Number(caps?.minBitrateKbps);
+  const rawMaxKbps = Number(caps?.maxBitrateKbps);
+  const rawMaxFps = Number(caps?.maxFps);
+  const minBitrateMbps =
+    Number.isFinite(rawMinKbps) && rawMinKbps > 0
+      ? Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.ceil(rawMinKbps / 1000)))
+      : BITRATE_MIN_MBPS;
+  const maxBitrateMbps =
+    Number.isFinite(rawMaxKbps) && rawMaxKbps > 0
+      ? Math.max(minBitrateMbps, Math.min(BITRATE_MAX_MBPS, Math.floor(rawMaxKbps / 1000)))
+      : BITRATE_MAX_MBPS;
+  const maxFps =
+    Number.isFinite(rawMaxFps) && rawMaxFps >= FPS_MIN
+      ? Math.max(FPS_MIN, Math.min(FPS_MAX, Math.round(rawMaxFps)))
+      : FPS_MAX;
+  return { minBitrateMbps, maxBitrateMbps, maxFps };
 }
 
 export function computeEffectiveBackgroundFpsCap({
@@ -1098,8 +1123,12 @@ export function mapHudModeToHudState(hudMode) {
 
 export function buildConnectOptions(form, serverConfig, { width, height, iceServers, hasTurnRelay }) {
   const effective = deriveEffectivePlayOptions(form, serverConfig, { hasTurnRelay });
-  const bitrateMbps = Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(Number(effective.bitrateMbps) || 20)));
-  const fps = clampStreamFps(effective.fps, DEFAULT_FPS);
+  const { minBitrateMbps, maxBitrateMbps, maxFps } = resolveHostStreamLimits(serverConfig);
+  const bitrateMbps = Math.max(
+    minBitrateMbps,
+    Math.min(maxBitrateMbps, Math.round(Number(effective.bitrateMbps) || 20))
+  );
+  const fps = clampStreamFps(effective.fps, DEFAULT_FPS, maxFps);
   const caps = serverConfig?.capabilities || {};
   return {
     bitrateMbps,

@@ -536,7 +536,31 @@ TEST(ConfigParsingSemantics, StartupSettingsAndPendingRestartNormalizeEffectiveV
   };
   EXPECT_TRUE(config::pending_restart_fields(equivalent_saved).empty());
 
+  // Non-default equivalent floating-point spellings must also normalize identically.
+  const config::settings_map_t non_default_startup {
+    {"virtual_display_scale", "1.5"},
+    {"idle_stage1_delay", "5"},
+    {"hdr_max_luminance_macos", "1000.0"},
+  };
+  config::remember_startup_settings(non_default_startup);
+  const config::settings_map_t non_default_equivalent_saved {
+    {"virtual_display_scale", "1.50"},
+    {"idle_stage1_delay", "5.0"},
+    {"hdr_max_luminance_macos", "1000"},
+  };
+  EXPECT_TRUE(config::pending_restart_fields(non_default_equivalent_saved).empty());
+
+  // key_repeat_frequency obeys the shared [0.0, 200.0] schema ceiling in config::apply_config.
+  const auto orig_period = config::input.key_repeat_period;
+  config::input.key_repeat_period = std::chrono::duration<double> {1.0 / 24.9};
+  config::apply_config({{"key_repeat_frequency", "250.0"}});
+  EXPECT_NEAR(config::input.key_repeat_period.count(), 1.0 / 24.9, 1e-6);
+  config::apply_config({{"key_repeat_frequency", "100.0"}});
+  EXPECT_NEAR(config::input.key_repeat_period.count(), 0.01, 1e-6);
+  config::input.key_repeat_period = orig_period;
+
   // Genuine effective changes must be flagged.
+  config::remember_startup_settings(raw_startup);
   const config::settings_map_t changed_saved {
     {"port", "48000"},
     {"upnp", "true"},

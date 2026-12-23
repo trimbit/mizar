@@ -14,9 +14,9 @@ elseif(DEFINED BASE_VERSION)
 endif()
 
 set(_env_branch "")
-if(DEFINED ENV{BRANCH})
+if(DEFINED ENV{BRANCH} AND NOT "$ENV{BRANCH}" STREQUAL "")
     set(_env_branch "$ENV{BRANCH}")
-elseif(DEFINED BRANCH_OVERRIDE)
+elseif(DEFINED BRANCH_OVERRIDE AND NOT "${BRANCH_OVERRIDE}" STREQUAL "")
     set(_env_branch "${BRANCH_OVERRIDE}")
 endif()
 
