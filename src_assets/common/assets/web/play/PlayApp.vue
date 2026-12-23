@@ -400,6 +400,7 @@ import { PlayClipboardController, isEditableElement } from './play_clipboard.js'
 import {
   STICKY_MOD_VKS,
   applyScenePresetToForm,
+  clampFormToHostLimits,
   createDefaultPlayForm,
   createScenePresetFromForm,
   deleteCustomScenePreset,
@@ -773,6 +774,7 @@ async function loadConfig() {
     serverConfig.hostName = typeof cfg.hostName === 'string' ? cfg.hostName.trim() : '';
     serverConfig.platform = typeof cfg.platform === 'string' ? cfg.platform.trim().toLowerCase() : '';
     serverConfig.capabilities = normalizeServerCapabilities(cfg);
+    clampFormToHostLimits(form, serverConfig);
     if (serverConfig.platform) {
       const activeProf = customButtonsState.profiles.find((p) => p.id === customButtonsState.activeProfileId);
       if (!hadSavedCustomButtons || !activeProf || isBuiltinProfileMismatchedForHost(activeProf, serverConfig.platform)) {

@@ -868,7 +868,6 @@ import PlayBitrateControl from './PlayBitrateControl.vue';
 import {
   BACKGROUND_FPS_OPTIONS,
   BUILTIN_SCENE_PRESETS,
-  FPS_MAX,
   FPS_MIN,
   FPS_OPTIONS,
   resolveHostStreamLimits,
@@ -968,14 +967,14 @@ async function onBackupFileSelected(event) {
 const streamLimits = computed(() => resolveHostStreamLimits(props.serverConfig));
 const availableFpsOptions = computed(() => FPS_OPTIONS.filter((v) => v <= streamLimits.value.maxFps));
 const hasActiveSessions = computed(() => Number(props.serverConfig?.activeSessions || 0) > 0);
-const customFpsMode = ref(!FPS_OPTIONS.includes(Number(props.form.fps)));
+const customFpsMode = ref(!availableFpsOptions.value.includes(Number(props.form.fps)));
 const customFpsInputRef = ref(null);
 
 watch(
-  () => props.form.fps,
-  (val) => {
+  [() => props.form.fps, availableFpsOptions],
+  ([val, options]) => {
     const n = Number(val);
-    if (Number.isFinite(n) && n > 0 && !availableFpsOptions.value.includes(n)) {
+    if (Number.isFinite(n) && n > 0 && !options.includes(n)) {
       customFpsMode.value = true;
     }
   }

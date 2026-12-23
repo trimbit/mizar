@@ -157,24 +157,47 @@ export function clampStreamFps(fps, fallback = DEFAULT_FPS, maxFps = FPS_MAX) {
   return Math.max(FPS_MIN, Math.min(ceiling, Math.round(n)));
 }
 
+function toFinitePositiveNumber(val) {
+  if (typeof val === 'boolean' || val === null || val === '') {
+    return Number.NaN;
+  }
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : Number.NaN;
+}
+
 export function resolveHostStreamLimits(serverConfig) {
   const caps = serverConfig?.capabilities;
-  const rawMinKbps = Number(caps?.minBitrateKbps);
-  const rawMaxKbps = Number(caps?.maxBitrateKbps);
-  const rawMaxFps = Number(caps?.maxFps);
-  const minBitrateMbps =
-    Number.isFinite(rawMinKbps) && rawMinKbps > 0
-      ? Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.ceil(rawMinKbps / 1000)))
-      : BITRATE_MIN_MBPS;
-  const maxBitrateMbps =
-    Number.isFinite(rawMaxKbps) && rawMaxKbps > 0
-      ? Math.max(minBitrateMbps, Math.min(BITRATE_MAX_MBPS, Math.floor(rawMaxKbps / 1000)))
-      : BITRATE_MAX_MBPS;
+  const rawMinKbps = toFinitePositiveNumber(caps?.minBitrateKbps);
+  const rawMaxKbps = toFinitePositiveNumber(caps?.maxBitrateKbps);
+  const rawMaxFps = toFinitePositiveNumber(caps?.maxFps);
+  const minBitrateMbps = Number.isFinite(rawMinKbps)
+    ? Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.ceil(rawMinKbps / 1000)))
+    : BITRATE_MIN_MBPS;
+  const maxBitrateMbps = Number.isFinite(rawMaxKbps)
+    ? Math.max(minBitrateMbps, Math.min(BITRATE_MAX_MBPS, Math.floor(rawMaxKbps / 1000)))
+    : BITRATE_MAX_MBPS;
   const maxFps =
     Number.isFinite(rawMaxFps) && rawMaxFps >= FPS_MIN
       ? Math.max(FPS_MIN, Math.min(FPS_MAX, Math.round(rawMaxFps)))
       : FPS_MAX;
   return { minBitrateMbps, maxBitrateMbps, maxFps };
+}
+
+export function clampFormToHostLimits(form, serverConfig) {
+  if (!form || typeof form !== 'object') return;
+  const { minBitrateMbps, maxBitrateMbps, maxFps } = resolveHostStreamLimits(serverConfig);
+  const nextFps = clampStreamFps(form.fps, DEFAULT_FPS, maxFps);
+  if (nextFps !== form.fps) {
+    form.fps = nextFps;
+  }
+  const rawMbps = Number(form.bitrateMbps);
+  const nextMbps = Math.max(
+    minBitrateMbps,
+    Math.min(maxBitrateMbps, Math.round(Number.isFinite(rawMbps) && rawMbps > 0 ? rawMbps : 20))
+  );
+  if (nextMbps !== form.bitrateMbps) {
+    form.bitrateMbps = nextMbps;
+  }
 }
 
 export function computeEffectiveBackgroundFpsCap({

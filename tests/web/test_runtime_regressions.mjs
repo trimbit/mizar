@@ -5,6 +5,7 @@ import test from 'node:test';
 import { effectScope, ref } from 'vue';
 import {
   buildConnectOptions,
+  clampFormToHostLimits,
   createDefaultPlayForm,
   resolveHostStreamLimits,
 } from '../../src_assets/common/assets/web/play/play_settings.js';
@@ -926,6 +927,34 @@ test('resolveHostStreamLimits and buildConnectOptions enforce host bitrate and F
   });
   assert.equal(lowBuilt.bitrateMbps, 3);
   assert.equal(lowBuilt.options.bitrateKbps, 3000);
+
+  // Saved form values exceeding tighter host limits clamp cleanly when capabilities arrive.
+  const clampedHigh = { ...createDefaultPlayForm(), fps: 144, bitrateMbps: 100 };
+  clampFormToHostLimits(clampedHigh, serverConfig);
+  assert.equal(clampedHigh.fps, 120);
+  assert.equal(clampedHigh.bitrateMbps, 50);
+
+  const clampedLow = { ...createDefaultPlayForm(), fps: 60, bitrateMbps: 1 };
+  clampFormToHostLimits(clampedLow, serverConfig);
+  assert.equal(clampedLow.fps, 60);
+  assert.equal(clampedLow.bitrateMbps, 3);
+
+  // Boolean capability values must not coerce via Number(true)=1 into bogus low ceilings.
+  const boolCaps = normalizeServerCapabilities({
+    capabilities: {
+      maxFps: true,
+      minBitrateKbps: false,
+      maxBitrateKbps: true,
+    },
+  });
+  assert.equal(boolCaps.maxFps, 500);
+  assert.equal(boolCaps.minBitrateKbps, 1000);
+  assert.equal(boolCaps.maxBitrateKbps, 500000);
+  assert.deepEqual(resolveHostStreamLimits({ capabilities: { maxFps: true, minBitrateKbps: true, maxBitrateKbps: true } }), {
+    minBitrateMbps: 1,
+    maxBitrateMbps: 500,
+    maxFps: 500,
+  });
 });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

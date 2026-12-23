@@ -223,7 +223,11 @@ export function normalizeServerCapabilities(cfg = {}) {
     return legacyFallback;
   };
   const pickPositiveInt = (key, fallback, minVal, maxVal) => {
-    const raw = hasExplicitCaps ? Number(caps[key]) : Number.NaN;
+    const val = hasExplicitCaps ? caps[key] : undefined;
+    if (typeof val === 'boolean' || val === null || val === '') {
+      return fallback;
+    }
+    const raw = Number(val);
     if (Number.isFinite(raw) && raw > 0) {
       return Math.min(maxVal, Math.max(minVal, Math.round(raw)));
     }
