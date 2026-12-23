@@ -105,7 +105,10 @@ static bool is_warm_display_healthy_locked(uint32_t displayID) {
 
   CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
   if (!mode) {
-    return false;
+    // In long-lived headless/child processes (such as mizar-core), CoreGraphics can return NULL
+    // for dynamically created CGVirtualDisplays even while vd_helper is alive and WindowServer
+    // still lists the display in CGGetActiveDisplayList. Trust the live helper + active list.
+    return true;
   }
   const size_t logicalW = CGDisplayModeGetWidth(mode);
   const size_t logicalH = CGDisplayModeGetHeight(mode);

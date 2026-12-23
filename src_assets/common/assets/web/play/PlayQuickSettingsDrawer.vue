@@ -341,9 +341,9 @@
               v-if="streaming && hasVirtualDisplay"
               type="button"
               class="play-drawer-inline-btn play-drawer-inline-btn-danger"
-              :title="physicalDisplays.length === 0 ? $t('play.virtual_display_destroy_no_physical') : $t('play.destroy_virtual_display')"
-              :aria-label="physicalDisplays.length === 0 ? $t('play.virtual_display_destroy_no_physical') : $t('play.destroy_virtual_display')"
-              :disabled="displayBusy || physicalDisplays.length === 0"
+              :title="$t('play.destroy_virtual_display')"
+              :aria-label="$t('play.destroy_virtual_display')"
+              :disabled="displayBusy"
               @click="emit('destroy-virtual-display')"
             >
               <Trash2 :size="11" />

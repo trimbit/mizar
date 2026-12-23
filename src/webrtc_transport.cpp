@@ -2053,37 +2053,54 @@ namespace webrtc {
 
           const auto active_id = video::active_display_id();
           if (active_id == vd_id) {
-            if (fallback_physical_id.empty()) {
-              BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id
-                                 << "]: refusing to destroy virtual display because no physical display is available"sv;
-              self->send_control_json({
-                {"type", "virtual_display_destroyed"},
-                {"ok", false},
-                {"reason", "no_physical_display"},
-              });
-              self->push_displays_async();
-              return;
-            }
-            BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id
-                            << "]: switching capture from virtual display "sv << vd_id
-                            << " to physical display "sv << fallback_physical_id << " before destroying virtual display"sv;
-            mail::man->event<std::string>(mail::switch_display_target)->raise(fallback_physical_id);
-            const auto deadline = std::chrono::steady_clock::now() + 2500ms;
-            bool switched = false;
-            while (!self->closed_.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
-              if (video::active_display_id() != vd_id) {
-                switched = true;
-                break;
+            if (!fallback_physical_id.empty()) {
+              BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id
+                              << "]: switching capture from virtual display "sv << vd_id
+                              << " to physical display "sv << fallback_physical_id << " before destroying virtual display"sv;
+              mail::man->event<std::string>(mail::switch_display_target)->raise(fallback_physical_id);
+              const auto deadline = std::chrono::steady_clock::now() + 2500ms;
+              bool switched = false;
+              while (!self->closed_.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+                if (video::active_display_id() != vd_id) {
+                  switched = true;
+                  break;
+                }
+                std::this_thread::sleep_for(50ms);
               }
-              std::this_thread::sleep_for(50ms);
-            }
-            if (!switched) {
-              BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id
-                                 << "]: timed out switching off virtual display before destroy"sv;
+              if (!switched) {
+                BOOST_LOG(warning) << "WebRTC ["sv << self->cfg_.session_id
+                                   << "]: timed out switching off virtual display before destroy"sv;
+                self->send_control_json({
+                  {"type", "virtual_display_destroyed"},
+                  {"ok", false},
+                  {"reason", "switch_timeout"},
+                });
+                self->push_displays_async();
+                return;
+              }
+            } else {
+              // Headless macOS removes its default fallback framebuffer while a CGVirtualDisplay
+              // is active, then restores it automatically once vd_helper exits. Destroy first and
+              // wait briefly for captureThread to converge onto the restored system display.
+              BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id
+                              << "]: destroying virtual display "sv << vd_id
+                              << " on headless host and waiting for system fallback display"sv;
+              platf::virtual_display_destroy();
+              const auto deadline = std::chrono::steady_clock::now() + 3000ms;
+              while (!self->closed_.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+                const auto cur_id = video::active_display_id();
+                if (cur_id != 0 && cur_id != vd_id) {
+                  break;
+                }
+                std::this_thread::sleep_for(50ms);
+              }
+              BOOST_LOG(info) << "WebRTC ["sv << self->cfg_.session_id
+                              << "]: destroyed virtual display "sv << vd_id
+                              << " on demand (active="sv << video::active_display_id() << ")"sv;
               self->send_control_json({
                 {"type", "virtual_display_destroyed"},
-                {"ok", false},
-                {"reason", "switch_timeout"},
+                {"ok", true},
+                {"existed", true},
               });
               self->push_displays_async();
               return;
