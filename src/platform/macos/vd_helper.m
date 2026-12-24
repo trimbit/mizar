@@ -936,20 +936,64 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
   }
 
   const CGDirectDisplayID displayID = keepAlive.displayID;
-  BOOL valid = waitForDisplayValidation(displayID, logicalWidth, logicalHeight,
-                                        backingWidth, backingHeight, fps, NO,
-                                        50, 300, NO);
+  // On macOS 26, CGVirtualDisplay applySettings: pushes the updated mode list to the driver
+  // asynchronously, but WindowServer does not refresh its active mode table until a display
+  // configuration transaction is committed. Commit a zero-move origin configuration on the
+  // existing display so WindowServer activates the new mode in-place without disabling the
+  // display or interrupting ScreenCaptureKit.
+  const CGRect currentBounds = CGDisplayBounds(displayID);
+  CGDisplayConfigRef commitCfg = NULL;
+  if (CGBeginDisplayConfiguration(&commitCfg) == kCGErrorSuccess && commitCfg) {
+    CGConfigureDisplayOrigin(commitCfg, displayID,
+                             (int32_t)llround(currentBounds.origin.x),
+                             (int32_t)llround(currentBounds.origin.y));
+    const CGError commitErr = CGCompleteDisplayConfiguration(commitCfg, kCGConfigureForSession);
+    if (commitErr != kCGErrorSuccess) {
+      fprintf(stderr, "[vd_helper] In-place display config commit returned %d\n", commitErr);
+    }
+  }
+
+  BOOL valid = validateDisplay(displayID, logicalWidth, logicalHeight,
+                               backingWidth, backingHeight, fps, NO, YES);
   if (!valid) {
+    // If WindowServer kept a previously remembered mode instead of auto-activating the new
+    // preferred mode, switch explicitly via transactional display configuration.
     CGDisplayModeRef wanted = copyMatchingDisplayMode(
       displayID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps, NULL
     );
-    if (wanted) {
-      CGDisplaySetDisplayMode(displayID, wanted, NULL);
-      CFRelease(wanted);
+    if (!wanted) {
+      valid = waitForDisplayValidation(displayID, logicalWidth, logicalHeight,
+                                       backingWidth, backingHeight, fps, NO,
+                                       0, 200, NO);
+      if (!valid) {
+        wanted = copyMatchingDisplayMode(
+          displayID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps, NULL
+        );
+      }
     }
-    valid = waitForDisplayValidation(displayID, logicalWidth, logicalHeight,
-                                     backingWidth, backingHeight, fps, NO,
-                                     50, 300, NO);
+    if (!valid && wanted) {
+      CGDisplayConfigRef modeCfg = NULL;
+      CGError modeErr = CGBeginDisplayConfiguration(&modeCfg);
+      if (modeErr == kCGErrorSuccess && modeCfg) {
+        modeErr = CGConfigureDisplayWithDisplayMode(modeCfg, displayID, wanted, NULL);
+        if (modeErr == kCGErrorSuccess) {
+          modeErr = CGCompleteDisplayConfiguration(modeCfg, kCGConfigureForSession);
+        } else {
+          CGCancelDisplayConfiguration(modeCfg);
+        }
+      }
+      if (modeErr != kCGErrorSuccess) {
+        CGDisplaySetDisplayMode(displayID, wanted, NULL);
+      }
+      CFRelease(wanted);
+      valid = validateDisplay(displayID, logicalWidth, logicalHeight,
+                              backingWidth, backingHeight, fps, NO, YES);
+      if (!valid) {
+        valid = waitForDisplayValidation(displayID, logicalWidth, logicalHeight,
+                                         backingWidth, backingHeight, fps, NO,
+                                         0, 200, NO);
+      }
+    }
   }
 
   if (valid) {

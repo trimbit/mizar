@@ -749,6 +749,11 @@ namespace video {
   void end_virtual_display_resize();
 
   /**
+   * @brief Check whether a dynamic virtual display resize is currently in flight.
+   */
+  bool is_virtual_display_resize_in_flight();
+
+  /**
    * @brief Resolve the initial display output target for captureThread given per-session
    *        overrides, global host output_name, and any active virtual display ID.
    */

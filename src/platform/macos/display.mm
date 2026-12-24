@@ -378,7 +378,7 @@ namespace platf {
       std::uint64_t prev_perf_null_pb = 0;
       std::uint64_t prev_perf_paced = 0;
 
-      while (dispatch_semaphore_wait(signal, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC)) != 0) {
+      while (dispatch_semaphore_wait(signal, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) != 0) {
         // ScreenCaptureKit keeps running across display mode changes; detect pixel-geometry changes
         // explicitly so the pipeline rebuilds against the new mode.
         if (expected_mode_w > 0 && expected_mode_h > 0) {
@@ -504,6 +504,11 @@ namespace platf {
       std::shared_ptr<img_t> probe_img;
       if (![guard pullImage:&probe_img]) {
         return capture_e::ok;
+      }
+
+      if (video::is_virtual_display_resize_in_flight()) {
+        BOOST_LOG(info) << "SCCapture stream stopped during virtual display resize; reinitializing..."sv;
+        return capture_e::reinit;
       }
 
       BOOST_LOG(warning) << "SCCapture stream stopped unexpectedly while session is active; waking display and requesting reinitialization..."sv;

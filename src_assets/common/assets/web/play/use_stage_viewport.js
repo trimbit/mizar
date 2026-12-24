@@ -596,7 +596,7 @@ export function useStageViewport({
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         maybeResizeForCurrentWindow({ force: false });
-      }, 650);
+      }, 250);
     }
   }
 

@@ -912,7 +912,7 @@ namespace video {
 
     std::mutex vd_resize_mutex;
     std::condition_variable vd_resize_cv;
-    int vd_resize_in_flight_count {0};
+    std::atomic<int> vd_resize_in_flight_count {0};
 
     void set_active_display(std::string name, std::uint32_t id) {
       {
@@ -992,17 +992,22 @@ namespace video {
 
   void begin_virtual_display_resize() {
     std::lock_guard lg {vd_resize_mutex};
-    ++vd_resize_in_flight_count;
+    vd_resize_in_flight_count.fetch_add(1, std::memory_order_acq_rel);
   }
 
   void end_virtual_display_resize() {
     {
       std::lock_guard lg {vd_resize_mutex};
-      if (vd_resize_in_flight_count > 0) {
-        --vd_resize_in_flight_count;
+      const int cur = vd_resize_in_flight_count.load(std::memory_order_acquire);
+      if (cur > 0) {
+        vd_resize_in_flight_count.store(cur - 1, std::memory_order_release);
       }
     }
     vd_resize_cv.notify_all();
+  }
+
+  bool is_virtual_display_resize_in_flight() {
+    return vd_resize_in_flight_count.load(std::memory_order_acquire) > 0;
   }
 
   bool wait_for_active_display_change(
@@ -1346,7 +1351,7 @@ namespace video {
               {
                 const auto wait_deadline = std::chrono::steady_clock::now() + 8000ms;
                 std::unique_lock lk {vd_resize_mutex};
-                while (vd_resize_in_flight_count > 0 && capture_ctx_queue->running()) {
+                while (vd_resize_in_flight_count.load(std::memory_order_acquire) > 0 && capture_ctx_queue->running()) {
                   const auto now = std::chrono::steady_clock::now();
                   if (now >= wait_deadline) {
                     BOOST_LOG(warning) << "Timed out waiting for in-flight virtual display resize before reinitializing capture"sv;
@@ -1354,7 +1359,7 @@ namespace video {
                   }
                   const auto step = std::min(wait_deadline - now, std::chrono::steady_clock::duration(50ms));
                   vd_resize_cv.wait_for(lk, step, [&]() {
-                    return vd_resize_in_flight_count == 0 || !capture_ctx_queue->running();
+                    return vd_resize_in_flight_count.load(std::memory_order_acquire) == 0 || !capture_ctx_queue->running();
                   });
                 }
                 if (!capture_ctx_queue->running()) {
