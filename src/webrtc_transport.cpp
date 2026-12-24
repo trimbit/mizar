@@ -737,7 +737,20 @@ namespace webrtc {
         }
         stream_started_notified_.store(true, std::memory_order_release);
         on_startup_stream_started();
-        push_displays_async();
+        // Only push immediately when captureThread has already committed an active display;
+        // otherwise video::set_active_display()'s observer broadcasts the complete snapshot as soon as it binds.
+        if (video::active_display_id() != 0 || !video::active_display_name().empty()) {
+          push_displays_async();
+        }
+      }
+
+      void notify_active_display_changed() {
+        if (closed_.load(std::memory_order_acquire)) {
+          return;
+        }
+        if (stream_started_notified_.load(std::memory_order_acquire)) {
+          push_displays_async();
+        }
       }
 
       void close() override {
@@ -1061,7 +1074,8 @@ namespace webrtc {
           }
           dc->onOpen([self_weak]() {
             if (auto self = self_weak.lock()) {
-              if (self->stream_started_notified_.load(std::memory_order_acquire)) {
+              if (self->stream_started_notified_.load(std::memory_order_acquire) &&
+                  (video::active_display_id() != 0 || !video::active_display_name().empty())) {
                 self->push_displays_async();
               }
             }
@@ -1078,7 +1092,9 @@ namespace webrtc {
               }
             }
           );
-          if (dc->isOpen() && stream_started_notified_.load(std::memory_order_acquire)) {
+          if (dc->isOpen() &&
+              stream_started_notified_.load(std::memory_order_acquire) &&
+              (video::active_display_id() != 0 || !video::active_display_name().empty())) {
             push_displays_async();
           }
         } else if (label == "motion") {
@@ -3279,6 +3295,33 @@ namespace webrtc {
     );
   }
 
+  namespace {
+    void broadcast_displays_to_sessions() {
+      std::vector<std::shared_ptr<webrtc_session_sink_t>> sinks;
+      {
+        std::lock_guard lg {g_sessions_mutex};
+        sinks.reserve(g_sessions.size());
+        for (const auto &[_, managed] : g_sessions) {
+          if (managed && managed->sink && !managed->sink->is_closed()) {
+            sinks.push_back(managed->sink);
+          }
+        }
+      }
+      for (const auto &sink : sinks) {
+        sink->notify_active_display_changed();
+      }
+    }
+
+    void ensure_active_display_observer_registered() {
+      static std::once_flag once;
+      std::call_once(once, []() {
+        video::set_active_display_observer([](const std::string &, std::uint32_t) {
+          broadcast_displays_to_sessions();
+        });
+      });
+    }
+  }  // namespace
+
   int session_count() {
     std::lock_guard lg {g_sessions_mutex};
     int active = 0;
@@ -3291,6 +3334,7 @@ namespace webrtc {
   }
 
   offer_response_t create_session(const offer_request_t &req) {
+    ensure_active_display_observer_registered();
     constexpr std::size_t kMaxConcurrentSessions = 8;
     offer_response_t resp {};
 

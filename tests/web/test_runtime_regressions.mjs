@@ -2203,3 +2203,60 @@ test('play/ stays decoupled from admin/ and keeps minimal-capability host downgr
     }
   );
 });
+
+test('useHostDisplays does not block dynamic resize before active display is resolved', async () => {
+  const { reactive, ref } = await import('vue');
+  const { useHostDisplays } = await import('../../src_assets/common/assets/web/play/use_host_displays.js');
+
+  const serverConfig = reactive({ displays: [] });
+  const isStreaming = ref(true);
+  const ctx = useHostDisplays({
+    serverConfig,
+    isStreaming,
+    getSession: () => null,
+    showHudToast: () => {},
+    isUnmounted: () => false,
+    t: (k) => k,
+  });
+
+  // Unresolved active display snapshot (e.g. before captureThread commits active_display_id)
+  // must stay allowed so the first window/fullscreen resize is never silently dropped.
+  ctx.handleDisplaysChanged({
+    displays: [
+      { index: 0, id: '1', name: '1', label: 'Built-in Retina Display', isPrimary: true, isVirtual: false },
+      { index: 1, id: '998', name: '998', label: 'Mizar Virtual Display', isPrimary: false, isVirtual: true },
+    ],
+    activeIndex: -1,
+    activeDisplayId: '',
+    hasVirtualDisplay: true,
+    virtualDisplayId: '998',
+  });
+  assert.equal(ctx.canResizeActiveDisplay.value, true);
+
+  // Explicit physical display active -> block client resize.
+  ctx.handleDisplaysChanged({
+    displays: [
+      { index: 0, id: '1', name: '1', label: 'Built-in Retina Display', isPrimary: true, isVirtual: false },
+      { index: 1, id: '998', name: '998', label: 'Mizar Virtual Display', isPrimary: false, isVirtual: true },
+    ],
+    activeIndex: 0,
+    activeDisplayId: '1',
+    hasVirtualDisplay: true,
+    virtualDisplayId: '998',
+  });
+  assert.equal(ctx.canResizeActiveDisplay.value, false);
+
+  // Explicit virtual display active -> allow client resize.
+  ctx.handleDisplaysChanged({
+    displays: [
+      { index: 0, id: '1', name: '1', label: 'Built-in Retina Display', isPrimary: true, isVirtual: false },
+      { index: 1, id: '998', name: '998', label: 'Mizar Virtual Display', isPrimary: false, isVirtual: true },
+    ],
+    activeIndex: 1,
+    activeDisplayId: '998',
+    hasVirtualDisplay: true,
+    virtualDisplayId: '998',
+  });
+  assert.equal(ctx.canResizeActiveDisplay.value, true);
+});
+

@@ -425,11 +425,7 @@ namespace platf {
               BOOST_LOG(info) << "macOS display mode changed to "sv << cur_w << 'x' << cur_h
                               << " (expected "sv << expected_mode_w << 'x' << expected_mode_h
                               << "); reinitializing capture"sv;
-              if (video::should_keep_capture_stream_for_live_resize() && [sc_capture isStreamActive]) {
-                [sc_capture pauseCaptureCallbacks];
-              } else {
-                [sc_capture stopCapture];
-              }
+              [sc_capture pauseCaptureCallbacks];
               return capture_e::reinit;
             }
           }
@@ -440,11 +436,9 @@ namespace platf {
         // ScreenCaptureKit reconfiguration or capture reinitialization.
         std::shared_ptr<img_t> probe_img;
         if (![guard pullImage:&probe_img]) {
-          if (video::should_keep_capture_stream_for_live_resize() && [sc_capture isStreamActive]) {
-            [sc_capture pauseCaptureCallbacks];
-          } else {
-            [sc_capture stopCapture];
-          }
+          // Detach per-call frame callbacks while keeping SCStream lifetime owned by sc_display_t RAII.
+          // Live-resize reuses the active stream; display switch or teardown destroys sc_display_t and stops it.
+          [sc_capture pauseCaptureCallbacks];
           return capture_e::ok;
         }
 
@@ -540,14 +534,10 @@ namespace platf {
         }
       }
 
-      // Check whether capture exited cleanly for a live resolution update before tearing down SCStream.
+      // Detach per-call callbacks on clean capture exit; SCStream teardown is owned by ~sc_display_t().
       std::shared_ptr<img_t> probe_img;
       if (![guard pullImage:&probe_img]) {
-        if (video::should_keep_capture_stream_for_live_resize() && [sc_capture isStreamActive]) {
-          [sc_capture pauseCaptureCallbacks];
-        } else {
-          [sc_capture stopCapture];
-        }
+        [sc_capture pauseCaptureCallbacks];
         return capture_e::ok;
       }
 

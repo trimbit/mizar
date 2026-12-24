@@ -909,19 +909,31 @@ namespace video {
     std::condition_variable active_display_cv;
     std::string active_display_name_value;
     std::atomic<std::uint32_t> active_display_id_value {0};
+    active_display_observer_t active_display_observer;
 
     std::mutex vd_resize_mutex;
     std::condition_variable vd_resize_cv;
     std::atomic<int> vd_resize_in_flight_count {0};
-    std::atomic<bool> keep_stream_for_live_resize {false};
 
     void set_active_display(std::string name, std::uint32_t id) {
+      active_display_observer_t observer_copy;
+      std::string notified_name;
+      bool changed = false;
       {
         std::lock_guard lg {active_display_mutex};
+        const auto prev_id = active_display_id_value.load(std::memory_order_acquire);
+        changed = (prev_id != id || active_display_name_value != name);
         active_display_id_value.store(id, std::memory_order_release);
         active_display_name_value = std::move(name);
+        if (changed && (!active_display_name_value.empty() || id != 0) && active_display_observer) {
+          observer_copy = active_display_observer;
+          notified_name = active_display_name_value;
+        }
       }
       active_display_cv.notify_all();
+      if (observer_copy) {
+        observer_copy(notified_name, id);
+      }
     }
 
     void sync_active_display_from_backend(
@@ -1011,9 +1023,9 @@ namespace video {
     return vd_resize_in_flight_count.load(std::memory_order_acquire) > 0;
   }
 
-  bool should_keep_capture_stream_for_live_resize() {
-    return keep_stream_for_live_resize.load(std::memory_order_acquire) ||
-           vd_resize_in_flight_count.load(std::memory_order_acquire) > 0;
+  void set_active_display_observer(active_display_observer_t observer) {
+    std::lock_guard lg {active_display_mutex};
+    active_display_observer = std::move(observer);
   }
 
   bool wait_for_active_display_change(
@@ -1284,7 +1296,6 @@ namespace video {
         })
 
         if (!capture_ctx_queue->running()) {
-          keep_stream_for_live_resize.store(false, std::memory_order_release);
           return false;
         }
 
@@ -1293,13 +1304,11 @@ namespace video {
         }
 
         if (switch_display_event->peek() || switch_display_target_event->peek()) {
-          keep_stream_for_live_resize.store(false, std::memory_order_release);
           artificial_reinit = true;
           return false;
         }
 
         if (reinit_capture_event->peek()) {
-          keep_stream_for_live_resize.store(true, std::memory_order_release);
           artificial_reinit = true;
           return false;
         }
@@ -1318,9 +1327,6 @@ namespace video {
       switch (status) {
         case platf::capture_e::reinit:
           {
-            auto clear_live_resize_flag = util::fail_guard([]() {
-              keep_stream_for_live_resize.store(false, std::memory_order_release);
-            });
             reinit_event.raise(true);
 
             // Some classes of images contain references to the display --> display won't delete unless img is deleted

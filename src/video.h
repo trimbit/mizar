@@ -754,9 +754,10 @@ namespace video {
   bool is_virtual_display_resize_in_flight();
 
   /**
-   * @brief Check whether the active capture stream should be kept alive for an in-place resolution update.
+   * @brief Register an observer invoked whenever captureThread commits a new non-empty active display.
    */
-  bool should_keep_capture_stream_for_live_resize();
+  using active_display_observer_t = std::function<void(const std::string &, std::uint32_t)>;
+  void set_active_display_observer(active_display_observer_t observer);
 
   /**
    * @brief Resolve the initial display output target for captureThread given per-session

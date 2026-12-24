@@ -48,20 +48,28 @@ export function useHostDisplays({ serverConfig, isStreaming, getSession, showHud
     displayBusy.value = false;
   }
 
-  const activeDisplayIsVirtual = computed(() => {
+  const activeDisplay = computed(() => {
     const list = serverConfig.displays || [];
-    const active =
-      (activeDisplayId.value &&
-        list.find((d) => d.id === activeDisplayId.value || d.name === activeDisplayId.value)) ||
-      (activeDisplayIndex.value >= 0 ? list.find((d) => d.index === activeDisplayIndex.value) : null);
-    return Boolean(active?.isVirtual);
+    if (activeDisplayId.value) {
+      const byId = list.find((d) => d.id === activeDisplayId.value || d.name === activeDisplayId.value);
+      if (byId) return byId;
+    }
+    if (activeDisplayIndex.value >= 0) {
+      return list.find((d) => d.index === activeDisplayIndex.value) || null;
+    }
+    return null;
   });
 
-  // Hosts that do not report virtual-display metadata (e.g. older Windows hosts) stay unrestricted.
+  const activeDisplayIsVirtual = computed(() => Boolean(activeDisplay.value?.isVirtual));
+
+  // Only restrict resize when the host has reported an explicit non-virtual active display.
+  // Before the active display is resolved (or when virtual metadata is omitted), keep resize enabled
+  // and let the host validate authoritatively.
   const canResizeActiveDisplay = computed(() => {
     if (!isStreaming.value) return true;
     if (!hostReportsVirtualMeta.value) return true;
-    return activeDisplayIsVirtual.value;
+    if (!activeDisplay.value) return true;
+    return Boolean(activeDisplay.value.isVirtual);
   });
 
   function applyHostDisplaysSnapshot(rawDisplays, activeIndexRaw = -1, meta = {}) {

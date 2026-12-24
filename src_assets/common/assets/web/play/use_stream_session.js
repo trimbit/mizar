@@ -1228,6 +1228,7 @@ export function useStreamSession({
         } catch (_) {}
       }
     }
+    viewportCtx?.onResize?.();
   }
 
   function onWindowFocus() {
