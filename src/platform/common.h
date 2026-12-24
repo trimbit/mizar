@@ -550,6 +550,16 @@ namespace platf {
       return 0;
     }
 
+    /**
+     * @brief Attempt to resize the active capture stream in-place without tearing down the display.
+     * @return True when capture was updated in-place and can resume without recreating the display.
+     */
+    virtual bool try_live_resize(int width, int height) {
+      (void) width;
+      (void) height;
+      return false;
+    }
+
     virtual std::unique_ptr<avcodec_encode_device_t> make_avcodec_encode_device(pix_fmt_e pix_fmt) {
       return nullptr;
     }

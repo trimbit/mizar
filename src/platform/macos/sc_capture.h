@@ -77,6 +77,9 @@ typedef bool (^VideoFrameCallbackBlock)(CMSampleBufferRef);
 - (NSString *)lastCaptureConfigSummary;
 - (dispatch_semaphore_t)captureVideo:(VideoFrameCallbackBlock)videoCallback;
 - (void)stopCapture;
+- (void)pauseCaptureCallbacks;
+- (BOOL)isStreamActive;
+- (BOOL)updateCaptureWidth:(int)frameWidth height:(int)frameHeight;
 - (BOOL)updateShowsCursor:(BOOL)showsCursor;
 
 @end

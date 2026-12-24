@@ -23,6 +23,7 @@
 #include "src/utility.h"
 #import "src/platform/macos/sc_capture.h"
 #include "src/platform/macos/sc_capture_pacing.h"
+#include "src/platform/macos/virtual_display.h"
 #include "src/platform/macos/virtual_display_identity.h"
 
 // Avoid conflict between AVFoundation and libavutil both defining AVMediaType
@@ -259,6 +260,40 @@ namespace platf {
       return static_cast<std::uint32_t>(display_id);
     }
 
+    bool try_live_resize(int target_width, int target_height) override {
+      if (!sc_capture || target_width <= 0 || target_height <= 0) {
+        return false;
+      }
+      if (![sc_capture isStreamActive] || !CGDisplayIsOnline(display_id)) {
+        return false;
+      }
+      if (![sc_capture updateCaptureWidth:target_width height:target_height]) {
+        BOOST_LOG(warning) << "ScreenCaptureKit live resize to "sv << target_width << 'x' << target_height
+                           << " failed for display "sv << display_id << "; falling back to full reinit"sv;
+        return false;
+      }
+      width = target_width;
+      height = target_height;
+      env_width = target_width;
+      env_height = target_height;
+      if (auto mode = CGDisplayCopyDisplayMode(display_id)) {
+        logical_width = (int) CGDisplayModeGetWidth(mode);
+        logical_height = (int) CGDisplayModeGetHeight(mode);
+        CFRelease(mode);
+      } else if (display_id != 0 && display_id == platf::virtual_display_get_id()) {
+        int vd_log_w = 0, vd_log_h = 0, vd_back_w = 0, vd_back_h = 0;
+        if (::virtual_display_get_actual_mode(&vd_log_w, &vd_log_h, &vd_back_w, &vd_back_h) &&
+            vd_log_w > 0 && vd_log_h > 0) {
+          logical_width = vd_log_w;
+          logical_height = vd_log_h;
+        }
+      }
+      BOOST_LOG(info) << "ScreenCaptureKit live resized display "sv << display_id
+                      << " to "sv << target_width << 'x' << target_height
+                      << " (logical="sv << logical_width << 'x' << logical_height << ')';
+      return true;
+    }
+
     /**
      * @brief Fill in the HDR10 metadata for a captured macOS screen.
      *
@@ -390,7 +425,11 @@ namespace platf {
               BOOST_LOG(info) << "macOS display mode changed to "sv << cur_w << 'x' << cur_h
                               << " (expected "sv << expected_mode_w << 'x' << expected_mode_h
                               << "); reinitializing capture"sv;
-              [sc_capture stopCapture];
+              if (video::should_keep_capture_stream_for_live_resize() && [sc_capture isStreamActive]) {
+                [sc_capture pauseCaptureCallbacks];
+              } else {
+                [sc_capture stopCapture];
+              }
               return capture_e::reinit;
             }
           }
@@ -401,7 +440,11 @@ namespace platf {
         // ScreenCaptureKit reconfiguration or capture reinitialization.
         std::shared_ptr<img_t> probe_img;
         if (![guard pullImage:&probe_img]) {
-          [sc_capture stopCapture];
+          if (video::should_keep_capture_stream_for_live_resize() && [sc_capture isStreamActive]) {
+            [sc_capture pauseCaptureCallbacks];
+          } else {
+            [sc_capture stopCapture];
+          }
           return capture_e::ok;
         }
 
@@ -497,14 +540,20 @@ namespace platf {
         }
       }
 
-      // Always stop the stream before returning so that no new frame callback can be scheduled
-      // once the capture thread's callbacks go out of scope. stopCapture is idempotent.
-      [sc_capture stopCapture];
-
+      // Check whether capture exited cleanly for a live resolution update before tearing down SCStream.
       std::shared_ptr<img_t> probe_img;
       if (![guard pullImage:&probe_img]) {
+        if (video::should_keep_capture_stream_for_live_resize() && [sc_capture isStreamActive]) {
+          [sc_capture pauseCaptureCallbacks];
+        } else {
+          [sc_capture stopCapture];
+        }
         return capture_e::ok;
       }
+
+      // Always stop the stream before returning on unexpected stops so no new frame callback
+      // can be scheduled once the capture thread's callbacks go out of scope.
+      [sc_capture stopCapture];
 
       if (video::is_virtual_display_resize_in_flight()) {
         BOOST_LOG(info) << "SCCapture stream stopped during virtual display resize; reinitializing..."sv;

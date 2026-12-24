@@ -115,6 +115,8 @@ static NSArray<SCWindow *> *privacyIndicatorWindows(SCShareableContent *content)
   NSInteger _lastOtherStatus;
   NSString *_lastCaptureConfigSummary;
   SCStreamConfiguration *_activeConfig;
+  int _expectedOutputWidth;
+  int _expectedOutputHeight;
 
   /// Phase-preserving fractional pacer used only when target FPS is below display Hz.
   macos_sck_fractional_pacer_t _fractionalPacer;
@@ -450,6 +452,14 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
 
 - (dispatch_semaphore_t)captureVideo:(VideoFrameCallbackBlock)videoCallback {
     @synchronized(self) {
+        // Hot-resume path: reuse the already-running SCStream after an in-place resolution update
+        // without stopping/restarting capture or re-querying SCShareableContent.
+        if (self.stream && !self.stopping && _activeConfig) {
+            self.videoCallback = videoCallback;
+            self.captureSignal = dispatch_semaphore_create(0);
+            return self.captureSignal;
+        }
+
         // Stop any existing capture before starting a new one
         if (self.stream) {
             dispatch_semaphore_t stopSem = dispatch_semaphore_create(0);
@@ -575,6 +585,8 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
         os_unfair_lock_lock(&_stateLock);
         macos_metal_downscaler_t *oldDownscaler = _downscaler;
         _downscaler = newDownscaler;
+        _expectedOutputWidth = captureWidth;
+        _expectedOutputHeight = captureHeight;
         os_unfair_lock_unlock(&_stateLock);
         macos_metal_downscaler_release(oldDownscaler);
 
@@ -835,6 +847,132 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
     }
 }
 
+- (void)pauseCaptureCallbacks {
+    @synchronized(self) {
+        self.videoCallback = nil;
+        if (self.captureSignal) {
+            dispatch_semaphore_signal(self.captureSignal);
+        }
+    }
+}
+
+- (BOOL)isStreamActive {
+    @synchronized(self) {
+        return !self.stopping && self.stream != nil && _activeConfig != nil;
+    }
+}
+
+- (BOOL)updateCaptureWidth:(int)frameWidth height:(int)frameHeight {
+    if (frameWidth <= 0 || frameHeight <= 0) {
+        return NO;
+    }
+
+    SCStream *activeStream = nil;
+    SCStreamConfiguration *configToApply = nil;
+    macos_metal_downscaler_t *oldDownscaler = NULL;
+    macos_metal_downscaler_t *newDownscaler = NULL;
+    int captureSourceWidth = frameWidth;
+    int captureSourceHeight = frameHeight;
+    int captureFrameRate = 60;
+    OSType capturePixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+    macos_downscale_mode_e activeDownscaleMode = MACOS_DOWNSCALE_NONE;
+
+    @synchronized(self) {
+        if (self.stopping || !self.stream || !_activeConfig) {
+            return NO;
+        }
+
+        os_unfair_lock_lock(&_stateLock);
+        _frameWidth = frameWidth;
+        _frameHeight = frameHeight;
+        captureFrameRate = _frameRate;
+        capturePixelFormat = _pixelFormat;
+        os_unfair_lock_unlock(&_stateLock);
+
+        int resolvedSourceW = 0;
+        int resolvedSourceH = 0;
+        double displayHz = 0.0;
+        resolveDisplayBackingGeometry(self.displayID, nil, nil, &resolvedSourceW, &resolvedSourceH, &displayHz);
+        if (resolvedSourceW > 0 && resolvedSourceH > 0) {
+            captureSourceWidth = resolvedSourceW;
+            captureSourceHeight = resolvedSourceH;
+        }
+
+        const macos_metal_downscale_plan_t downscalePlan = macos_metal_downscale_resolve(
+            captureSourceWidth,
+            captureSourceHeight,
+            frameWidth,
+            frameHeight,
+            captureFrameRate,
+            capturePixelFormat,
+            macos_metal_downscale_env_override()
+        );
+        if (downscalePlan.mode != MACOS_DOWNSCALE_NONE) {
+            newDownscaler = macos_metal_downscaler_create(
+                downscalePlan.target_width,
+                downscalePlan.target_height,
+                capturePixelFormat,
+                downscalePlan.mode
+            );
+            if (newDownscaler) {
+                activeDownscaleMode = downscalePlan.mode;
+            }
+        }
+
+        _activeConfig.width = newDownscaler ? downscalePlan.sck_width : frameWidth;
+        _activeConfig.height = newDownscaler ? downscalePlan.sck_height : frameHeight;
+#if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
+        _activeConfig.captureResolution = newDownscaler ? SCCaptureResolutionBest : SCCaptureResolutionAutomatic;
+#endif
+
+        NSString *summary = [NSString stringWithFormat:
+            @"source=%dx%d -> sck=%lux%lu -> target=%dx%d at %dHz (live-update, downscale=%s, qdepth=%ld)",
+            captureSourceWidth, captureSourceHeight,
+            (unsigned long) _activeConfig.width, (unsigned long) _activeConfig.height,
+            frameWidth, frameHeight, captureFrameRate,
+            macos_metal_downscale_mode_name(activeDownscaleMode),
+            (long) _activeConfig.queueDepth];
+        NSString *summaryCopy = [summary copy];
+
+        os_unfair_lock_lock(&_stateLock);
+        _sourceWidth = captureSourceWidth;
+        _sourceHeight = captureSourceHeight;
+        oldDownscaler = _downscaler;
+        _downscaler = newDownscaler;
+        _expectedOutputWidth = frameWidth;
+        _expectedOutputHeight = frameHeight;
+        _lastCaptureConfigSummary = summaryCopy;
+        os_unfair_lock_unlock(&_stateLock);
+
+        activeStream = self.stream;
+        configToApply = _activeConfig;
+    }
+
+    macos_metal_downscaler_release(oldDownscaler);
+
+    dispatch_semaphore_t updateSem = dispatch_semaphore_create(0);
+    __block BOOL updated = NO;
+
+    [activeStream updateConfiguration:configToApply completionHandler:^(NSError *error) {
+        if (error) {
+            NSLog(@"[SCCapture] Live updateConfiguration(%dx%d) failed: %@",
+                  frameWidth, frameHeight, error.localizedDescription);
+        } else {
+            updated = YES;
+        }
+        dispatch_semaphore_signal(updateSem);
+    }];
+
+    const long waitRes = dispatch_semaphore_wait(updateSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+    if (waitRes != 0 || !updated) {
+        return NO;
+    }
+
+    @synchronized(self) {
+        return !self.stopping && self.stream == activeStream;
+    }
+}
+
 - (BOOL)updateShowsCursor:(BOOL)showsCursor {
     SCStream *activeStream = nil;
     SCStreamConfiguration *configToApply = nil;
@@ -876,10 +1014,15 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
 
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
     NSLog(@"[SCCapture] Stream stopped with error: %@", error.localizedDescription);
-    macos_wake_display();
-    if (self.captureSignal) {
-        dispatch_semaphore_signal(self.captureSignal);
+    @synchronized(self) {
+        if (self.stream == stream) {
+            self.stopping = YES;
+        }
+        if (self.captureSignal) {
+            dispatch_semaphore_signal(self.captureSignal);
+        }
     }
+    macos_wake_display();
 }
 
 #pragma mark - SCStreamOutput
@@ -972,8 +1115,13 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
             }
         }
 
+        os_unfair_lock_lock(&_stateLock);
+        const int expectW = _expectedOutputWidth;
+        const int expectH = _expectedOutputHeight;
+        os_unfair_lock_unlock(&_stateLock);
+
         // Take our own reference to the callback under the lock, then deliver outside of it:
-        // stopCapture can be called from another thread at any point and clears the callback.
+        // stopCapture/pauseCaptureCallbacks can be called from another thread at any point.
         VideoFrameCallbackBlock callback = nil;
         CMSampleBufferRef delivered = NULL;
 
@@ -997,15 +1145,28 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
             return;
         }
 
+        if (expectW > 0 && expectH > 0) {
+            CVPixelBufferRef deliveredPb = CMSampleBufferGetImageBuffer(delivered);
+            if (deliveredPb &&
+                ((int) CVPixelBufferGetWidth(deliveredPb) != expectW ||
+                 (int) CVPixelBufferGetHeight(deliveredPb) != expectH)) {
+                // Drop stale transition frames emitted while live updateConfiguration: is taking effect.
+                CFRelease(delivered);
+                return;
+            }
+        }
+
         bool continueCapture = callback(delivered) ? true : false;
 
         CFRelease(delivered);
 
         if (!continueCapture) {
-            self.stopping = YES;
-            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                [self stopCapture];
-            });
+            @synchronized(self) {
+                self.videoCallback = nil;
+                if (self.captureSignal) {
+                    dispatch_semaphore_signal(self.captureSignal);
+                }
+            }
         }
     }
 }

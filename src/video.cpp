@@ -913,6 +913,7 @@ namespace video {
     std::mutex vd_resize_mutex;
     std::condition_variable vd_resize_cv;
     std::atomic<int> vd_resize_in_flight_count {0};
+    std::atomic<bool> keep_stream_for_live_resize {false};
 
     void set_active_display(std::string name, std::uint32_t id) {
       {
@@ -1008,6 +1009,11 @@ namespace video {
 
   bool is_virtual_display_resize_in_flight() {
     return vd_resize_in_flight_count.load(std::memory_order_acquire) > 0;
+  }
+
+  bool should_keep_capture_stream_for_live_resize() {
+    return keep_stream_for_live_resize.load(std::memory_order_acquire) ||
+           vd_resize_in_flight_count.load(std::memory_order_acquire) > 0;
   }
 
   bool wait_for_active_display_change(
@@ -1278,6 +1284,7 @@ namespace video {
         })
 
         if (!capture_ctx_queue->running()) {
+          keep_stream_for_live_resize.store(false, std::memory_order_release);
           return false;
         }
 
@@ -1286,11 +1293,13 @@ namespace video {
         }
 
         if (switch_display_event->peek() || switch_display_target_event->peek()) {
+          keep_stream_for_live_resize.store(false, std::memory_order_release);
           artificial_reinit = true;
           return false;
         }
 
         if (reinit_capture_event->peek()) {
+          keep_stream_for_live_resize.store(true, std::memory_order_release);
           artificial_reinit = true;
           return false;
         }
@@ -1309,6 +1318,9 @@ namespace video {
       switch (status) {
         case platf::capture_e::reinit:
           {
+            auto clear_live_resize_flag = util::fail_guard([]() {
+              keep_stream_for_live_resize.store(false, std::memory_order_release);
+            });
             reinit_event.raise(true);
 
             // Some classes of images contain references to the display --> display won't delete unless img is deleted
@@ -1340,32 +1352,60 @@ namespace video {
               std::this_thread::sleep_for(20ms);
             }
 
+            // If a dynamic virtual display resize is currently in flight, wait until it has
+            // finished updating virtual display ID and queued reinit_capture with the target
+            // dimensions so we reinitialize capture and encoder only once.
+            {
+              const auto wait_deadline = std::chrono::steady_clock::now() + 8000ms;
+              std::unique_lock lk {vd_resize_mutex};
+              while (vd_resize_in_flight_count.load(std::memory_order_acquire) > 0 && capture_ctx_queue->running()) {
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= wait_deadline) {
+                  BOOST_LOG(warning) << "Timed out waiting for in-flight virtual display resize before reinitializing capture"sv;
+                  break;
+                }
+                const auto step = std::min(wait_deadline - now, std::chrono::steady_clock::duration(50ms));
+                vd_resize_cv.wait_for(lk, step, [&]() {
+                  return vd_resize_in_flight_count.load(std::memory_order_acquire) == 0 || !capture_ctx_queue->running();
+                });
+              }
+            }
+
+            // Drain any pending dynamic resize requests before deciding between live update and full rebuild.
+            bool has_resize_request = false;
+            int target_resize_w = 0;
+            int target_resize_h = 0;
+            while (reinit_capture_event->peek()) {
+              if (auto req = reinit_capture_event->pop(0ms); req && req->width > 0 && req->height > 0) {
+                has_resize_request = true;
+                target_resize_w = req->width;
+                target_resize_h = req->height;
+                for (auto &c : capture_ctxs) {
+                  c.config.width = req->width;
+                  c.config.height = req->height;
+                }
+              }
+            }
+
+            // Fast path: when staying on the exact same active display (e.g. in-place virtual display
+            // resize or adaptive encode scale), update the live capture stream in-place without
+            // stopping SCStream or re-querying SCShareableContent.
+            if (capture_ctx_queue->running() && disp && has_resize_request &&
+                !switch_display_event->peek() && !switch_display_target_event->peek()) {
+              const auto cur_vd_id = platf::virtual_display_get_id();
+              const auto disp_native_id = disp->native_display_id();
+              const bool same_display = (cur_vd_id == 0 || disp_native_id == 0 || disp_native_id == cur_vd_id);
+              if (same_display && disp->try_live_resize(target_resize_w, target_resize_h)) {
+                display_wp = disp;
+                reinit_event.reset();
+                continue;
+              }
+            }
+
             while (capture_ctx_queue->running()) {
               // Release the display before reenumerating displays, since some capture backends
               // only support a single display session per device/application.
               disp.reset();
-
-              // If a dynamic virtual display resize is currently in flight, wait until it has
-              // finished updating virtual display ID and queued reinit_capture with the target
-              // dimensions so we reinitialize capture and encoder only once.
-              {
-                const auto wait_deadline = std::chrono::steady_clock::now() + 8000ms;
-                std::unique_lock lk {vd_resize_mutex};
-                while (vd_resize_in_flight_count.load(std::memory_order_acquire) > 0 && capture_ctx_queue->running()) {
-                  const auto now = std::chrono::steady_clock::now();
-                  if (now >= wait_deadline) {
-                    BOOST_LOG(warning) << "Timed out waiting for in-flight virtual display resize before reinitializing capture"sv;
-                    break;
-                  }
-                  const auto step = std::min(wait_deadline - now, std::chrono::steady_clock::duration(50ms));
-                  vd_resize_cv.wait_for(lk, step, [&]() {
-                    return vd_resize_in_flight_count.load(std::memory_order_acquire) == 0 || !capture_ctx_queue->running();
-                  });
-                }
-                if (!capture_ctx_queue->running()) {
-                  break;
-                }
-              }
 
               // Refresh display names since a display removal or virtual display creation might have caused the reinitialization
               refresh_displays(

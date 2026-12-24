@@ -754,6 +754,11 @@ namespace video {
   bool is_virtual_display_resize_in_flight();
 
   /**
+   * @brief Check whether the active capture stream should be kept alive for an in-place resolution update.
+   */
+  bool should_keep_capture_stream_for_live_resize();
+
+  /**
    * @brief Resolve the initial display output target for captureThread given per-session
    *        overrides, global host output_name, and any active virtual display ID.
    */
