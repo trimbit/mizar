@@ -1740,12 +1740,12 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
   };
   assert.equal(session.requestDisplays(), true);
   assert.equal(session.switchDisplayTarget({ target: 'virtual' }), true);
-  assert.equal(session.switchDisplayTarget({ displayId: '69734406' }), true);
+  assert.equal(session.switchDisplayTarget({ displayId: '69734406', index: 1 }), true);
   assert.equal(session.destroyVirtualDisplay(), true);
   assert.deepEqual(sent, [
     { type: 'list_displays' },
     { type: 'switch_display', target: 'virtual' },
-    { type: 'switch_display', displayId: '69734406' },
+    { type: 'switch_display', displayId: '69734406', index: 1 },
     { type: 'destroy_virtual_display' },
   ]);
 
@@ -1788,17 +1788,23 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
   );
   assert.match(displaysSrc, /const activeDisplayIndex = ref\(-1\)/);
   assert.match(displaysSrc, /function refreshHostDisplays\(/);
+  assert.match(displaysSrc, /DISPLAY_OP_TIMEOUT_MS/);
   assert.match(displaysSrc, /multiple_sessions/);
   assert.match(displaysSrc, /display_switch_failed/);
+  assert.doesNotMatch(displaysSrc, /no_physical_display/);
   assert.match(streamSrc, /onDisplaysChanged:/);
+  assert.match(streamSrc, /targetDisplayOverride:/);
+  assert.match(streamSrc, /not_virtual_display/);
   assert.match(drawerSrc, /emit\('refresh-host-displays'\)/);
   assert.match(drawerSrc, /@click="emit\('destroy-virtual-display'\)"/);
   assert.match(drawerSrc, /hidpi_virtual_only_hint/);
+  assert.match(drawerSrc, /resize_virtual_only_hint/);
   const playAppSrc = fs.readFileSync(
     path.resolve(here, '../../src_assets/common/assets/web/play/PlayApp.vue'),
     'utf8'
   );
   assert.match(playAppSrc, /form\.targetDisplay = 'auto'/);
+  assert.match(playAppSrc, /can-resize-active-display/);
 });
 
 test('HUD live custom resolution and portrait split adaptation/no-lift wiring', () => {

@@ -22,6 +22,7 @@ export function useStageViewport({
   isStreaming,
   connectionLost,
   multiSessionResizeLocked,
+  canResizeDisplay,
   getSession,
   getInputHandler,
   stageRef,
@@ -333,6 +334,9 @@ export function useStageViewport({
     if (!isStreaming.value || !session || softKeyboardOpen.value || multiSessionResizeLocked.value) {
       return;
     }
+    if (typeof canResizeDisplay === 'function' && !canResizeDisplay()) {
+      return;
+    }
     syncWindowMetrics();
     const target = windowResolution.value;
     const curW = negotiated.value?.width || stats.videoWidth || 0;
@@ -582,7 +586,13 @@ export function useStageViewport({
     syncWindowMetrics();
     syncBaselineViewportHeight();
     clampHudPosition?.();
-    if (isStreaming.value && form.dynamicResize && getSession?.() && !multiSessionResizeLocked.value) {
+    if (
+      isStreaming.value &&
+      form.dynamicResize &&
+      getSession?.() &&
+      !multiSessionResizeLocked.value &&
+      (typeof canResizeDisplay !== 'function' || canResizeDisplay())
+    ) {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         maybeResizeForCurrentWindow({ force: false });

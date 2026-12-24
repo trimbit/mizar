@@ -30,7 +30,7 @@ function changeSize() {
 }
 async function save() {
   const next = { ...profile.value };
-  delete next.virtualDisplay;
+  delete (next as Record<string, unknown>).virtualDisplay;
   if (!custom.value) next.width = next.height = 0;
   next.fps = Number(next.fps);
   next.maxKbps = Number(next.maxKbps);

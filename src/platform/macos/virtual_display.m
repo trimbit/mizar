@@ -108,6 +108,8 @@ static bool is_warm_display_healthy_locked(uint32_t displayID) {
     // In long-lived headless/child processes (such as mizar-core), CoreGraphics can return NULL
     // for dynamically created CGVirtualDisplays even while vd_helper is alive and WindowServer
     // still lists the display in CGGetActiveDisplayList. Trust the live helper + active list.
+    NSLog(@"[Mizar] Warm virtual display %u has NULL CGDisplayCopyDisplayMode in child process; trusting live vd_helper (pid=%d) + active display list",
+          displayID, vd_helper_pid);
     return true;
   }
   const size_t logicalW = CGDisplayModeGetWidth(mode);

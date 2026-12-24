@@ -295,6 +295,8 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
 
   if (typeof saved.targetDisplay === 'string' && saved.targetDisplay.trim()) {
     out.targetDisplay = saved.targetDisplay.trim();
+  } else if (saved.useVdd === true) {
+    out.targetDisplay = 'virtual';
   }
   if (['windowed', 'fullscreen'].includes(saved.displayMode)) out.displayMode = saved.displayMode;
   if (typeof saved.resolution === 'string') out.resolution = saved.resolution;
@@ -1171,7 +1173,11 @@ export function mapHudModeToHudState(hudMode) {
   return 'expanded';
 }
 
-export function buildConnectOptions(form, serverConfig, { width, height, iceServers, hasTurnRelay }) {
+export function buildConnectOptions(
+  form,
+  serverConfig,
+  { width, height, iceServers, hasTurnRelay, targetDisplayOverride = '' }
+) {
   const effective = deriveEffectivePlayOptions(form, serverConfig, { hasTurnRelay });
   const { minBitrateMbps, maxBitrateMbps, maxFps } = resolveHostStreamLimits(serverConfig);
   const bitrateMbps = Math.max(
@@ -1180,7 +1186,12 @@ export function buildConnectOptions(form, serverConfig, { width, height, iceServ
   );
   const fps = clampStreamFps(effective.fps, DEFAULT_FPS, maxFps);
   const caps = serverConfig?.capabilities || {};
-  const rawTarget = typeof form?.targetDisplay === 'string' ? form.targetDisplay.trim() : 'auto';
+  const rawTarget =
+    typeof targetDisplayOverride === 'string' && targetDisplayOverride.trim()
+      ? targetDisplayOverride.trim()
+      : typeof form?.targetDisplay === 'string'
+        ? form.targetDisplay.trim()
+        : 'auto';
   let useVdd = null;
   let displayName = '';
   if (rawTarget === 'virtual') {
@@ -1190,8 +1201,6 @@ export function buildConnectOptions(form, serverConfig, { width, height, iceServ
   } else if (rawTarget && rawTarget !== 'auto') {
     useVdd = false;
     displayName = rawTarget;
-  } else if (caps.virtualDisplay && effective.useVdd === true) {
-    useVdd = true;
   }
   return {
     bitrateMbps,

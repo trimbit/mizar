@@ -182,12 +182,31 @@ export interface BrowserSession {
   createdAt: number;
 }
 
+export interface HostDisplayInfo {
+  index: number;
+  id: string;
+  name: string;
+  label: string;
+  isPrimary: boolean;
+  isVirtual: boolean;
+}
+
+export interface HostDisplaysSnapshot {
+  status: boolean;
+  displays: HostDisplayInfo[];
+  activeDisplayIndex: number;
+  activeDisplayId: string;
+  hasVirtualDisplay: boolean;
+  virtualDisplayId: string;
+  activeSessions: number;
+  existed?: boolean;
+}
+
 export interface DeviceProfile {
   width: number;
   height: number;
   fps: number;
   maxKbps: number;
-  virtualDisplay?: boolean;
   hostAudio?: boolean;
   keyboard: boolean;
   mouse: boolean;
@@ -442,6 +461,17 @@ export const api = {
   },
   async unpairAllClients(): Promise<{ status: boolean }> {
     const { data } = await requestJson<{ status: boolean }>('/api/clients/unpair-all', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return data;
+  },
+  async getDisplays(): Promise<HostDisplaysSnapshot> {
+    const { data } = await requestJson<HostDisplaysSnapshot>('/api/displays');
+    return data;
+  },
+  async destroyVirtualDisplay(): Promise<HostDisplaysSnapshot> {
+    const { data } = await requestJson<HostDisplaysSnapshot>('/api/displays/virtual/destroy', {
       method: 'POST',
       body: JSON.stringify({}),
     });

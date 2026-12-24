@@ -85,6 +85,8 @@
           :current-resolution="currentResolution"
           :fallback-width="form.customWidth"
           :fallback-height="form.customHeight"
+          :disabled="streaming && !canResizeActiveDisplay"
+          :disabled-hint="$t('play.resize_virtual_only_hint')"
           @apply="emit('apply-live-resolution', $event)"
         />
       </div>
@@ -101,10 +103,23 @@
           >
             {{ $t('play.adaptive_resolution_chip') }}
           </button>
-          <button type="button" class="play-chip" :class="{ active: form.dynamicResize }" @click="form.dynamicResize = !form.dynamicResize">
+          <button
+            type="button"
+            class="play-chip"
+            :class="{ active: form.dynamicResize && canResizeActiveDisplay }"
+            :disabled="streaming && !canResizeActiveDisplay"
+            :title="streaming && !canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
+            @click="form.dynamicResize = !form.dynamicResize"
+          >
             {{ $t('play.dynamic_resize') }}
           </button>
-          <button type="button" class="play-chip" @click="emit('fit-window-now')">
+          <button
+            type="button"
+            class="play-chip"
+            :disabled="streaming && !canResizeActiveDisplay"
+            :title="streaming && !canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
+            @click="emit('fit-window-now')"
+          >
             {{ $t('play.fit_window_now') }}
           </button>
           <button type="button" class="play-chip" :class="{ active: form.scaleMode === 'native' }" @click="emit('toggle-scale-mode')">
@@ -162,7 +177,7 @@
               </span>
             </span>
             <span v-if="scaleUpdating" class="play-drawer-meta">…</span>
-            <span v-else-if="streaming && !activeDisplayIsVirtual" class="play-drawer-meta">
+            <span v-else-if="streaming && !canResizeActiveDisplay" class="play-drawer-meta">
               {{ $t('play.hidpi_virtual_only_hint') }}
             </span>
             <span v-else-if="liveMaxHidpiScale < 1.995" class="play-drawer-meta">
@@ -177,8 +192,8 @@
               class="play-chip"
               :class="{ active: Math.abs(liveScale - opt.value) < 0.005 }"
               :style="opt.value > liveMaxHidpiScale + 0.015 ? { opacity: 0.55 } : undefined"
-              :disabled="scaleUpdating || (streaming && !activeDisplayIsVirtual)"
-              :title="streaming && !activeDisplayIsVirtual ? $t('play.hidpi_virtual_only_hint') : ''"
+              :disabled="scaleUpdating || (streaming && !canResizeActiveDisplay)"
+              :title="streaming && !canResizeActiveDisplay ? $t('play.hidpi_virtual_only_hint') : ''"
               @click="emit('select-live-scale', opt.value)"
             >
               {{ opt.label }}
@@ -781,6 +796,7 @@ const props = defineProps({
   activeDisplayIndex: { type: Number, default: -1 },
   activeDisplayId: { type: String, default: '' },
   hasVirtualDisplay: { type: Boolean, default: false },
+  canResizeActiveDisplay: { type: Boolean, default: true },
   displayBusy: { type: Boolean, default: false },
   displaysRefreshing: { type: Boolean, default: false },
   effectiveCursorMode: { type: String, default: 'remote' },

@@ -5,18 +5,19 @@
 #pragma once
 
 // standard includes
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
-// forward declarations
-namespace platf {
-  class deinit_t;
-}
+// local includes
+#include "platform/common.h"
 
 namespace config {
+  struct display_runtime_config_t;
   struct video_t;
 }
 
@@ -78,8 +79,41 @@ namespace display_device {
    * 4. Host default `video_config.virtual_display == "enabled"`
    */
   [[nodiscard]] bool should_use_virtual_display(
+    const config::display_runtime_config_t &display_config,
+    const rtsp_stream::launch_session_t &session
+  );
+
+  [[nodiscard]] bool should_use_virtual_display(
     const config::video_t &video_config,
     const rtsp_stream::launch_session_t &session
+  );
+
+  struct display_snapshot_t {
+    std::vector<platf::display_info_t> displays;
+    int active_index {-1};
+    std::string active_display_id;
+    bool has_virtual_display {false};
+    std::string virtual_display_id;
+  };
+
+  /**
+   * @brief Capture a consistent snapshot of enumerated displays, active captured display, and virtual display state.
+   */
+  [[nodiscard]] display_snapshot_t snapshot_displays();
+
+  struct destroy_virtual_display_result_t {
+    bool ok {false};
+    bool existed {false};
+    std::string reason;
+  };
+
+  /**
+   * @brief Safely destroy the active macOS virtual display, switching capture to a physical
+   *        display first when needed (or letting headless macOS restore its fallback framebuffer).
+   */
+  [[nodiscard]] destroy_virtual_display_result_t destroy_virtual_display_safely(
+    std::string_view caller_desc,
+    const std::atomic<bool> *cancel = nullptr
   );
 
   /**

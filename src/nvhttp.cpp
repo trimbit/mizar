@@ -1405,9 +1405,6 @@ namespace nvhttp {
       launch_session->height = profile.height;
     }
     if (profile.fps) launch_session->fps = profile.fps;
-    if (profile.virtual_display && !launch_session->use_vdd.has_value() && launch_session->display_name.empty()) {
-      launch_session->use_vdd = profile.virtual_display;
-    }
     if (profile.host_audio) launch_session->host_audio = *profile.host_audio;
   }
 
@@ -1747,19 +1744,23 @@ namespace nvhttp {
   namespace {
     nlohmann::json build_displays_json(const std::vector<platf::display_info_t> &displays) {
       nlohmann::json displays_array = nlohmann::json::array();
-      for (std::size_t i = 0; i < displays.size(); ++i) {
-        const auto &d = displays[i];
+      int physical_index = 0;
+      for (const auto &d : displays) {
+        if (d.is_virtual) {
+          continue;
+        }
         const std::string &device_id = d.device_id.empty() ? d.display_name : d.device_id;
         const std::string &friendly = d.friendly_name.empty() ? d.display_name : d.friendly_name;
         const nlohmann::json scale_json = d.current_scale_percent
           ? nlohmann::json(*d.current_scale_percent)
           : nlohmann::json(nullptr);
         displays_array.push_back({
-          {"index", static_cast<int>(i)},
+          {"index", physical_index++},
           {"display_name", d.display_name},
           {"device_id", device_id},
           {"friendly_name", friendly},
           {"is_primary", d.is_primary},
+          {"is_virtual", false},
           {"current_scale_percent", scale_json},
           {"recommended_scale_percent", scale_json},
           {"supported_scale_percents", nlohmann::json::array()},

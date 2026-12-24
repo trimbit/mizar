@@ -719,6 +719,25 @@ namespace video {
   std::uint32_t active_display_id();
 
   /**
+   * @brief Wait until captureThread converges onto `expected_id`, or timeout/cancellation occurs.
+   */
+  bool wait_for_active_display(
+    std::string_view expected_id,
+    std::chrono::milliseconds timeout,
+    const std::atomic<bool> *cancel = nullptr
+  );
+
+  /**
+   * @brief Wait until captureThread is capturing a display other than `excluded_id` (and non-zero),
+   *        or timeout/cancellation occurs.
+   */
+  bool wait_for_active_display_change(
+    std::uint32_t excluded_id,
+    std::chrono::milliseconds timeout,
+    const std::atomic<bool> *cancel = nullptr
+  );
+
+  /**
    * @brief Resolve the initial display output target for captureThread given per-session
    *        overrides, global host output_name, and any active virtual display ID.
    */

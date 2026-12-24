@@ -1311,6 +1311,73 @@ TEST_F(ConfigHttpTest, WebRtcConfigReturnsPlatformCapabilitiesAndIntegerAppIds) 
   EXPECT_EQ(caps.at("clipboard").get<bool>(), body.at("clipboardEnabled").get<bool>());
 }
 
+TEST_F(ConfigHttpTest, AdminDisplaysEndpointsAndLiveConfigDefaultResetWork) {
+  using json = nlohmann::json;
+
+  SimpleWeb::CaseInsensitiveMultimap headers;
+  headers.emplace("Authorization", create_auth_header("testuser", "testpass"));
+  headers.emplace("Sec-Fetch-Site", "same-origin");
+  headers.emplace("Content-Type", "application/json");
+
+  // 1. GET /api/displays returns snapshot metadata for Admin UI.
+  {
+    const auto resp = client->request("GET", "/api/displays", "", headers);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto body = json::parse(resp->content.string());
+    EXPECT_TRUE(body.at("status").get<bool>());
+    EXPECT_TRUE(body.at("displays").is_array());
+    EXPECT_TRUE(body.at("hasVirtualDisplay").is_boolean());
+    EXPECT_TRUE(body.at("activeSessions").is_number_integer());
+  }
+
+  // 2. POST /api/displays/virtual/destroy succeeds cleanly when no virtual display is active.
+  {
+    const auto resp = client->request("POST", "/api/displays/virtual/destroy", "{}", headers);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto body = json::parse(resp->content.string());
+    EXPECT_TRUE(body.at("status").get<bool>());
+    EXPECT_FALSE(body.at("hasVirtualDisplay").get<bool>());
+  }
+
+  // 3. POST /api/config resets omitted live-applied fields back to schema defaults in memory.
+  const auto orig_display = config::display_runtime_config();
+  const bool orig_confine = config::input.mouse_confine_to_stream_display.load();
+  auto restore_guard = util::fail_guard([&]() {
+    config::update_display_runtime_config(
+      orig_display.virtual_display_enabled,
+      orig_display.output_name,
+      orig_display.virtual_display_scale
+    );
+    config::input.mouse_confine_to_stream_display.store(orig_confine);
+  });
+
+  {
+    const json non_default {
+      {"virtual_display", "disabled"},
+      {"output_name", "69733248"},
+      {"virtual_display_scale", "1.5"},
+      {"mouse_confine_to_stream_display", "disabled"},
+    };
+    const auto resp = client->request("POST", "/api/config", non_default.dump(), headers);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto snap = config::display_runtime_config();
+    EXPECT_FALSE(snap.virtual_display_enabled);
+    EXPECT_EQ(snap.output_name, "69733248");
+    EXPECT_DOUBLE_EQ(snap.virtual_display_scale, 1.5);
+    EXPECT_FALSE(config::input.mouse_confine_to_stream_display.load());
+  }
+  {
+    // Empty payload omits schema-default fields (just like SettingsBackup restore / default reset).
+    const auto resp = client->request("POST", "/api/config", "{}", headers);
+    ASSERT_EQ(resp->status_code, "200 OK");
+    const auto snap = config::display_runtime_config();
+    EXPECT_TRUE(snap.virtual_display_enabled);
+    EXPECT_TRUE(snap.output_name.empty());
+    EXPECT_DOUBLE_EQ(snap.virtual_display_scale, 1.0);
+    EXPECT_TRUE(config::input.mouse_confine_to_stream_display.load());
+  }
+}
+
 TEST_F(ConfigHttpTest, ClipboardBlobAndFileDownloadEnforceSameOriginAndSandboxHeaders) {
   const std::string same_origin = std::format("https://localhost:{}", port);
   const bool saved_clipboard_sync = config::input.clipboard_sync;

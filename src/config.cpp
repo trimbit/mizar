@@ -618,7 +618,30 @@ namespace config {
 
   namespace {
     std::mutex g_virtual_display_scale_overrides_mutex;
+    std::mutex g_display_config_mutex;
   }  // namespace
+
+  display_runtime_config_t display_runtime_config() {
+    std::lock_guard lg {g_display_config_mutex};
+    return display_runtime_config_t {
+      .virtual_display_enabled = (video.virtual_display == "enabled"),
+      .output_name = video.output_name,
+      .virtual_display_scale = video.virtual_display_scale,
+    };
+  }
+
+  void update_display_runtime_config(
+    bool virtual_display_enabled,
+    std::string output_name,
+    double virtual_display_scale
+  ) {
+    std::lock_guard lg {g_display_config_mutex};
+    video.virtual_display = virtual_display_enabled ? "enabled" : "disabled";
+    video.output_name = std::move(output_name);
+    if (std::isfinite(virtual_display_scale) && virtual_display_scale >= 1.0 && virtual_display_scale <= 2.0) {
+      video.virtual_display_scale = virtual_display_scale;
+    }
+  }
 
   void virtual_display_scale_overrides_f(std::unordered_map<std::string, std::string> &vars,
                                          std::unordered_map<std::string, double> &overrides) {
@@ -677,29 +700,31 @@ namespace config {
   }
 
   double virtual_display_scale_for_client(std::string_view unique_id, std::string_view client_uuid, std::string_view client_name) {
-    std::lock_guard lg {g_virtual_display_scale_overrides_mutex};
-    auto check = [](std::string_view id) -> std::optional<double> {
-      if (id.empty()) {
+    {
+      std::lock_guard lg {g_virtual_display_scale_overrides_mutex};
+      auto check = [](std::string_view id) -> std::optional<double> {
+        if (id.empty()) {
+          return std::nullopt;
+        }
+        const auto normalized_id = normalize_virtual_display_client_id(id);
+        const auto it = video.virtual_display_scale_overrides.find(normalized_id);
+        if (it != video.virtual_display_scale_overrides.end()) {
+          return it->second;
+        }
         return std::nullopt;
-      }
-      const auto normalized_id = normalize_virtual_display_client_id(id);
-      const auto it = video.virtual_display_scale_overrides.find(normalized_id);
-      if (it != video.virtual_display_scale_overrides.end()) {
-        return it->second;
-      }
-      return std::nullopt;
-    };
+      };
 
-    if (auto s = check(client_uuid)) {
-      return *s;
+      if (auto s = check(client_uuid)) {
+        return *s;
+      }
+      if (auto s = check(unique_id)) {
+        return *s;
+      }
+      if (auto s = check(client_name)) {
+        return *s;
+      }
     }
-    if (auto s = check(unique_id)) {
-      return *s;
-    }
-    if (auto s = check(client_name)) {
-      return *s;
-    }
-    return video.virtual_display_scale;
+    return display_runtime_config().virtual_display_scale;
   }
 
   void list_string_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, std::vector<std::string> &input) {
@@ -972,11 +997,14 @@ namespace config {
     double_between_f(vars, "hdr_max_fall_macos", video.vt.hdr_max_fall_macos, {-1.0, 10000.0});
 
     string_f(vars, "encoder", video.encoder);
-    string_f(vars, "output_name", video.output_name);
-    string_f(vars, "virtual_display", video.virtual_display);
-    virtual_display_scale_f(vars, video.virtual_display_scale);
+    {
+      std::lock_guard lg {g_display_config_mutex};
+      string_f(vars, "output_name", video.output_name);
+      string_f(vars, "virtual_display", video.virtual_display);
+      virtual_display_scale_f(vars, video.virtual_display_scale);
+    }
     virtual_display_scale_overrides_f(vars, video.virtual_display_scale_overrides);
-    BOOST_LOG(info) << "Virtual display UI scale: " << video.virtual_display_scale
+    BOOST_LOG(info) << "Virtual display UI scale: " << display_runtime_config().virtual_display_scale
                     << ", per-client overrides: " << virtual_display_scale_override_count();
     bool_f(vars, "show_cursor", video.show_cursor);
 

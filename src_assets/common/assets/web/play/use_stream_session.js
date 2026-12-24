@@ -546,6 +546,10 @@ export function useStreamSession({
             if (manualResizePending || wasScaleUpdating) {
               showHudToast(t('play.multi_session_resize_skipped'));
             }
+          } else if (msg?.reason === 'not_virtual_display') {
+            if (manualResizePending || wasScaleUpdating) {
+              showHudToast(t('play.resize_virtual_only_hint'));
+            }
           } else if (wasScaleUpdating) {
             showHudToast('HiDPI switch failed (virtual display off or multi-session)');
           } else if (manualResizePending) {
@@ -607,7 +611,21 @@ export function useStreamSession({
           }
         }
       }),
-      onDisplaySwitched: guard((msg) => displaysCtx.handleDisplaySwitched(msg)),
+      onDisplaySwitched: guard((msg) => {
+        displaysCtx.handleDisplaySwitched(msg);
+        if (
+          msg?.ok !== false &&
+          typeof msg?.scale === 'number' &&
+          msg.scale >= SCALE_MIN &&
+          msg.scale <= SCALE_MAX
+        ) {
+          const snapped = snapScaleOption(msg.scale);
+          liveScale.value = snapped;
+          if (negotiated.value) {
+            negotiated.value = { ...negotiated.value, scale: msg.scale };
+          }
+        }
+      }),
       onDisplaysChanged: guard((msg) => displaysCtx.handleDisplaysChanged(msg)),
       onVirtualDisplayDestroyed: guard((msg) => displaysCtx.handleVirtualDisplayDestroyed(msg)),
       onChannelReady: guard((label) => {
@@ -703,6 +721,7 @@ export function useStreamSession({
         height,
         iceServers: activeIceServers,
         hasTurnRelay: activeHasTurn,
+        targetDisplayOverride: isReconnect ? displaysCtx.liveDisplayOverride?.value || '' : '',
       });
       connectOptions.clipboardBlob = serverConfig.clipboardBlobSupported;
       connectOptions.clipboardAck = serverConfig.clipboardAck;
@@ -893,7 +912,7 @@ export function useStreamSession({
     abrPulseTimer = null;
     abrPulse.value = false;
     clearHudToast();
-    displaysCtx.resetDisplayState();
+    displaysCtx.resetDisplayState({ preserveLiveOverride: keepStage });
     clipboardController.resetSessionState();
     dismissClipboardFileOffer();
     resetClipboardFileOffersMuted();
@@ -1056,6 +1075,10 @@ export function useStreamSession({
 
   function fitWindowNow() {
     if (!activeSession.value) return;
+    if (displaysCtx.canResizeActiveDisplay && !displaysCtx.canResizeActiveDisplay.value) {
+      showHudToast(t('play.resize_virtual_only_hint'));
+      return;
+    }
     viewportCtx.syncWindowMetrics();
     const target = viewportCtx.windowResolution.value;
     form.resolution = 'window';
@@ -1073,6 +1096,10 @@ export function useStreamSession({
 
   function applyLiveResolution(payload) {
     if (!activeSession.value || !payload) return false;
+    if (displaysCtx.canResizeActiveDisplay && !displaysCtx.canResizeActiveDisplay.value) {
+      showHudToast(t('play.resize_virtual_only_hint'));
+      return false;
+    }
     const safe = sanitizeStreamResolution(payload.width, payload.height);
     if (!safe) return false;
     form.customWidth = safe.width;

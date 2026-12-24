@@ -17,6 +17,7 @@ import {
   Monitor,
   Network,
   Plus,
+  RefreshCw,
   RotateCw,
   Save,
   Settings,
@@ -31,7 +32,7 @@ import SettingsBackup from '../components/SettingsBackup.vue';
 import StatusPill from '../components/StatusPill.vue';
 import { privateField, presets, selectedPreset, validValue, type Preset } from '../lib/configTools';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
-import { api, ApiError, type ActiveSession } from '../lib/api';
+import { api, ApiError, type ActiveSession, type HostDisplaysSnapshot } from '../lib/api';
 import {
   buildConfigPayload,
   buildDefaultsMap,
@@ -75,6 +76,9 @@ const advancedOpen = reactive<Record<string, boolean>>({});
 
 const loginItem = ref<boolean | null>(null);
 const loginItemBusy = ref(false);
+const hostDisplays = ref<HostDisplaysSnapshot | null>(null);
+const displaysLoading = ref(false);
+const destroyingVirtualDisplay = ref(false);
 
 const pwForm = ref({
   currentUsername: '',
@@ -204,8 +208,29 @@ function isEnabled(field: ConfigSchemaField): boolean {
   return normalizeToggleValue(draft.value[field.key], field.default) === 'enabled';
 }
 
+const physicalHostDisplays = computed(() =>
+  (hostDisplays.value?.displays ?? []).filter((d) => !d.isVirtual),
+);
+const activeDisplayIsVirtual = computed(() => {
+  const snap = hostDisplays.value;
+  if (!snap?.hasVirtualDisplay) return false;
+  if (snap.activeDisplayId && snap.virtualDisplayId) {
+    return snap.activeDisplayId === snap.virtualDisplayId;
+  }
+  return snap.displays.some((d) => d.isVirtual && d.index === snap.activeDisplayIndex);
+});
+function isHostDisplayActive(id: string, index: number) {
+  const snap = hostDisplays.value;
+  if (!snap) return false;
+  if (snap.activeDisplayId) return snap.activeDisplayId === id;
+  return snap.activeDisplayIndex >= 0 && snap.activeDisplayIndex === index;
+}
+
 function setEnabled(key: string, on: boolean) {
   draft.value[key] = on ? 'enabled' : 'disabled';
+  if (key === 'virtual_display' && on) {
+    draft.value.output_name = '';
+  }
 }
 
 function backHoldEnabled(): boolean {
@@ -309,6 +334,40 @@ async function loadConfig() {
   }
 }
 
+async function loadDisplays(refreshSchema = false) {
+  displaysLoading.value = true;
+  try {
+    hostDisplays.value = await api.getDisplays();
+    if (refreshSchema && pendingChanges.value === 0) {
+      await loadConfig();
+    }
+  } catch {
+    // Non-fatal: keep existing display state if transient poll fails.
+  } finally {
+    displaysLoading.value = false;
+  }
+}
+
+async function destroyVirtualDisplay() {
+  if (destroyingVirtualDisplay.value) return;
+  destroyingVirtualDisplay.value = true;
+  try {
+    const res = await api.destroyVirtualDisplay();
+    hostDisplays.value = res;
+    emit('toast', {
+      tone: 'ok',
+      message: res.existed === false ? t('prefs.virtualDisplayInactive') : t('prefs.virtualDisplayDestroyed'),
+    });
+  } catch (err) {
+    emit('toast', {
+      tone: 'danger',
+      message: err instanceof Error ? err.message : t('prefs.virtualDisplayDestroyFailed'),
+    });
+  } finally {
+    destroyingVirtualDisplay.value = false;
+  }
+}
+
 async function loadLoginItem() {
   if (!props.isNative) return;
   try {
@@ -364,6 +423,7 @@ async function save(andRestart = false) {
     } else {
       emit('toast', { tone: 'ok', message: t('settings.savedToast') });
       await loadConfig();
+      void loadDisplays();
     }
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
@@ -447,6 +507,7 @@ async function updatePassword() {
 onMounted(() => {
   loadConfig();
   loadLoginItem();
+  void loadDisplays();
 });
 </script>
 
@@ -495,6 +556,48 @@ onMounted(() => {
         <StatusPill v-if="group.id === 'security'" :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
           {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
         </StatusPill>
+      </div>
+
+      <div v-if="group.id === 'display' && hostDisplays" class="mz-stack-sm encoder-info display-info">
+        <div class="mz-row-between" style="gap: 8px; flex-wrap: wrap;">
+          <div class="mz-row" style="gap: 8px; flex-wrap: wrap;">
+            <strong>{{ t('prefs.hostDisplays') }}</strong>
+            <span class="mz-pill" :class="hostDisplays.hasVirtualDisplay ? 'ok' : 'neutral'">
+              {{ hostDisplays.hasVirtualDisplay ? t('prefs.virtualDisplayActive') : t('prefs.virtualDisplayInactive') }}
+              <template v-if="activeDisplayIsVirtual"> · {{ t('prefs.capturingBadge') }}</template>
+            </span>
+          </div>
+          <div class="mz-row" style="gap: 6px;">
+            <button
+              v-if="hostDisplays.hasVirtualDisplay"
+              type="button"
+              class="mz-btn mz-btn-danger mz-btn-sm"
+              :disabled="destroyingVirtualDisplay || hostDisplays.activeSessions > 1"
+              :title="hostDisplays.activeSessions > 1 ? t('prefs.virtualDisplayMultiSessionHint') : ''"
+              @click="destroyVirtualDisplay"
+            >
+              <Trash2 :size="12" />{{ t('prefs.destroyVirtualDisplay') }}
+            </button>
+            <button
+              type="button"
+              class="mz-btn mz-btn-sm"
+              :disabled="displaysLoading"
+              @click="loadDisplays(true)"
+            >
+              <RefreshCw :size="12" :class="{ 'mz-spin': displaysLoading }" />{{ t('common.refresh') }}
+            </button>
+          </div>
+        </div>
+        <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
+          <template v-if="physicalHostDisplays.length">
+            <span v-for="d in physicalHostDisplays" :key="d.id || d.name || d.index" class="mz-pill neutral">
+              {{ d.label || d.name }}
+              <template v-if="d.isPrimary"> · {{ t('prefs.mainDisplayBadge') }}</template>
+              <template v-if="isHostDisplayActive(d.id || d.name, d.index)"> · {{ t('prefs.capturingBadge') }}</template>
+            </span>
+          </template>
+          <span v-else class="mz-hint">{{ t('prefs.noPhysicalDisplays') }}</span>
+        </div>
       </div>
 
       <div v-if="group.id === 'encoding'" class="mz-stack-sm encoder-info">

@@ -858,7 +858,7 @@ namespace video {
     const auto output_name {
       !preferred_output.empty()
         ? display_device::map_output_name(preferred_output)
-        : (allow_host_output_fallback ? display_device::map_output_name(config::video.output_name) : std::string {})
+        : (allow_host_output_fallback ? display_device::map_output_name(config::display_runtime_config().output_name) : std::string {})
     };
     std::string current_display_name;
 
@@ -906,13 +906,17 @@ namespace video {
 
   namespace {
     std::mutex active_display_mutex;
+    std::condition_variable active_display_cv;
     std::string active_display_name_value;
     std::atomic<std::uint32_t> active_display_id_value {0};
 
     void set_active_display(std::string name, std::uint32_t id) {
-      active_display_id_value.store(id, std::memory_order_release);
-      std::lock_guard lg {active_display_mutex};
-      active_display_name_value = std::move(name);
+      {
+        std::lock_guard lg {active_display_mutex};
+        active_display_id_value.store(id, std::memory_order_release);
+        active_display_name_value = std::move(name);
+      }
+      active_display_cv.notify_all();
     }
 
     void sync_active_display_from_backend(
@@ -945,6 +949,70 @@ namespace video {
 
   std::uint32_t active_display_id() {
     return active_display_id_value.load(std::memory_order_acquire);
+  }
+
+  bool wait_for_active_display(
+    std::string_view expected_id,
+    std::chrono::milliseconds timeout,
+    const std::atomic<bool> *cancel
+  ) {
+    if (expected_id.empty()) {
+      return false;
+    }
+    auto matches_locked = [&]() -> bool {
+      const auto id = active_display_id_value.load(std::memory_order_acquire);
+      if (id != 0) {
+        return std::to_string(id) == expected_id;
+      }
+      return active_display_name_value == expected_id;
+    };
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    std::unique_lock lk {active_display_mutex};
+    while (!matches_locked()) {
+      if (cancel && cancel->load(std::memory_order_acquire)) {
+        return false;
+      }
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= deadline) {
+        return false;
+      }
+      const auto step = cancel
+        ? std::min(deadline - now, std::chrono::steady_clock::duration(50ms))
+        : (deadline - now);
+      active_display_cv.wait_for(lk, step, [&]() {
+        return matches_locked() || (cancel && cancel->load(std::memory_order_acquire));
+      });
+    }
+    return true;
+  }
+
+  bool wait_for_active_display_change(
+    std::uint32_t excluded_id,
+    std::chrono::milliseconds timeout,
+    const std::atomic<bool> *cancel
+  ) {
+    auto changed_locked = [&]() -> bool {
+      const auto id = active_display_id_value.load(std::memory_order_acquire);
+      return id != 0 && id != excluded_id;
+    };
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    std::unique_lock lk {active_display_mutex};
+    while (!changed_locked()) {
+      if (cancel && cancel->load(std::memory_order_acquire)) {
+        return false;
+      }
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= deadline) {
+        return false;
+      }
+      const auto step = cancel
+        ? std::min(deadline - now, std::chrono::steady_clock::duration(50ms))
+        : (deadline - now);
+      active_display_cv.wait_for(lk, step, [&]() {
+        return changed_locked() || (cancel && cancel->load(std::memory_order_acquire));
+      });
+    }
+    return true;
   }
 
   std::string resolve_initial_display_output(
@@ -1011,7 +1079,7 @@ namespace video {
     int display_p = -1;
     const std::string resolved_output = resolve_initial_display_output(
       capture_ctxs.front().config,
-      config::video.output_name,
+      config::display_runtime_config().output_name,
       platf::virtual_display_get_id()
     );
     const bool allow_host_fallback = !capture_ctxs.front().config.useVdd.has_value();
@@ -1258,7 +1326,8 @@ namespace video {
                 encoder.platform_formats->dev_type,
                 display_names,
                 display_p,
-                capture_ctxs.front().config.outputName
+                capture_ctxs.front().config.outputName,
+                !capture_ctxs.front().config.useVdd.has_value()
               );
 
               // Process any pending display switch (target ID takes precedence over index)
@@ -2402,7 +2471,7 @@ namespace video {
   }
 
   bool validate_encoder(encoder_t &encoder, bool expect_failure) {
-    const auto output_name {display_device::map_output_name(config::video.output_name)};
+    const auto output_name {display_device::map_output_name(config::display_runtime_config().output_name)};
     std::shared_ptr<platf::display_t> disp;
 
     BOOST_LOG(info) << "Trying encoder ["sv << encoder.name << ']';
@@ -2825,7 +2894,7 @@ namespace video {
     }
 
     if (chosen_encoder == nullptr) {
-      const auto output_name {display_device::map_output_name(config::video.output_name)};
+      const auto output_name {display_device::map_output_name(config::display_runtime_config().output_name)};
       publish_encoder_status({"failed", ""});
       BOOST_LOG(fatal) << "Unable to find display or encoder during startup."sv;
       if (!output_name.empty()) {

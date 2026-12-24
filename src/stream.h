@@ -174,6 +174,7 @@ namespace stream {
     void request_idr(session_t &session);
     bool set_fps_cap(session_t &session, int max_fps);
     bool resize_session(session_t &session, int &width_io, int &height_io, double &scale_io);
+    void set_virtual_display_scale(session_t &session, double scale);
     /**
      * @brief Adjust capture/encode stream output dimensions without modifying the host virtual display mode.
      *

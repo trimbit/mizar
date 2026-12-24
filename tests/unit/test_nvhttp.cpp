@@ -772,6 +772,14 @@ TEST(NvHttpVoidLinkEndpointsTest, ServesDisplaysJsonAndArtemisTextClipboard) {
           .is_primary = false,
           .current_scale_percent = std::nullopt,
         },
+        {
+          .display_name = "9990001",
+          .device_id = "9990001",
+          .friendly_name = "Mizar Virtual Display",
+          .is_primary = false,
+          .is_virtual = true,
+          .current_scale_percent = 200,
+        },
       };
     });
   };

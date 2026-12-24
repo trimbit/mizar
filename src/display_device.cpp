@@ -6,6 +6,7 @@
 #include "display_device.h"
 
 // standard includes
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <ios>
@@ -13,16 +14,24 @@
 
 // local includes
 #include "config.h"
+#include "globals.h"
 #include "logging.h"
 #include "platform/common.h"
 #include "platform/macos/hdr_capture.h"
 #include "platform/macos/virtual_display_geometry.h"
 #include "platform/macos/virtual_display.h"
 #include "rtsp.h"
+#include "stream.h"
+#include "utility.h"
+#include "video.h"
 
 namespace display_device {
+  using namespace std::chrono_literals;
+  using namespace std::literals;
+
   namespace {
     std::mutex dd_mutex;
+    std::atomic<bool> g_vd_destroy_in_flight {false};
   }  // namespace
 
   std::unique_ptr<platf::deinit_t> init(
@@ -58,7 +67,7 @@ namespace display_device {
   }
 
   bool should_use_virtual_display(
-    const config::video_t &video_config,
+    const config::display_runtime_config_t &display_config,
     const rtsp_stream::launch_session_t &session
   ) {
     if (session.use_vdd.has_value()) {
@@ -67,10 +76,115 @@ namespace display_device {
     if (!session.display_name.empty()) {
       return false;
     }
-    if (!video_config.output_name.empty()) {
+    if (!display_config.output_name.empty()) {
       return false;
     }
-    return video_config.virtual_display == "enabled";
+    return display_config.virtual_display_enabled;
+  }
+
+  bool should_use_virtual_display(
+    const config::video_t &video_config,
+    const rtsp_stream::launch_session_t &session
+  ) {
+    if (&video_config == &config::video) {
+      return should_use_virtual_display(config::display_runtime_config(), session);
+    }
+    return should_use_virtual_display(
+      config::display_runtime_config_t {
+        .virtual_display_enabled = (video_config.virtual_display == "enabled"),
+        .output_name = video_config.output_name,
+        .virtual_display_scale = video_config.virtual_display_scale,
+      },
+      session
+    );
+  }
+
+  display_snapshot_t snapshot_displays() {
+    display_snapshot_t snap {};
+    snap.displays = platf::enumerate_displays(platf::mem_type_e::unknown);
+    const auto active_id = video::active_display_id();
+    snap.active_display_id = active_id != 0 ? std::to_string(active_id) : video::active_display_name();
+    const auto vd_id = platf::virtual_display_get_id();
+    snap.has_virtual_display = (vd_id != 0);
+    if (vd_id != 0) {
+      snap.virtual_display_id = std::to_string(vd_id);
+    }
+    for (std::size_t i = 0; i < snap.displays.size(); ++i) {
+      if (!snap.active_display_id.empty() && snap.displays[i].display_name == snap.active_display_id) {
+        snap.active_index = static_cast<int>(i);
+        break;
+      }
+    }
+    return snap;
+  }
+
+  destroy_virtual_display_result_t destroy_virtual_display_safely(
+    std::string_view caller_desc,
+    const std::atomic<bool> *cancel
+  ) {
+    if (stream::total_active_session_count() > 1) {
+      return {false, false, "multiple_sessions"};
+    }
+    if (g_vd_destroy_in_flight.exchange(true, std::memory_order_acq_rel)) {
+      return {false, false, "busy"};
+    }
+    auto reset_guard = util::fail_guard([]() {
+      g_vd_destroy_in_flight.store(false, std::memory_order_release);
+    });
+
+    if (stream::total_active_session_count() > 1) {
+      return {false, false, "multiple_sessions"};
+    }
+
+    const auto vd_id = platf::virtual_display_get_id();
+    if (vd_id == 0) {
+      return {true, false, {}};
+    }
+
+    const std::string vd_id_str = std::to_string(vd_id);
+    const std::string tag = caller_desc.empty() ? std::string("host") : std::string(caller_desc);
+    const auto disp_infos = platf::enumerate_displays(platf::mem_type_e::unknown);
+    std::string fallback_physical_id;
+    for (const auto &d : disp_infos) {
+      if (d.is_virtual || d.display_name == vd_id_str) {
+        continue;
+      }
+      if (d.is_primary) {
+        fallback_physical_id = d.display_name;
+        break;
+      }
+      if (fallback_physical_id.empty()) {
+        fallback_physical_id = d.display_name;
+      }
+    }
+
+    const auto active_id = video::active_display_id();
+    if (active_id == vd_id) {
+      if (!fallback_physical_id.empty()) {
+        BOOST_LOG(info) << "["sv << tag << "]: switching capture from virtual display "sv << vd_id
+                        << " to physical display "sv << fallback_physical_id << " before destroying virtual display"sv;
+        mail::man->event<std::string>(mail::switch_display_target)->raise(fallback_physical_id);
+        if (!video::wait_for_active_display_change(vd_id, 2500ms, cancel)) {
+          BOOST_LOG(warning) << "["sv << tag << "]: timed out switching off virtual display before destroy"sv;
+          return {false, true, "switch_timeout"};
+        }
+      } else {
+        // Headless macOS removes its default fallback framebuffer while a CGVirtualDisplay
+        // is active, then restores it automatically once vd_helper exits. Destroy first and
+        // wait briefly for captureThread to converge onto the restored system display.
+        BOOST_LOG(info) << "["sv << tag << "]: destroying virtual display "sv << vd_id
+                        << " on headless host and waiting for system fallback display"sv;
+        platf::virtual_display_destroy();
+        (void) video::wait_for_active_display_change(vd_id, 3000ms, cancel);
+        BOOST_LOG(info) << "["sv << tag << "]: destroyed virtual display "sv << vd_id
+                        << " on demand (active="sv << video::active_display_id() << ")"sv;
+        return {true, true, {}};
+      }
+    }
+
+    platf::virtual_display_destroy();
+    BOOST_LOG(info) << "["sv << tag << "]: destroyed virtual display "sv << vd_id << " on demand"sv;
+    return {true, true, {}};
   }
 
   std::uint32_t ensure_virtual_display(

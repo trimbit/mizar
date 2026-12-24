@@ -553,17 +553,31 @@
             </div>
 
             <!-- Target Display Selection (aligned with Moonlight V+ / VoidLink) -->
-            <div v-if="serverConfig.capabilities.virtualDisplay || physicalDisplays.length > 0" class="mz-field">
-              <label for="play-target-display" class="mz-label">{{ $t('play.target_display') }}</label>
-              <select id="play-target-display" class="mz-select" v-model="form.targetDisplay" :disabled="connecting">
-                <option value="auto">{{ followHostDisplayLabel }}</option>
-                <option v-if="serverConfig.capabilities.virtualDisplay" value="virtual">{{ $t('play.target_display_virtual') }}</option>
-                <option value="primary">{{ $t('play.target_display_primary') }}</option>
-                <option v-for="d in physicalDisplays" :key="d.id || d.name || d.index" :value="d.id || d.name">
-                  {{ formatPhysicalDisplayOption(d) }}
-                </option>
-              </select>
-              <div class="mz-hint">{{ $t('play.target_display_hint') }}</div>
+            <div v-if="serverConfig.capabilities.virtualDisplay || physicalDisplays.length > 0" class="play-grid" :class="{ 'play-grid-2': showWindowsScreenMode }">
+              <div class="mz-field">
+                <label for="play-target-display" class="mz-label">{{ $t('play.target_display') }}</label>
+                <select id="play-target-display" class="mz-select" v-model="form.targetDisplay" :disabled="connecting">
+                  <option value="auto">{{ followHostDisplayLabel }}</option>
+                  <option v-if="serverConfig.capabilities.virtualDisplay" value="virtual">{{ $t('play.target_display_virtual') }}</option>
+                  <option value="primary">{{ $t('play.target_display_primary') }}</option>
+                  <option v-for="d in physicalDisplays" :key="d.id || d.name || d.index" :value="d.id || d.name">
+                    {{ formatPhysicalDisplayOption(d) }}
+                  </option>
+                </select>
+                <div class="mz-hint">{{ $t('play.target_display_hint') }}</div>
+              </div>
+
+              <div v-if="showWindowsScreenMode" class="mz-field">
+                <label for="play-screen-mode" class="mz-label">{{ $t('play.screen_mode') }}</label>
+                <select id="play-screen-mode" class="mz-select" v-model.number="form.customScreenMode" :disabled="connecting">
+                  <option :value="-1">{{ $t('play.screen_mode_follow_host') }}</option>
+                  <option :value="0">{{ $t('play.screen_mode_no_change') }}</option>
+                  <option :value="1">{{ $t('play.screen_mode_activate') }}</option>
+                  <option :value="2">{{ $t('play.screen_mode_primary') }}</option>
+                  <option :value="3">{{ $t('play.screen_mode_only') }}</option>
+                  <option :value="4">{{ $t('play.screen_mode_secondary') }}</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1037,6 +1051,10 @@ const activeResolutionLabel = computed(() => {
 
 const physicalDisplays = computed(() =>
   (props.serverConfig?.displays || []).filter((d) => !d.isVirtual && (d.id || d.name))
+);
+
+const showWindowsScreenMode = computed(
+  () => Boolean(props.serverConfig?.capabilities?.virtualDisplay && props.serverConfig?.platform === 'windows')
 );
 
 const followHostDisplayLabel = computed(() => {

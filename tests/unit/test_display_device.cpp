@@ -133,3 +133,23 @@ TEST(DisplayDeviceTests, EnumerateDisplaysProvidesReadableFriendlyNames) {
     }
   }
 }
+
+TEST(DisplayDeviceTests, DisplayRuntimeConfigUpdatesAtomicallyAndSnapshotIsConsistent) {
+  const auto orig = config::display_runtime_config();
+  config::update_display_runtime_config(false, "69733248", 1.5);
+  const auto updated = config::display_runtime_config();
+  EXPECT_FALSE(updated.virtual_display_enabled);
+  EXPECT_EQ(updated.output_name, "69733248");
+  EXPECT_DOUBLE_EQ(updated.virtual_display_scale, 1.5);
+  EXPECT_DOUBLE_EQ(config::virtual_display_scale_for_client("unknown-client-id"), 1.5);
+
+  config::update_display_runtime_config(orig.virtual_display_enabled, orig.output_name, orig.virtual_display_scale);
+
+  const auto snap = display_device::snapshot_displays();
+  if (!snap.has_virtual_display) {
+    EXPECT_TRUE(snap.virtual_display_id.empty());
+    const auto destroy_res = display_device::destroy_virtual_display_safely("unit_test");
+    EXPECT_TRUE(destroy_res.ok);
+    EXPECT_FALSE(destroy_res.existed);
+  }
+}

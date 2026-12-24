@@ -2,7 +2,8 @@
   <div class="play-res-picker" :class="`play-res-picker-${variant}`">
     <div v-if="showHeader" class="play-res-head">
       <span class="play-res-title">{{ $t('play.resolution') }}</span>
-      <strong v-if="currentResolutionLabel" class="play-res-val">{{ currentResolutionLabel }}</strong>
+      <span v-if="disabled && disabledHint" class="play-res-hint">{{ disabledHint }}</span>
+      <strong v-else-if="currentResolutionLabel" class="play-res-val">{{ currentResolutionLabel }}</strong>
     </div>
 
     <div class="play-res-presets">
@@ -16,6 +17,8 @@
             currentResolution?.width === preset.width &&
             currentResolution?.height === preset.height,
         }"
+        :disabled="disabled"
+        :title="disabled && disabledHint ? disabledHint : ''"
         @click="applyPreset(preset.width, preset.height)"
       >
         {{ preset.label }}
@@ -30,6 +33,7 @@
         :min="RESOLUTION_MIN_WIDTH"
         :max="RESOLUTION_MAX_WIDTH"
         step="2"
+        :disabled="disabled"
         :aria-label="$t('play.custom_width')"
         :placeholder="$t('play.custom_width')"
         v-model.number="customWidth"
@@ -42,6 +46,7 @@
         :min="RESOLUTION_MIN_HEIGHT"
         :max="RESOLUTION_MAX_HEIGHT"
         step="2"
+        :disabled="disabled"
         :aria-label="$t('play.custom_height')"
         :placeholder="$t('play.custom_height')"
         v-model.number="customHeight"
@@ -49,13 +54,14 @@
       <button
         type="button"
         class="play-ui-chip play-ui-chip-compact"
+        :disabled="disabled"
         :title="$t('play.swap_resolution')"
         :aria-label="$t('play.swap_resolution')"
         @click="swapCustom"
       >
         <ArrowLeftRight :size="12" />
       </button>
-      <button type="submit" class="play-ui-chip play-ui-chip-compact active">
+      <button type="submit" class="play-ui-chip play-ui-chip-compact active" :disabled="disabled">
         {{ $t('play.custom_apply_btn') }}
       </button>
     </form>
@@ -95,6 +101,8 @@ const props = defineProps({
     ],
   },
   showHeader: { type: Boolean, default: true },
+  disabled: { type: Boolean, default: false },
+  disabledHint: { type: String, default: '' },
 });
 
 const emit = defineEmits(['apply']);
@@ -134,18 +142,21 @@ watch(
 );
 
 function applyPreset(width, height) {
+  if (props.disabled) return;
   customWidth.value = width;
   customHeight.value = height;
   emit('apply', { width, height });
 }
 
 function swapCustom() {
+  if (props.disabled) return;
   const prev = customWidth.value;
   customWidth.value = customHeight.value;
   customHeight.value = prev;
 }
 
 function submitCustom() {
+  if (props.disabled) return;
   const safe = sanitizeStreamResolution(customWidth.value, customHeight.value);
   if (!safe) return;
   customWidth.value = safe.width;
@@ -178,6 +189,11 @@ function submitCustom() {
   font-size: 11px;
   color: var(--play-text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.play-res-hint {
+  font-size: 11px;
+  color: var(--play-text-muted);
 }
 
 .play-res-presets {

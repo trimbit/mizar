@@ -4453,6 +4453,12 @@ namespace stream {
       return true;
     }
 
+    void set_virtual_display_scale(session_t &session, double scale) {
+      if (std::isfinite(scale) && scale >= 1.0 && scale <= 2.0) {
+        session.virtual_display_scale = scale;
+      }
+    }
+
     bool scale_encode_resolution(session_t &session, int &width_io, int &height_io) {
       if (session.state.load(std::memory_order_acquire) != state_e::RUNNING) {
         width_io = session.config.monitor.width;

@@ -255,6 +255,7 @@
         :active-display-index="activeDisplayIndex"
         :active-display-id="activeDisplayId"
         :has-virtual-display="hasVirtualDisplay"
+        :can-resize-active-display="canResizeActiveDisplay"
         :display-busy="displayBusy"
         :displays-refreshing="displaysRefreshing"
         :effective-cursor-mode="effectiveCursorMode"
@@ -691,6 +692,7 @@ const viewportCtx = useStageViewport({
   isStreaming,
   connectionLost,
   multiSessionResizeLocked,
+  canResizeDisplay: () => displaysCtx.canResizeActiveDisplay.value,
   getSession: () => streamCtx?.getSession() || null,
   getInputHandler: () => streamCtx?.getInputHandler() || null,
   stageRef,
@@ -894,6 +896,7 @@ const {
   activeDisplayIndex,
   activeDisplayId,
   hasVirtualDisplay,
+  canResizeActiveDisplay,
   displayBusy,
   displaysRefreshing,
   refreshHostDisplays,

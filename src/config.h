@@ -155,7 +155,7 @@ namespace config {
 
     bool keyboard;
     bool mouse;
-    bool mouse_confine_to_stream_display;
+    std::atomic_bool mouse_confine_to_stream_display;
     bool controller;
 
     bool high_resolution_scrolling;
@@ -226,6 +226,29 @@ namespace config {
   extern sunshine_t sunshine;
 
   std::string normalize_virtual_display_client_id(std::string_view client_id);
+
+  /**
+   * @brief Thread-safe snapshot of live-reloaded display configuration fields.
+   */
+  struct display_runtime_config_t {
+    bool virtual_display_enabled {true};
+    std::string output_name;
+    double virtual_display_scale {1.0};
+  };
+
+  /**
+   * @brief Read live-reloaded display configuration safely across threads.
+   */
+  [[nodiscard]] display_runtime_config_t display_runtime_config();
+
+  /**
+   * @brief Atomically update live-reloaded display configuration fields.
+   */
+  void update_display_runtime_config(
+    bool virtual_display_enabled,
+    std::string output_name,
+    double virtual_display_scale
+  );
 
   /**
    * @brief Resolve the virtual-display scale for one Moonlight client.

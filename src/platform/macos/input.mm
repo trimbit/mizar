@@ -875,7 +875,8 @@ const KeyCodeMap kKeyCodesMap[] = {
         macos_input->virtual_mouse_location_valid = false;
       }
       if (!macos_input->virtual_mouse_location_valid) {
-        const bool snap_inside = config::input.mouse_confine_to_stream_display &&
+        const bool confine = config::input.mouse_confine_to_stream_display.load(std::memory_order_relaxed);
+        const bool snap_inside = confine &&
           bounds.size.width >= 1.0 && bounds.size.height >= 1.0 &&
           !CGRectContainsPoint(bounds, current);
         macos_input->virtual_mouse_location = snap_inside ? display_center : current;
@@ -889,7 +890,7 @@ const KeyCodeMap kKeyCodesMap[] = {
 
     macos_input->virtual_mouse_display = 0;
     macos_input->virtual_mouse_location_valid = false;
-    if (config::input.mouse_confine_to_stream_display &&
+    if (config::input.mouse_confine_to_stream_display.load(std::memory_order_relaxed) &&
         bounds.size.width >= 1.0 && bounds.size.height >= 1.0 &&
         !CGRectContainsPoint(bounds, current)) {
       return util::point_t {
@@ -929,13 +930,14 @@ const KeyCodeMap kKeyCodesMap[] = {
 
     // limit mouse to current display bounds if configured
     const auto bounds = to_display_bounds(display_bounds);
+    const bool confine = config::input.mouse_confine_to_stream_display.load(std::memory_order_relaxed);
     const auto confined = macos_input::confine_mouse_location(
       raw_location,
       bounds,
-      config::input.mouse_confine_to_stream_display
+      confine
     );
     const CGPoint location {confined.x, confined.y};
-    if (!config::input.mouse_confine_to_stream_display &&
+    if (!confine &&
         (raw_location.x < display_bounds.origin.x ||
          raw_location.x >= display_bounds.origin.x + display_bounds.size.width ||
          raw_location.y < display_bounds.origin.y ||
@@ -1884,12 +1886,12 @@ const KeyCodeMap kKeyCodesMap[] = {
                       << ", currentApp: "sv << (curr_bid ? [curr_bid UTF8String] : "null") << ")";
     }
     BOOST_LOG(info) << "macOS mouse confinement to stream display: "sv
-                    << (config::input.mouse_confine_to_stream_display ? "enabled" : "disabled");
+                    << (config::input.mouse_confine_to_stream_display.load(std::memory_order_relaxed) ? "enabled" : "disabled");
 
     // Default to main display
     macos_input->display = CGMainDisplayID();
 
-    auto output_name = display_device::map_output_name(config::video.output_name);
+    auto output_name = display_device::map_output_name(config::display_runtime_config().output_name);
     // If output_name is set, try to find the display with that display id
     if (!output_name.empty()) {
       const int MAX_DISPLAYS = 32;

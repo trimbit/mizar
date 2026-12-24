@@ -1163,7 +1163,11 @@ export class WebRtcStreamSession {
       return this.sendControlJson({ type: 'switch_display', target: 'virtual' });
     }
     if (typeof displayId === 'string' && displayId.trim()) {
-      return this.sendControlJson({ type: 'switch_display', displayId: displayId.trim() });
+      const payload = { type: 'switch_display', displayId: displayId.trim() };
+      if (typeof index === 'number' && Number.isInteger(index) && index >= 0) {
+        payload.index = index;
+      }
+      return this.sendControlJson(payload);
     }
     if (typeof index === 'number' && Number.isInteger(index) && index >= 0) {
       return this.sendControlJson({ type: 'switch_display', index });

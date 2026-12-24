@@ -268,7 +268,7 @@ test('resolution, HiDPI logical preview, and buildConnectOptions respect capabil
   form.fps = 300;
   form.bitrateMbps = 700; // clamped to BITRATE_MAX_MBPS (500)
   form.scale = 1.5;
-  form.useVdd = true;
+  form.targetDisplay = 'virtual';
   form.customScreenMode = 3;
   form.enableAdaptiveResolution = true;
   form.enableMic = true;
@@ -335,6 +335,29 @@ test('resolution, HiDPI logical preview, and buildConnectOptions respect capabil
   );
   assert.equal(physicalBuilt.options.useVdd, false);
   assert.equal(physicalBuilt.options.displayName, '69733248');
+
+  // Legacy saved useVdd=true migrates once when targetDisplay was not saved,
+  // and stale useVdd=true must never hijack an explicit targetDisplay='auto'.
+  const migrated = normalizePlaySettings({ useVdd: true });
+  assert.equal(migrated.targetDisplay, 'virtual');
+  const explicitAuto = normalizePlaySettings({ targetDisplay: 'auto', useVdd: true });
+  assert.equal(explicitAuto.targetDisplay, 'auto');
+  const explicitAutoBuilt = buildConnectOptions(
+    explicitAuto,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(explicitAutoBuilt.options.useVdd, null);
+  assert.equal(explicitAutoBuilt.options.displayName, '');
+
+  // Reconnect/restart preserves live hot-switched display via targetDisplayOverride.
+  const overrideBuilt = buildConnectOptions(
+    explicitAuto,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false, targetDisplayOverride: '69734406' }
+  );
+  assert.equal(overrideBuilt.options.useVdd, false);
+  assert.equal(overrideBuilt.options.displayName, '69734406');
 });
 
 test('stats helpers, HUD clamping, viewport gesture, and keyboard lift math behave accurately', () => {

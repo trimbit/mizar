@@ -23,6 +23,7 @@
 #include "src/utility.h"
 #import "src/platform/macos/sc_capture.h"
 #include "src/platform/macos/sc_capture_pacing.h"
+#include "src/platform/macos/virtual_display_identity.h"
 
 // Avoid conflict between AVFoundation and libavutil both defining AVMediaType
 #define AVMediaType AVMediaType_FFmpeg
@@ -789,7 +790,7 @@ namespace platf {
       info.is_primary = (display_id == main_id);
       info.is_virtual = (vd_id != 0 && display_id == vd_id);
       info.friendly_name = info.is_virtual
-        ? std::string("Mizar Virtual Display")
+        ? std::string(MIZAR_VD_DISPLAY_NAME)
         : ((friendly && friendly.length > 0) ? friendly.UTF8String : info.display_name);
 
       if (auto mode = CGDisplayCopyDisplayMode(display_id)) {

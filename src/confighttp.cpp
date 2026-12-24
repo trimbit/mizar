@@ -1808,18 +1808,10 @@ namespace confighttp {
     }
     codecs.push_back("h264");
 
+    const auto disp_snap = display_device::snapshot_displays();
     nlohmann::json displays = nlohmann::json::array();
-    const auto disp_infos = platf::enumerate_displays(platf::mem_type_e::unknown);
-    const auto active_id = video::active_display_id();
-    const std::string active_id_str = active_id != 0 ? std::to_string(active_id) : video::active_display_name();
-    const auto vd_id = platf::virtual_display_get_id();
-    const std::string vd_id_str = vd_id != 0 ? std::to_string(vd_id) : std::string {};
-    int active_display_index = -1;
-    for (std::size_t i = 0; i < disp_infos.size(); ++i) {
-      const auto &d = disp_infos[i];
-      if (!active_id_str.empty() && d.display_name == active_id_str) {
-        active_display_index = static_cast<int>(i);
-      }
+    for (std::size_t i = 0; i < disp_snap.displays.size(); ++i) {
+      const auto &d = disp_snap.displays[i];
       const std::string &label = d.friendly_name.empty() ? d.display_name : d.friendly_name;
       displays.push_back({
         {"index", static_cast<int>(i)},
@@ -1830,6 +1822,7 @@ namespace confighttp {
         {"isVirtual", d.is_virtual},
       });
     }
+    const auto display_cfg = config::display_runtime_config();
 
     nlohmann::json ice_servers_json = nlohmann::json::array();
     bool has_turn_relay = false;
@@ -1941,12 +1934,12 @@ namespace confighttp {
       {"apps", std::move(apps_json)},
       {"codecs", std::move(codecs)},
       {"displays", std::move(displays)},
-      {"activeDisplayIndex", active_display_index},
-      {"activeDisplayId", active_id_str},
-      {"hasVirtualDisplay", vd_id != 0},
-      {"virtualDisplayId", vd_id_str},
-      {"defaultDisplayMode", (config::video.virtual_display == "enabled" && config::video.output_name.empty()) ? "virtual" : "physical"},
-      {"defaultOutputName", config::video.output_name},
+      {"activeDisplayIndex", disp_snap.active_index},
+      {"activeDisplayId", disp_snap.active_display_id},
+      {"hasVirtualDisplay", disp_snap.has_virtual_display},
+      {"virtualDisplayId", disp_snap.virtual_display_id},
+      {"defaultDisplayMode", (display_cfg.virtual_display_enabled && display_cfg.output_name.empty()) ? "virtual" : "physical"},
+      {"defaultOutputName", display_cfg.output_name},
       {"hostCursor", display_cursor},
       {"activeSessions", stream::total_active_session_count()},
       {"runningAppId", running_app_id},
@@ -3548,9 +3541,9 @@ namespace confighttp {
 
         const bool next_virtual_display = [&]() {
           if (auto it = input_tree.find("virtual_display"); it != input_tree.end() && !it->is_null()) {
-            return parse_runtime_bool(*it, config::video.virtual_display == "enabled");
+            return parse_runtime_bool(*it, true);
           }
-          return config::video.virtual_display == "enabled";
+          return true;  // Schema default when omitted from saved config payload.
         }();
         std::string next_output_name;
         if (!next_virtual_display) {
@@ -3599,8 +3592,7 @@ namespace confighttp {
         }
 
         file_handler::write_file_atomic(config::sunshine.config_file, config_stream.str());
-        config::video.virtual_display = next_virtual_display ? "enabled" : "disabled";
-        config::video.output_name = next_output_name;
+        double next_vd_scale = 1.0;  // Schema default when omitted from saved config payload.
         if (auto it = input_tree.find("virtual_display_scale"); it != input_tree.end() && !it->is_null()) {
           double parsed_scale = 0.0;
           bool valid_scale = false;
@@ -3617,12 +3609,16 @@ namespace confighttp {
             }
           }
           if (valid_scale) {
-            config::video.virtual_display_scale = parsed_scale;
+            next_vd_scale = parsed_scale;
           }
         }
+        config::update_display_runtime_config(next_virtual_display, next_output_name, next_vd_scale);
+
+        bool next_mouse_confine = true;  // Schema default when omitted from saved config payload.
         if (auto it = input_tree.find("mouse_confine_to_stream_display"); it != input_tree.end() && !it->is_null()) {
-          config::input.mouse_confine_to_stream_display = parse_runtime_bool(*it, config::input.mouse_confine_to_stream_display);
+          next_mouse_confine = parse_runtime_bool(*it, true);
         }
+        config::input.mouse_confine_to_stream_display.store(next_mouse_confine, std::memory_order_release);
         if ((!next_virtual_display || !next_output_name.empty()) && stream::total_active_session_count() == 0) {
           platf::virtual_display_destroy();
         }
@@ -4975,6 +4971,69 @@ namespace confighttp {
     }
   }
 
+  nlohmann::json build_admin_displays_payload() {
+    const auto snap = display_device::snapshot_displays();
+    nlohmann::json displays = nlohmann::json::array();
+    for (std::size_t i = 0; i < snap.displays.size(); ++i) {
+      const auto &d = snap.displays[i];
+      const std::string &label = d.friendly_name.empty() ? d.display_name : d.friendly_name;
+      displays.push_back({
+        {"index", static_cast<int>(i)},
+        {"id", d.display_name},
+        {"name", d.display_name},
+        {"label", label},
+        {"isPrimary", d.is_primary},
+        {"isVirtual", d.is_virtual},
+      });
+    }
+    return {
+      {"status", true},
+      {"displays", std::move(displays)},
+      {"activeDisplayIndex", snap.active_index},
+      {"activeDisplayId", snap.active_display_id},
+      {"hasVirtualDisplay", snap.has_virtual_display},
+      {"virtualDisplayId", snap.virtual_display_id},
+      {"activeSessions", stream::total_active_session_count()},
+    };
+  }
+
+  void getDisplays(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+    print_req(request);
+    send_response(response, build_admin_displays_payload());
+  }
+
+  void postDestroyVirtualDisplay(resp_https_t response, req_https_t request) {
+    print_req(request);
+    const auto res = display_device::destroy_virtual_display_safely("admin");
+    if (!res.ok) {
+      nlohmann::json err {
+        {"status", false},
+        {"reason", res.reason},
+        {"error",
+         res.reason == "multiple_sessions"
+           ? "Cannot destroy virtual display while multiple sessions are active"
+           : (res.reason == "busy" ? "Another display operation is in progress" : "Failed to destroy virtual display")},
+      };
+      const auto status = (res.reason == "multiple_sessions" || res.reason == "busy")
+        ? SimpleWeb::StatusCode::client_error_conflict
+        : SimpleWeb::StatusCode::server_error_internal_server_error;
+      SimpleWeb::CaseInsensitiveMultimap headers {
+        {"Content-Type", "application/json"},
+        {"X-Content-Type-Options", "nosniff"},
+        {"X-Frame-Options", "DENY"},
+        {"Content-Security-Policy", "frame-ancestors 'none';"},
+      };
+      response->write(status, err.dump(), headers);
+      return;
+    }
+    auto out = build_admin_displays_payload();
+    out["existed"] = res.existed;
+    send_response(response, out);
+  }
+
   void register_routes(SimpleWeb::Server<SimpleWeb::HTTPS> &server) {
     server.default_resource["DELETE"] = [](resp_https_t response, req_https_t request) {
       bad_request(response, request);
@@ -5051,6 +5110,8 @@ namespace confighttp {
     server.resource["^/api/apps$"]["POST"] = with_route_guard(kLargeJsonMutate, saveApp);
     server.resource["^/api/config$"]["GET"] = getConfig;
     server.resource["^/api/config$"]["POST"] = with_route_guard(kLargeJsonMutate, saveConfig);
+    server.resource["^/api/displays$"]["GET"] = getDisplays;
+    server.resource["^/api/displays/virtual/destroy$"]["POST"] = with_route_guard(kEmptyBodyMutate, postDestroyVirtualDisplay);
     server.resource["^/api/restart$"]["POST"] = with_route_guard(kSmallJsonMutate, restart);
     server.resource["^/api/reset-display-device-persistence$"]["POST"] = with_route_guard(kSmallJsonMutate, resetDisplayDevicePersistence);
     server.resource["^/api/password$"]["POST"] = with_route_guard(kPasswordPostPolicy, savePassword);
