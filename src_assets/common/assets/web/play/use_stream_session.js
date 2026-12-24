@@ -5,6 +5,7 @@ import {
   createCursorShapeCache,
   normalizeCursorMode,
   resolveEffectiveCursorMode,
+  resolveHostCursorCommand,
   shouldSyncCursorShape,
   shouldUseVirtualTouchCursor,
   supportsLocalCursorMode,
@@ -140,16 +141,13 @@ export function useStreamSession({
   let manualResizePending = false;
   let pendingRequestedScale = null;
 
-  const effectiveCursorMode = computed(() => {
-    if (!serverConfig.capabilities.localCursor) {
-      return CURSOR_MODE_REMOTE;
-    }
-    return resolveEffectiveCursorMode({
+  const effectiveCursorMode = computed(() =>
+    resolveEffectiveCursorMode({
       mode: form.cursorMode,
       mouseMode: form.mouseMode,
       pointerLocked: isPointerLocked.value,
-    });
-  });
+    })
+  );
 
   const stageCursorStyle = computed(() =>
     !customButtonsEditing.value &&
@@ -161,7 +159,6 @@ export function useStreamSession({
 
   const useVirtualTouchCursor = computed(() =>
     shouldUseVirtualTouchCursor({
-      capabilitiesLocalCursor: serverConfig.capabilities.localCursor,
       effectiveCursorMode: effectiveCursorMode.value,
       localCursorSupported,
       touchMode: form.touchMode,
@@ -634,13 +631,7 @@ export function useStreamSession({
           localCursorCss.value = 'auto';
           localCursorShape.value = null;
           activeBackgroundFpsCap = 0;
-          if (serverConfig.capabilities.localCursor) {
-            newSession.setCursorMode(
-              effectiveCursorMode.value,
-              cursorShapeSyncEnabled.value,
-              desiredCursorScale.value
-            );
-          }
+          syncHostCursorMode(newSession);
           if (useVirtualTouchCursor.value) {
             nextTick(() => {
               syncVirtualCursorScreenPos();
@@ -1147,6 +1138,22 @@ export function useStreamSession({
     }
   }
 
+  function syncHostCursorMode(session = activeSession.value) {
+    if (!session) return;
+    const cmd = resolveHostCursorCommand({
+      capabilitiesLocalCursor: serverConfig.capabilities.localCursor,
+      effectiveCursorMode: effectiveCursorMode.value,
+      syncShape: cursorShapeSyncEnabled.value,
+      cursorScale: desiredCursorScale.value,
+    });
+    if (cmd.type === 'set_cursor_mode') {
+      session.setCursorMode(cmd.mode, cmd.syncShape, cmd.cursorScale);
+    } else {
+      hostCursorEnabled.value = cmd.enabled;
+      session.setHostCursor(cmd.enabled);
+    }
+  }
+
   function toggleHostCursor() {
     const next = !hostCursorEnabled.value;
     hostCursorEnabled.value = next;
@@ -1154,9 +1161,9 @@ export function useStreamSession({
   }
 
   function selectCursorMode(mode) {
-    if (!serverConfig.capabilities.localCursor) return;
     const next = normalizeCursorMode(mode);
     form.cursorMode = next;
+    form.hideLocalCursor = next === CURSOR_MODE_REMOTE;
     if (next === CURSOR_MODE_LOCAL && (form.mouseMode === 'gaming' || isPointerLocked.value)) {
       showHudToast(t('play.cursor_gaming_locked_hint'));
       return;
@@ -1165,7 +1172,13 @@ export function useStreamSession({
       showHudToast(t('play.cursor_local_touch_hint'));
       return;
     }
-    showHudToast(next === CURSOR_MODE_LOCAL ? t('play.cursor_local') : t('play.cursor_remote'));
+    showHudToast(
+      next === CURSOR_MODE_LOCAL
+        ? serverConfig.capabilities.localCursor
+          ? t('play.cursor_local')
+          : t('play.cursor_local_basic')
+        : t('play.cursor_remote')
+    );
   }
 
   async function toggleFullscreen() {
@@ -1368,14 +1381,21 @@ export function useStreamSession({
     }
   );
 
-  watch([effectiveCursorMode, cursorShapeSyncEnabled, desiredCursorScale], ([nextMode, nextSync, nextScale]) => {
+  watch(
+    () => form.cursorMode,
+    (mode) => {
+      form.hideLocalCursor = normalizeCursorMode(mode) === CURSOR_MODE_REMOTE;
+    }
+  );
+
+  watch([effectiveCursorMode, cursorShapeSyncEnabled, desiredCursorScale], ([nextMode, nextSync]) => {
     if (nextMode !== CURSOR_MODE_LOCAL || !nextSync) {
       cursorShapeCache.clear();
       localCursorCss.value = 'auto';
       localCursorShape.value = null;
     }
-    if (isStreaming.value && activeSession.value && serverConfig.capabilities.localCursor) {
-      activeSession.value.setCursorMode(nextMode, nextSync, nextScale);
+    if (isStreaming.value && activeSession.value) {
+      syncHostCursorMode(activeSession.value);
     }
   });
 

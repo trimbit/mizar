@@ -119,6 +119,8 @@
     "cursor_mode": "Cursor Mode",
     "cursor_remote": "Remote Cursor",
     "cursor_local": "Local Cursor (Synced)",
+    "cursor_local_basic": "Local Cursor (System Pointer)",
+    "cursor_local_basic_hint": "This host does not sync remote cursor shapes; hides the remote cursor and shows your local pointer",
     "cursor_local_short": "Local Cursor",
     "cursor_gaming_locked_hint": "Gaming / Pointer Lock uses Remote Cursor",
     "cursor_local_unsupported": "Local cursor is only available on desktop browsers; using Remote Cursor on iOS / touch devices",

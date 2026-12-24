@@ -41,11 +41,7 @@
       class="play-stage"
       :class="{
         'play-stage-portrait-split': isPortraitSplitActive,
-        'play-hide-cursor':
-          !customButtonsEditing &&
-          (serverConfig.capabilities.localCursor
-            ? effectiveCursorMode === 'remote'
-            : form.hideLocalCursor || isPointerLocked),
+        'play-hide-cursor': !customButtonsEditing && effectiveCursorMode === 'remote',
         'play-local-cursor':
           !customButtonsEditing &&
           serverConfig.capabilities.localCursor &&
@@ -261,7 +257,6 @@
         :displays-refreshing="displaysRefreshing"
         :effective-cursor-mode="effectiveCursorMode"
         :local-cursor-supported="localCursorSupported"
-        :host-cursor-enabled="hostCursorEnabled"
         :webgl-active="webglActive"
         :show-perf-overlay="showPerfOverlay"
         :viewport-scale="viewport.scale"
@@ -286,7 +281,6 @@
         @destroy-virtual-display="destroyVirtualDisplay"
         @refresh-host-displays="refreshHostDisplays"
         @select-cursor-mode="selectCursorMode"
-        @toggle-host-cursor="toggleHostCursor"
         @reset-viewport-zoom="resetViewportZoom"
         @toggle-custom-buttons="toggleCustomButtons"
         @open-custom-buttons-edit="openCustomButtonsEditFromDrawer"
@@ -947,7 +941,6 @@ const {
   abrPulse,
   micMuted,
   hasActiveMic,
-  hostCursorEnabled,
   localCursorSupported,
   effectiveCursorMode,
   stageCursorStyle,
@@ -981,7 +974,6 @@ const {
   applyLiveResolution,
   selectLiveScale,
   onSharpnessChange,
-  toggleHostCursor,
   selectCursorMode,
   toggleFullscreen,
   togglePointerLock,

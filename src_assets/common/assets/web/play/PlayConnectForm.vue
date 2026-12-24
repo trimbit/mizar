@@ -655,7 +655,7 @@
           <!-- Section 3: Input Settings -->
           <div class="play-section-block">
             <div class="play-section-title">{{ $t('play.section_input') }}</div>
-            <div class="play-grid" :class="serverConfig.capabilities.localCursor ? 'play-grid-4' : 'play-grid-3'">
+            <div class="play-grid play-grid-4">
               <div class="mz-field">
                 <label for="play-mouse-mode" class="mz-label">{{ $t('play.mouse_mode') }}</label>
                 <select id="play-mouse-mode" class="mz-select" v-model="form.mouseMode" :disabled="connecting">
@@ -664,18 +664,30 @@
                 </select>
               </div>
 
-              <div v-if="serverConfig.capabilities.localCursor" class="mz-field">
+              <div class="mz-field">
                 <label for="play-cursor-mode" class="mz-label">{{ $t('play.cursor_mode') }}</label>
                 <select
                   id="play-cursor-mode"
                   class="mz-select"
                   v-model="form.cursorMode"
                   :disabled="connecting || form.mouseMode === 'gaming'"
-                  :title="localCursorSupported || form.touchMode === 'trackpad' ? '' : $t('play.cursor_local_touch_hint')"
+                  :title="
+                    localCursorSupported || form.touchMode === 'trackpad'
+                      ? serverConfig.capabilities.localCursor
+                        ? ''
+                        : $t('play.cursor_local_basic_hint')
+                      : $t('play.cursor_local_touch_hint')
+                  "
                 >
                   <option value="remote">{{ $t('play.cursor_remote') }}</option>
                   <option value="local">
-                    {{ localCursorSupported || form.touchMode === 'trackpad' ? $t('play.cursor_local') : $t('play.cursor_local_touch') }}
+                    {{
+                      localCursorSupported || form.touchMode === 'trackpad'
+                        ? serverConfig.capabilities.localCursor
+                          ? $t('play.cursor_local')
+                          : $t('play.cursor_local_basic')
+                        : $t('play.cursor_local_touch')
+                    }}
                   </option>
                 </select>
               </div>
@@ -700,18 +712,6 @@
             </div>
 
             <div class="play-switches-row">
-              <label v-if="!serverConfig.capabilities.localCursor" class="play-switch" for="play-hide-local-cursor">
-                <input
-                  id="play-hide-local-cursor"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.hideLocalCursor"
-                  :disabled="connecting"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.hide_local_cursor') }}</span>
-              </label>
-
               <label class="play-switch" for="play-swap-ctrl-meta">
                 <input id="play-swap-ctrl-meta" class="play-switch-input" type="checkbox" v-model="form.swapCtrlMeta" :disabled="connecting" />
                 <span class="play-switch-track" aria-hidden="true"></span>

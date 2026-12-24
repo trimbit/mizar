@@ -476,38 +476,29 @@
       <div class="play-drawer-section">
         <div class="play-drawer-label">{{ $t('play.cursor_mode_label') }}</div>
         <div class="play-drawer-chips">
-          <template v-if="serverConfig.capabilities.localCursor">
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: effectiveCursorMode === 'remote' }"
-              @click="emit('select-cursor-mode', 'remote')"
-            >
-              <MousePointer2 :size="12" class="play-chip-icon" />{{ $t('play.cursor_remote') }}
-            </button>
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: effectiveCursorMode === 'local' }"
-              :title="localCursorSupported || form.touchMode === 'trackpad' ? '' : $t('play.cursor_local_touch_hint')"
-              @click="emit('select-cursor-mode', 'local')"
-            >
-              <MousePointer2 :size="12" class="play-chip-icon" />{{ $t('play.cursor_local_short') }}
-            </button>
-          </template>
-          <template v-else>
-            <button type="button" class="play-chip" :class="{ active: hostCursorEnabled }" @click="emit('toggle-host-cursor')">
-              {{ $t('play.host_cursor') }}
-            </button>
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: form.hideLocalCursor }"
-              @click="form.hideLocalCursor = !form.hideLocalCursor"
-            >
-              {{ $t('play.hide_local_cursor') }}
-            </button>
-          </template>
+          <button
+            type="button"
+            class="play-chip"
+            :class="{ active: effectiveCursorMode === 'remote' }"
+            @click="emit('select-cursor-mode', 'remote')"
+          >
+            <MousePointer2 :size="12" class="play-chip-icon" />{{ $t('play.cursor_remote') }}
+          </button>
+          <button
+            type="button"
+            class="play-chip"
+            :class="{ active: effectiveCursorMode === 'local' }"
+            :title="
+              localCursorSupported || form.touchMode === 'trackpad'
+                ? serverConfig.capabilities.localCursor
+                  ? ''
+                  : $t('play.cursor_local_basic_hint')
+                : $t('play.cursor_local_touch_hint')
+            "
+            @click="emit('select-cursor-mode', 'local')"
+          >
+            <MousePointer2 :size="12" class="play-chip-icon" />{{ $t('play.cursor_local_short') }}
+          </button>
         </div>
       </div>
 
@@ -801,7 +792,6 @@ const props = defineProps({
   displaysRefreshing: { type: Boolean, default: false },
   effectiveCursorMode: { type: String, default: 'remote' },
   localCursorSupported: { type: Boolean, default: true },
-  hostCursorEnabled: { type: Boolean, default: true },
   webglActive: { type: Boolean, default: false },
   showPerfOverlay: { type: Boolean, default: false },
   viewportScale: { type: Number, default: 1 },
@@ -858,7 +848,6 @@ const emit = defineEmits([
   'refresh-host-displays',
   'select-cursor-mode',
   'select-touch-mode',
-  'toggle-host-cursor',
   'reset-viewport-zoom',
   'toggle-custom-buttons',
   'open-custom-buttons-edit',

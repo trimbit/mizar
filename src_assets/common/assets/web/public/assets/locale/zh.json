@@ -119,6 +119,8 @@
     "cursor_mode": "光标模式",
     "cursor_remote": "远程鼠标",
     "cursor_local": "本地鼠标（同步样式）",
+    "cursor_local_basic": "本地鼠标（不同步样式）",
+    "cursor_local_basic_hint": "当前主机不支持同步远程光标样式，将隐藏远程光标并显示本地系统指针",
     "cursor_local_short": "本地鼠标",
     "cursor_gaming_locked_hint": "游戏 / 锁鼠标模式下自动使用远程鼠标",
     "cursor_local_unsupported": "iOS / 触屏设备不支持本地系统光标，已自动使用远程鼠标",
