@@ -385,6 +385,7 @@ namespace display_device {
     });
     platf::wake_display();
     bool recreated = false;
+    char fallback_reason[128] = {0};
     const auto vd_id = ::virtual_display_resize_ex(
       geometry->stream_width,
       geometry->stream_height,
@@ -395,7 +396,9 @@ namespace display_device {
       geometry->backing_height,
       vd_identity.product_id,
       effective_hdr,
-      &recreated
+      &recreated,
+      fallback_reason,
+      sizeof(fallback_reason)
     );
     if (vd_id == 0) {
       BOOST_LOG(warning) << "Failed to resize virtual display to " << width << "x" << height << "@" << fps;
@@ -414,7 +417,9 @@ namespace display_device {
                     << "Hz, requested_scale=" << requested_scale
                     << ", scale=" << actual_scale
                     << ", hdr=" << (effective_hdr ? "yes" : "no")
-                    << ", mode=" << (recreated ? "recreated" : "in-place") << ")";
+                    << ", mode=" << (recreated ? "recreated" : "in-place")
+                    << (recreated && fallback_reason[0] != '\0' ? (std::string(", reason=") + fallback_reason) : std::string())
+                    << ")";
     if (recreated) {
       if (!platf::wait_for_virtual_display_ready(vd_id, 2000)) {
         BOOST_LOG(warning) << "Recreated virtual display " << vd_id

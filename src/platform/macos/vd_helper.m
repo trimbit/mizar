@@ -129,7 +129,8 @@ static void waitForReconfigOrTimeoutMs(int timeoutMs, uint64_t observedSeq) {
 
 static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
                                 int backingWidth, int backingHeight,
-                                int fps, BOOL hidpi, BOOL hdr);
+                                int fps, BOOL hidpi, BOOL hdr,
+                                char *reasonBuf, size_t reasonSize);
 static CGDisplayModeRef copyMatchingDisplayMode(CGDirectDisplayID displayID,
                                                 int expectedLogicalWidth, int expectedLogicalHeight,
                                                 int expectedPixelWidth, int expectedPixelHeight,
@@ -279,15 +280,19 @@ static void setupShutdownHandlers(void) {
             int logW = 0, logH = 0, backW = 0, backH = 0, reqFps = 0, reqHidpi = 0, reqHdr = 0;
             if (sscanf(cmd_buf, "RESIZE %d %d %d %d %d %d %d",
                        &logW, &logH, &backW, &backH, &reqFps, &reqHidpi, &reqHdr) == 7) {
-              BOOL resized = handleInPlaceResize(logW, logH, backW, backH, reqFps, reqHidpi != 0, reqHdr != 0);
+              char reason[96] = {0};
+              BOOL resized = handleInPlaceResize(logW, logH, backW, backH, reqFps, reqHidpi != 0, reqHdr != 0,
+                                                 reason, sizeof(reason));
               if (resized && keepAlive && keepAlive.displayID != 0) {
                 fprintf(stdout, "OK %u\n", keepAlive.displayID);
+              } else if (reason[0] != '\0') {
+                fprintf(stdout, "ERR %s\n", reason);
               } else {
-                fprintf(stdout, "ERR\n");
+                fprintf(stdout, "ERR unknown\n");
               }
             } else {
               fprintf(stderr, "[vd_helper] Malformed control command: %s\n", cmd_buf);
-              fprintf(stdout, "ERR\n");
+              fprintf(stdout, "ERR malformed\n");
             }
             fflush(stdout);
           }
@@ -887,12 +892,22 @@ static BOOL tryCreateActivateAndValidate(const char *stage,
 
 static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
                                 int backingWidth, int backingHeight,
-                                int fps, BOOL hidpi, BOOL hdr) {
+                                int fps, BOOL hidpi, BOOL hdr,
+                                char *reasonBuf, size_t reasonSize) {
+  if (reasonBuf && reasonSize > 0) {
+    reasonBuf[0] = '\0';
+  }
   if (shouldExit || !keepAlive || !keepDesc || keepAlive.displayID == 0) {
+    if (reasonBuf && reasonSize > 0) {
+      snprintf(reasonBuf, reasonSize, "not_ready");
+    }
     return NO;
   }
   if (hidpi || currentHidpi || hdr != currentHDR) {
     fprintf(stderr, "[vd_helper] In-place resize skipped (hidpi/hdr change requires recreate)\n");
+    if (reasonBuf && reasonSize > 0) {
+      snprintf(reasonBuf, reasonSize, "hidpi_or_hdr");
+    }
     return NO;
   }
   if (logicalWidth <= 0 || logicalHeight <= 0 ||
@@ -901,6 +916,10 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
       (unsigned int)backingHeight > keepDesc.maxPixelsHigh) {
     fprintf(stderr, "[vd_helper] In-place resize logical=%dx%d backing=%dx%d invalid or exceeds descriptor max %ux%u\n",
             logicalWidth, logicalHeight, backingWidth, backingHeight, keepDesc.maxPixelsWide, keepDesc.maxPixelsHigh);
+    if (reasonBuf && reasonSize > 0) {
+      snprintf(reasonBuf, reasonSize, "bounds_%dx%d_max_%ux%u",
+               backingWidth, backingHeight, keepDesc.maxPixelsWide, keepDesc.maxPixelsHigh);
+    }
     return NO;
   }
 
@@ -910,6 +929,9 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
                                                     fps, NO, hdr);
   if (![keepAlive applySettings:settings]) {
     fprintf(stderr, "[vd_helper] In-place applySettings failed for %dx%d@%d\n", backingWidth, backingHeight, fps);
+    if (reasonBuf && reasonSize > 0) {
+      snprintf(reasonBuf, reasonSize, "apply_settings_failed");
+    }
     return NO;
   }
 
@@ -933,6 +955,26 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
   if (valid) {
     fprintf(stderr, "[vd_helper] In-place resize succeeded: display=%u %dx%d@%d\n",
             displayID, backingWidth, backingHeight, fps);
+  } else if (reasonBuf && reasonSize > 0) {
+    if (!checkDisplayInList(displayID, NULL)) {
+      snprintf(reasonBuf, reasonSize, "validation_not_in_list");
+    } else {
+      CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
+      if (!mode) {
+        snprintf(reasonBuf, reasonSize, "validation_null_mode");
+      } else {
+        const size_t lw = CGDisplayModeGetWidth(mode);
+        const size_t lh = CGDisplayModeGetHeight(mode);
+        const size_t pw = CGDisplayModeGetPixelWidth(mode);
+        const size_t ph = CGDisplayModeGetPixelHeight(mode);
+        const double rf = CGDisplayModeGetRefreshRate(mode);
+        CFRelease(mode);
+        const size_t dw = CGDisplayPixelsWide(displayID);
+        const size_t dh = CGDisplayPixelsHigh(displayID);
+        snprintf(reasonBuf, reasonSize, "validation_mode_%zux%zu_px_%zux%zu_dp_%zux%zu_rf_%.0f",
+                 lw, lh, pw, ph, dw, dh, rf);
+      }
+    }
   }
   return valid;
 }

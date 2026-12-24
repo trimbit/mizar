@@ -4425,6 +4425,11 @@ namespace stream {
         return false;
       }
 
+      video::begin_virtual_display_resize();
+      auto finish_vd_resize = util::fail_guard([]() {
+        video::end_virtual_display_resize();
+      });
+
       double actual_scale = target_effective_scale;
       const bool vd_ok = display_device::resize_virtual_display(
         config::video,

@@ -53,13 +53,17 @@ uint32_t virtual_display_resize(int stream_width, int stream_height, int fps,
 /**
  * @brief Resize the active virtual display in-place when possible, falling back to in-lock recreation.
  * @param out_recreated Optional output set to true when recreation was used instead of in-place resize.
+ * @param out_fallback_reason Optional buffer receiving a short ASCII reason when recreation was required.
+ * @param fallback_reason_size Size of out_fallback_reason buffer in bytes.
  * @return The CGDirectDisplayID of the resized display, or 0 if inactive or on failure.
  */
 uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
                                    int logical_width, int logical_height,
                                    int backing_width, int backing_height,
                                    uint32_t product_id, bool enable_hdr,
-                                   bool *out_recreated);
+                                   bool *out_recreated,
+                                   char *out_fallback_reason,
+                                   size_t fallback_reason_size);
 
 /**
  * @brief Destroy the currently active virtual display immediately.

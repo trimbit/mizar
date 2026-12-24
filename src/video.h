@@ -738,6 +738,17 @@ namespace video {
   );
 
   /**
+   * @brief Mark an in-flight virtual display resize so captureThread defers reinitialization
+   *        until the new display and reinit_capture resolution event are both ready.
+   */
+  void begin_virtual_display_resize();
+
+  /**
+   * @brief Complete an in-flight virtual display resize and wake captureThread.
+   */
+  void end_virtual_display_resize();
+
+  /**
    * @brief Resolve the initial display output target for captureThread given per-session
    *        overrides, global host output_name, and any active virtual display ID.
    */

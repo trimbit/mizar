@@ -637,13 +637,25 @@ uint32_t virtual_display_create(int stream_width, int stream_height, int fps,
                                    product_id, enable_hdr, NULL);
 }
 
+static void copy_resize_reason(char *out_buf, size_t out_size, const char *reason) {
+  if (!out_buf || out_size == 0) {
+    return;
+  }
+  snprintf(out_buf, out_size, "%s", (reason && reason[0] != '\0') ? reason : "unknown");
+}
+
 uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
                                    int logical_width, int logical_height,
                                    int backing_width, int backing_height,
                                    uint32_t product_id, bool enable_hdr,
-                                   bool *out_recreated) {
+                                   bool *out_recreated,
+                                   char *out_fallback_reason,
+                                   size_t fallback_reason_size) {
   if (out_recreated) {
     *out_recreated = false;
+  }
+  if (out_fallback_reason && fallback_reason_size > 0) {
+    out_fallback_reason[0] = '\0';
   }
 
   pthread_mutex_lock(&vd_mutex);
@@ -657,15 +669,25 @@ uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
   const bool hidpi = (logical_width != stream_width || logical_height != stream_height) ||
                      (backing_width != logical_width || backing_height != logical_height);
 
-  if (vd_ctrl_pipe_write != -1 && vd_ctrl_pipe_read != -1 && !hidpi) {
+  if (hidpi) {
+    copy_resize_reason(out_fallback_reason, fallback_reason_size, "hidpi");
+  } else if (vd_ctrl_pipe_write == -1 || vd_ctrl_pipe_read == -1) {
+    copy_resize_reason(out_fallback_reason, fallback_reason_size, "no_ctrl_pipe");
+  } else {
     char cmd[128];
     int len = snprintf(cmd, sizeof(cmd), "RESIZE %d %d %d %d %d %d %d\n",
                        logical_width, logical_height, backing_width, backing_height,
                        fps, hidpi ? 1 : 0, enable_hdr ? 1 : 0);
-    if (len > 0 && (size_t)len < sizeof(cmd) && write_all(vd_ctrl_pipe_write, cmd, (size_t)len)) {
-      char resp[64] = {0};
+    if (len <= 0 || (size_t)len >= sizeof(cmd)) {
+      copy_resize_reason(out_fallback_reason, fallback_reason_size, "cmd_format_failed");
+    } else if (!write_all(vd_ctrl_pipe_write, cmd, (size_t)len)) {
+      copy_resize_reason(out_fallback_reason, fallback_reason_size, "pipe_write_failed");
+    } else {
+      char resp[128] = {0};
       ssize_t n = read_line_with_timeout(vd_ctrl_pipe_read, resp, sizeof(resp), 3000);
-      if (n > 0 && strncmp(resp, "OK ", 3) == 0) {
+      if (n <= 0) {
+        copy_resize_reason(out_fallback_reason, fallback_reason_size, "pipe_read_timeout");
+      } else if (strncmp(resp, "OK ", 3) == 0) {
         uint32_t newID = (uint32_t)strtoul(resp + 3, NULL, 10);
         if (newID != 0) {
           atomic_store_explicit(&vd_display_id, newID, memory_order_release);
@@ -686,6 +708,16 @@ uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
           pthread_mutex_unlock(&vd_mutex);
           return newID;
         }
+        copy_resize_reason(out_fallback_reason, fallback_reason_size, "invalid_ok_id");
+      } else if (strncmp(resp, "ERR ", 4) == 0) {
+        size_t rlen = strlen(resp + 4);
+        while (rlen > 0 && (resp[4 + rlen - 1] == '\n' || resp[4 + rlen - 1] == '\r')) {
+          resp[4 + rlen - 1] = '\0';
+          --rlen;
+        }
+        copy_resize_reason(out_fallback_reason, fallback_reason_size, resp + 4);
+      } else {
+        copy_resize_reason(out_fallback_reason, fallback_reason_size, "helper_err");
       }
     }
   }
@@ -718,7 +750,7 @@ uint32_t virtual_display_resize(int stream_width, int stream_height, int fps,
   return virtual_display_resize_ex(stream_width, stream_height, fps,
                                    logical_width, logical_height,
                                    backing_width, backing_height,
-                                   product_id, enable_hdr, NULL);
+                                   product_id, enable_hdr, NULL, NULL, 0);
 }
 
 void virtual_display_destroy(void) {

@@ -910,6 +910,10 @@ namespace video {
     std::string active_display_name_value;
     std::atomic<std::uint32_t> active_display_id_value {0};
 
+    std::mutex vd_resize_mutex;
+    std::condition_variable vd_resize_cv;
+    int vd_resize_in_flight_count {0};
+
     void set_active_display(std::string name, std::uint32_t id) {
       {
         std::lock_guard lg {active_display_mutex};
@@ -984,6 +988,21 @@ namespace video {
       });
     }
     return true;
+  }
+
+  void begin_virtual_display_resize() {
+    std::lock_guard lg {vd_resize_mutex};
+    ++vd_resize_in_flight_count;
+  }
+
+  void end_virtual_display_resize() {
+    {
+      std::lock_guard lg {vd_resize_mutex};
+      if (vd_resize_in_flight_count > 0) {
+        --vd_resize_in_flight_count;
+      }
+    }
+    vd_resize_cv.notify_all();
   }
 
   bool wait_for_active_display_change(
@@ -1320,6 +1339,28 @@ namespace video {
               // Release the display before reenumerating displays, since some capture backends
               // only support a single display session per device/application.
               disp.reset();
+
+              // If a dynamic virtual display resize is currently in flight, wait until it has
+              // finished updating virtual display ID and queued reinit_capture with the target
+              // dimensions so we reinitialize capture and encoder only once.
+              {
+                const auto wait_deadline = std::chrono::steady_clock::now() + 8000ms;
+                std::unique_lock lk {vd_resize_mutex};
+                while (vd_resize_in_flight_count > 0 && capture_ctx_queue->running()) {
+                  const auto now = std::chrono::steady_clock::now();
+                  if (now >= wait_deadline) {
+                    BOOST_LOG(warning) << "Timed out waiting for in-flight virtual display resize before reinitializing capture"sv;
+                    break;
+                  }
+                  const auto step = std::min(wait_deadline - now, std::chrono::steady_clock::duration(50ms));
+                  vd_resize_cv.wait_for(lk, step, [&]() {
+                    return vd_resize_in_flight_count == 0 || !capture_ctx_queue->running();
+                  });
+                }
+                if (!capture_ctx_queue->running()) {
+                  break;
+                }
+              }
 
               // Refresh display names since a display removal or virtual display creation might have caused the reinitialization
               refresh_displays(
