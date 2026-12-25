@@ -152,7 +152,7 @@
           class="play-hud-btn"
           :class="{ active: isFullscreen }"
           @click="onHudAction(() => emit('toggle-fullscreen'))"
-          :title="$t('play.fullscreen')"
+          :title="`${$t('play.fullscreen')} (Ctrl+Alt+Shift+X)`"
         >
           <Minimize2 v-if="isFullscreen" :size="14" />
           <Maximize2 v-else :size="14" />
@@ -164,7 +164,7 @@
           class="play-hud-btn"
           :class="{ active: isPointerLocked }"
           @click="onHudAction(() => emit('toggle-pointer-lock'))"
-          :title="$t('play.pointer_lock')"
+          :title="`${$t('play.pointer_lock')} (Ctrl+Alt+Shift+Z)`"
         >
           <MousePointer2 :size="14" />
         </button>
@@ -347,7 +347,7 @@
           class="play-hud-btn"
           :class="{ active: showPerfOverlay }"
           @click="onHudAction(() => emit('toggle-perf-overlay'))"
-          :title="$t('play.perf_overlay')"
+          :title="`${$t('play.perf_overlay')} (Ctrl+Alt+Shift+S)`"
         >
           <Activity :size="14" />
         </button>
@@ -372,7 +372,7 @@
           }"
           @pointerdown="onDisconnectPointerDown"
           @click="onDisconnectClick"
-          :title="disconnectArmed ? $t('play.disconnect_confirm_tap') : $t('play.disconnect')"
+          :title="disconnectArmed ? $t('play.disconnect_confirm_tap') : `${$t('play.disconnect')} (Ctrl+Alt+Shift+Q)`"
         >
           <PhoneOff :size="14" />
         </button>
@@ -488,7 +488,7 @@
           class="play-hud-btn"
           :class="{ active: isFullscreen }"
           @click="onHudAction(() => emit('toggle-fullscreen'))"
-          :title="$t('play.fullscreen')"
+          :title="`${$t('play.fullscreen')} (Ctrl+Alt+Shift+X)`"
         >
           <Minimize2 v-if="isFullscreen" :size="15" />
           <Maximize2 v-else :size="15" />
@@ -500,7 +500,7 @@
           class="play-hud-btn"
           :class="{ active: isPointerLocked }"
           @click="onHudAction(() => emit('toggle-pointer-lock'))"
-          :title="$t('play.pointer_lock')"
+          :title="`${$t('play.pointer_lock')} (Ctrl+Alt+Shift+Z)`"
         >
           <MousePointer2 :size="15" />
         </button>
@@ -700,7 +700,7 @@
           class="play-hud-btn"
           :class="{ active: showPerfOverlay }"
           @click="onHudAction(() => emit('toggle-perf-overlay'))"
-          :title="$t('play.perf_overlay')"
+          :title="`${$t('play.perf_overlay')} (Ctrl+Alt+Shift+S)`"
         >
           <Activity :size="15" />
         </button>
@@ -726,7 +726,7 @@
           }"
           @pointerdown="onDisconnectPointerDown"
           @click="onDisconnectClick"
-          :title="disconnectArmed ? $t('play.disconnect_confirm_tap') : $t('play.disconnect')"
+          :title="disconnectArmed ? $t('play.disconnect_confirm_tap') : `${$t('play.disconnect')} (Ctrl+Alt+Shift+Q)`"
         >
           <PhoneOff :size="15" />
         </button>

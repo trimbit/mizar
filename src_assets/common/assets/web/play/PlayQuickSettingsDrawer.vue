@@ -634,8 +634,17 @@
             <Power :size="12" class="play-chip-icon" />{{ disconnectingAll ? $t('play.disconnecting_all') : $t('play.disconnect_all') }}
           </button>
         </div>
-        <div class="play-drawer-hint play-drawer-sub">
-          Ctrl+Alt+Shift + Q(Quit) · S(Stats) · Z(Lock) · X(Full) · M(Mouse) · P(Panel)
+        <div class="play-drawer-shortcuts play-drawer-sub">
+          <div class="play-drawer-shortcuts-head">
+            <span class="play-drawer-shortcuts-title">{{ $t('play.shortcuts_title') }}</span>
+            <span class="play-drawer-shortcuts-prefix">Ctrl + Alt + Shift +</span>
+          </div>
+          <div class="play-drawer-shortcuts-grid">
+            <div v-for="item in SHORTCUT_HINTS" :key="item.key" class="play-drawer-shortcut-item">
+              <kbd class="play-drawer-kbd">{{ item.key }}</kbd>
+              <span class="play-drawer-shortcut-label">{{ $t(item.i18nKey) }}</span>
+            </div>
+          </div>
         </div>
       </div>
     </template>
@@ -763,6 +772,15 @@ import {
 } from './play_settings.js';
 
 const BITRATE_QUICK_PRESETS = [5, 10, 20, 40, 80, 150, 300];
+
+const SHORTCUT_HINTS = [
+  { key: 'P', i18nKey: 'play.shortcut_panel' },
+  { key: 'S', i18nKey: 'play.shortcut_perf' },
+  { key: 'X', i18nKey: 'play.shortcut_fullscreen' },
+  { key: 'Z', i18nKey: 'play.shortcut_pointer_lock' },
+  { key: 'M', i18nKey: 'play.shortcut_mouse_mode' },
+  { key: 'Q', i18nKey: 'play.shortcut_disconnect' },
+];
 
 const TABS = [
   { id: 'media', i18nKey: 'play.qs_tab_media', icon: Tv },
@@ -1192,6 +1210,71 @@ defineExpose({
   border-radius: 7px;
   padding: 5px 8px;
   line-height: 1.4;
+}
+
+.play-drawer-shortcuts {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.play-drawer-shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.play-drawer-shortcuts-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.play-drawer-shortcuts-prefix {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.play-drawer-shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.play-drawer-shortcut-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.play-drawer-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.play-drawer-shortcut-label {
+  font-size: 11px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .play-drawer-inline {
