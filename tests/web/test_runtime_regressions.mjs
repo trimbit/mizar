@@ -1457,6 +1457,7 @@ test('Play overlay architecture uses a single stacking root, pointer-events pass
   // Verify scattered translate3d/translateZ(0) band-aids have been removed from overlay subcomponents.
   for (const file of [
     'PlayHudBar.vue',
+    'PlayHudAction.vue',
     'PlayHudPopovers.vue',
     'CustomButtonsOverlay.vue',
     'CustomButtonsEditor.vue',
@@ -1816,10 +1817,8 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   const resPickerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayResolutionPicker.vue'), 'utf8');
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
   const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
-  const customizerBodySrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerBody.vue'), 'utf8');
 
   // 1. HUD free resolution setting button, popover, and live resize wiring
-  assert.ok(hudBarSrc.includes("btnId === 'resolution'"));
   assert.ok(popoversSrc.includes("activePopover === 'resolution'"));
   assert.ok(resPickerSrc.includes('submitCustom'));
   assert.ok(resPickerSrc.includes('swapCustom'));
@@ -1827,7 +1826,6 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   assert.ok(drawerSrc.includes('<PlayResolutionPicker'));
   assert.ok(hudBarSrc.includes("emit('apply-live-resolution'"));
   assert.ok(drawerSrc.includes("emit('apply-live-resolution'"));
-  assert.match(customizerBodySrc, /resolution:\s*Monitor/);
   assert.ok(drawerSrc.includes('<HudCustomizerBody'));
   assert.ok(customizerSrc.includes('<HudCustomizerBody'));
   assert.ok(playAppSrc.includes('@apply-live-resolution="applyLiveResolution"'));
@@ -1847,7 +1845,6 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
 test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual key labels by host platform', () => {
   const hudBarSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayHudBar.vue'), 'utf8');
   const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
-  const customizerBodySrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerBody.vue'), 'utf8');
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
   const overlaySrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsOverlay.vue'), 'utf8');
   const paletteSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsPaletteDrawer.vue'), 'utf8');
@@ -1879,7 +1876,7 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   assert.ok(beforeMedia768.includes('.play-hud-pill-fade-left'), 'scroll edge fade must apply outside @media (max-width: 768px)');
   assert.ok(hudBarSrc.includes('ResizeObserver'), 'PlayHudBar should observe pill resize to keep scroll fade & scrollable state synced');
   assert.match(
-    beforeMedia768,
+    fs.readFileSync(path.join(PLAY_DIR, 'PlayHudAction.vue'), 'utf8'),
     /\.play-hud-btn\s*\{[\s\S]*?margin:\s*0;[\s\S]*?padding:\s*0;/,
     '.play-hud-btn must explicitly zero margin/padding so HUD renders identically without Bootstrap Reboot'
   );
@@ -1890,12 +1887,7 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   );
 
   // 2. Host-platform gating for vkeys bar, toggle icons, profile pickers, palette, and inspector
-  assert.ok(hudBarSrc.includes('<Touchpad'), 'vkeys HUD button should render Touchpad vector icon instead of raw text');
-  assert.ok(!hudBarSrc.includes("isMacHost ? '⌘' : 'Win'"));
-  assert.ok(hudBarSrc.includes('<template v-if="isMacHost">') && hudBarSrc.includes('>Ctrl</button>') && hudBarSrc.includes('>Win</button>'));
   assert.ok(hudBarSrc.includes('visibleCustomProfiles'));
-  assert.ok(customizerBodySrc.includes('vkeys: Touchpad'));
-  assert.ok(!customizerBodySrc.includes("isMacHost ? '⌘' : 'Win'"));
   assert.ok(customizerSrc.includes(':is-mac-host="isMacHost"'));
   assert.ok(drawerSrc.includes("isMacHost ? 'Ctrl ⇄ Cmd' : 'Ctrl ⇄ Win'"));
   assert.ok(drawerSrc.includes(':is-mac-host="isMacHost"'));

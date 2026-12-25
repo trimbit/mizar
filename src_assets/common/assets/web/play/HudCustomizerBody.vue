@@ -41,7 +41,7 @@
               }"
             >
               <template v-if="btnId === 'scaleMode'">1:1</template>
-              <component v-else :is="BUTTON_ICONS[btnId]" :size="13" />
+              <component v-else :is="HUD_ACTION_ICONS[btnId]" :size="13" />
             </span>
           </template>
           <span class="hc-preview-btn"><SlidersHorizontal :size="13" /></span>
@@ -293,7 +293,7 @@
               </span>
               <span class="hc-btn-icon">
                 <template v-if="btnId === 'scaleMode'">1:1</template>
-                <component v-else :is="BUTTON_ICONS[btnId]" :size="13" />
+                <component v-else :is="HUD_ACTION_ICONS[btnId]" :size="13" />
               </span>
               <span class="hc-btn-name">{{ $t(BUTTON_MAP[btnId]?.i18nKey || btnId) }}</span>
               <span v-if="showHiddenTag" class="hc-btn-state">
@@ -567,33 +567,19 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
-  Activity,
   ArrowDown,
   ArrowUp,
   Check,
   ChevronDown,
   ChevronUp,
   ChevronsUp,
-  ClipboardCopy,
-  FolderUp,
   GripVertical,
-  Keyboard,
-  LayoutGrid,
-  Maximize2,
-  Monitor,
-  MousePointer2,
-  PanelRight,
   Pencil,
-  PhoneOff,
   Plus,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
-  Smartphone,
-  Sparkles,
-  Touchpad,
   Trash2,
-  Volume2,
   X,
 } from 'lucide-vue-next';
 import {
@@ -624,6 +610,7 @@ import {
   setHudEdgeMode,
   setHudPanelBlur,
 } from './hud_config.js';
+import { HUD_ACTION_ICONS } from './hud_action_icons.js';
 
 const { t } = useI18n();
 
@@ -747,25 +734,6 @@ const EDGE_MODE_HINTS = {
 const globalAppearanceOpen = ref(false);
 
 const BUTTON_MAP = Object.fromEntries(HUD_BUTTON_ITEMS.map((item) => [item.id, item]));
-
-const BUTTON_ICONS = {
-  fullscreen: Maximize2,
-  pointerLock: MousePointer2,
-  clipboard: ClipboardCopy,
-  fileTransfer: FolderUp,
-  resolution: Monitor,
-  renderer: Sparkles,
-  muteAudio: Volume2,
-  touchMode: Smartphone,
-  softKeyboard: Keyboard,
-  vkeys: Touchpad,
-  customButtons: LayoutGrid,
-  customButtonsDock: PanelRight,
-  customButtonsEdit: Pencil,
-  perfOverlay: Activity,
-  idr: RefreshCw,
-  disconnect: PhoneOff,
-};
 
 const editTarget = ref(props.hudState === 'compact' ? 'compact' : 'expanded');
 
