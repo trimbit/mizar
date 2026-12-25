@@ -265,31 +265,63 @@
             </button>
           </div>
         </div>
-        <div ref="btnGridRef" class="hc-btn-grid" @contextmenu.prevent @touchmove="onBtnTouchMove">
-          <button
-            v-for="btnId in config.buttonOrder"
+        <div ref="btnListRef" class="hc-btn-list">
+          <div
+            v-for="(btnId, index) in config.buttonOrder"
             :key="btnId"
-            type="button"
             :data-btn-id="btnId"
-            class="hc-btn-tile"
+            class="hc-btn-item"
             :class="{
               enabled: Boolean(activeButtonsMap?.[btnId]),
               dragging: draggingBtnId === btnId,
             }"
-            :aria-pressed="Boolean(activeButtonsMap?.[btnId])"
-            :title="$t(BUTTON_MAP[btnId]?.i18nKey || btnId)"
-            @pointerdown="onBtnPointerDown($event, btnId)"
-            @click="onBtnClick($event, btnId)"
-            @keydown="onBtnKeydown($event, btnId)"
           >
-            <span class="hc-btn-icon">
-              <template v-if="btnId === 'scaleMode'">1:1</template>
-              <component v-else :is="BUTTON_ICONS[btnId]" :size="15" />
+            <span
+              class="hc-drag-handle"
+              :title="$t('play.hud_drag_reorder_hint')"
+              @pointerdown.stop.prevent="onBtnDragStart($event, btnId)"
+            >
+              <GripVertical :size="13" />
             </span>
-            <span class="hc-btn-name">{{ $t(BUTTON_MAP[btnId]?.i18nKey || btnId) }}</span>
-          </button>
+            <button
+              type="button"
+              class="hc-btn-toggle"
+              @click="toggleButton(btnId)"
+            >
+              <span class="hc-btn-check" :class="{ checked: Boolean(activeButtonsMap?.[btnId]) }">
+                <Check v-if="activeButtonsMap?.[btnId]" :size="11" />
+              </span>
+              <span class="hc-btn-icon">
+                <template v-if="btnId === 'scaleMode'">1:1</template>
+                <component v-else :is="BUTTON_ICONS[btnId]" :size="13" />
+              </span>
+              <span class="hc-btn-name">{{ $t(BUTTON_MAP[btnId]?.i18nKey || btnId) }}</span>
+              <span v-if="showHiddenTag" class="hc-btn-state">
+                {{ activeButtonsMap?.[btnId] ? '' : $t('play.hud_hidden_tag') }}
+              </span>
+            </button>
+            <div class="hc-btn-order">
+              <button
+                type="button"
+                class="hc-order-btn"
+                :disabled="index === 0"
+                @click="moveHudButton(config, btnId, -1)"
+                :title="$t('play.hud_move_up')"
+              >
+                <ArrowUp :size="12" />
+              </button>
+              <button
+                type="button"
+                class="hc-order-btn"
+                :disabled="index === config.buttonOrder.length - 1"
+                @click="moveHudButton(config, btnId, 1)"
+                :title="$t('play.hud_move_down')"
+              >
+                <ArrowDown :size="12" />
+              </button>
+            </div>
+          </div>
         </div>
-        <p class="hc-hint">{{ $t('play.hud_drag_reorder_hint') }}</p>
       </div>
 
       <div class="play-ui-subblock hc-section">
@@ -536,6 +568,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
   ChevronUp,
@@ -605,6 +639,7 @@ const props = defineProps({
   isMacHost: { type: Boolean, default: true },
   showPreview: { type: Boolean, default: false },
   showResetButton: { type: Boolean, default: false },
+  showHiddenTag: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -688,6 +723,11 @@ function onPanelBlurInput(event) {
   const input = /** @type {HTMLInputElement | null} */ (event?.target);
   if (input) setHudPanelBlur(props.config, Number(input.value));
 }
+
+const btnListRef = ref(null);
+const draggingBtnId = ref(null);
+let btnDragPointerId = null;
+let btnDragMetrics = null;
 
 const EDIT_TARGETS = [
   { id: 'expanded', i18nKey: 'play.hud_edit_target_expanded' },
@@ -834,96 +874,76 @@ function setAllButtons(val) {
   }
 }
 
-/* ---------- Tile tap / drag-to-reorder ----------
- * Mouse and pen drag after a small movement. Touch needs a long press, so a plain
- * swipe that starts on a tile still scrolls the drawer. */
+/* ---------- Pointer Drag-to-Reorder ---------- */
 
-const DRAG_THRESHOLD_PX = 5;
-const TOUCH_LONG_PRESS_MS = 280;
-const DRAG_SCROLL_EDGE_PX = 36;
-
-const btnGridRef = ref(null);
-const draggingBtnId = ref('');
-/** @type {{ id: string, pointerId: number, x: number, y: number, touch: boolean } | null} */
-let btnPress = null;
-let longPressTimer = null;
-let suppressBtnClick = false;
-
-function onBtnPointerDown(e, btnId) {
-  if (btnPress || (e.pointerType === 'mouse' && e.button !== 0)) return;
-  suppressBtnClick = false;
-  const touch = e.pointerType === 'touch';
-  btnPress = { id: btnId, pointerId: e.pointerId, x: e.clientX, y: e.clientY, touch };
-  if (touch) longPressTimer = setTimeout(beginBtnDrag, TOUCH_LONG_PRESS_MS);
-  window.addEventListener('pointermove', onBtnPointerMove);
-  window.addEventListener('pointerup', endBtnPress);
-  window.addEventListener('pointercancel', endBtnPress);
+function detachBtnDragListeners() {
+  window.removeEventListener('pointermove', onBtnDragMove);
+  window.removeEventListener('pointerup', onBtnDragEnd);
+  window.removeEventListener('pointercancel', onBtnDragEnd);
 }
 
-function beginBtnDrag() {
-  if (!btnPress) return;
-  draggingBtnId.value = btnPress.id;
-  suppressBtnClick = true;
+function onBtnDragStart(e, btnId) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  draggingBtnId.value = btnId;
+  btnDragPointerId = e.pointerId;
+  btnDragMetrics = captureBtnDragMetrics();
+  window.addEventListener('pointermove', onBtnDragMove);
+  window.addEventListener('pointerup', onBtnDragEnd);
+  window.addEventListener('pointercancel', onBtnDragEnd);
 }
 
-function onBtnPointerMove(e) {
-  if (!btnPress || e.pointerId !== btnPress.pointerId) return;
-  if (!draggingBtnId.value) {
-    if (Math.hypot(e.clientX - btnPress.x, e.clientY - btnPress.y) < DRAG_THRESHOLD_PX) return;
-    if (btnPress.touch) {
-      endBtnPress(e);
-      return;
+function captureBtnDragMetrics() {
+  if (!btnListRef.value) return null;
+  const rows = btnListRef.value.querySelectorAll('[data-btn-id]');
+  const count = rows.length;
+  if (count <= 1) return null;
+  const firstRect = rows[0].getBoundingClientRect();
+  const secondRect = rows[1].getBoundingClientRect();
+  const rowStep = Math.max(1, secondRect.top - firstRect.top || firstRect.height);
+  const scrollContainer = btnListRef.value.closest('.play-shell-drawer-body');
+  const scrollRect = scrollContainer ? scrollContainer.getBoundingClientRect() : null;
+  return {
+    count,
+    firstTop: firstRect.top,
+    startScrollTop: scrollContainer ? scrollContainer.scrollTop : 0,
+    rowStep,
+    scrollContainer,
+    scrollTopEdge: scrollRect ? scrollRect.top + 36 : 0,
+    scrollBottomEdge: scrollRect ? scrollRect.bottom - 36 : 0,
+  };
+}
+
+function onBtnDragMove(e) {
+  if (!draggingBtnId.value || e.pointerId !== btnDragPointerId || !btnDragMetrics) return;
+  const m = btnDragMetrics;
+  const scrollDelta = m.scrollContainer ? m.scrollContainer.scrollTop - m.startScrollTop : 0;
+  const offsetY = e.clientY - (m.firstTop - scrollDelta);
+  const targetIdx = Math.max(0, Math.min(m.count - 1, Math.floor(offsetY / m.rowStep)));
+  moveHudButtonToIndex(props.config, draggingBtnId.value, targetIdx);
+
+  if (m.scrollContainer) {
+    if (e.clientY < m.scrollTopEdge) {
+      m.scrollContainer.scrollTop -= 8;
+    } else if (e.clientY > m.scrollBottomEdge) {
+      m.scrollContainer.scrollTop += 8;
     }
-    beginBtnDrag();
-  }
-  const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-btn-id]');
-  const overId = tile && btnGridRef.value?.contains(tile) ? tile.getAttribute('data-btn-id') : '';
-  if (overId && overId !== draggingBtnId.value) {
-    moveHudButtonToIndex(props.config, draggingBtnId.value, props.config.buttonOrder.indexOf(overId));
-  }
-
-  const scroller = btnGridRef.value?.closest('.play-shell-drawer-body');
-  if (scroller) {
-    const rect = scroller.getBoundingClientRect();
-    if (e.clientY < rect.top + DRAG_SCROLL_EDGE_PX) scroller.scrollTop -= 8;
-    else if (e.clientY > rect.bottom - DRAG_SCROLL_EDGE_PX) scroller.scrollTop += 8;
   }
 }
 
-function onBtnTouchMove(e) {
-  if (draggingBtnId.value && e.cancelable) e.preventDefault();
+function onBtnDragEnd(e) {
+  if (btnDragPointerId !== null && e.pointerId !== btnDragPointerId) return;
+  draggingBtnId.value = null;
+  btnDragPointerId = null;
+  btnDragMetrics = null;
+  detachBtnDragListeners();
 }
 
-function endBtnPress(e) {
-  if (e && btnPress && e.pointerId !== btnPress.pointerId) return;
-  clearTimeout(longPressTimer);
-  longPressTimer = null;
-  btnPress = null;
-  draggingBtnId.value = '';
-  window.removeEventListener('pointermove', onBtnPointerMove);
-  window.removeEventListener('pointerup', endBtnPress);
-  window.removeEventListener('pointercancel', endBtnPress);
-}
-
-function onBtnClick(e, btnId) {
-  // Keyboard activation reports detail 0 and never follows a drag.
-  if (suppressBtnClick && e.detail !== 0) {
-    suppressBtnClick = false;
-    return;
-  }
-  toggleButton(btnId);
-}
-
-function onBtnKeydown(e, btnId) {
-  if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-  e.preventDefault();
-  const tile = e.currentTarget;
-  if (moveHudButton(props.config, btnId, e.key === 'ArrowLeft' ? -1 : 1)) {
-    nextTick(() => tile?.focus?.());
-  }
-}
-
-onBeforeUnmount(() => endBtnPress());
+onBeforeUnmount(() => {
+  detachBtnDragListeners();
+  draggingBtnId.value = null;
+  btnDragPointerId = null;
+  btnDragMetrics = null;
+});
 </script>
 
 <style scoped>
@@ -1289,62 +1309,126 @@ onBeforeUnmount(() => endBtnPress());
   cursor: pointer;
 }
 
-.hc-btn-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.hc-btn-list {
+  display: flex;
+  flex-direction: column;
   gap: 5px;
 }
 
-.hc-btn-tile {
+.hc-btn-item {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 3px;
-  min-height: 54px;
-  padding: 6px 3px 4px;
+  justify-content: space-between;
+  gap: var(--play-space-2);
+  padding: 5px 7px;
   border-radius: var(--play-radius-control);
   background: var(--play-surface-subtle);
   border: 1px solid var(--play-border-subtle);
-  color: var(--play-text-muted);
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.hc-btn-tile.enabled {
+.hc-btn-item.enabled {
+  background: var(--play-accent-subtle);
+  border-color: var(--play-border-accent);
+}
+
+.hc-btn-item.dragging {
   background: var(--play-accent-soft);
-  border-color: var(--play-accent-border);
-  color: var(--play-text);
-}
-
-.hc-btn-tile.dragging {
   border-color: var(--play-border-accent-strong);
   box-shadow: var(--play-shadow-panel);
-  cursor: grabbing;
+  z-index: 2;
 }
 
-.hc-btn-icon {
+.hc-drag-handle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 20px;
+  height: 24px;
+  color: var(--play-text-muted);
+  cursor: grab;
+  touch-action: none;
+  flex-shrink: 0;
+  border-radius: var(--play-radius-sm);
+}
+
+.hc-drag-handle:active {
+  cursor: grabbing;
+  color: var(--play-text);
+}
+
+.hc-btn-toggle {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--play-space-3);
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hc-btn-check {
+  width: 16px;
   height: 16px;
-  font-size: var(--play-font-sm);
+  border-radius: 4px;
+  border: 1px solid var(--play-border-strong);
+  background: var(--play-surface-inset);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--play-accent-fg);
+}
+
+.hc-btn-check.checked {
+  background: var(--play-accent);
+  border-color: var(--play-accent-border);
+}
+
+.hc-btn-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--play-radius-pill);
+  background: var(--play-surface-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--play-font-xs);
   font-weight: 700;
+  flex-shrink: 0;
+  color: var(--play-text-secondary);
 }
 
 .hc-btn-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--play-font-md);
+  color: var(--play-text);
   overflow: hidden;
-  width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hc-btn-state {
   font-size: var(--play-font-xs);
-  line-height: 1.25;
-  text-align: center;
-  overflow-wrap: anywhere;
+  color: var(--play-text-muted);
+  flex-shrink: 0;
+}
+
+.hc-btn-item:not(.enabled) .hc-btn-name,
+.hc-btn-item:not(.enabled) .hc-btn-icon {
+  opacity: 0.55;
+}
+
+.hc-btn-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .hc-order-btn {
@@ -1376,6 +1460,11 @@ onBeforeUnmount(() => endBtnPress());
   .hc-swatch {
     width: 26px;
     height: 26px;
+  }
+
+  .hc-drag-handle {
+    width: 28px;
+    height: 30px;
   }
 
   .hc-order-btn {

@@ -2,6 +2,8 @@
   <PlayDrawer
     ref="drawerRef"
     :open="open"
+    position-key="settings"
+    :preferred-side="preferredSide"
     :streaming="streaming"
     size="md"
     :title="$t('play.quick_settings')"
@@ -1020,6 +1022,7 @@
         :has-custom-pos="hasCustomHudPos"
         :is-mac-host="isMacHost"
         :show-reset-button="true"
+        :show-hidden-tag="true"
         @set-hud-state="emit('set-hud-state', $event)"
         @reset-position="emit('reset-hud-position')"
         @reset-defaults="emit('reset-hud-defaults')"
@@ -1091,6 +1094,7 @@ const TABS = [
 ];
 
 const props = defineProps({
+  preferredSide: { type: String, default: 'right' },
   open: { type: Boolean, default: false },
   streaming: { type: Boolean, default: true },
   initialTab: { type: String, default: 'media' },

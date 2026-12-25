@@ -234,6 +234,7 @@
       <PlayQuickSettingsDrawer
         ref="quickDrawerRef"
         :open="drawerOpen"
+        :preferred-side="drawerSide"
         :streaming="isStreaming"
         :form="form"
         :server-config="serverConfig"
@@ -348,6 +349,7 @@
       <FileTransferDrawer
         ref="fileDrawerRef"
         :open="fileDrawerOpen"
+        :preferred-side="drawerSide"
         :can-configure-upload-dir="serverConfig.capabilities.canConfigureUploadDir"
         :streaming="isStreaming"
         @close="closeFileDrawer"
@@ -360,6 +362,7 @@
       <HudCustomizerDrawer
         ref="hudCustomizerRef"
         :open="hudCustomizerOpen"
+        :preferred-side="drawerSide"
         :streaming="isStreaming"
         :config="hudConfig"
         :presets="hudPresets"
@@ -391,6 +394,7 @@ import './play_ui.css';
 import CustomButtonsOverlay from './CustomButtonsOverlay.vue';
 import FileTransferDrawer from './FileTransferDrawer.vue';
 import HudCustomizerDrawer from './HudCustomizerDrawer.vue';
+import { resolveDrawerSide } from './drawer_position.js';
 import PlayConnectForm from './PlayConnectForm.vue';
 import PlayHudBar from './PlayHudBar.vue';
 import PlayQuickSettingsDrawer from './PlayQuickSettingsDrawer.vue';
@@ -524,6 +528,7 @@ const hudPos = reactive({
 const playThemeVars = computed(() => buildPlayThemeVars(hudConfig));
 
 const activeDrawer = ref(null); // null | 'settings' | 'files' | 'hud'
+const drawerSide = ref('right');
 const drawerOpen = computed(() => activeDrawer.value === 'settings');
 const fileDrawerOpen = computed(() => activeDrawer.value === 'files');
 const hudCustomizerOpen = computed(() => activeDrawer.value === 'hud');
@@ -759,6 +764,9 @@ function restoreStageFocusAfterDrawerClose() {
 
 function setActiveDrawer(next, { restoreFocus = true } = {}) {
   if (activeDrawer.value === next) return;
+  if (next) {
+    drawerSide.value = resolveDrawerSide(hudBarRef.value?.getRect?.(), window.innerWidth);
+  }
   activeDrawer.value = next;
   streamCtx?.releaseAllSessionInputs();
   if (next === 'settings' && isStreaming.value) {

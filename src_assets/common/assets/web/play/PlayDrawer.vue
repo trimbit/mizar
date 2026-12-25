@@ -34,6 +34,7 @@
       <header
         class="play-shell-drawer-header"
         @pointerdown="onHeaderPointerDown"
+        @dblclick="onHeaderDoubleClick"
       >
         <div class="play-shell-drawer-title">
           <slot name="icon" />
@@ -76,8 +77,9 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
+import { clampDrawerPosition, loadDrawerPosition, saveDrawerPosition } from './drawer_position.js';
 import { useEscapeKey } from './use_escape_stack.js';
 
 defineOptions({
@@ -107,6 +109,11 @@ const props = defineProps({
     default: 'right',
     validator: (v) => ['left', 'right'].includes(String(v)),
   },
+  /** Remembers the dragged position under this key; empty disables it. */
+  positionKey: {
+    type: String,
+    default: '',
+  },
   closeTitle: {
     type: String,
     default: '',
@@ -132,8 +139,13 @@ const sheetDragY = ref(0);
 let sheetDragSession = null;
 
 const floatingDragging = ref(false);
-const floatingPos = ref(null); // { x, y } in px once user drags the window
+/** Where the user dropped the window; survives close/reopen via positionKey. */
+let chosenPos = null;
+/** chosenPos clamped to the current viewport and drawer size. */
+const floatingPos = ref(null);
+const sheetMode = ref(false);
 let floatingDragSession = null;
+let resizeObserver = null;
 
 const drawerPositionStyle = computed(() => {
   if (sheetDragging.value || sheetDragY.value > 0) {
@@ -141,7 +153,7 @@ const drawerPositionStyle = computed(() => {
       transform: `translateY(${Math.max(0, Math.round(sheetDragY.value))}px)`,
     };
   }
-  if (floatingPos.value) {
+  if (floatingPos.value && !sheetMode.value) {
     return {
       left: `${floatingPos.value.x}px`,
       top: `${floatingPos.value.y}px`,
@@ -151,6 +163,45 @@ const drawerPositionStyle = computed(() => {
   }
   return null;
 });
+
+function clampToViewport(pos) {
+  const el = rootRef.value;
+  return clampDrawerPosition(pos, {
+    width: el?.offsetWidth || 0,
+    height: el?.offsetHeight || 0,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  });
+}
+
+function syncFloatingPos() {
+  sheetMode.value = isPortraitBottomSheet();
+  if (floatingDragSession) return;
+  floatingPos.value = chosenPos ? clampToViewport(chosenPos) : null;
+}
+
+function stopTrackingSize() {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  window.removeEventListener('resize', syncFloatingPos);
+}
+
+function startTrackingSize() {
+  stopTrackingSize();
+  window.addEventListener('resize', syncFloatingPos);
+  if (rootRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(syncFloatingPos);
+    resizeObserver.observe(rootRef.value);
+  }
+  syncFloatingPos();
+}
+
+function onHeaderDoubleClick(e) {
+  if (sheetMode.value || (e.target instanceof Element && e.target.closest('button'))) return;
+  chosenPos = null;
+  floatingPos.value = null;
+  saveDrawerPosition(props.positionKey, null);
+}
 
 function detachFloatingDragListeners() {
   window.removeEventListener('pointermove', onFloatingPointerMove);
@@ -169,8 +220,6 @@ function startFloatingDrag(e) {
     startY: e.clientY,
     origX: rect.left,
     origY: rect.top,
-    width: rect.width,
-    height: rect.height,
     moved: false,
   };
   window.addEventListener('pointermove', onFloatingPointerMove);
@@ -185,16 +234,18 @@ function onFloatingPointerMove(e) {
   if (!floatingDragSession.moved && Math.hypot(dx, dy) < 4) return;
   floatingDragSession.moved = true;
   floatingDragging.value = true;
-  const maxX = Math.max(8, window.innerWidth - floatingDragSession.width - 8);
-  const maxY = Math.max(8, window.innerHeight - Math.min(floatingDragSession.height, window.innerHeight - 16) - 8);
-  floatingPos.value = {
-    x: Math.round(Math.min(maxX, Math.max(8, floatingDragSession.origX + dx))),
-    y: Math.round(Math.min(maxY, Math.max(8, floatingDragSession.origY + dy))),
-  };
+  floatingPos.value = clampToViewport({
+    x: floatingDragSession.origX + dx,
+    y: floatingDragSession.origY + dy,
+  });
 }
 
 function onFloatingPointerUp(e) {
   if (!floatingDragSession || floatingDragSession.pointerId !== e.pointerId) return;
+  if (floatingDragSession.moved) {
+    chosenPos = floatingPos.value;
+    saveDrawerPosition(props.positionKey, chosenPos);
+  }
   floatingDragSession = null;
   floatingDragging.value = false;
   detachFloatingDragListeners();
@@ -288,29 +339,29 @@ useEscapeKey(
 watch(
   () => props.open,
   (isOpen) => {
-    if (!isOpen) {
-      detachSheetDragListeners();
-      detachFloatingDragListeners();
-      sheetDragSession = null;
-      sheetDragging.value = false;
-      sheetDragY.value = 0;
-      floatingDragSession = null;
-      floatingDragging.value = false;
-      floatingPos.value = null;
+    if (isOpen) {
+      chosenPos = loadDrawerPosition(props.positionKey);
+      sheetMode.value = isPortraitBottomSheet();
+      floatingPos.value = chosenPos;
+      nextTick(() => {
+        if (props.open) startTrackingSize();
+      });
+      return;
     }
-  }
-);
-
-watch(
-  () => props.preferredSide,
-  () => {
-    if (!floatingDragging.value) {
-      floatingPos.value = null;
-    }
-  }
+    stopTrackingSize();
+    detachSheetDragListeners();
+    detachFloatingDragListeners();
+    sheetDragSession = null;
+    sheetDragging.value = false;
+    sheetDragY.value = 0;
+    floatingDragSession = null;
+    floatingDragging.value = false;
+  },
+  { immediate: true }
 );
 
 onBeforeUnmount(() => {
+  stopTrackingSize();
   detachSheetDragListeners();
   detachFloatingDragListeners();
   sheetDragSession = null;

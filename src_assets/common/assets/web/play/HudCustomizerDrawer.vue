@@ -2,6 +2,8 @@
   <PlayDrawer
     ref="drawerRef"
     :open="open"
+    position-key="hud"
+    :preferred-side="preferredSide"
     :streaming="streaming"
     size="md"
     :title="$t('play.hud_customize_title')"
@@ -48,6 +50,7 @@ import HudCustomizerBody from './HudCustomizerBody.vue';
 import { createDefaultHudPresets } from './hud_config.js';
 
 defineProps({
+  preferredSide: { type: String, default: 'right' },
   open: { type: Boolean, default: false },
   streaming: { type: Boolean, default: false },
   config: { type: Object, required: true },

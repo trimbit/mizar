@@ -2,6 +2,8 @@
   <PlayDrawer
     ref="drawerRef"
     :open="open"
+    position-key="files"
+    :preferred-side="preferredSide"
     :streaming="streaming"
     size="lg"
     :title="$t('play.file_transfer')"
@@ -361,6 +363,7 @@ import {
 } from './file_transfer.js';
 
 const props = defineProps({
+  preferredSide: { type: String, default: 'right' },
   canConfigureUploadDir: { type: Boolean, default: false },
   open: {
     type: Boolean,

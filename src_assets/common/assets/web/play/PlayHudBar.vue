@@ -2096,6 +2096,10 @@ function onHudWindowPointerUp(e) {
   }
 }
 
+function getRect() {
+  return hudRef.value?.getBoundingClientRect() || null;
+}
+
 function containsNode(node) {
   return Boolean(hudRef.value && node instanceof Node && hudRef.value.contains(node));
 }
@@ -2135,6 +2139,7 @@ onBeforeUnmount(() => {
 
 defineExpose({
   containsNode,
+  getRect,
   clampPosition,
   closePopover,
 });
