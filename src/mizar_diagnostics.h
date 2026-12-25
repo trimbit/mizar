@@ -8,6 +8,7 @@
 // standard includes
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +19,13 @@
 namespace mizar_diagnostics {
   nlohmann::json discover_endpoints(std::uint16_t web_port);
   std::vector<std::string> read_log_lines_tail(const std::string &path, std::size_t max_lines);
+  /// Where macOS writes this user's crash reports; empty when unknown.
+  std::filesystem::path crash_report_dir();
+  /**
+   * @brief Summarize the newest macOS crash reports of Mizar's own processes, newest first.
+   * Only the exception and the crashed thread's function names are kept.
+   */
+  nlohmann::json recent_crashes(const std::filesystem::path &directory, std::size_t max_reports = 3);
   std::string redact_home_path(std::string_view text);
   std::string redact_diagnostic_text(std::string_view text);
   bool is_sensitive_diagnostic_config_key(std::string_view key);

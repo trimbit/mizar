@@ -1836,6 +1836,8 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     ASSERT_EQ(auth_resp->status_code, "200 OK");
     const auto auth_body = json::parse(auth_resp->content.string());
     EXPECT_TRUE(auth_body.at("authenticated").get<bool>());
+    EXPECT_TRUE(body.at("crashes").is_array());
+    EXPECT_TRUE(body.at("logs").at("previousLines").is_array());
     EXPECT_EQ(auth_body.at("authMethod").get<std::string>(), "local-token");
     EXPECT_FALSE(auth_body.at("credentialsConfigured").get<bool>());
     EXPECT_FALSE(auth_body.at("remoteAccessEnabled").get<bool>());
@@ -2614,3 +2616,33 @@ TEST(ConfigHttpWebDirTest, HonorsValidEnvOverrideAndFallsBackOtherwise) {
 
   std::filesystem::remove_all(tmp_dir, ec);
 }
+TEST(MizarDiagnosticsTest, SummarizesOnlyOwnCrashReportsNewestFirst) {
+  const auto dir = std::filesystem::temp_directory_path() / "mizar_crash_reports_test";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const auto now = std::filesystem::file_time_type::clock::now();
+  const auto write = [&](const std::string &name, const std::string &process, std::chrono::hours age, const std::string &body) {
+    std::ofstream(dir / name) << nlohmann::json {{"app_name", process}, {"app_version", "0.3.0"}, {"timestamp", "2026-12-25 23:10:04.00 +0800"}}.dump() << '\n'
+                              << body;
+    std::filesystem::last_write_time(dir / name, now - age);
+  };
+  const std::string body = R"({"userID":501,"procPath":"/Users/someone/mizar-core",
+    "exception":{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV","subtype":"KERN_INVALID_ADDRESS at 0x0"},"faultingThread":1,
+    "threads":[{"frames":[{"symbol":"idle"}]},{"frames":[{"symbol":"stream::send"},{"imageOffset":255}]}]})";
+  write("mizar-core-2026-12-25-231004.ips", "mizar-core", std::chrono::hours(2), body);
+  write("Mizar-2026-12-25-231200.ips", "Mizar", std::chrono::hours(1), R"({"faultingThread":9,"threads":[]})");
+  write("vd_helper-2026-12-25-231300.ips", "vd_helper", std::chrono::hours(0), "truncated {");
+  write("Safari-2026-12-25-231400.ips", "Safari", std::chrono::hours(0), body);
+
+  const auto crashes = mizar_diagnostics::recent_crashes(dir);
+  EXPECT_EQ(mizar_diagnostics::recent_crashes(dir, 1).size(), 1u);
+  std::filesystem::remove_all(dir);
+  ASSERT_EQ(crashes.size(), 2u);
+  EXPECT_EQ(crashes[0].at("process"), "Mizar");
+  EXPECT_TRUE(crashes[0].at("frames").empty());
+  EXPECT_EQ(crashes[1].at("signal"), "SIGSEGV");
+  EXPECT_EQ(crashes[1].at("frames"), nlohmann::json::array({"stream::send", "+0xff"}));
+  EXPECT_EQ(crashes[1].dump().find("someone"), std::string::npos);
+  EXPECT_TRUE(mizar_diagnostics::recent_crashes(dir).empty());
+}
+

@@ -4213,11 +4213,13 @@ namespace confighttp {
     const auto paired_clients = nvhttp::get_all_clients();
     const std::size_t paired_count = paired_clients.is_array() ? paired_clients.size() : 0;
 
-    nlohmann::json log_lines = nlohmann::json::array();
-    const auto raw_lines = read_log_lines_tail(config::sunshine.log_file, kDiagnosticsLogTail);
-    for (const auto &line : raw_lines) {
-      log_lines.push_back(redact_diagnostic_text(line));
-    }
+    const auto redacted_tail = [](const std::string &file) {
+      auto lines = read_log_lines_tail(file, kDiagnosticsLogTail);
+      for (auto &line : lines) {
+        line = redact_diagnostic_text(line);
+      }
+      return lines;
+    };
 
     nlohmann::json out {
       {"product", "Mizar"},
@@ -4246,7 +4248,9 @@ namespace confighttp {
       {"doctor", build_doctor_report()},
       {"logs", {
         {"logPath", redact_home_path(config::sunshine.log_file)},
-        {"lines", std::move(log_lines)},
+        {"lines", redacted_tail(config::sunshine.log_file)},
+        // Where the reason for an automatic restart is found.
+        {"previousLines", redacted_tail(config::sunshine.log_file + ".1")},
       }},
     };
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
@@ -4275,6 +4279,7 @@ namespace confighttp {
 
   void postShutdown(resp_https_t response, req_https_t request) {
     print_req(request);
+      {"crashes", mizar_diagnostics::recent_crashes(mizar_diagnostics::crash_report_dir())},
 
     nlohmann::json out {
       {"status", true},

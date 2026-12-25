@@ -583,6 +583,14 @@ test('doctorLocale localizes all 16 checks and categories cleanly for zh and en'
       remediation: 'Inspect recent errors in the Logs view.',
     },
     {
+      id: 'host.recent_crash',
+      category: 'host',
+      status: 'warn',
+      title: 'Recent crashes',
+      detail: 'mizar-core crashed at 2026-12-25 23:10:04.',
+      remediation: 'Export diagnostics; the file includes the crash summary and the previous log.',
+    },
+    {
       id: 'host.config_files',
       category: 'host',
       status: 'pass',
@@ -619,7 +627,7 @@ test('doctorLocale localizes all 16 checks and categories cleanly for zh and en'
   assert.ok(encryptionZh.remediation.includes('广域网加密模式'));
   assert.ok(encryptionZh.remediation.includes('加密通道'));
 
-  const runtimeZh = localizeDoctorCheck(sampleChecks[15], 'zh');
+  const runtimeZh = localizeDoctorCheck(sampleChecks[16], 'zh');
   assert.equal(runtimeZh.detail, 'Mizar 0.23.0，已运行 2分钟 5秒，已配对 2 台设备，当前 1 个活跃会话。');
 
   const unknown = localizeDoctorCheck(
