@@ -40,6 +40,8 @@ or code-signing keychains:
 make build        # Build C++ core, Web UI, tests, and build/Mizar.app
 make build-core   # Incremental C++ core + test_mizar only (skip Web UI)
 make build-web    # Vite Web UI only
+make dev-hmr      # Vite HMR dev server (proxies /api -> local Mizar HTTPS)
+make dev-web      # Watch-build Web UI into build/assets/web (use with MIZAR_WEB_DIR)
 make package      # Bundle & sign build/Mizar.app (reuses built core)
 make test         # Run all unit tests (Web + Swift + isolated-HOME C++)
 make typecheck    # Run Vue/TypeScript typecheck (vue-tsc --noEmit)
@@ -57,6 +59,14 @@ Underlying scripts:
 
 Notes:
 - Every checkout / worktree **must** use its own `build/` directory.
+- **Web UI Hot Reload (No Repackaging):** When iterating on Web UI
+  (`src_assets/common/assets/web/`), do **not** run `make package` / `make deploy`
+  on every edit. Prefer `make dev-hmr` (`http://127.0.0.1:5173`, proxying `/api`
+  to `https://127.0.0.1:47990`; override with `MIZAR_DEV_HOST`, `MIZAR_DEV_PORT`,
+  `MIZAR_DEV_PROXY_TARGET`), or `make dev-web` (`vite build --watch`) combined
+  with `MIZAR_WEB_DIR="$PWD/build/assets/web"` on `mizar-core` / `Mizar.app`
+  (works for both browser `/play` and native WKWebView on refresh). Only
+  repackage/deploy when finishing a milestone or explicitly requested.
 - When invoking CMake manually, **always** pass `-DBUILD_DOCS=OFF` and
   `-DSUNSHINE_BUILD_HOMEBREW=OFF`.
 - Never run `./build/tests/test_mizar` directly with the host's real `$HOME`—
