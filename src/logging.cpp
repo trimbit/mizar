@@ -146,6 +146,65 @@ namespace logging {
   };
 #endif
 
+  void rotate_files(const std::filesystem::path &file) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec) || std::filesystem::file_size(file, ec) == 0) {
+      return;
+    }
+    const auto numbered = [&](int n) {
+      auto path = file;
+      path += "." + std::to_string(n);
+      return path;
+    };
+    for (int n = kept_logs - 1; n >= 1; --n) {
+      std::filesystem::rename(numbered(n), numbered(n + 1), ec);
+    }
+    std::filesystem::rename(file, numbered(1), ec);
+  }
+
+  rotating_file_t::rotating_file_t(std::filesystem::path file, std::size_t max_bytes):
+      std::ostream(nullptr),
+      buffer_(std::move(file), max_bytes) {
+    rdbuf(&buffer_);
+  }
+
+  rotating_file_t::buffer_t::buffer_t(std::filesystem::path file, std::size_t max_bytes):
+      file_(std::move(file)),
+      max_bytes_(max_bytes) {
+    open_new();
+  }
+
+  bool rotating_file_t::buffer_t::open_new() {
+    rotate_files(file_);
+    if (!open(file_, std::ios::out | std::ios::trunc | std::ios::binary)) {
+      return false;
+    }
+    std::error_code ec;
+    std::filesystem::permissions(
+      file_,
+      std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+      std::filesystem::perm_options::replace,
+      ec
+    );
+    return true;
+  }
+
+  int rotating_file_t::buffer_t::sync() {
+    const int result = std::filebuf::sync();
+    // Not tellp(): libc++ implements it through sync().
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(file_, ec);
+    if (result != 0 || ec || size < max_bytes_ || rotating_) {
+      return result;
+    }
+    // close() flushes through sync() again.
+    rotating_ = true;
+    close();
+    const bool opened = open_new();
+    rotating_ = false;
+    return opened ? 0 : -1;
+  }
+
   [[nodiscard]] std::unique_ptr<deinit_t> init(int min_log_level, const std::string &log_file) {
     if (sink) {
       // Deinitialize the logging system before reinitializing it. This can probably only ever be hit in tests.
@@ -163,20 +222,7 @@ namespace logging {
     sink->locked_backend()->add_stream(stream);
 #endif
 
-    auto log_stream = boost::make_shared<std::ofstream>(log_file);
-    sink->locked_backend()->add_stream(log_stream);
-    {
-      std::error_code perm_ec;
-      std::filesystem::permissions(
-        log_file,
-        std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-        std::filesystem::perm_options::replace,
-        perm_ec
-      );
-      if (perm_ec) {
-        BOOST_LOG(warning) << "Could not restrict log file permissions ["sv << log_file << "]: "sv << perm_ec.message();
-      }
-    }
+    sink->locked_backend()->add_stream(boost::make_shared<rotating_file_t>(log_file, max_log_bytes));
     sink->set_filter(severity >= min_log_level);
     sink->set_formatter(&formatter);
 
