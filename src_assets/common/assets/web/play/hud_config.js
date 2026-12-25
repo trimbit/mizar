@@ -108,22 +108,22 @@ export const HUD_STAT_ITEMS = [
 ];
 
 export const HUD_BUTTON_ITEMS = [
-  { id: 'fullscreen', i18nKey: 'play.fullscreen', defaultVisible: true },
-  { id: 'pointerLock', i18nKey: 'play.pointer_lock', defaultVisible: true },
-  { id: 'clipboard', i18nKey: 'play.sync_clipboard', defaultVisible: true },
-  { id: 'fileTransfer', i18nKey: 'play.file_transfer', defaultVisible: true },
-  { id: 'resolution', i18nKey: 'play.resolution', defaultVisible: true },
-  { id: 'scaleMode', i18nKey: 'play.hud_btn_scale_mode', defaultVisible: true },
-  { id: 'renderer', i18nKey: 'play.hud_btn_renderer', defaultVisible: true },
-  { id: 'muteAudio', i18nKey: 'play.mute_audio', defaultVisible: true },
-  { id: 'touchMode', i18nKey: 'play.touch_mode', defaultVisible: true },
-  { id: 'softKeyboard', i18nKey: 'play.custom_act_soft_keyboard', defaultVisible: true },
-  { id: 'vkeys', i18nKey: 'play.mobile_toolbar', defaultVisible: true },
-  { id: 'customButtons', i18nKey: 'play.custom_buttons', defaultVisible: true },
-  { id: 'customButtonsEdit', i18nKey: 'play.custom_buttons_edit', defaultVisible: true },
-  { id: 'perfOverlay', i18nKey: 'play.perf_overlay', defaultVisible: false },
-  { id: 'idr', i18nKey: 'play.request_idr', defaultVisible: true },
-  { id: 'disconnect', i18nKey: 'play.disconnect', defaultVisible: true },
+  { id: 'fullscreen', i18nKey: 'play.fullscreen', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'pointerLock', i18nKey: 'play.pointer_lock', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'clipboard', i18nKey: 'play.sync_clipboard', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'fileTransfer', i18nKey: 'play.file_transfer', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'resolution', i18nKey: 'play.resolution', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'scaleMode', i18nKey: 'play.hud_btn_scale_mode', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'renderer', i18nKey: 'play.hud_btn_renderer', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'muteAudio', i18nKey: 'play.mute_audio', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'touchMode', i18nKey: 'play.touch_mode', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'softKeyboard', i18nKey: 'play.custom_act_soft_keyboard', defaultVisible: true, compactDefaultVisible: true },
+  { id: 'vkeys', i18nKey: 'play.mobile_toolbar', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'customButtons', i18nKey: 'play.custom_buttons', defaultVisible: true, compactDefaultVisible: true },
+  { id: 'customButtonsEdit', i18nKey: 'play.custom_buttons_edit', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'perfOverlay', i18nKey: 'play.perf_overlay', defaultVisible: false, compactDefaultVisible: false },
+  { id: 'idr', i18nKey: 'play.request_idr', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'disconnect', i18nKey: 'play.disconnect', defaultVisible: true, compactDefaultVisible: true },
 ];
 
 const ALL_STAT_IDS = HUD_STAT_ITEMS.map((item) => item.id);
@@ -248,14 +248,22 @@ const MOBILE_DEFAULT_VISIBLE_BUTTONS = new Set([
 ]);
 
 export function createDefaultHudConfig({ isTouch = false } = {}) {
+  /** @type {Record<string, boolean>} */
   const stats = {};
+  /** @type {Record<string, boolean>} */
+  const compactStats = {};
   for (const item of HUD_STAT_ITEMS) {
     stats[item.id] = isTouch ? MOBILE_DEFAULT_VISIBLE_STATS.has(item.id) : item.defaultVisible;
+    compactStats[item.id] = Boolean(item.defaultVisible && item.compactEligible);
   }
 
+  /** @type {Record<string, boolean>} */
   const visibleButtons = {};
+  /** @type {Record<string, boolean>} */
+  const compactButtons = {};
   for (const item of HUD_BUTTON_ITEMS) {
     visibleButtons[item.id] = isTouch ? MOBILE_DEFAULT_VISIBLE_BUTTONS.has(item.id) : item.defaultVisible;
+    compactButtons[item.id] = Boolean(item.compactDefaultVisible);
   }
 
   return {
@@ -276,8 +284,10 @@ export function createDefaultHudConfig({ isTouch = false } = {}) {
     edgeDockIcon: true,
     edgeAutoHide: false,
     stats,
+    compactStats,
     buttonOrder: [...ALL_BUTTON_IDS],
     visibleButtons,
+    compactButtons,
   };
 }
 
@@ -311,6 +321,11 @@ export const HUD_PRESETS = [
           decode: false,
           loss: false,
         },
+        compactStats: {
+          ...Object.fromEntries(ALL_STAT_IDS.map((id) => [id, false])),
+          fps: true,
+          rtt: true,
+        },
         visibleButtons: {
           ...Object.fromEntries(ALL_BUTTON_IDS.map((id) => [id, false])),
           fullscreen: true,
@@ -318,6 +333,11 @@ export const HUD_PRESETS = [
           fileTransfer: true,
           resolution: true,
           scaleMode: true,
+          muteAudio: true,
+          disconnect: true,
+        },
+        compactButtons: {
+          ...Object.fromEntries(ALL_BUTTON_IDS.map((id) => [id, false])),
           muteAudio: true,
           disconnect: true,
         },
@@ -345,6 +365,12 @@ export const HUD_PRESETS = [
           decode: false,
           loss: true,
         },
+        compactStats: {
+          ...Object.fromEntries(ALL_STAT_IDS.map((id) => [id, false])),
+          fps: true,
+          rtt: true,
+          loss: true,
+        },
         visibleButtons: {
           ...Object.fromEntries(ALL_BUTTON_IDS.map((id) => [id, false])),
           fullscreen: true,
@@ -352,6 +378,11 @@ export const HUD_PRESETS = [
           muteAudio: true,
           perfOverlay: true,
           idr: true,
+          disconnect: true,
+        },
+        compactButtons: {
+          ...Object.fromEntries(ALL_BUTTON_IDS.map((id) => [id, false])),
+          muteAudio: true,
           disconnect: true,
         },
       };
@@ -378,9 +409,19 @@ export const HUD_PRESETS = [
           decode: false,
           loss: false,
         },
+        compactStats: {
+          ...Object.fromEntries(ALL_STAT_IDS.map((id) => [id, false])),
+          fps: true,
+          rtt: true,
+        },
         visibleButtons: {
           ...Object.fromEntries(ALL_BUTTON_IDS.map((id) => [id, false])),
           fullscreen: true,
+          muteAudio: true,
+          disconnect: true,
+        },
+        compactButtons: {
+          ...Object.fromEntries(ALL_BUTTON_IDS.map((id) => [id, false])),
           muteAudio: true,
           disconnect: true,
         },
@@ -397,11 +438,19 @@ export const HUD_PRESETS = [
         scale: 0.95,
         opacity: 0.85,
         stats: Object.fromEntries(ALL_STAT_IDS.map((id) => [id, false])),
+        compactStats: Object.fromEntries(ALL_STAT_IDS.map((id) => [id, false])),
         visibleButtons: {
           ...Object.fromEntries(ALL_BUTTON_IDS.map((id) => [id, false])),
           fullscreen: true,
           clipboard: true,
           fileTransfer: true,
+          muteAudio: true,
+          softKeyboard: true,
+          customButtons: true,
+          disconnect: true,
+        },
+        compactButtons: {
+          ...Object.fromEntries(ALL_BUTTON_IDS.map((id) => [id, false])),
           muteAudio: true,
           softKeyboard: true,
           customButtons: true,
@@ -475,14 +524,24 @@ export function normalizeHudConfig(raw, { isTouch = false } = {}) {
     edgeDockIcon: edgeMode === 'icon',
     edgeAutoHide: edgeMode === 'autohide',
     stats: { ...defaults.stats },
+    compactStats: { ...defaults.compactStats },
     buttonOrder: [],
     visibleButtons: { ...defaults.visibleButtons },
+    compactButtons: { ...defaults.compactButtons },
   };
 
   if (raw.stats && typeof raw.stats === 'object') {
     for (const id of ALL_STAT_IDS) {
       if (typeof raw.stats[id] === 'boolean') {
         out.stats[id] = raw.stats[id];
+      }
+    }
+  }
+
+  if (raw.compactStats && typeof raw.compactStats === 'object' && !Array.isArray(raw.compactStats)) {
+    for (const id of ALL_STAT_IDS) {
+      if (typeof raw.compactStats[id] === 'boolean') {
+        out.compactStats[id] = raw.compactStats[id];
       }
     }
   }
@@ -508,6 +567,24 @@ export function normalizeHudConfig(raw, { isTouch = false } = {}) {
         out.visibleButtons[id] = raw.visibleButtons[id];
       }
     }
+  }
+
+  if (raw.compactButtons && typeof raw.compactButtons === 'object' && !Array.isArray(raw.compactButtons)) {
+    for (const id of ALL_BUTTON_IDS) {
+      if (typeof raw.compactButtons[id] === 'boolean') {
+        out.compactButtons[id] = raw.compactButtons[id];
+      }
+    }
+  } else {
+    if (raw.visibleButtons && typeof raw.visibleButtons === 'object') {
+      if (typeof raw.visibleButtons.customButtons === 'boolean') {
+        out.compactButtons.customButtons = raw.visibleButtons.customButtons;
+      }
+      if (typeof raw.visibleButtons.softKeyboard === 'boolean') {
+        out.compactButtons.softKeyboard = raw.visibleButtons.softKeyboard;
+      }
+    }
+    out.compactButtons.disconnect = true;
   }
 
   return out;
@@ -555,12 +632,30 @@ export function applyHudPreset(target, presetId, { includeTheme = false } = {}) 
     target.accentTheme = next.accentTheme;
     target.customAccent = next.customAccent;
   }
+  if (!target.stats || typeof target.stats !== 'object') {
+    target.stats = {};
+  }
   for (const id of ALL_STAT_IDS) {
     target.stats[id] = next.stats[id];
   }
+  if (!target.compactStats || typeof target.compactStats !== 'object') {
+    target.compactStats = {};
+  }
+  for (const id of ALL_STAT_IDS) {
+    target.compactStats[id] = next.compactStats[id];
+  }
   target.buttonOrder.splice(0, target.buttonOrder.length, ...next.buttonOrder);
+  if (!target.visibleButtons || typeof target.visibleButtons !== 'object') {
+    target.visibleButtons = {};
+  }
   for (const id of ALL_BUTTON_IDS) {
     target.visibleButtons[id] = next.visibleButtons[id];
+  }
+  if (!target.compactButtons || typeof target.compactButtons !== 'object') {
+    target.compactButtons = {};
+  }
+  for (const id of ALL_BUTTON_IDS) {
+    target.compactButtons[id] = next.compactButtons[id];
   }
   return true;
 }
@@ -588,12 +683,23 @@ export function findActiveHudPresetId(config) {
       (item) => Boolean(config.stats?.[item.id]) === Boolean(p.stats?.[item.id])
     );
     if (!statsMatch) continue;
+    if (config.compactStats && typeof config.compactStats === 'object') {
+      const compactStatsMatch = HUD_STAT_ITEMS.every(
+        (item) => Boolean(config.compactStats[item.id]) === Boolean(p.compactStats?.[item.id])
+      );
+      if (!compactStatsMatch) continue;
+    }
     const buttonsMatch = HUD_BUTTON_ITEMS.every(
       (item) => Boolean(config.visibleButtons?.[item.id]) === Boolean(p.visibleButtons?.[item.id])
     );
-    if (buttonsMatch) {
-      return snap.id;
+    if (!buttonsMatch) continue;
+    if (config.compactButtons && typeof config.compactButtons === 'object') {
+      const compactButtonsMatch = HUD_BUTTON_ITEMS.every(
+        (item) => Boolean(config.compactButtons[item.id]) === Boolean(p.compactButtons?.[item.id])
+      );
+      if (!compactButtonsMatch) continue;
     }
+    return snap.id;
   }
   return '';
 }
@@ -620,9 +726,17 @@ export function moveHudButtonToIndex(config, buttonId, targetIndex) {
   return true;
 }
 
-export function hasAnyVisibleStat(config) {
-  if (!config || !config.stats) return false;
-  return ALL_STAT_IDS.some((id) => Boolean(config.stats[id]));
+export function hasAnyVisibleStat(config, mode = 'expanded') {
+  if (!config || typeof config !== 'object') return false;
+  const map = mode === 'compact' ? config.compactStats || config.stats : config.stats;
+  if (!map || typeof map !== 'object') return false;
+  return ALL_STAT_IDS.some((id) => Boolean(map[id]));
+}
+
+export function getVisibleHudButtons(config, mode = 'expanded') {
+  const order = Array.isArray(config?.buttonOrder) ? config.buttonOrder : [];
+  const map = mode === 'compact' ? config?.compactButtons : config?.visibleButtons;
+  return order.filter((id) => Boolean(map?.[id]));
 }
 
 function finiteOrZero(val) {

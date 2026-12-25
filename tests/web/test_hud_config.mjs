@@ -19,8 +19,10 @@ import {
   applyHudPreset,
   buildPlayThemeVars,
   createDefaultHudConfig,
+  findActiveHudPresetId,
   formatHudStats,
   getHudEdgeMode,
+  getVisibleHudButtons,
   hasAnyVisibleStat,
   loadHudConfig,
   moveHudButton,
@@ -374,4 +376,147 @@ test('autoHideSec, edgeDockIcon, edgeAutoHide, touch defaults, mobile preset, an
   });
   assert.equal(normInvalidPerf.lockPosition, false);
   assert.equal(normInvalidPerf.perfOverlayMode, 'graph');
+});
+
+test('compactStats, compactButtons, presets, migration, reactivity, and visibility helpers work cleanly', () => {
+  // HUD_BUTTON_ITEMS compactDefaultVisible metadata
+  const compactDefaultIds = HUD_BUTTON_ITEMS.filter((b) => b.compactDefaultVisible).map((b) => b.id);
+  assert.deepEqual(compactDefaultIds.sort(), ['customButtons', 'disconnect', 'softKeyboard']);
+  for (const item of HUD_BUTTON_ITEMS) {
+    assert.equal(typeof item.compactDefaultVisible, 'boolean');
+  }
+
+  // Defaults for desktop & touch
+  for (const isTouch of [false, true]) {
+    const cfg = createDefaultHudConfig({ isTouch });
+    assert.deepEqual(cfg.compactStats, {
+      codec: false,
+      resolution: false,
+      fps: true,
+      bitrate: true,
+      rtt: true,
+      decode: false,
+      loss: false,
+    });
+    assert.deepEqual(getVisibleHudButtons(cfg, 'compact'), ['softKeyboard', 'customButtons', 'disconnect']);
+    assert.equal(hasAnyVisibleStat(cfg, 'compact'), true);
+    assert.equal(hasAnyVisibleStat(cfg, 'expanded'), true);
+  }
+
+  // Every preset defines valid compactStats & compactButtons with disconnect=true
+  for (const preset of HUD_PRESETS) {
+    const built = preset.build();
+    assert.equal(Object.keys(built.compactStats).length, HUD_STAT_ITEMS.length);
+    assert.equal(Object.keys(built.compactButtons).length, HUD_BUTTON_ITEMS.length);
+    assert.equal(built.compactButtons.disconnect, true, `${preset.id} must keep compactButtons.disconnect=true`);
+    assert.equal(findActiveHudPresetId(built), preset.id);
+  }
+
+  const byId = Object.fromEntries(HUD_PRESETS.map((p) => [p.id, p.build()]));
+  assert.equal(hasAnyVisibleStat(byId.buttons_only, 'compact'), false);
+  assert.deepEqual(
+    HUD_STAT_ITEMS.filter((s) => byId.minimal.compactStats[s.id]).map((s) => s.id),
+    ['fps', 'rtt']
+  );
+  assert.deepEqual(getVisibleHudButtons(byId.minimal, 'compact'), ['muteAudio', 'disconnect']);
+  assert.deepEqual(
+    HUD_STAT_ITEMS.filter((s) => byId.office.compactStats[s.id]).map((s) => s.id),
+    ['fps', 'rtt']
+  );
+  assert.deepEqual(getVisibleHudButtons(byId.office, 'compact'), ['muteAudio', 'disconnect']);
+  assert.deepEqual(
+    HUD_STAT_ITEMS.filter((s) => byId.gaming.compactStats[s.id]).map((s) => s.id),
+    ['fps', 'rtt', 'loss']
+  );
+  assert.deepEqual(getVisibleHudButtons(byId.gaming, 'compact'), ['muteAudio', 'disconnect']);
+
+  // normalizeHudConfig explicit compactStats / compactButtons & invalid filtering
+  const normalizedExplicit = normalizeHudConfig({
+    compactStats: { fps: false, codec: true, bogusStat: true, rtt: 'yes' },
+    compactButtons: { fullscreen: true, disconnect: false, bogusBtn: true, softKeyboard: 'no' },
+  });
+  assert.equal(normalizedExplicit.compactStats.fps, false);
+  assert.equal(normalizedExplicit.compactStats.codec, true);
+  assert.equal(normalizedExplicit.compactStats.rtt, true); // invalid type falls back to default
+  assert.equal('bogusStat' in normalizedExplicit.compactStats, false);
+  assert.equal(normalizedExplicit.compactButtons.fullscreen, true);
+  assert.equal(normalizedExplicit.compactButtons.disconnect, false);
+  assert.equal(normalizedExplicit.compactButtons.softKeyboard, true); // invalid type falls back to default
+  assert.equal('bogusBtn' in normalizedExplicit.compactButtons, false);
+
+  // Legacy migration when compactButtons is absent: preserves customButtons/softKeyboard and keeps disconnect=true
+  const migratedLegacy = normalizeHudConfig({
+    visibleButtons: {
+      customButtons: false,
+      softKeyboard: false,
+      disconnect: false,
+      fullscreen: true,
+    },
+  });
+  assert.equal(migratedLegacy.compactButtons.customButtons, false);
+  assert.equal(migratedLegacy.compactButtons.softKeyboard, false);
+  assert.equal(migratedLegacy.compactButtons.disconnect, true);
+  assert.equal(migratedLegacy.compactButtons.fullscreen, false);
+
+  // applyHudPreset mutates compactStats & compactButtons IN PLACE, and creates them if missing
+  const reactive = createDefaultHudConfig();
+  const compactStatsRef = reactive.compactStats;
+  const compactButtonsRef = reactive.compactButtons;
+  assert.equal(applyHudPreset(reactive, 'gaming'), true);
+  assert.equal(reactive.compactStats, compactStatsRef);
+  assert.equal(reactive.compactButtons, compactButtonsRef);
+  assert.equal(reactive.compactStats.loss, true);
+  assert.equal(reactive.compactButtons.muteAudio, true);
+  assert.equal(findActiveHudPresetId(reactive), 'gaming');
+
+  // Mutating compactStats or compactButtons breaks active preset match
+  reactive.compactStats.loss = false;
+  assert.equal(findActiveHudPresetId(reactive), '');
+  reactive.compactStats.loss = true;
+  assert.equal(findActiveHudPresetId(reactive), 'gaming');
+  reactive.compactButtons.fullscreen = true;
+  assert.equal(findActiveHudPresetId(reactive), '');
+
+  // Legacy target without compactStats/compactButtons gets them created by applyHudPreset
+  const legacyTarget = createDefaultHudConfig();
+  delete legacyTarget.compactStats;
+  delete legacyTarget.compactButtons;
+  assert.equal(findActiveHudPresetId(legacyTarget), 'full');
+  assert.equal(applyHudPreset(legacyTarget, 'office'), true);
+  assert.equal(legacyTarget.compactStats.fps, true);
+  assert.equal(legacyTarget.compactStats.bitrate, false);
+  assert.equal(legacyTarget.compactButtons.muteAudio, true);
+  assert.equal(legacyTarget.compactButtons.disconnect, true);
+
+  // hasAnyVisibleStat(cfg, 'compact') checks compactStats and falls back to stats if absent
+  const splitCfg = createDefaultHudConfig();
+  for (const item of HUD_STAT_ITEMS) {
+    splitCfg.compactStats[item.id] = false;
+  }
+  assert.equal(hasAnyVisibleStat(splitCfg), true);
+  assert.equal(hasAnyVisibleStat(splitCfg, 'expanded'), true);
+  assert.equal(hasAnyVisibleStat(splitCfg, 'compact'), false);
+  delete splitCfg.compactStats;
+  assert.equal(hasAnyVisibleStat(splitCfg, 'compact'), true);
+
+  // getVisibleHudButtons respects buttonOrder and mode
+  const orderCfg = createDefaultHudConfig();
+  moveHudButtonToIndex(orderCfg, 'disconnect', 0);
+  const expandedBtns = getVisibleHudButtons(orderCfg);
+  const compactBtns = getVisibleHudButtons(orderCfg, 'compact');
+  assert.equal(expandedBtns[0], 'disconnect');
+  assert.deepEqual(compactBtns, ['disconnect', 'softKeyboard', 'customButtons']);
+  assert.deepEqual(getVisibleHudButtons(null, 'compact'), []);
+
+  // Persistence round-trip preserves compactStats and compactButtons
+  const storage = createMemoryStorage();
+  const saved = createDefaultHudConfig();
+  saved.compactStats.codec = true;
+  saved.compactStats.bitrate = false;
+  saved.compactButtons.muteAudio = true;
+  saved.compactButtons.softKeyboard = false;
+  saveHudConfig(saved, storage);
+  const reloaded = loadHudConfig(storage);
+  assert.deepEqual(reloaded.compactStats, saved.compactStats);
+  assert.deepEqual(reloaded.compactButtons, saved.compactButtons);
 });

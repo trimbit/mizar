@@ -45,6 +45,7 @@ import {
   loadHudPosition,
   loadPlaySettings,
   mapHudModeToHudState,
+  mapHudStateToHudMode,
   normalizePlaySettings,
   parseFullPlayBackup,
   resetStats,
@@ -251,6 +252,14 @@ test('resolution, HiDPI logical preview, and buildConnectOptions respect capabil
   assert.equal(mapHudModeToHudState('icon'), 'icon');
   assert.equal(mapHudModeToHudState('collapsed'), 'compact');
   assert.equal(mapHudModeToHudState('expanded'), 'expanded');
+  assert.equal(mapHudStateToHudMode('icon'), 'icon');
+  assert.equal(mapHudStateToHudMode('compact'), 'collapsed');
+  assert.equal(mapHudStateToHudMode('expanded'), 'expanded');
+  assert.equal(mapHudStateToHudMode('unknown'), 'expanded');
+  assert.equal(mapHudStateToHudMode(undefined), 'expanded');
+  for (const mode of ['icon', 'collapsed', 'expanded']) {
+    assert.equal(mapHudStateToHudMode(mapHudModeToHudState(mode)), mode);
+  }
 
   assert.equal(clampStreamFps(75), 75);
   assert.equal(clampStreamFps(165), 165);

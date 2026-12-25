@@ -58,6 +58,7 @@
       :class="[
         {
           'play-hud-dragging': hudDragging,
+          'play-hud-icon-locked': hudConfig.lockPosition,
           'play-hud-edge-dock': effectiveIconDock !== 'none',
         },
         effectiveIconDock !== 'none' ? `play-hud-edge-dock-${effectiveIconDock}` : '',
@@ -91,6 +92,7 @@
       class="play-hud-pill play-hud-pill-compact"
       :class="{
         'play-hud-dragging': hudDragging,
+        'play-hud-pill-locked': hudConfig.lockPosition,
         'play-hud-pill-scrollable': pillScrollFade.scrollable,
         'play-hud-pill-fade-left': pillScrollFade.left,
         'play-hud-pill-fade-right': pillScrollFade.right,
@@ -122,16 +124,224 @@
         @keydown.enter.prevent="togglePopover('stream', $event.currentTarget)"
         @keydown.space.prevent="togglePopover('stream', $event.currentTarget)"
       >
-        <span v-if="hudConfig.stats.codec && codecBadgeLabel" class="play-hud-codec">{{ codecBadgeLabel }}</span>
-        <span v-if="hudConfig.stats.resolution && hudResolutionLabel" class="play-hud-stat-mini">{{ hudResolutionLabel }}</span>
-        <span v-if="hudConfig.stats.fps" class="play-hud-stat-mini play-hud-stat-fps">{{ formattedStats.fps }} fps</span>
-        <span v-if="hudConfig.stats.bitrate" class="play-hud-stat-mini play-hud-stat-bitrate">
+        <span v-if="activeStatsConfig.codec && codecBadgeLabel" class="play-hud-codec">{{ codecBadgeLabel }}</span>
+        <span v-if="activeStatsConfig.resolution && hudResolutionLabel" class="play-hud-stat-mini">{{ hudResolutionLabel }}</span>
+        <span v-if="activeStatsConfig.fps" class="play-hud-stat-mini play-hud-stat-fps">{{ formattedStats.fps }} fps</span>
+        <span v-if="activeStatsConfig.bitrate" class="play-hud-stat-mini play-hud-stat-bitrate">
           {{ formattedStats.bitrate }}<span v-if="hudConfig.showBitrateTarget" class="play-hud-target" :class="{ 'play-hud-target-pulse': abrPulse }">/{{ formattedStats.bitrateTarget }}</span> Mbps
         </span>
-        <span v-if="hudConfig.stats.rtt" class="play-hud-stat-mini play-hud-stat-rtt">{{ formattedStats.rttCompact }} ms</span>
-        <span v-if="hudConfig.stats.decode" class="play-hud-stat-mini play-hud-stat-decode">dec {{ formattedStats.decode }} ms</span>
-        <span v-if="hudConfig.stats.loss" class="play-hud-stat-mini play-hud-stat-loss">loss {{ formattedStats.loss }}%</span>
+        <span v-if="activeStatsConfig.rtt" class="play-hud-stat-mini play-hud-stat-rtt">{{ formattedStats.rttCompact }} ms</span>
+        <span v-if="activeStatsConfig.decode" class="play-hud-stat-mini play-hud-stat-decode">dec {{ formattedStats.decode }} ms</span>
+        <span v-if="activeStatsConfig.loss" class="play-hud-stat-mini play-hud-stat-loss">loss {{ formattedStats.loss }}%</span>
       </div>
+
+      <span
+        v-if="hudHasVisibleStats && (visibleCompactButtons.length > 0 || viewportScale > 1.02)"
+        class="play-hud-sep"
+      ></span>
+
+      <template v-for="btnId in visibleCompactButtons" :key="btnId">
+        <button
+          v-if="btnId === 'fullscreen'"
+          type="button"
+          class="play-hud-btn"
+          :class="{ active: isFullscreen }"
+          @click="onHudAction(() => emit('toggle-fullscreen'))"
+          :title="$t('play.fullscreen')"
+        >
+          <Minimize2 v-if="isFullscreen" :size="14" />
+          <Maximize2 v-else :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'pointerLock'"
+          type="button"
+          class="play-hud-btn"
+          :class="{ active: isPointerLocked }"
+          @click="onHudAction(() => emit('toggle-pointer-lock'))"
+          :title="$t('play.pointer_lock')"
+        >
+          <MousePointer2 :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'clipboard'"
+          type="button"
+          class="play-hud-btn"
+          @click="onHudAction(() => emit('sync-clipboard'))"
+          :title="$t('play.sync_clipboard')"
+        >
+          <ClipboardCopy :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'fileTransfer'"
+          type="button"
+          class="play-hud-btn play-hud-file-btn"
+          :class="{ active: fileDrawerOpen || activeFileUploads > 0 }"
+          @click="onHudAction(() => emit('toggle-file-drawer'))"
+          :title="$t('play.file_transfer')"
+        >
+          <FolderUp :size="14" />
+          <span v-if="activeFileUploads > 0" class="play-hud-badge">{{ activeFileUploads }}</span>
+        </button>
+
+        <button
+          v-else-if="btnId === 'resolution'"
+          type="button"
+          class="play-hud-btn play-hud-btn-caret"
+          :class="{ active: activePopover === 'resolution' }"
+          :aria-expanded="activePopover === 'resolution'"
+          @click.stop="togglePopover('resolution', $event.currentTarget)"
+          :title="hudResolutionLabel ? `${$t('play.resolution')}: ${hudResolutionLabel}` : $t('play.resolution')"
+        >
+          <Monitor :size="14" />
+          <ChevronDown :size="10" class="play-hud-inline-caret" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'scaleMode'"
+          type="button"
+          class="play-hud-btn play-hud-btn-text"
+          :class="{ active: form.scaleMode === 'native' || isExactOneToOne }"
+          @click="onHudAction(() => emit('toggle-scale-mode'))"
+          :title="$t('play.toggle_scale_mode')"
+        >
+          1:1
+        </button>
+
+        <button
+          v-else-if="btnId === 'renderer'"
+          type="button"
+          class="play-hud-btn"
+          :class="{ active: webglActive }"
+          @click="onHudAction(() => emit('toggle-renderer'))"
+          :title="$t('play.toggle_renderer')"
+        >
+          <Sparkles :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'muteAudio'"
+          type="button"
+          class="play-hud-btn"
+          :class="{ active: form.muteAudio || activePopover === 'audio' }"
+          :aria-expanded="activePopover === 'audio'"
+          :title="$t('play.mute_audio')"
+          @contextmenu.prevent.stop="togglePopover('audio', $event.currentTarget)"
+          @pointerdown="startBtnLongPress($event, 'audio', $event.currentTarget)"
+          @pointerup="cancelBtnLongPress"
+          @pointercancel="cancelBtnLongPress"
+          @pointerleave="cancelBtnLongPress"
+          @click="onSplitMainClick('audio', () => emit('toggle-audio-mute'))"
+        >
+          <VolumeX v-if="form.muteAudio" :size="14" />
+          <Volume2 v-else :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'touchMode'"
+          type="button"
+          class="play-hud-btn play-hud-btn-caret"
+          :class="{ active: activePopover === 'touchMode' || form.touchMode === 'ios' || form.touchMode === 'trackpad' }"
+          :aria-expanded="activePopover === 'touchMode'"
+          @click.stop="togglePopover('touchMode', $event.currentTarget)"
+          :title="$t('play.touch_mode') + ': ' + touchModeShortLabel"
+        >
+          <Smartphone v-if="form.touchMode === 'ios'" :size="14" />
+          <Mouse v-else-if="form.touchMode === 'trackpad'" :size="14" />
+          <Hand v-else :size="14" />
+          <ChevronDown :size="10" class="play-hud-inline-caret" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'softKeyboard'"
+          type="button"
+          class="play-hud-btn"
+          :class="{ active: softKeyboardOpen }"
+          @click="onHudAction(() => emit('toggle-soft-keyboard'))"
+          :title="$t('play.custom_act_soft_keyboard')"
+        >
+          <Keyboard :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'vkeys'"
+          type="button"
+          class="play-hud-btn play-hud-btn-text"
+          :class="{ active: hudKeysOpen }"
+          @click="onHudAction(() => emit('toggle-hud-keys'))"
+          :title="$t('play.mobile_toolbar')"
+        >
+          {{ isMacHost ? '⌘' : 'Win' }}
+        </button>
+
+        <button
+          v-else-if="btnId === 'customButtons'"
+          type="button"
+          data-play-dock-toggle
+          class="play-hud-btn"
+          :class="{ active: (customButtonsEnabled && hasAnyOpenCustomDock) || activePopover === 'customButtons' }"
+          :aria-expanded="activePopover === 'customButtons'"
+          @contextmenu.prevent.stop="togglePopover('customButtons', $event.currentTarget)"
+          @pointerdown="startBtnLongPress($event, 'customButtons', $event.currentTarget)"
+          @pointerup="cancelBtnLongPress"
+          @pointercancel="cancelBtnLongPress"
+          @pointerleave="cancelBtnLongPress"
+          @click="onCompactCustomButtonsClick($event.currentTarget)"
+          :title="$t('play.custom_side_toggle_hint')"
+        >
+          <PanelRight v-if="customButtonsEnabled" :size="14" />
+          <LayoutGrid v-else :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'customButtonsEdit'"
+          type="button"
+          class="play-hud-btn"
+          :class="{ active: customButtonsEditing }"
+          @click="onHudAction(() => emit('toggle-custom-buttons-edit'))"
+          :title="$t('play.custom_buttons_edit')"
+        >
+          <Pencil :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'perfOverlay'"
+          type="button"
+          class="play-hud-btn"
+          :class="{ active: showPerfOverlay }"
+          @click="onHudAction(() => emit('toggle-perf-overlay'))"
+          :title="$t('play.perf_overlay')"
+        >
+          <Activity :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'idr'"
+          type="button"
+          class="play-hud-btn"
+          @click="onHudAction(() => emit('request-idr'))"
+          :title="$t('play.request_idr')"
+        >
+          <RefreshCw :size="14" />
+        </button>
+
+        <button
+          v-else-if="btnId === 'disconnect'"
+          type="button"
+          class="play-hud-btn play-hud-btn-danger"
+          :class="{
+            'play-hud-btn-danger-spaced': resolvedCoarsePointer,
+            'play-hud-btn-danger-armed': disconnectArmed,
+          }"
+          @pointerdown="onDisconnectPointerDown"
+          @click="onDisconnectClick"
+          :title="disconnectArmed ? $t('play.disconnect_confirm_tap') : $t('play.disconnect')"
+        >
+          <PhoneOff :size="14" />
+        </button>
+      </template>
 
       <button
         v-if="viewportScale > 1.02"
@@ -142,27 +352,12 @@
       >
         {{ viewportScale.toFixed(1) }}×↺
       </button>
-      <button
-        v-if="hudConfig.visibleButtons.customButtons"
-        type="button"
-        class="play-hud-btn"
-        :class="{ active: customButtonsEnabled && hasAnyOpenCustomDock }"
-        @click="onCompactCustomButtonsClick($event.currentTarget)"
-        :title="$t('play.custom_side_toggle_hint')"
-      >
-        <PanelRight v-if="customButtonsEnabled" :size="14" />
-        <LayoutGrid v-else :size="14" />
-      </button>
-      <button
-        v-if="hudConfig.visibleButtons.softKeyboard"
-        type="button"
-        class="play-hud-btn"
-        :class="{ active: softKeyboardOpen }"
-        @click="onHudAction(() => emit('toggle-soft-keyboard'))"
-        :title="$t('play.custom_act_soft_keyboard')"
-      >
-        <Keyboard :size="14" />
-      </button>
+
+      <span
+        v-if="hudHasVisibleStats || visibleCompactButtons.length > 0 || viewportScale > 1.02"
+        class="play-hud-sep"
+      ></span>
+
       <button
         type="button"
         class="play-hud-btn"
@@ -198,6 +393,7 @@
       class="play-hud-pill"
       :class="{
         'play-hud-dragging': hudDragging,
+        'play-hud-pill-locked': hudConfig.lockPosition,
         'play-hud-pill-scrollable': pillScrollFade.scrollable,
         'play-hud-pill-fade-left': pillScrollFade.left,
         'play-hud-pill-fade-right': pillScrollFade.right,
@@ -240,7 +436,10 @@
         <span v-if="hudConfig.stats.loss" class="play-hud-stat-loss">loss <strong>{{ formattedStats.loss }}</strong>%</span>
       </div>
 
-      <span v-if="hudHasVisibleStats" class="play-hud-sep"></span>
+      <span
+        v-if="hudHasVisibleStats && (visibleHudButtons.length > 0 || viewportScale > 1.02)"
+        class="play-hud-sep"
+      ></span>
 
       <template v-for="btnId in visibleHudButtons" :key="btnId">
         <button
@@ -397,6 +596,7 @@
         <!-- Custom Buttons Split Control: main toggles on/off, caret / long-press opens Custom Buttons Popover -->
         <div
           v-else-if="btnId === 'customButtons'"
+          data-play-dock-toggle
           class="play-hud-split"
           :class="{ active: customButtonsEnabled, 'popover-open': activePopover === 'customButtons' }"
           @contextmenu.prevent.stop="togglePopover('customButtons', $event.currentTarget)"
@@ -485,7 +685,10 @@
         {{ viewportScale.toFixed(1) }}×↺
       </button>
 
-      <span class="play-hud-sep"></span>
+      <span
+        v-if="hudHasVisibleStats || visibleHudButtons.length > 0 || viewportScale > 1.02"
+        class="play-hud-sep"
+      ></span>
 
       <button
         type="button"
@@ -526,6 +729,7 @@
         :hud-resolution-label="hudResolutionLabel"
         :current-stream-resolution="currentStreamResolution"
         :window-resolution="windowResolution"
+        :can-resize-active-display="canResizeActiveDisplay"
         :show-perf-overlay="showPerfOverlay"
         :has-active-mic="hasActiveMic"
         :mic-muted="micMuted"
@@ -552,7 +756,12 @@
         @fit-window-now="triggerFitWindowNow"
       />
 
-    <div v-if="hudState === 'expanded' && hudKeysOpen" class="play-hud-vkeys-bar">
+    <div
+      v-if="(hudState === 'expanded' || hudState === 'compact') && hudKeysOpen"
+      ref="vkeysBarRef"
+      class="play-hud-vkeys-bar"
+      :style="vkeysOffsetStyle"
+    >
       <button
         type="button"
         class="play-mbtn"
@@ -591,10 +800,22 @@
       <button type="button" class="play-mbtn" @click="emit('tap-key', 0x0d)">↵</button>
     </div>
 
-      <div v-if="connectionState === 'disconnected' && !connectionLost" class="play-hud-warn">
+      <div
+        v-if="connectionState === 'disconnected' && !connectionLost"
+        ref="warnRef"
+        class="play-hud-warn"
+        :style="warnOffsetStyle"
+      >
         {{ $t('play.reconnecting_banner') }}
       </div>
-      <div v-if="effectiveToast" class="play-hud-toast">{{ effectiveToast }}</div>
+      <div
+        v-if="effectiveToast"
+        ref="toastRef"
+        class="play-hud-toast"
+        :style="toastOffsetStyle"
+      >
+        {{ effectiveToast }}
+      </div>
     </div>
   </div>
 
@@ -646,7 +867,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-vue-next';
-import { formatHudStats, hasAnyVisibleStat } from './hud_config.js';
+import { formatHudStats, getVisibleHudButtons, hasAnyVisibleStat } from './hud_config.js';
 import { getVisibleProfilesForPlatform, isMacHostPlatform } from './custom_buttons.js';
 import {
   clampHudRectPosition,
@@ -701,6 +922,7 @@ const props = defineProps({
   stickyMods: { type: Object, required: true },
   windowSize: { type: Object, required: true },
   windowResolution: { type: Object, default: null },
+  canResizeActiveDisplay: { type: Boolean, default: true },
   isCoarsePointer: { type: Boolean, default: undefined },
   safeArea: { type: Object, default: null },
 });
@@ -748,12 +970,18 @@ const { t } = useI18n();
 const hudRef = ref(null);
 const pillRef = ref(null);
 const popoversRef = ref(null);
+const vkeysBarRef = ref(null);
+const warnRef = ref(null);
+const toastRef = ref(null);
 const hudDragging = ref(false);
 const hudHovering = ref(false);
 const hudIdle = ref(false);
 const edgeRevealed = ref(false);
 const activePopover = ref(null); // null | 'audio' | 'stream' | 'touchMode' | 'customButtons' | 'resolution'
 const popoverOffsetX = ref(0);
+const vkeysOffsetX = ref(0);
+const warnOffsetX = ref(0);
+const toastOffsetX = ref(0);
 const measuredPopoverFlipUp = ref(false);
 const disconnectArmed = ref(false);
 const localToast = ref('');
@@ -836,21 +1064,38 @@ const codecBadgeLabel = computed(() => {
   return parts.join(' ');
 });
 
+const activeStatsConfig = computed(() =>
+  props.hudState === 'compact' ? props.hudConfig.compactStats || props.hudConfig.stats : props.hudConfig.stats
+);
+
 const hudHasVisibleStats = computed(() => {
-  if (!hasAnyVisibleStat(props.hudConfig)) return false;
+  const mode = props.hudState === 'compact' ? 'compact' : 'expanded';
+  if (!hasAnyVisibleStat(props.hudConfig, mode)) return false;
+  const statsCfg = activeStatsConfig.value || {};
   return Boolean(
-    (props.hudConfig.stats.codec && props.negotiated?.codec) ||
-      (props.hudConfig.stats.resolution && hudResolutionLabel.value) ||
-      props.hudConfig.stats.fps ||
-      props.hudConfig.stats.bitrate ||
-      props.hudConfig.stats.rtt ||
-      props.hudConfig.stats.decode ||
-      props.hudConfig.stats.loss
+    (statsCfg.codec && props.negotiated?.codec) ||
+      (statsCfg.resolution && hudResolutionLabel.value) ||
+      statsCfg.fps ||
+      statsCfg.bitrate ||
+      statsCfg.rtt ||
+      statsCfg.decode ||
+      statsCfg.loss
   );
 });
 
+function isHudButtonRenderable(btnId) {
+  if (btnId === 'clipboard') return Boolean(props.form?.enableClipboard);
+  if (btnId === 'fileTransfer') return Boolean(props.serverConfig?.capabilities?.fileTransfer);
+  if (btnId === 'customButtonsEdit') return Boolean(props.customButtonsEnabled || props.customButtonsEditing);
+  return true;
+}
+
 const visibleHudButtons = computed(() =>
-  props.hudConfig.buttonOrder.filter((id) => Boolean(props.hudConfig.visibleButtons[id]))
+  getVisibleHudButtons(props.hudConfig, 'expanded').filter(isHudButtonRenderable)
+);
+
+const visibleCompactButtons = computed(() =>
+  getVisibleHudButtons(props.hudConfig, 'compact').filter(isHudButtonRenderable)
 );
 
 const touchModeShortLabel = computed(() => {
@@ -915,6 +1160,16 @@ const popoverAnchorStyle = computed(() => {
     '--pop-offset-x': `${Math.round(popoverOffsetX.value)}px`,
   };
 });
+
+const vkeysOffsetStyle = computed(() =>
+  vkeysOffsetX.value ? { transform: `translateX(${Math.round(vkeysOffsetX.value)}px)` } : null
+);
+const warnOffsetStyle = computed(() =>
+  warnOffsetX.value ? { transform: `translateX(${Math.round(warnOffsetX.value)}px)` } : null
+);
+const toastOffsetStyle = computed(() =>
+  toastOffsetX.value ? { transform: `translateX(${Math.round(toastOffsetX.value)}px)` } : null
+);
 
 const connectionDotClass = computed(() => {
   if (props.connectionState === 'connected') return 'dot-ok';
@@ -1021,7 +1276,7 @@ function scheduleAutoHide() {
     if (shouldPauseAutoHide()) return;
     hudIdle.value = true;
     if (props.hudState === 'expanded') {
-      emit('set-hud-state', 'compact');
+      emit('set-hud-state', 'compact', { persist: false });
     }
     if (effectiveAutoHideEdge.value !== 'none') {
       edgeRevealed.value = false;
@@ -1190,10 +1445,45 @@ function computePopoverOffset(anchorEl) {
   const desiredOffset = anchorCenterX - wrapperCenterX;
   const popWidth = popoversRef.value?.getEl?.()?.offsetWidth || 248;
   const halfPop = popWidth / 2;
-  const minCenter = 8 + halfPop;
-  const maxCenter = window.innerWidth - 8 - halfPop;
-  const clampedCenter = Math.max(minCenter, Math.min(maxCenter, wrapperCenterX + desiredOffset));
+  const sa = getSafeAreaInsets();
+  const minCenter = 8 + (sa.left || 0) + halfPop;
+  const maxCenter = window.innerWidth - 8 - (sa.right || 0) - halfPop;
+  const clampedCenter =
+    minCenter > maxCenter
+      ? (8 + (sa.left || 0) + (window.innerWidth - 8 - (sa.right || 0))) / 2
+      : Math.max(minCenter, Math.min(maxCenter, wrapperCenterX + desiredOffset));
   popoverOffsetX.value = clampedCenter - wrapperCenterX;
+}
+
+function computeClampedAttachmentOffset(el, wrapperCenterX) {
+  if (!el || typeof window === 'undefined') return 0;
+  const w = el.offsetWidth;
+  if (!w) return 0;
+  const sa = getSafeAreaInsets();
+  const padLeft = 8 + (sa.left || 0);
+  const padRight = 8 + (sa.right || 0);
+  const half = w / 2;
+  const minCenter = padLeft + half;
+  const maxCenter = window.innerWidth - padRight - half;
+  const targetCenter =
+    minCenter > maxCenter
+      ? (padLeft + (window.innerWidth - padRight)) / 2
+      : Math.max(minCenter, Math.min(maxCenter, wrapperCenterX));
+  return Math.round(targetCenter - wrapperCenterX);
+}
+
+function updateAttachmentOffsets() {
+  if (!hudRef.value || typeof window === 'undefined') {
+    vkeysOffsetX.value = 0;
+    warnOffsetX.value = 0;
+    toastOffsetX.value = 0;
+    return;
+  }
+  const wrapperRect = hudRef.value.getBoundingClientRect();
+  const wrapperCenterX = wrapperRect.left + wrapperRect.width / 2;
+  vkeysOffsetX.value = computeClampedAttachmentOffset(vkeysBarRef.value, wrapperCenterX);
+  warnOffsetX.value = computeClampedAttachmentOffset(warnRef.value, wrapperCenterX);
+  toastOffsetX.value = computeClampedAttachmentOffset(toastRef.value, wrapperCenterX);
 }
 
 function togglePopover(kind, anchorEl) {
@@ -1235,8 +1525,14 @@ const hasAnyOpenCustomDock = computed(() => {
 });
 
 function onCompactCustomButtonsClick(anchorEl) {
+  if (btnLongPressTriggered === 'customButtons') {
+    btnLongPressTriggered = null;
+    return;
+  }
   wakeHudActivity();
+  cancelDisconnectArm();
   if (!props.customButtonsEnabled) {
+    closePopover();
     emit('toggle-custom-buttons');
     return;
   }
@@ -1244,6 +1540,7 @@ function onCompactCustomButtonsClick(anchorEl) {
   const activeProf = st?.profiles?.find((p) => p.id === st.activeProfileId) || st?.profiles?.[0];
   const docks = Array.isArray(activeProf?.docks) ? activeProf.docks : [];
   if (st && docks.length === 1 && props.openCustomDockIds) {
+    closePopover();
     st.collapsed = false;
     const id = docks[0].id;
     if (props.openCustomDockIds.has(id)) props.openCustomDockIds.delete(id);
@@ -1384,6 +1681,7 @@ function updatePillScrollFade() {
 watch(
   [
     visibleHudButtons,
+    visibleCompactButtons,
     hudHasVisibleStats,
     () => props.hudState,
     () => props.windowSize?.width,
@@ -1394,7 +1692,25 @@ watch(
     () => props.viewportScale,
   ],
   () => {
-    nextTick(updatePillScrollFade);
+    nextTick(() => {
+      updatePillScrollFade();
+      updateAttachmentOffsets();
+    });
+  }
+);
+
+watch(
+  [
+    () => props.hudPos.x,
+    () => props.hudPos.y,
+    () => props.hudPos.custom,
+    () => props.hudKeysOpen,
+    effectiveToast,
+    () => props.connectionState,
+    () => props.connectionLost,
+  ],
+  () => {
+    nextTick(updateAttachmentOffsets);
   }
 );
 
@@ -1476,6 +1792,7 @@ function applyResolvedPosition({ applyDock = undefined } = {}) {
   props.hudPos.rx = resolved.rx;
   props.hudPos.ry = resolved.ry;
   props.hudPos.dock = resolved.dock;
+  nextTick(updateAttachmentOffsets);
 }
 
 function clampPosition() {
@@ -1491,7 +1808,10 @@ function clampPosition() {
     return;
   }
 
-  if (!props.hudPos.custom) return;
+  if (!props.hudPos.custom) {
+    updateAttachmentOffsets();
+    return;
+  }
   const clamped = clampHudRectPosition({
     x: props.hudPos.x,
     y: props.hudPos.y,
@@ -1504,6 +1824,7 @@ function clampPosition() {
   });
   props.hudPos.x = clamped.x;
   props.hudPos.y = clamped.y;
+  nextTick(updateAttachmentOffsets);
 }
 
 watch(
@@ -1683,7 +2004,7 @@ function onHudWindowPointerUp(e) {
       }
     }
   } else if (drag.isIconMode && e.type !== 'pointercancel') {
-    emit('set-hud-state', 'expanded');
+    emit('set-hud-state', 'restore');
   }
 }
 
@@ -1699,6 +2020,7 @@ onMounted(() => {
   nextTick(() => {
     clampPosition();
     updatePillScrollFade();
+    updateAttachmentOffsets();
     if (effectiveAutoHideEdge.value !== 'none') {
       edgeRevealed.value = true;
       scheduleEdgeHide(EDGE_HIDE_INITIAL_DELAY_MS);
@@ -2009,10 +2331,11 @@ watch(
   height: calc(36px * var(--hud-scale, 1));
   margin: 0;
   padding: 0;
-  padding: 0;
   border-radius: var(--play-radius-pill);
   border: 1px solid var(--play-border-strong);
-  background: rgba(16, 19, 27, 0.92);
+  background: var(--play-surface-bar);
+  backdrop-filter: var(--play-blur-bar);
+  -webkit-backdrop-filter: var(--play-blur-bar);
   color: var(--play-text);
   box-shadow: var(--play-shadow-bar);
   opacity: var(--hud-opacity, 0.95);
@@ -2133,6 +2456,10 @@ watch(
   color: #f8fafc;
 }
 
+.play-hud-grip.play-hud-grip-locked:hover {
+  color: rgba(203, 213, 225, 0.58);
+}
+
 .play-hud-pill {
   pointer-events: auto;
   touch-action: none;
@@ -2152,7 +2479,9 @@ watch(
   gap: calc(5px * var(--hud-scale, 1));
   padding: calc(5px * var(--hud-scale, 1)) calc(10px * var(--hud-scale, 1));
   border-radius: var(--play-radius-pill);
-  background: rgba(16, 19, 27, 0.92);
+  background: var(--play-surface-bar);
+  backdrop-filter: var(--play-blur-bar);
+  -webkit-backdrop-filter: var(--play-blur-bar);
   border: 1px solid var(--play-border);
   color: var(--play-text);
   font-size: calc(12px * var(--hud-scale, 1));
@@ -2192,6 +2521,12 @@ watch(
   cursor: grabbing;
   border-color: var(--play-border-accent-strong);
   opacity: 0.96;
+}
+
+.play-hud-grip.play-hud-grip-locked,
+.play-hud-pill.play-hud-pill-locked,
+.play-hud-icon-btn.play-hud-icon-locked {
+  cursor: default;
 }
 
 .play-hud-codec {
@@ -2488,22 +2823,30 @@ watch(
 
 .play-hud-toast {
   pointer-events: none;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
   padding: 4px 12px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.9);
+  background: var(--play-surface-bar-solid);
+  backdrop-filter: var(--play-blur-subtle);
+  -webkit-backdrop-filter: var(--play-blur-subtle);
   color: #f8fafc;
   font-size: 12px;
   border: 1px solid rgba(255, 255, 255, 0.16);
+  text-align: center;
 }
 
 .play-hud-warn {
   pointer-events: none;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
   padding: 4px 12px;
   border-radius: 999px;
   background: rgba(180, 83, 9, 0.92);
   color: #fffbeb;
   font-size: 12px;
   border: 1px solid rgba(251, 191, 36, 0.45);
+  text-align: center;
 }
 
 .play-hud-vkeys-bar {
@@ -2515,12 +2858,14 @@ watch(
   gap: 4px;
   padding: 4px 7px;
   border-radius: 12px;
-  background: rgba(16, 19, 27, 0.94);
+  background: var(--play-surface-panel);
+  backdrop-filter: var(--play-blur-panel);
+  -webkit-backdrop-filter: var(--play-blur-panel);
   border: 1px solid var(--play-border);
   box-shadow: var(--play-shadow-bar);
   overflow-x: auto;
   scrollbar-width: none;
-  max-width: calc(100vw - 12px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
 }
 
 .play-hud-vkeys-bar::-webkit-scrollbar {

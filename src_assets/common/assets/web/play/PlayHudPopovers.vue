@@ -156,6 +156,7 @@
               v-for="dock in activeProfileDocks"
               :key="dock.id"
               type="button"
+              data-play-dock-toggle
               class="play-ui-chip play-ui-chip-compact"
               :class="{ active: Boolean(openCustomDockIds?.has(dock.id)) }"
               @click="toggleDock(dock)"
@@ -200,6 +201,8 @@
           :current-resolution="currentStreamResolution"
           :fallback-width="form.customWidth"
           :fallback-height="form.customHeight"
+          :disabled="!canResizeActiveDisplay"
+          :disabled-hint="$t('play.resize_virtual_only_hint')"
           @apply="emit('apply-live-resolution', $event)"
         >
           <template #footer>
@@ -207,6 +210,8 @@
               <button
                 type="button"
                 class="play-ui-chip play-ui-chip-compact"
+                :disabled="!canResizeActiveDisplay"
+                :title="!canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
                 @click="emit('fit-window-now')"
               >
                 {{ $t('play.fit_window_now') }}<template v-if="windowResolution"> ({{ windowResolution.width }}×{{ windowResolution.height }})</template>
@@ -214,7 +219,9 @@
               <button
                 type="button"
                 class="play-ui-chip play-ui-chip-compact"
-                :class="{ active: form.dynamicResize }"
+                :class="{ active: form.dynamicResize && canResizeActiveDisplay }"
+                :disabled="!canResizeActiveDisplay"
+                :title="!canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
                 @click="form.dynamicResize = !form.dynamicResize"
               >
                 {{ $t('play.dynamic_resize') }}
@@ -258,6 +265,7 @@ const props = defineProps({
   hudResolutionLabel: { type: String, default: '' },
   currentStreamResolution: { type: Object, required: true },
   windowResolution: { type: Object, default: null },
+  canResizeActiveDisplay: { type: Boolean, default: true },
   showPerfOverlay: { type: Boolean, default: false },
   hasActiveMic: { type: Boolean, default: false },
   micMuted: { type: Boolean, default: false },
@@ -332,7 +340,9 @@ defineExpose({ getEl });
   overflow-y: auto;
   padding: 10px 12px;
   border-radius: var(--play-radius-panel);
-  background: rgba(16, 19, 27, 0.94);
+  background: var(--play-surface-panel);
+  backdrop-filter: var(--play-blur-panel);
+  -webkit-backdrop-filter: var(--play-blur-panel);
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-panel);
   color: var(--play-text);

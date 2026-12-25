@@ -1173,6 +1173,12 @@ export function mapHudModeToHudState(hudMode) {
   return 'expanded';
 }
 
+export function mapHudStateToHudMode(hudState) {
+  if (hudState === 'icon') return 'icon';
+  if (hudState === 'compact') return 'collapsed';
+  return 'expanded';
+}
+
 export function buildConnectOptions(
   form,
   serverConfig,

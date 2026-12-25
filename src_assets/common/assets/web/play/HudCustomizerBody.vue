@@ -1,11 +1,38 @@
 <template>
   <!-- Live preview strip when customizing before connecting -->
   <div v-if="showPreview && !streaming" class="hc-preview-stage">
-    <div class="hc-preview-caption">{{ $t('play.hud_preview') }}</div>
+    <div class="hc-preview-head">
+      <div class="hc-preview-caption">{{ $t('play.hud_preview') }}</div>
+      <div class="hc-mini-group" role="tablist" :aria-label="$t('play.hud_edit_target')">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="editTarget === 'expanded'"
+          class="hc-mini-chip"
+          :class="{ active: editTarget === 'expanded' }"
+          @click="editTarget = 'expanded'"
+        >
+          {{ $t('play.hud_state_expanded') }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="editTarget === 'compact'"
+          class="hc-mini-chip"
+          :class="{ active: editTarget === 'compact' }"
+          @click="editTarget = 'compact'"
+        >
+          {{ $t('play.hud_state_compact') }}
+        </button>
+      </div>
+    </div>
     <div class="hc-preview-scroll">
       <div
         class="hc-preview-pill"
-        :class="{ 'hc-preview-hover-opaque': config.hoverOpaque }"
+        :class="{
+          'hc-preview-pill-compact': editTarget === 'compact',
+          'hc-preview-hover-opaque': config.hoverOpaque,
+        }"
         :style="previewStyle"
       >
         <span v-if="config.showGrip" class="hc-preview-grip">
@@ -13,15 +40,15 @@
         </span>
         <span v-if="config.showStatusDot" class="hc-preview-dot"></span>
         <div v-if="hasVisibleStats" class="hc-preview-stats">
-          <span v-if="config.stats.codec" class="hc-preview-codec">HEVC</span>
-          <span v-if="config.stats.resolution">1920×1080</span>
-          <span v-if="config.stats.fps"><strong>60</strong> fps</span>
-          <span v-if="config.stats.bitrate">
+          <span v-if="activeStatsMap?.codec" class="hc-preview-codec">HEVC</span>
+          <span v-if="activeStatsMap?.resolution">1920×1080</span>
+          <span v-if="activeStatsMap?.fps"><strong>60</strong> fps</span>
+          <span v-if="activeStatsMap?.bitrate">
             <strong>14.2</strong><span v-if="config.showBitrateTarget" class="hc-preview-target">/20</span> Mbps
           </span>
-          <span v-if="config.stats.rtt"><strong>8.4</strong> ms</span>
-          <span v-if="config.stats.decode">dec <strong>2.1</strong> ms</span>
-          <span v-if="config.stats.loss">loss <strong>0.0</strong>%</span>
+          <span v-if="activeStatsMap?.rtt"><strong>{{ editTarget === 'compact' ? '8' : '8.4' }}</strong> ms</span>
+          <span v-if="activeStatsMap?.decode">dec <strong>2.1</strong> ms</span>
+          <span v-if="activeStatsMap?.loss">loss <strong>0.0</strong>%</span>
         </div>
         <span v-if="hasVisibleStats" class="hc-preview-sep"></span>
         <template v-for="btnId in previewButtons" :key="btnId">
@@ -38,7 +65,11 @@
           </span>
         </template>
         <span class="hc-preview-btn"><SlidersHorizontal :size="13" /></span>
-        <span class="hc-preview-btn"><ChevronUp :size="13" /></span>
+        <template v-if="editTarget === 'compact'">
+          <span class="hc-preview-btn"><ChevronsUp :size="13" /></span>
+          <span class="hc-preview-btn"><ChevronDown :size="13" /></span>
+        </template>
+        <span v-else class="hc-preview-btn"><ChevronUp :size="13" /></span>
       </div>
     </div>
   </div>
@@ -347,12 +378,41 @@
         type="button"
         class="hc-chip"
         :class="{ active: config.showBitrateTarget }"
-        :disabled="!config.stats.bitrate"
+        :disabled="!(config.stats?.bitrate || config.compactStats?.bitrate)"
         @click="config.showBitrateTarget = !config.showBitrateTarget"
       >
         {{ $t('play.hud_show_bitrate_target') }}
       </button>
     </div>
+  </div>
+
+  <!-- Target Mode Switcher for Info Items & Toolbar Buttons -->
+  <div class="hc-target-block">
+    <div class="hc-segmented" role="tablist" :aria-label="$t('play.hud_edit_target')">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="editTarget === 'expanded'"
+        class="hc-segmented-btn"
+        :class="{ active: editTarget === 'expanded' }"
+        @click="editTarget = 'expanded'"
+      >
+        {{ $t('play.hud_edit_target_expanded') }}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="editTarget === 'compact'"
+        class="hc-segmented-btn"
+        :class="{ active: editTarget === 'compact' }"
+        @click="editTarget = 'compact'"
+      >
+        {{ $t('play.hud_edit_target_compact') }}
+      </button>
+    </div>
+    <p class="hc-target-hint">
+      {{ $t(editTarget === 'compact' ? 'play.hud_compact_customize_hint' : 'play.hud_expanded_customize_hint') }}
+    </p>
   </div>
 
   <!-- Visible Stats Info -->
@@ -374,8 +434,8 @@
         :key="item.id"
         type="button"
         class="hc-chip"
-        :class="{ active: config.stats[item.id] }"
-        @click="config.stats[item.id] = !config.stats[item.id]"
+        :class="{ active: Boolean(activeStatsMap?.[item.id]) }"
+        @click="toggleStat(item.id)"
       >
         {{ $t(item.i18nKey) }}
       </button>
@@ -405,7 +465,7 @@
         :data-btn-id="btnId"
         class="hc-btn-item"
         :class="{
-          enabled: config.visibleButtons[btnId],
+          enabled: Boolean(activeButtonsMap?.[btnId]),
           dragging: draggingBtnId === btnId,
         }"
       >
@@ -419,10 +479,10 @@
         <button
           type="button"
           class="hc-btn-toggle"
-          @click="config.visibleButtons[btnId] = !config.visibleButtons[btnId]"
+          @click="toggleButton(btnId)"
         >
-          <span class="hc-btn-check" :class="{ checked: config.visibleButtons[btnId] }">
-            <Check v-if="config.visibleButtons[btnId]" :size="11" />
+          <span class="hc-btn-check" :class="{ checked: Boolean(activeButtonsMap?.[btnId]) }">
+            <Check v-if="activeButtonsMap?.[btnId]" :size="11" />
           </span>
           <span class="hc-btn-icon">
             <template v-if="btnId === 'scaleMode'">1:1</template>
@@ -431,7 +491,7 @@
           </span>
           <span class="hc-btn-name">{{ $t(BUTTON_MAP[btnId]?.i18nKey || btnId) }}</span>
           <span v-if="showHiddenTag" class="hc-btn-state">
-            {{ config.visibleButtons[btnId] ? '' : $t('play.hud_hidden_tag') }}
+            {{ activeButtonsMap?.[btnId] ? '' : $t('play.hud_hidden_tag') }}
           </span>
         </button>
         <div class="hc-btn-order">
@@ -460,13 +520,15 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
   Activity,
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   ChevronUp,
+  ChevronsUp,
   ClipboardCopy,
   FolderUp,
   GripVertical,
@@ -508,6 +570,7 @@ import {
   findActiveHudPresetId,
   getEffectivePanelBlur,
   getHudEdgeMode,
+  getVisibleHudButtons,
   hasAnyVisibleStat,
   moveHudButton,
   moveHudButtonToIndex,
@@ -567,18 +630,40 @@ const BUTTON_ICONS = {
   disconnect: PhoneOff,
 };
 
+const editTarget = ref(props.hudState === 'compact' ? 'compact' : 'expanded');
+
+watch(
+  () => props.hudState,
+  (nextState) => {
+    if (nextState === 'expanded' || nextState === 'compact') {
+      editTarget.value = nextState;
+    }
+  }
+);
+
 const activeAccentHex = computed(() => resolveAccentHex(props.config));
 const edgeMode = computed(() => getHudEdgeMode(props.config));
 const effectivePanelBlur = computed(() => getEffectivePanelBlur(props.config));
 const activePresetId = computed(() => findActiveHudPresetId(props.config));
-const hasVisibleStats = computed(() => hasAnyVisibleStat(props.config));
 
-const previewButtons = computed(() =>
-  props.config.buttonOrder.filter((id) => props.config.visibleButtons[id])
+const activeStatsMap = computed(() =>
+  editTarget.value === 'compact'
+    ? props.config.compactStats || props.config.stats
+    : props.config.stats
 );
 
+const activeButtonsMap = computed(() =>
+  editTarget.value === 'compact'
+    ? props.config.compactButtons || props.config.visibleButtons
+    : props.config.visibleButtons
+);
+
+const hasVisibleStats = computed(() => hasAnyVisibleStat(props.config, editTarget.value));
+
+const previewButtons = computed(() => getVisibleHudButtons(props.config, editTarget.value));
+
 const enabledButtonCount = computed(() =>
-  props.config.buttonOrder.filter((id) => Boolean(props.config.visibleButtons[id])).length
+  (props.config.buttonOrder || []).filter((id) => Boolean(activeButtonsMap.value?.[id])).length
 );
 
 const previewStyle = computed(() => ({
@@ -598,15 +683,57 @@ function onCustomAccentInput(e) {
   }
 }
 
+function ensureCompactStats() {
+  if (!props.config.compactStats || typeof props.config.compactStats !== 'object') {
+    const map = {};
+    for (const item of HUD_STAT_ITEMS) {
+      map[item.id] = Boolean(item.defaultVisible && item.compactEligible);
+    }
+    props.config.compactStats = map;
+  }
+  return props.config.compactStats;
+}
+
+function ensureCompactButtons() {
+  if (!props.config.compactButtons || typeof props.config.compactButtons !== 'object') {
+    const map = {};
+    for (const item of HUD_BUTTON_ITEMS) {
+      map[item.id] = Boolean(item.compactDefaultVisible);
+    }
+    props.config.compactButtons = map;
+  }
+  return props.config.compactButtons;
+}
+
+function getWritableStatsMap() {
+  return editTarget.value === 'compact' ? ensureCompactStats() : props.config.stats;
+}
+
+function getWritableButtonsMap() {
+  return editTarget.value === 'compact' ? ensureCompactButtons() : props.config.visibleButtons;
+}
+
+function toggleStat(statId) {
+  const map = getWritableStatsMap();
+  map[statId] = !map[statId];
+}
+
+function toggleButton(btnId) {
+  const map = getWritableButtonsMap();
+  map[btnId] = !map[btnId];
+}
+
 function setAllStats(val) {
+  const map = getWritableStatsMap();
   for (const item of HUD_STAT_ITEMS) {
-    props.config.stats[item.id] = val;
+    map[item.id] = val;
   }
 }
 
 function setAllButtons(val) {
+  const map = getWritableButtonsMap();
   for (const item of HUD_BUTTON_ITEMS) {
-    props.config.visibleButtons[item.id] = val;
+    map[item.id] = val;
   }
 }
 
@@ -692,10 +819,17 @@ onBeforeUnmount(() => {
   border: 1px solid var(--play-border);
 }
 
+.hc-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
 .hc-preview-caption {
   font-size: 10px;
   color: var(--play-text-muted);
-  margin-bottom: 8px;
 }
 
 .hc-preview-scroll {
@@ -717,6 +851,11 @@ onBeforeUnmount(() => {
   opacity: var(--hud-opacity, 0.95);
   white-space: nowrap;
   transition: opacity 150ms ease;
+}
+
+.hc-preview-pill-compact {
+  gap: calc(4px * var(--hud-scale, 1));
+  padding: calc(3px * var(--hud-scale, 1)) calc(7px * var(--hud-scale, 1));
 }
 
 .hc-preview-pill.hc-preview-hover-opaque:hover {
@@ -790,6 +929,57 @@ onBeforeUnmount(() => {
 
 .hc-preview-btn-danger {
   background: rgba(220, 38, 38, 0.85);
+}
+
+.hc-target-block {
+  padding-bottom: 2px;
+}
+
+.hc-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--play-radius-control);
+  background: var(--play-surface-subtle);
+  border: 1px solid var(--play-border);
+}
+
+.hc-segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: calc(var(--play-radius-control) - 2px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--play-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+@media (hover: hover) {
+  .hc-segmented-btn:hover:not(.active) {
+    background: var(--play-surface-control-hover);
+    color: var(--play-text);
+  }
+}
+
+.hc-segmented-btn.active {
+  background: var(--play-accent-bg);
+  border-color: var(--play-accent-border);
+  color: var(--play-accent-fg);
+  font-weight: 600;
+}
+
+.hc-target-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--play-text-muted);
 }
 
 .hc-section {
@@ -1156,6 +1346,11 @@ onBeforeUnmount(() => {
 }
 
 @media (pointer: coarse) {
+  .hc-segmented-btn {
+    min-height: 34px;
+    font-size: 12px;
+  }
+
   .hc-chip {
     min-height: 32px;
     padding: 5px 10px;

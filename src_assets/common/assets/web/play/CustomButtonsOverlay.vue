@@ -2093,7 +2093,9 @@ function onWindowPointerDownCapture(e) {
     hasAnyOpenDock.value &&
     !(
       target instanceof Element &&
-      target.closest('[data-play-ui-surface="custom-buttons-drawer"], [data-play-ui-surface="custom-buttons-fab"], .cb-btn')
+      target.closest(
+        '[data-play-ui-surface="custom-buttons-drawer"], [data-play-ui-surface="custom-buttons-fab"], [data-play-dock-toggle], .cb-btn'
+      )
     )
   ) {
     closeAllDocks({ onlyAutoCollapse: true });

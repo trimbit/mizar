@@ -190,6 +190,7 @@
         :sticky-mods="stickyMods"
         :window-size="windowSize"
         :window-resolution="windowResolution"
+        :can-resize-active-display="canResizeActiveDisplay"
         :is-coarse-pointer="isCoarsePointer"
         @set-hud-state="setHudState"
         @reset-hud-position="resetHudPosition"
@@ -409,6 +410,8 @@ import {
   loadCustomScenePresets,
   loadHudPosition,
   loadPlaySettings,
+  mapHudModeToHudState,
+  mapHudStateToHudMode,
   selectedAppId,
   parseFullPlayBackup,
   saveCustomScenePresets,
@@ -481,7 +484,8 @@ watch(
   { immediate: true }
 );
 
-const hudState = ref('expanded');
+const hudState = ref(mapHudModeToHudState(form.hudMode));
+const lastNonIconHudState = ref(hudState.value === 'icon' ? 'compact' : hudState.value);
 const hudEdgeHidden = ref(false);
 const hudConfig = reactive(loadHudConfig(undefined, { isTouch: isCoarsePointer }));
 const hudPos = reactive({
@@ -535,7 +539,10 @@ const customScenePresets = ref(loadCustomScenePresets());
 const isStatsUiVisible = computed(
   () =>
     isStreaming.value &&
-    (showPerfOverlay.value || (!hudEdgeHidden.value && hudState.value !== 'icon' && hasAnyVisibleStat(hudConfig)))
+    (showPerfOverlay.value ||
+      (!hudEdgeHidden.value &&
+        hudState.value !== 'icon' &&
+        hasAnyVisibleStat(hudConfig, hudState.value === 'compact' ? 'compact' : 'expanded')))
 );
 
 function showHudToast(text) {
@@ -1092,9 +1099,43 @@ function releaseStickyModsOnly() {
   }
 }
 
-function setHudState(nextState) {
-  hudState.value = nextState;
-  if (nextState !== 'expanded') {
+watch(hudState, (next) => {
+  if (next && next !== 'icon') {
+    lastNonIconHudState.value = next;
+  }
+});
+
+watch(
+  () => form.hudMode,
+  (mode) => {
+    if (!isStreaming.value) {
+      const mapped = mapHudModeToHudState(mode);
+      hudState.value = mapped;
+      if (mapped !== 'icon') {
+        lastNonIconHudState.value = mapped;
+      }
+    }
+  }
+);
+
+function setHudState(nextState, options = {}) {
+  const resolved =
+    nextState === 'restore'
+      ? lastNonIconHudState.value || 'compact'
+      : nextState === 'icon' || nextState === 'compact' || nextState === 'expanded'
+        ? nextState
+        : 'expanded';
+  hudState.value = resolved;
+  if (resolved !== 'icon') {
+    lastNonIconHudState.value = resolved;
+  }
+  if (options?.persist !== false) {
+    const nextHudMode = mapHudStateToHudMode(resolved);
+    if (form.hudMode !== nextHudMode) {
+      form.hudMode = nextHudMode;
+    }
+  }
+  if (resolved === 'icon') {
     hudKeysOpen.value = false;
     releaseStickyModsOnly();
   }
