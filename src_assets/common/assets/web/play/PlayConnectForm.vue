@@ -244,7 +244,7 @@
             </div>
           </div>
 
-          <!-- Section 1: Video -->
+          <!-- Section 1: Video & Bitrate -->
           <div class="play-section-block">
             <div class="play-section-title">{{ $t('play.section_video') }}</div>
 
@@ -354,19 +354,43 @@
               </div>
             </div>
 
-            <div class="play-grid play-grid-bitrate">
-              <!-- Bitrate -->
-              <div>
-                <PlayBitrateControl
-                  variant="form"
-                  input-id="play-bitrate"
-                  :min-mbps="streamLimits.minBitrateMbps"
-                  :max-mbps="streamLimits.maxBitrateMbps"
-                  :disabled="connecting"
-                  v-model="form.bitrateMbps"
-                />
-              </div>
+            <div>
+              <PlayBitrateControl
+                variant="form"
+                input-id="play-bitrate"
+                :min-mbps="streamLimits.minBitrateMbps"
+                :max-mbps="streamLimits.maxBitrateMbps"
+                :disabled="connecting"
+                v-model="form.bitrateMbps"
+              />
+            </div>
 
+            <div class="play-switches-row">
+              <label class="play-switch" for="play-enable-abr">
+                <input id="play-enable-abr" class="play-switch-input" type="checkbox" v-model="form.enableAbr" :disabled="connecting" />
+                <span class="play-switch-track" aria-hidden="true"></span>
+                <span class="play-switch-label">{{ $t('play.enable_abr') }}</span>
+              </label>
+
+              <label v-if="serverConfig.capabilities.adaptiveResolution" class="play-switch" for="play-enable-adaptive-res">
+                <input
+                  id="play-enable-adaptive-res"
+                  class="play-switch-input"
+                  type="checkbox"
+                  v-model="form.enableAdaptiveResolution"
+                  :disabled="connecting"
+                />
+                <span class="play-switch-track" aria-hidden="true"></span>
+                <span class="play-switch-label">{{ $t('play.enable_adaptive_resolution') }}</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Section 2: Codec & Color -->
+          <div class="play-section-block">
+            <div class="play-section-title">{{ $t('play.section_codec_color') }}</div>
+
+            <div class="play-grid play-grid-3">
               <!-- Codec -->
               <div class="mz-field">
                 <label for="play-codec" class="mz-label">{{ $t('play.codec') }}</label>
@@ -377,9 +401,7 @@
                   <option value="h264" :disabled="!availableCodecs.includes('h264')">H.264</option>
                 </select>
               </div>
-            </div>
 
-            <div class="play-grid play-grid-4">
               <!-- Color Space / Gamut -->
               <div class="mz-field">
                 <label for="play-color-space" class="mz-label">{{ $t('play.color_space') }}</label>
@@ -417,15 +439,7 @@
                   <option value="hlg">{{ $t('play.hdr_hlg') }}</option>
                 </select>
               </div>
-            </div>
-            <div
-              v-if="form.bitDepth === 10 || form.chromaSubsampling === '444' || form.hdrMode !== 'sdr' || form.colorSpace === 'bt2020'"
-              class="mz-hint"
-            >
-              {{ $t('play.video_profile_browser_fallback_hint') }}
-            </div>
 
-            <div class="play-grid play-grid-3">
               <!-- Color Range -->
               <div class="mz-field">
                 <label for="play-color-range" class="mz-label">{{ $t('play.color_range') }}</label>
@@ -434,25 +448,44 @@
                   <option :value="true">{{ $t('play.color_full') }}</option>
                 </select>
               </div>
+            </div>
 
-              <!-- Packet Size / MTU -->
+            <div
+              v-if="form.bitDepth === 10 || form.chromaSubsampling === '444' || form.hdrMode !== 'sdr' || form.colorSpace === 'bt2020'"
+              class="mz-hint"
+            >
+              {{ $t('play.video_profile_browser_fallback_hint') }}
+            </div>
+          </div>
+
+          <!-- Section 3: Display & Rendering -->
+          <div class="play-section-block">
+            <div class="play-section-title">{{ $t('play.section_display_render') }}</div>
+
+            <!-- Target Display Selection (aligned with Moonlight V+ / VoidLink) -->
+            <div v-if="serverConfig.capabilities.virtualDisplay || physicalDisplays.length > 0" class="play-grid" :class="{ 'play-grid-2': showWindowsScreenMode }">
               <div class="mz-field">
-                <label for="play-packetsize" class="mz-label">{{ $t('play.packetsize') }}</label>
-                <select id="play-packetsize" class="mz-select" v-model.number="form.packetsize" :disabled="connecting">
-                  <option :value="0">{{ $t('play.packetsize_auto') }} ({{ serverConfig.defaultPacketsize }} B)</option>
-                  <option v-for="opt in PACKETSIZE_PRESETS" :key="opt.value" :value="opt.value">
-                    {{ opt.value }} B ({{ $t(opt.i18nKey) }})
+                <label for="play-target-display" class="mz-label">{{ $t('play.target_display') }}</label>
+                <select id="play-target-display" class="mz-select" v-model="form.targetDisplay" :disabled="connecting">
+                  <option value="auto">{{ followHostDisplayLabel }}</option>
+                  <option v-if="serverConfig.capabilities.virtualDisplay" value="virtual">{{ $t('play.target_display_virtual') }}</option>
+                  <option value="primary">{{ $t('play.target_display_primary') }}</option>
+                  <option v-for="d in physicalDisplays" :key="d.id || d.name || d.index" :value="d.id || d.name">
+                    {{ formatPhysicalDisplayOption(d) }}
                   </option>
                 </select>
+                <div class="mz-hint">{{ $t('play.target_display_hint') }}</div>
               </div>
 
-              <!-- Jitter Buffer Mode -->
-              <div class="mz-field">
-                <label for="play-jitter-mode" class="mz-label">{{ $t('play.jitter_mode') }}</label>
-                <select id="play-jitter-mode" class="mz-select" v-model="form.jitterMode" :disabled="connecting">
-                  <option value="ultra">{{ $t('play.jitter_ultra') }}</option>
-                  <option value="balanced">{{ $t('play.jitter_balanced') }}</option>
-                  <option value="smooth">{{ $t('play.jitter_smooth') }}</option>
+              <div v-if="showWindowsScreenMode" class="mz-field">
+                <label for="play-screen-mode" class="mz-label">{{ $t('play.screen_mode') }}</label>
+                <select id="play-screen-mode" class="mz-select" v-model.number="form.customScreenMode" :disabled="connecting">
+                  <option :value="-1">{{ $t('play.screen_mode_follow_host') }}</option>
+                  <option :value="0">{{ $t('play.screen_mode_no_change') }}</option>
+                  <option :value="1">{{ $t('play.screen_mode_activate') }}</option>
+                  <option :value="2">{{ $t('play.screen_mode_primary') }}</option>
+                  <option :value="3">{{ $t('play.screen_mode_only') }}</option>
+                  <option :value="4">{{ $t('play.screen_mode_secondary') }}</option>
                 </select>
               </div>
             </div>
@@ -517,75 +550,31 @@
                 <span class="play-switch-track" aria-hidden="true"></span>
                 <span class="play-switch-label">{{ $t('play.dynamic_resize') }}</span>
               </label>
-
-              <label class="play-switch" for="play-enable-abr">
-                <input id="play-enable-abr" class="play-switch-input" type="checkbox" v-model="form.enableAbr" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.enable_abr') }}</span>
-              </label>
-
-              <label v-if="serverConfig.capabilities.adaptiveResolution" class="play-switch" for="play-enable-adaptive-res">
-                <input
-                  id="play-enable-adaptive-res"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.enableAdaptiveResolution"
-                  :disabled="connecting"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.enable_adaptive_resolution') }}</span>
-              </label>
-
-              <label
-                class="play-switch"
-                for="play-force-relay"
-                :title="serverConfig.hasTurnRelay ? '' : $t('play.force_relay_no_turn')"
-              >
-                <input
-                  id="play-force-relay"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.forceRelay"
-                  :disabled="connecting || !serverConfig.hasTurnRelay"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.force_relay') }}</span>
-              </label>
-            </div>
-
-            <!-- Target Display Selection (aligned with Moonlight V+ / VoidLink) -->
-            <div v-if="serverConfig.capabilities.virtualDisplay || physicalDisplays.length > 0" class="play-grid" :class="{ 'play-grid-2': showWindowsScreenMode }">
-              <div class="mz-field">
-                <label for="play-target-display" class="mz-label">{{ $t('play.target_display') }}</label>
-                <select id="play-target-display" class="mz-select" v-model="form.targetDisplay" :disabled="connecting">
-                  <option value="auto">{{ followHostDisplayLabel }}</option>
-                  <option v-if="serverConfig.capabilities.virtualDisplay" value="virtual">{{ $t('play.target_display_virtual') }}</option>
-                  <option value="primary">{{ $t('play.target_display_primary') }}</option>
-                  <option v-for="d in physicalDisplays" :key="d.id || d.name || d.index" :value="d.id || d.name">
-                    {{ formatPhysicalDisplayOption(d) }}
-                  </option>
-                </select>
-                <div class="mz-hint">{{ $t('play.target_display_hint') }}</div>
-              </div>
-
-              <div v-if="showWindowsScreenMode" class="mz-field">
-                <label for="play-screen-mode" class="mz-label">{{ $t('play.screen_mode') }}</label>
-                <select id="play-screen-mode" class="mz-select" v-model.number="form.customScreenMode" :disabled="connecting">
-                  <option :value="-1">{{ $t('play.screen_mode_follow_host') }}</option>
-                  <option :value="0">{{ $t('play.screen_mode_no_change') }}</option>
-                  <option :value="1">{{ $t('play.screen_mode_activate') }}</option>
-                  <option :value="2">{{ $t('play.screen_mode_primary') }}</option>
-                  <option :value="3">{{ $t('play.screen_mode_only') }}</option>
-                  <option :value="4">{{ $t('play.screen_mode_secondary') }}</option>
-                </select>
-              </div>
             </div>
           </div>
 
-          <!-- Section 2: Audio Settings -->
+          <!-- Section 4: Audio & Microphone -->
           <div class="play-section-block">
             <div class="play-section-title">{{ $t('play.section_audio') }}</div>
-            <div class="play-grid play-grid-2">
+
+            <div class="play-grid play-grid-3">
+              <div class="mz-field">
+                <label for="play-volume" class="mz-label play-label-between">
+                  <span>{{ $t('play.volume') }}</span>
+                  <span class="tabular">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</span>
+                </label>
+                <input
+                  id="play-volume"
+                  type="range"
+                  class="play-ui-range play-form-range"
+                  min="0"
+                  max="100"
+                  step="2"
+                  v-model.number="form.volume"
+                  :disabled="connecting"
+                />
+              </div>
+
               <div class="mz-field">
                 <label for="play-audio-bitrate" class="mz-label">{{ $t('play.audio_bitrate') }}</label>
                 <select id="play-audio-bitrate" class="mz-select" v-model.number="form.audioBitrateKbps" :disabled="connecting">
@@ -634,6 +623,12 @@
                 <input id="play-mute-audio" class="play-switch-input" type="checkbox" v-model="form.muteAudio" :disabled="connecting" />
                 <span class="play-switch-track" aria-hidden="true"></span>
                 <span class="play-switch-label">{{ $t('play.mute_audio') }}</span>
+              </label>
+
+              <label class="play-switch" for="play-mute-focus">
+                <input id="play-mute-focus" class="play-switch-input" type="checkbox" v-model="form.muteOnFocusLoss" :disabled="connecting" />
+                <span class="play-switch-track" aria-hidden="true"></span>
+                <span class="play-switch-label">{{ $t('play.mute_on_focus_loss') }}</span>
               </label>
 
               <label class="play-switch" for="play-mic">
@@ -754,10 +749,31 @@
             </div>
           </div>
 
-          <!-- Section 4: Host & Overlay -->
+          <!-- Section 6: Network, Toolbar & System -->
           <div class="play-section-block">
             <div class="play-section-title">{{ $t('play.section_host') }}</div>
             <div class="play-grid play-grid-2">
+              <!-- Jitter Buffer Mode -->
+              <div class="mz-field">
+                <label for="play-jitter-mode" class="mz-label">{{ $t('play.jitter_mode') }}</label>
+                <select id="play-jitter-mode" class="mz-select" v-model="form.jitterMode" :disabled="connecting">
+                  <option value="ultra">{{ $t('play.jitter_ultra') }}</option>
+                  <option value="balanced">{{ $t('play.jitter_balanced') }}</option>
+                  <option value="smooth">{{ $t('play.jitter_smooth') }}</option>
+                </select>
+              </div>
+
+              <!-- Packet Size / MTU -->
+              <div class="mz-field">
+                <label for="play-packetsize" class="mz-label">{{ $t('play.packetsize') }}</label>
+                <select id="play-packetsize" class="mz-select" v-model.number="form.packetsize" :disabled="connecting">
+                  <option :value="0">{{ $t('play.packetsize_auto') }} ({{ serverConfig.defaultPacketsize }} B)</option>
+                  <option v-for="opt in PACKETSIZE_PRESETS" :key="opt.value" :value="opt.value">
+                    {{ opt.value }} B ({{ $t(opt.i18nKey) }})
+                  </option>
+                </select>
+              </div>
+
               <div class="mz-field">
                 <label for="play-hud-mode" class="mz-label">{{ $t('play.hud_mode') }}</label>
                 <div class="play-inline-pair">
@@ -804,6 +820,28 @@
             </div>
 
             <div class="play-switches-row">
+              <label
+                class="play-switch"
+                for="play-force-relay"
+                :title="serverConfig.hasTurnRelay ? '' : $t('play.force_relay_no_turn')"
+              >
+                <input
+                  id="play-force-relay"
+                  class="play-switch-input"
+                  type="checkbox"
+                  v-model="form.forceRelay"
+                  :disabled="connecting || !serverConfig.hasTurnRelay"
+                />
+                <span class="play-switch-track" aria-hidden="true"></span>
+                <span class="play-switch-label">{{ $t('play.force_relay') }}</span>
+              </label>
+
+              <label class="play-switch" for="play-auto-reconnect">
+                <input id="play-auto-reconnect" class="play-switch-input" type="checkbox" v-model="form.autoReconnect" :disabled="connecting" />
+                <span class="play-switch-track" aria-hidden="true"></span>
+                <span class="play-switch-label">{{ $t('play.auto_reconnect') }}</span>
+              </label>
+
               <label class="play-switch" for="play-clipboard">
                 <input
                   id="play-clipboard"
@@ -816,22 +854,10 @@
                 <span class="play-switch-label">{{ $t('play.enable_clipboard') }}</span>
               </label>
 
-              <label class="play-switch" for="play-mute-focus">
-                <input id="play-mute-focus" class="play-switch-input" type="checkbox" v-model="form.muteOnFocusLoss" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.mute_on_focus_loss') }}</span>
-              </label>
-
               <label class="play-switch" for="play-keep-awake">
                 <input id="play-keep-awake" class="play-switch-input" type="checkbox" v-model="form.keepAwake" :disabled="connecting" />
                 <span class="play-switch-track" aria-hidden="true"></span>
                 <span class="play-switch-label">{{ $t('play.keep_awake') }}</span>
-              </label>
-
-              <label class="play-switch" for="play-auto-reconnect">
-                <input id="play-auto-reconnect" class="play-switch-input" type="checkbox" v-model="form.autoReconnect" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.auto_reconnect') }}</span>
               </label>
             </div>
           </div>
@@ -1376,16 +1402,24 @@ const activeSessionBadges = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--mz-radius-md);
+  border: 1px solid var(--mz-border);
+  background: var(--mz-surface-subtle);
 }
 
 .play-section-title {
-  font-size: 11.75px;
+  font-size: 12.5px;
   font-weight: 680;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--mz-text-muted);
+  letter-spacing: 0.02em;
+  color: var(--mz-text);
   border-bottom: 1px solid var(--mz-divider);
-  padding-bottom: 6px;
+  padding-bottom: 8px;
+}
+
+.play-form-range {
+  margin-top: 8px;
+  accent-color: var(--mz-accent);
 }
 
 .play-grid {

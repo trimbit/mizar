@@ -11,10 +11,10 @@
       <SlidersHorizontal :size="15" />
     </template>
 
-    <!-- 4-Tab Segmented Subheader -->
+    <!-- 5-Tab Segmented Subheader -->
     <template #subheader>
       <div class="play-qs-tabs-wrap">
-        <div class="play-ui-segmented play-ui-segmented-4" role="tablist">
+        <div class="play-ui-segmented play-ui-segmented-5" role="tablist">
           <button
             v-for="tab in TABS"
             :key="tab.id"
@@ -25,58 +25,17 @@
             :aria-selected="activeTab === tab.id"
             @click="activeTab = tab.id"
           >
-            <component :is="tab.icon" :size="13" />
+            <component :is="tab.icon" :size="12" />
             <span>{{ $t(tab.i18nKey) }}</span>
           </button>
         </div>
       </div>
     </template>
 
-    <!-- TAB 1: Media (Audio, Video, Bitrate, Display, Portrait Split Layout) -->
+    <!-- TAB 1: Video (Bitrate, Resolution, Rendering, Color Profile, Display & Policy) -->
     <template v-if="activeTab === 'media'">
       <div class="play-ui-stack">
-        <!-- Card 1: Audio & Mic -->
-        <section class="play-ui-card">
-          <div class="play-qs-row">
-            <span class="play-ui-setting-label">
-              {{ $t('play.volume') }}
-              <strong class="play-ui-value-pill">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</strong>
-            </span>
-            <div class="play-qs-inline">
-              <button
-                type="button"
-                class="play-ui-chip play-ui-chip-compact"
-                :class="{ active: form.muteAudio }"
-                @click="emit('toggle-audio-mute')"
-              >
-                <VolumeX v-if="form.muteAudio" :size="13" />
-                <Volume2 v-else :size="13" />
-              </button>
-              <button
-                v-if="hasActiveMic"
-                type="button"
-                class="play-ui-chip play-ui-chip-compact"
-                :class="{ active: micMuted }"
-                @click="emit('toggle-mic-mute')"
-                :title="$t('play.mute_mic')"
-              >
-                <MicOff v-if="micMuted" :size="13" />
-                <Mic v-else :size="13" />
-              </button>
-            </div>
-          </div>
-          <input
-            type="range"
-            class="play-ui-range"
-            min="0"
-            max="100"
-            step="2"
-            v-model.number="form.volume"
-            @input="emit('volume-change')"
-          />
-        </section>
-
-        <!-- Card 2: Bitrate & Resolution -->
+        <!-- Card 1: Bitrate & Resolution -->
         <section class="play-ui-card">
           <PlayBitrateControl
             variant="drawer"
@@ -552,7 +511,246 @@
       </div>
     </template>
 
-    <!-- TAB 2: Input & Touch -->
+    <!-- TAB 2: Audio & Microphone -->
+    <template v-else-if="activeTab === 'audio'">
+      <div class="play-ui-stack">
+        <!-- Card 1: Playback & Mute (instant) -->
+        <section class="play-ui-card">
+          <div class="play-ui-card-head">
+            <span class="play-ui-card-title">{{ $t('play.audio_playback_section') }}</span>
+            <strong class="play-ui-value-pill">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</strong>
+          </div>
+
+          <div class="play-qs-row">
+            <span class="play-ui-setting-label">{{ $t('play.volume') }}</span>
+            <div class="play-ui-mini-group">
+              <button
+                type="button"
+                class="play-ui-mini-chip"
+                :class="{ active: form.muteAudio || form.volume === 0 }"
+                @click="onSelectVolumePreset(0)"
+              >
+                {{ $t('play.mute_audio') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-mini-chip"
+                :class="{ active: !form.muteAudio && form.volume === 50 }"
+                @click="onSelectVolumePreset(50)"
+              >
+                50%
+              </button>
+              <button
+                type="button"
+                class="play-ui-mini-chip"
+                :class="{ active: !form.muteAudio && form.volume === 100 }"
+                @click="onSelectVolumePreset(100)"
+              >
+                100%
+              </button>
+            </div>
+          </div>
+          <input
+            type="range"
+            class="play-ui-range"
+            min="0"
+            max="100"
+            step="2"
+            v-model.number="form.volume"
+            @input="emit('volume-change')"
+          />
+
+          <div class="play-ui-divider"></div>
+
+          <div class="play-ui-row-list">
+            <div class="play-ui-setting-row">
+              <span class="play-ui-setting-label">{{ $t('play.mute_audio') }}</span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(form.muteAudio)"
+                class="play-ui-switch"
+                :class="{ active: Boolean(form.muteAudio) }"
+                @click="emit('toggle-audio-mute')"
+              >
+                <span class="play-ui-switch-thumb"></span>
+              </button>
+            </div>
+            <div class="play-ui-setting-row">
+              <span class="play-ui-setting-label">{{ $t('play.mute_on_focus_loss') }}</span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(form.muteOnFocusLoss)"
+                class="play-ui-switch"
+                :class="{ active: Boolean(form.muteOnFocusLoss) }"
+                @click="form.muteOnFocusLoss = !form.muteOnFocusLoss"
+              >
+                <span class="play-ui-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Card 2: Microphone -->
+        <section class="play-ui-card">
+          <div class="play-ui-card-head">
+            <span class="play-ui-card-title">{{ $t('play.audio_mic_section') }}</span>
+            <span v-if="hasActiveMic" class="play-ui-value-pill">
+              {{ micMuted ? $t('play.mic_muted_toast') : $t('play.mic_live_toast') }}
+            </span>
+          </div>
+
+          <div class="play-ui-row-list">
+            <div class="play-ui-setting-row">
+              <span class="play-ui-setting-label">{{ $t('play.enable_mic') }}</span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(form.enableMic && serverConfig.micEnabled)"
+                :disabled="!serverConfig.micEnabled"
+                class="play-ui-switch"
+                :class="{ active: Boolean(form.enableMic && serverConfig.micEnabled) }"
+                @click="form.enableMic = !form.enableMic"
+              >
+                <span class="play-ui-switch-thumb"></span>
+              </button>
+            </div>
+            <div v-if="hasActiveMic" class="play-ui-setting-row">
+              <span class="play-ui-setting-label">
+                <MicOff v-if="micMuted" :size="13" />
+                <Mic v-else :size="13" />
+                <span>{{ $t('play.mute_mic') }}</span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(micMuted)"
+                class="play-ui-switch"
+                :class="{ active: Boolean(micMuted) }"
+                @click="emit('toggle-mic-mute')"
+              >
+                <span class="play-ui-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="!serverConfig.micEnabled" class="play-ui-notice play-qs-mt">
+            <span class="play-ui-notice-dot" aria-hidden="true">i</span>
+            <span>{{ $t('play.audio_mic_disabled_hint') }}</span>
+          </div>
+        </section>
+
+        <!-- Card 3: Audio Encoding & Host Output (applies via fast reconnect) -->
+        <section class="play-ui-card">
+          <div class="play-ui-card-head">
+            <span class="play-ui-card-title">{{ $t('play.audio_encoding_section') }}</span>
+            <strong v-if="liveAudioProfileLabel" class="play-ui-value-pill">{{ liveAudioProfileLabel }}</strong>
+          </div>
+
+          <div class="play-ui-subblock">
+            <span class="play-ui-sub-label">{{ $t('play.audio_bitrate') }}</span>
+            <div class="play-qs-audio-bitrate-grid">
+              <button
+                v-for="opt in AUDIO_BITRATE_PRESETS"
+                :key="opt.value"
+                type="button"
+                class="play-ui-chip play-ui-chip-compact"
+                :class="{ active: Number(form.audioBitrateKbps) === opt.value }"
+                :title="$t(opt.i18nKey)"
+                @click="form.audioBitrateKbps = opt.value"
+              >
+                {{ opt.value }} kbps
+              </button>
+            </div>
+          </div>
+
+          <div class="play-ui-divider"></div>
+
+          <div class="play-ui-subblock">
+            <span class="play-ui-sub-label">{{ $t('play.audio_packet_duration') }}</span>
+            <div class="play-ui-segmented play-ui-segmented-3">
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: Number(form.audioPacketDurationMs) === 10 }"
+                @click="form.audioPacketDurationMs = 10"
+              >
+                {{ $t('play.audio_ptime_10_short') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: Number(form.audioPacketDurationMs) === 20 }"
+                @click="form.audioPacketDurationMs = 20"
+              >
+                {{ $t('play.audio_ptime_20_short') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: Number(form.audioPacketDurationMs) === 40 }"
+                @click="form.audioPacketDurationMs = 40"
+              >
+                {{ $t('play.audio_ptime_40_short') }}
+              </button>
+            </div>
+          </div>
+
+          <div class="play-ui-divider"></div>
+
+          <div class="play-ui-row-list">
+            <div class="play-ui-setting-row">
+              <span class="play-ui-setting-label">{{ $t('play.audio_vbr') }}</span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(form.audioVbr)"
+                class="play-ui-switch"
+                :class="{ active: Boolean(form.audioVbr) }"
+                @click="form.audioVbr = !form.audioVbr"
+              >
+                <span class="play-ui-switch-thumb"></span>
+              </button>
+            </div>
+            <div class="play-ui-setting-row">
+              <span class="play-ui-setting-label">{{ $t('play.audio_silence_suppression') }}</span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(form.audioSilenceSuppression)"
+                class="play-ui-switch"
+                :class="{ active: Boolean(form.audioSilenceSuppression) }"
+                @click="form.audioSilenceSuppression = !form.audioSilenceSuppression"
+              >
+                <span class="play-ui-switch-thumb"></span>
+              </button>
+            </div>
+            <div class="play-ui-setting-row">
+              <span class="play-ui-setting-label">{{ $t('play.host_audio') }}</span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(form.hostAudio)"
+                class="play-ui-switch"
+                :class="{ active: Boolean(form.hostAudio) }"
+                @click="form.hostAudio = !form.hostAudio"
+              >
+                <span class="play-ui-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="streaming && audioProfilePendingReconnect" class="play-qs-mt">
+            <button type="button" class="play-ui-chip active play-ui-chip-full" @click="emit('apply-audio-profile')">
+              <RefreshCw :size="12" />{{ $t('play.apply_audio_and_reconnect') }}
+            </button>
+          </div>
+        </section>
+      </div>
+    </template>
+
+    <!-- TAB 3: Input & Touch -->
     <template v-else-if="activeTab === 'input'">
       <div class="play-ui-stack">
         <!-- Card 1: Cursor, Mouse & Touch -->
@@ -635,9 +833,6 @@
             </button>
             <button v-if="viewportScale > 1.02" type="button" class="play-ui-chip active" @click="emit('reset-viewport-zoom')">
               {{ $t('play.reset_zoom') }} ({{ viewportScale.toFixed(1) }}×)
-            </button>
-            <button type="button" class="play-ui-chip" :class="{ active: form.muteOnFocusLoss }" @click="form.muteOnFocusLoss = !form.muteOnFocusLoss">
-              {{ $t('play.mute_on_focus_loss') }}
             </button>
           </div>
         </section>
@@ -851,7 +1046,6 @@ import {
   Trash2,
   Tv,
   Volume2,
-  VolumeX,
 } from 'lucide-vue-next';
 import PlayDrawer from './PlayDrawer.vue';
 import HudCustomizerBody from './HudCustomizerBody.vue';
@@ -860,6 +1054,7 @@ import PlayResolutionPicker from './PlayResolutionPicker.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
 import { getVisibleProfilesForPlatform } from './custom_buttons.js';
 import {
+  AUDIO_BITRATE_PRESETS,
   BACKGROUND_FPS_OPTIONS,
   COLOR_SPACE_LABELS,
   HDR_MODE_LABELS,
@@ -884,6 +1079,7 @@ const SHORTCUT_HINTS = [
 
 const TABS = [
   { id: 'media', i18nKey: 'play.qs_tab_media', icon: Tv },
+  { id: 'audio', i18nKey: 'play.qs_tab_audio', icon: Volume2 },
   { id: 'input', i18nKey: 'play.qs_tab_input', icon: Gamepad2 },
   { id: 'buttons', i18nKey: 'play.qs_tab_buttons', icon: LayoutGrid },
   { id: 'toolbar', i18nKey: 'play.qs_tab_toolbar', icon: Palette },
@@ -969,6 +1165,7 @@ const emit = defineEmits([
   'sharpness-change',
   'select-live-scale',
   'apply-video-profile',
+  'apply-audio-profile',
   'switch-host-display',
   'destroy-virtual-display',
   'refresh-host-displays',
@@ -998,6 +1195,37 @@ const { t } = useI18n();
 const liveVideoProfileLabel = computed(() =>
   formatVideoProfileSummary(props.negotiated, { includeBaseline: true })
 );
+const liveAudioProfileLabel = computed(() => {
+  const n = props.negotiated;
+  const kbps = Number(n?.audioBitrateKbps ?? props.form.audioBitrateKbps) || 64;
+  const ptime = Number(n?.audioPacketDurationMs ?? props.form.audioPacketDurationMs) || 20;
+  const vbr = (n?.audioVbr ?? props.form.audioVbr) !== false;
+  return `${kbps} kbps · ${ptime}ms${vbr ? ' · VBR' : ''}`;
+});
+const audioProfilePendingReconnect = computed(() => {
+  const n = props.negotiated;
+  if (!n) return false;
+  const desiredMic = Boolean(props.form.enableMic && props.serverConfig?.micEnabled);
+  return (
+    (Number(props.form.audioBitrateKbps) || 64) !== (Number(n.audioBitrateKbps) || 64) ||
+    (Number(props.form.audioPacketDurationMs) || 20) !== (Number(n.audioPacketDurationMs) || 20) ||
+    Boolean(props.form.audioVbr) !== (n.audioVbr !== false) ||
+    Boolean(props.form.audioSilenceSuppression) !== (n.audioSilenceSuppression !== false) ||
+    Boolean(props.form.hostAudio) !== Boolean(n.hostAudio) ||
+    desiredMic !== Boolean(n.enableMic)
+  );
+});
+
+function onSelectVolumePreset(vol) {
+  if (vol === 0) {
+    if (!props.form.muteAudio) {
+      emit('toggle-audio-mute');
+    }
+    return;
+  }
+  props.form.volume = vol;
+  emit('volume-change');
+}
 const videoProfileFallback = computed(() => getVideoProfileFallbacks(props.form, props.negotiated));
 const videoProfileFallbackNotice = computed(() =>
   videoProfileFallback.value.hasFallback
@@ -1093,9 +1321,16 @@ defineExpose({
 }
 
 .play-qs-tab {
-  padding: 5px 4px;
-  font-size: var(--play-font-md);
+  gap: 3px;
+  padding: 5px 2px;
+  font-size: var(--play-font-sm);
   font-weight: 600;
+}
+
+.play-qs-audio-bitrate-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--play-space-2);
 }
 
 .play-qs-tab span {

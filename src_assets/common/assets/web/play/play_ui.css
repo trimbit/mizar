@@ -373,6 +373,10 @@ body.play-streaming-active {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.play-ui-segmented-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .play-ui-segmented-btn {
   display: inline-flex;
   align-items: center;

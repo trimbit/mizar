@@ -754,7 +754,16 @@ export function useStreamSession({
         }
         return { ok: false, error: 'Session cancelled' };
       }
-      negotiated.value = result.negotiated;
+      negotiated.value = {
+        ...(result.negotiated || {}),
+        audioBitrateKbps: result.negotiated?.audioBitrateKbps ?? connectOptions.audioBitrateKbps,
+        audioPacketDurationMs: result.negotiated?.audioPacketDurationMs ?? connectOptions.audioPacketDurationMs,
+        audioVbr: result.negotiated?.audioVbr ?? connectOptions.audioVbr,
+        audioSilenceSuppression:
+          result.negotiated?.audioSilenceSuppression ?? connectOptions.audioSilenceSuppression,
+        hostAudio: result.negotiated?.hostAudio ?? connectOptions.hostAudio,
+        enableMic: Boolean(newSession.hasMic()),
+      };
       const profileFallback = getVideoProfileFallbacks(form, result.negotiated);
       liveScale.value = snapScaleOption(result.negotiated?.scale ?? form.scale);
       scaleUpdating.value = false;
@@ -911,6 +920,12 @@ export function useStreamSession({
   async function applyVideoProfileInStream() {
     closeDrawer();
     showHudToast(t('play.applying_video_profile_toast'), { durationMs: 3000 });
+    await restartStream({ preserveToast: true });
+  }
+
+  async function applyAudioProfileInStream() {
+    closeDrawer();
+    showHudToast(t('play.applying_audio_profile_toast'), { durationMs: 3000 });
     await restartStream({ preserveToast: true });
   }
 
@@ -1510,6 +1525,7 @@ export function useStreamSession({
     restartStream,
     reconnectStream,
     applyVideoProfileInStream,
+    applyAudioProfileInStream,
     disconnectStream,
     disconnectAllSessions,
     toggleScaleMode,

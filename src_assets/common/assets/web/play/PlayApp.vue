@@ -278,6 +278,7 @@
         @sharpness-change="onSharpnessChange"
         @select-live-scale="selectLiveScale"
         @apply-video-profile="applyVideoProfileInStream"
+        @apply-audio-profile="applyAudioProfileInStream"
         @switch-host-display="switchHostDisplay"
         @destroy-virtual-display="destroyVirtualDisplay"
         @refresh-host-displays="refreshHostDisplays"
@@ -995,6 +996,7 @@ const {
   startStream,
   reconnectStream,
   applyVideoProfileInStream,
+  applyAudioProfileInStream,
   disconnectStream,
   disconnectAllSessions,
   toggleScaleMode,
