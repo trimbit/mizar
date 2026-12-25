@@ -23,7 +23,9 @@ import {
   computeEffectiveBackgroundFpsCap,
   computeLogicalResolution,
   createInitialStats,
+  formatResolution,
   formatScaleLabel,
+  formatVideoProfileSummary,
   mapHudModeToHudState,
   resetStats,
   resolveStreamDimensions,
@@ -56,7 +58,7 @@ export function createStreamState() {
 export function useStreamSession({
   form,
   serverConfig,
-  t,
+  t = (key, _params) => key,
   playRootRef,
   stageRef,
   videoRef,
@@ -232,18 +234,14 @@ export function useStreamSession({
     if (!negotiated.value) return '';
     const n = negotiated.value;
     const ren =
-      stats.renderWidth > 0 ? ` | render ${stats.renderWidth}×${stats.renderHeight} (${viewportCtx.windowSize.dpr}× DPR)` : '';
+      stats.renderWidth > 0
+        ? ` | render ${formatResolution(stats.renderWidth, stats.renderHeight)} (${viewportCtx.windowSize.dpr}× DPR)`
+        : '';
     const hidpi = liveScale.value > 1.005 ? ` · ${formatScaleLabel(liveScale.value)} HiDPI` : '';
-    const profileTags = [];
-    if (n.bitDepth === 10) profileTags.push('10-bit');
-    if (n.chromaSubsampling === '444') profileTags.push('4:4:4');
-    if (n.hdrMode === 'pq') profileTags.push('HDR10');
-    else if (n.hdrMode === 'hlg') profileTags.push('HLG');
-    else if (n.colorSpace === 'p3') profileTags.push('P3');
-    else if (n.colorSpace === 'bt2020') profileTags.push('BT.2020');
-    const profileStr = profileTags.length > 0 ? ` ${profileTags.join(' ')}` : '';
+    const profileStr = formatVideoProfileSummary(n, { includeCodec: true });
+    const dimStr = formatResolution(stats.videoWidth || n.width, stats.videoHeight || n.height);
     const mode = webglActive.value ? 'WebGL2' : 'Native';
-    return `${(n.codec || '').toUpperCase()}${profileStr} ${stats.videoWidth || n.width}×${stats.videoHeight || n.height} @ ${n.fps}fps${hidpi} (${mode}${ren})`;
+    return `${profileStr} ${dimStr} @ ${n.fps} FPS${hidpi} (${mode}${ren})`;
   });
 
   function resolveDimensions() {
@@ -361,7 +359,7 @@ export function useStreamSession({
     }
     if (shouldBypassWebGlForVideoProfile(negotiated.value)) {
       if (notifyBypass) {
-        showHudToast('Native <video> active for 10-bit/HDR/BT.2020');
+        showHudToast(t('play.renderer_native_active_profile'));
       }
       return;
     }
@@ -377,7 +375,7 @@ export function useStreamSession({
       onFallback: (reason) => {
         webglActive.value = false;
         webglRenderer = null;
-        showHudToast(`Fallback to Native <video>: ${reason}`);
+        showHudToast(t('play.renderer_native_fallback', { reason }));
       },
     });
     if (renderer.start()) {
@@ -515,22 +513,41 @@ export function useStreamSession({
           const actualScale = Number(liveScale.value) || 1.0;
           const scaleChanged = hasScale && Math.abs(msg.scale - prevScale) >= 0.005;
           if (scaleChanged || wasScaleUpdating) {
-            const w = msg.width || negotiated.value?.width || 0;
-            const h = msg.height || negotiated.value?.height || 0;
-            const dimLabel = w > 0 && h > 0 ? `${w}×${h}` : '';
+            const dimLabel = formatResolution(
+              msg.width || negotiated.value?.width || 0,
+              msg.height || negotiated.value?.height || 0
+            );
+            const scaleLabel = formatScaleLabel(actualScale);
             if (requestedScale && requestedScale > 1.005 && actualScale < requestedScale - 0.02) {
               if (actualScale <= 1.005) {
                 showHudToast(
-                  `HiDPI: ${formatScaleLabel(actualScale)} (${formatScaleLabel(requestedScale)} unsupported${dimLabel ? ` for ${dimLabel}` : ''})`
+                  dimLabel
+                    ? t('play.hidpi_unsupported_for_res_toast', {
+                        scale: scaleLabel,
+                        requested: formatScaleLabel(requestedScale),
+                        res: dimLabel,
+                      })
+                    : t('play.hidpi_unsupported_toast', {
+                        scale: scaleLabel,
+                        requested: formatScaleLabel(requestedScale),
+                      })
                 );
               } else {
-                showHudToast(`HiDPI: ${formatScaleLabel(actualScale)}${dimLabel ? ` (max for ${dimLabel})` : ' (max)'}`);
+                showHudToast(
+                  dimLabel
+                    ? t('play.hidpi_clamped_for_res_toast', { scale: scaleLabel, res: dimLabel })
+                    : t('play.hidpi_clamped_toast', { scale: scaleLabel })
+                );
               }
             } else {
-              showHudToast(`HiDPI: ${formatScaleLabel(actualScale)}${dimLabel ? ` (${dimLabel})` : ''}`);
+              showHudToast(
+                dimLabel
+                  ? t('play.hidpi_updated_with_res_toast', { scale: scaleLabel, res: dimLabel })
+                  : t('play.hidpi_updated_toast', { scale: scaleLabel })
+              );
             }
           } else if (msg.width > 0 && msg.height > 0) {
-            showHudToast(`Resized: ${msg.width}×${msg.height}`);
+            showHudToast(t('play.resized_toast', { res: formatResolution(msg.width, msg.height) }));
           }
         } else {
           if (hasScale) {
@@ -548,7 +565,7 @@ export function useStreamSession({
               showHudToast(t('play.resize_virtual_only_hint'));
             }
           } else if (wasScaleUpdating) {
-            showHudToast('HiDPI switch failed (virtual display off or multi-session)');
+            showHudToast(t('play.hidpi_switch_failed'));
           } else if (manualResizePending) {
             showHudToast(t('play.resize_failed_toast'));
           }
@@ -564,7 +581,7 @@ export function useStreamSession({
           const nextMbps = Math.max(1, Math.round(msg.bitrateKbps / 1000));
           confirmedBitrateMbps = nextMbps;
           liveBitrateMbps.value = nextMbps;
-          if (msg.ok && !msg.reason) showHudToast(`Bitrate: ${nextMbps} Mbps`);
+          if (msg.ok && !msg.reason) showHudToast(t('play.bitrate_updated_toast', { mbps: nextMbps }));
           if (msg.reason) {
             abrPulse.value = true;
             clearTimeout(abrPulseTimer);
@@ -577,14 +594,24 @@ export function useStreamSession({
       onAbrChanged: guard((msg) => {
         if (typeof msg?.enabled === 'boolean') {
           form.enableAbr = msg.enabled;
-          showHudToast(`ABR: ${msg.enabled ? 'ON' : 'OFF'}`);
+          showHudToast(
+            t('play.toggle_state_toast', {
+              label: 'ABR',
+              state: t(msg.enabled ? 'play.custom_enabled' : 'play.custom_disabled'),
+            })
+          );
         }
       }),
       onAdaptiveResolutionChanged: guard((msg) => {
         if (typeof msg?.enabled === 'boolean') {
           if (form.enableAdaptiveResolution !== msg.enabled) {
             form.enableAdaptiveResolution = msg.enabled;
-            showHudToast(`${t('play.adaptive_resolution_chip')}: ${msg.enabled ? 'ON' : 'OFF'}`);
+            showHudToast(
+              t('play.toggle_state_toast', {
+                label: t('play.adaptive_resolution_chip'),
+                state: t(msg.enabled ? 'play.custom_enabled' : 'play.custom_disabled'),
+              })
+            );
           }
         }
         if (typeof msg?.scaled === 'boolean') {
@@ -672,7 +699,7 @@ export function useStreamSession({
       }),
       onAutoplayMuted: guard(() => {
         autoplayMuted.value = true;
-        showHudToast('Muted for autoplay — tap volume to unmute');
+        showHudToast(t('play.autoplay_muted_toast'));
       }),
       onWarning: guard((msg) => {
         warningMsg.value = msg;
@@ -990,7 +1017,7 @@ export function useStreamSession({
 
   function toggleScaleMode() {
     form.scaleMode = form.scaleMode === 'native' ? 'fit' : 'native';
-    showHudToast(form.scaleMode === 'native' ? '1:1 Native Pixels' : 'Fit Window');
+    showHudToast(t(form.scaleMode === 'native' ? 'play.scale_native' : 'play.scale_fit'));
   }
 
   function toggleRenderer() {
@@ -999,15 +1026,19 @@ export function useStreamSession({
       nextTick(() => {
         if (shouldBypassWebGlForVideoProfile(negotiated.value)) {
           stopRenderer();
-          showHudToast('Native <video> required for 10-bit/HDR/BT.2020');
+          showHudToast(t('play.renderer_native_required_profile'));
           return;
         }
         startRendererIfNeeded();
-        showHudToast(webglActive.value ? 'Renderer: WebGL2 Crisp' : 'WebGL2 unavailable');
+        showHudToast(
+          webglActive.value
+            ? t('play.renderer_switched_toast', { renderer: t('play.renderer_webgl_short') })
+            : t('play.renderer_webgl_unavailable')
+        );
       });
     } else {
       stopRenderer();
-      showHudToast('Renderer: Native <video>');
+      showHudToast(t('play.renderer_switched_toast', { renderer: t('play.renderer_native') }));
     }
   }
 
@@ -1016,13 +1047,13 @@ export function useStreamSession({
       autoplayMuted.value = false;
       applyAudioMute(false);
       activeSession.value?.ensureVideoPlayback();
-      showHudToast('Audio Unmuted');
+      showHudToast(t('play.audio_unmuted_toast'));
       return;
     }
     autoplayMuted.value = false;
     form.muteAudio = !form.muteAudio;
     applyAudioMute(form.muteAudio);
-    showHudToast(form.muteAudio ? 'Audio Muted' : 'Audio Unmuted');
+    showHudToast(t(form.muteAudio ? 'play.audio_muted_toast' : 'play.audio_unmuted_toast'));
   }
 
   function onVolumeChange() {
@@ -1041,7 +1072,7 @@ export function useStreamSession({
     if (!activeSession.value) return;
     micMuted.value = !micMuted.value;
     activeSession.value.setMicMuted(micMuted.value);
-    showHudToast(micMuted.value ? 'Mic Muted' : 'Mic Live');
+    showHudToast(t(micMuted.value ? 'play.mic_muted_toast' : 'play.mic_live_toast'));
   }
 
   function commitLiveBitrate(nextMbps) {
@@ -1123,7 +1154,7 @@ export function useStreamSession({
       scaleUpdating.value = false;
     }, 8000);
     if (activeSession.value.setScale(target)) {
-      showHudToast(`HiDPI: ${formatScaleLabel(target)}...`);
+      showHudToast(t('play.hidpi_switching_toast', { scale: formatScaleLabel(target) }));
     } else {
       pendingRequestedScale = null;
       clearTimeout(scaleUpdateTimer);
@@ -1197,7 +1228,7 @@ export function useStreamSession({
         }
       }
     } catch (err) {
-      showHudToast('Fullscreen unavailable');
+      showHudToast(t('play.fullscreen_unavailable'));
     }
   }
 
@@ -1216,14 +1247,14 @@ export function useStreamSession({
       try {
         stageRef.value.requestPointerLock();
       } catch (__) {
-        showHudToast('Pointer lock unavailable');
+        showHudToast(t('play.pointer_lock_unavailable'));
       }
     }
   }
 
   function requestIdr() {
     if (activeSession.value?.requestIdr()) {
-      showHudToast('Keyframe requested');
+      showHudToast(t('play.keyframe_requested_toast'));
     }
   }
 

@@ -313,7 +313,7 @@
                 <label for="play-scale" class="mz-label">{{ $t('play.scale') }}</label>
                 <select id="play-scale" class="mz-select" v-model.number="form.scale" :disabled="connecting">
                   <option v-for="opt in HIDPI_SCALE_OPTIONS" :key="opt.value" :value="opt.value">
-                    {{ opt.preLabel }}
+                    {{ opt.noteKey ? `${opt.label} (${$t(opt.noteKey)})` : opt.label }}
                   </option>
                 </select>
                 <div v-if="form.scale > 1.0" class="mz-hint">
@@ -438,10 +438,9 @@
                 <label for="play-packetsize" class="mz-label">{{ $t('play.packetsize') }}</label>
                 <select id="play-packetsize" class="mz-select" v-model.number="form.packetsize" :disabled="connecting">
                   <option :value="0">{{ $t('play.packetsize_auto') }} ({{ serverConfig.defaultPacketsize }} B)</option>
-                  <option :value="1024">1024 B (Conservative VPN)</option>
-                  <option :value="1150">1150 B (WireGuard / MTU 1280)</option>
-                  <option :value="1200">1200 B (Standard)</option>
-                  <option :value="1392">1392 B (LAN)</option>
+                  <option v-for="opt in PACKETSIZE_PRESETS" :key="opt.value" :value="opt.value">
+                    {{ opt.value }} B ({{ $t(opt.i18nKey) }})
+                  </option>
                 </select>
               </div>
 
@@ -588,21 +587,18 @@
               <div class="mz-field">
                 <label for="play-audio-bitrate" class="mz-label">{{ $t('play.audio_bitrate') }}</label>
                 <select id="play-audio-bitrate" class="mz-select" v-model.number="form.audioBitrateKbps" :disabled="connecting">
-                  <option :value="32">32 kbps ({{ $t('play.audio_bitrate_voice') }})</option>
-                  <option :value="48">48 kbps ({{ $t('play.audio_bitrate_saver') }})</option>
-                  <option :value="64">64 kbps ({{ $t('play.audio_bitrate_balanced') }})</option>
-                  <option :value="96">96 kbps ({{ $t('play.audio_bitrate_high') }})</option>
-                  <option :value="128">128 kbps ({{ $t('play.audio_bitrate_ultra') }})</option>
-                  <option :value="192">192 kbps ({{ $t('play.audio_bitrate_max') }})</option>
+                  <option v-for="opt in AUDIO_BITRATE_PRESETS" :key="opt.value" :value="opt.value">
+                    {{ opt.value }} kbps ({{ $t(opt.i18nKey) }})
+                  </option>
                 </select>
               </div>
 
               <div class="mz-field">
                 <label for="play-audio-ptime" class="mz-label">{{ $t('play.audio_packet_duration') }}</label>
                 <select id="play-audio-ptime" class="mz-select" v-model.number="form.audioPacketDurationMs" :disabled="connecting">
-                  <option :value="10">10 ms ({{ $t('play.audio_ptime_low_latency') }})</option>
-                  <option :value="20">20 ms ({{ $t('play.audio_ptime_balanced') }})</option>
-                  <option :value="40">40 ms ({{ $t('play.audio_ptime_low_overhead') }})</option>
+                  <option v-for="opt in AUDIO_PTIME_PRESETS" :key="opt.value" :value="opt.value">
+                    {{ opt.value }} ms ({{ $t(opt.i18nKey) }})
+                  </option>
                 </select>
               </div>
             </div>
@@ -870,12 +866,15 @@ import { useI18n } from 'vue-i18n';
 import { FolderUp, Loader2, MonitorPlay, Play, Power, RefreshCw, SlidersHorizontal, X } from 'lucide-vue-next';
 import PlayBitrateControl from './PlayBitrateControl.vue';
 import {
+  AUDIO_BITRATE_PRESETS,
+  AUDIO_PTIME_PRESETS,
   BACKGROUND_FPS_OPTIONS,
   BUILTIN_SCENE_PRESETS,
   FPS_MIN,
   FPS_OPTIONS,
   resolveHostStreamLimits,
   HIDPI_SCALE_OPTIONS,
+  PACKETSIZE_PRESETS,
   RESOLUTION_MAX_HEIGHT,
   RESOLUTION_MAX_WIDTH,
   RESOLUTION_MIN_HEIGHT,
@@ -883,6 +882,7 @@ import {
   RESOLUTION_PRESETS,
   SHARPNESS_PRESETS,
   clampStreamFps,
+  formatResolution,
   selectedAppId,
 } from './play_settings.js';
 
@@ -1078,10 +1078,10 @@ const activeSessionBadges = computed(() => {
   const sessions = Array.isArray(props.serverConfig?.sessions) ? props.serverConfig.sessions : [];
   return sessions.map((s) => {
     const kind = s.transport === 'webrtc' ? 'WebRTC' : 'Moonlight';
-    const dim = s.width > 0 && s.height > 0 ? `${s.width}×${s.height}` : '';
-    const fps = s.fps > 0 ? `@${s.fps}fps` : '';
-    const name = s.clientName ? `${s.clientName} · ` : '';
-    return `${name}${kind}${dim ? ` · ${dim}${fps}` : ''}`;
+    const dim = formatResolution(s.width, s.height);
+    const fps = s.fps > 0 ? `${s.fps} FPS` : '';
+    const parts = [s.clientName, kind, dim, fps].filter(Boolean);
+    return parts.join(' · ');
   });
 });
 </script>

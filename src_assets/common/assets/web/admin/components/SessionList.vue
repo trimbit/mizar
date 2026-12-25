@@ -51,7 +51,7 @@ async function disconnect() {
         <span class="identity"><strong>{{ name(s) }}</strong>
           <small>{{ s.type === 'webrtc' ? 'WebRTC' : 'Moonlight' }}<template v-if="s.appName"> · {{ s.appName }}</template></small>
         </span>
-        <span class="video tabular">{{ s.width }} × {{ s.height }} · {{ s.fps }} FPS
+        <span class="video tabular">{{ s.width }}×{{ s.height }} · {{ s.fps }} FPS
           <small>{{ s.codec }}<template v-if="s.encoder"> · {{ s.encoder }}</template></small>
         </span>
         <span class="rate tabular">{{ metric(rates(s)?.mbps) }} Mbps

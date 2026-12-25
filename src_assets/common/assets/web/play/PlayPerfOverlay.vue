@@ -17,7 +17,7 @@
     <div class="play-perf-head">
       <strong class="play-perf-codec">{{ codecBadgeLabel || (negotiated?.codec || '').toUpperCase() || 'STREAM' }}</strong>
       <span v-if="effectiveMode === 'compact'" class="play-perf-inline-metrics">
-        <span>{{ Math.round(stats.fps || 0) }} fps</span>
+        <span>{{ Math.round(stats.fps || 0) }} FPS</span>
         <span>·</span>
         <span>{{ (stats.bitrateMbps || 0).toFixed(1) }} Mbps</span>
         <span>·</span>
@@ -55,7 +55,7 @@
       <div class="play-perf-spark-item">
         <div class="play-perf-spark-meta">
           <span class="play-perf-k">RTT</span>
-          <strong class="play-perf-v">{{ (stats.rttMs || 0).toFixed(1) }}ms</strong>
+          <strong class="play-perf-v">{{ (stats.rttMs || 0).toFixed(1) }} ms</strong>
         </div>
         <svg class="play-perf-svg" viewBox="0 0 96 22" preserveAspectRatio="none" aria-hidden="true">
           <polyline class="play-perf-line is-rtt" :points="rttPoints" />
@@ -65,7 +65,7 @@
       <div class="play-perf-spark-item">
         <div class="play-perf-spark-meta">
           <span class="play-perf-k">DEC</span>
-          <strong class="play-perf-v">{{ (stats.decodeMs || 0).toFixed(1) }}ms</strong>
+          <strong class="play-perf-v">{{ (stats.decodeMs || 0).toFixed(1) }} ms</strong>
         </div>
         <svg class="play-perf-svg" viewBox="0 0 96 22" preserveAspectRatio="none" aria-hidden="true">
           <polyline class="play-perf-line is-dec" :points="decPoints" />
@@ -76,14 +76,14 @@
     <!-- Objective Numeric Row (Graph Mode) -->
     <div v-if="effectiveMode === 'graph'" class="play-perf-summary">
       <span>{{ (stats.bitrateMbps || 0).toFixed(1) }}/{{ liveBitrateMbps }} Mbps{{ enableAbr ? ' ABR' : '' }}</span>
-      <span>JB {{ (stats.jitterBufferMs || 0).toFixed(1) }}ms</span>
+      <span>JB {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</span>
       <span>Loss {{ (stats.lossPct || 0).toFixed(1) }}%</span>
     </div>
 
     <!-- Full Objective Counters (Detail Mode) -->
     <div v-if="effectiveMode === 'detail'" class="play-perf-details">
       <div>Render: {{ stats.renderWidth }}×{{ stats.renderHeight }} ({{ windowSize.dpr }}× DPR, {{ webglActive ? 'WebGL2' : 'Native' }})</div>
-      <div>Bitrate: {{ (stats.bitrateMbps || 0).toFixed(1) }} / {{ liveBitrateMbps }} Mbps {{ enableAbr ? '(ABR)' : '' }}</div>
+      <div>Bitrate: {{ (stats.bitrateMbps || 0).toFixed(1) }}/{{ liveBitrateMbps }} Mbps{{ enableAbr ? ' (ABR)' : '' }}</div>
       <div>Timing: RTT {{ (stats.rttMs || 0).toFixed(1) }} ms | Dec {{ (stats.decodeMs || 0).toFixed(1) }} ms | JB {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</div>
       <div>Packets: Loss {{ (stats.lossPct || 0).toFixed(1) }}% | Drop {{ stats.framesDropped }} | NACK {{ stats.nackCount }} | PLI {{ stats.pliCount }} | Frz {{ stats.freezeCount }}</div>
       <div v-if="stats.iceRoute">

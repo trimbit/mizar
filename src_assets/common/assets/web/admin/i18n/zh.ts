@@ -363,7 +363,7 @@ export default {
     loadFailed: "客户端列表更新失败，请刷新重试。",
     width: "宽度",
     height: "高度",
-    limitHint: "刷新率和码率填 0 表示继承。自定义码率范围为 2,000–800,000 Kbps。",
+    limitHint: "刷新率和码率填 0 表示继承。自定义码率范围为 2,000–800,000 kbps。",
     profile: "设备设置",
     profileInfo: "新设置在下次连接时生效。关闭的主机权限无法在这里开启。",
     pairedAt: "配对于 {time}",
@@ -777,7 +777,7 @@ export default {
         desc: '尝试向路由器自动映射串流端口。',
       },
       max_bitrate: {
-        label: '最高码率上限 (Kbps)',
+        label: '最高码率上限 (kbps)',
         desc: '0 表示不限制，由客户端自行决定（保存后立即生效）。',
       },
       webrtc_port_range: {

@@ -39,7 +39,7 @@
         :disabled="disabled"
         @click="selectPreset(mbps)"
       >
-        {{ variant === 'popover' ? `${mbps}M` : `${mbps} Mbps` }}
+        {{ `${mbps} Mbps` }}
       </button>
     </div>
 
@@ -226,6 +226,10 @@ function selectPreset(mbps) {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+
+.play-bitrate-presets .play-ui-chip {
+  white-space: nowrap;
 }
 
 .play-bitrate-range {

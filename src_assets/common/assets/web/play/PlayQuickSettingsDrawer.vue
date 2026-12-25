@@ -181,7 +181,7 @@
               {{ $t('play.hidpi_virtual_only_hint') }}
             </span>
             <span v-else-if="liveMaxHidpiScale < 1.995" class="play-drawer-meta">
-              max {{ formatScaleLabel(liveMaxHidpiScale) }}
+              {{ $t('play.hidpi_max_hint', { scale: formatScaleLabel(liveMaxHidpiScale) }) }}
             </span>
           </div>
           <div class="play-drawer-chips">
@@ -245,7 +245,7 @@
             :class="{ active: form.colorSpace === 'bt709' }"
             @click="form.colorSpace = 'bt709'"
           >
-            Rec.709
+            {{ COLOR_SPACE_LABELS.bt709 }}
           </button>
           <button
             type="button"
@@ -253,7 +253,7 @@
             :class="{ active: form.colorSpace === 'p3' }"
             @click="form.colorSpace = 'p3'"
           >
-            Display P3
+            {{ COLOR_SPACE_LABELS.p3 }}
           </button>
           <button
             type="button"
@@ -261,7 +261,7 @@
             :class="{ active: form.colorSpace === 'bt2020' }"
             @click="form.colorSpace = 'bt2020'"
           >
-            Rec.2020
+            {{ COLOR_SPACE_LABELS.bt2020 }}
           </button>
         </div>
         <div class="play-drawer-chips play-drawer-row-tight">
@@ -305,7 +305,7 @@
             :class="{ active: form.hdrMode === 'sdr' }"
             @click="form.hdrMode = 'sdr'"
           >
-            SDR
+            {{ HDR_MODE_LABELS.sdr }}
           </button>
           <button
             type="button"
@@ -313,7 +313,7 @@
             :class="{ active: form.hdrMode === 'pq' }"
             @click="form.hdrMode = 'pq'"
           >
-            HDR10
+            {{ HDR_MODE_LABELS.pq }}
           </button>
           <button
             type="button"
@@ -321,7 +321,7 @@
             :class="{ active: form.hdrMode === 'hlg' }"
             @click="form.hdrMode = 'hlg'"
           >
-            HLG
+            {{ HDR_MODE_LABELS.hlg }}
           </button>
           <button
             type="button"
@@ -512,7 +512,7 @@
             :class="{ active: form.mouseMode === 'desktop' }"
             @click="form.mouseMode = 'desktop'"
           >
-            Desktop
+            {{ $t('play.mouse_desktop_short') }}
           </button>
           <button
             type="button"
@@ -520,7 +520,7 @@
             :class="{ active: form.mouseMode === 'gaming' }"
             @click="form.mouseMode = 'gaming'"
           >
-            Gaming
+            {{ $t('play.mouse_gaming_short') }}
           </button>
         </div>
         <PlayTouchModePicker
@@ -748,9 +748,12 @@ import PlayTouchModePicker from './PlayTouchModePicker.vue';
 import { getVisibleProfilesForPlatform } from './custom_buttons.js';
 import {
   BACKGROUND_FPS_OPTIONS,
+  COLOR_SPACE_LABELS,
+  HDR_MODE_LABELS,
   HIDPI_SCALE_OPTIONS,
   computeMacOsMaxHidpiScale,
   formatScaleLabel,
+  formatVideoProfileSummary,
   resolveHostStreamLimits,
 } from './play_settings.js';
 
@@ -874,15 +877,9 @@ function onAbrCheckboxChange(event) {
 
 const drawerRef = ref(null);
 const activeTab = ref(TABS.some((t) => t.id === props.initialTab) ? props.initialTab : 'media');
-const liveVideoProfileLabel = computed(() => {
-  const n = props.negotiated;
-  if (!n) return '';
-  const cs = n.colorSpace === 'p3' ? 'P3' : n.colorSpace === 'bt2020' ? 'BT.2020' : '709';
-  const hdr = n.hdrMode === 'pq' ? ' HDR10' : n.hdrMode === 'hlg' ? ' HLG' : '';
-  const bit = n.bitDepth || 8;
-  const chroma = n.chromaSubsampling === '444' ? '4:4:4' : '4:2:0';
-  return `${bit}b ${chroma} ${cs}${hdr}`;
-});
+const liveVideoProfileLabel = computed(() =>
+  formatVideoProfileSummary(props.negotiated, { includeBaseline: true })
+);
 const videoProfilePendingReconnect = computed(() => {
   const n = props.negotiated;
   if (!n) return false;

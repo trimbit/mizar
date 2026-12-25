@@ -489,7 +489,7 @@
           <div class="cb-ins-row">
             <span class="cb-ins-label">
               {{ $t('play.custom_corner_radius') }}:
-              <strong>{{ button.borderRadius === null ? $t('play.custom_auto') : `${button.borderRadius}px` }}</strong>
+              <strong>{{ button.borderRadius === null ? $t('play.custom_auto') : `${button.borderRadius} px` }}</strong>
             </span>
             <input
               type="range"
@@ -503,7 +503,7 @@
           </div>
 
           <div class="cb-ins-row">
-            <span class="cb-ins-label">{{ $t('play.custom_border_width') }}: <strong>{{ button.borderWidth }}px</strong></span>
+            <span class="cb-ins-label">{{ $t('play.custom_border_width') }}: <strong>{{ button.borderWidth }} px</strong></span>
             <input type="range" class="cb-range" min="0" max="3" step="1" v-model.number="button.borderWidth" />
           </div>
         </div>

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import {
+  AUDIO_BITRATE_PRESETS,
+  AUDIO_PTIME_PRESETS,
   BITRATE_MAX_MBPS,
   BUILTIN_SCENE_PRESETS,
   FPS_MAX,
@@ -8,8 +11,11 @@ import {
   HIDPI_SCALE_OPTIONS,
   HUD_DOCK_EDGES,
   HUD_POS_STORAGE_KEY,
+  PACKETSIZE_PRESETS,
   PLAY_SCENE_PRESETS_STORAGE_KEY,
   PLAY_SETTINGS_STORAGE_KEY,
+  QUICK_RESOLUTION_PRESETS,
+  RESOLUTION_PRESETS,
   SCALE_MAX,
   SCALE_MIN,
   SHARPNESS_MAX,
@@ -39,7 +45,9 @@ import {
   deleteCustomScenePreset,
   deriveEffectivePlayOptions,
   exportFullPlayBackup,
+  formatResolution,
   formatScaleLabel,
+  formatVideoProfileSummary,
   getViewportOrientation,
   loadCustomScenePresets,
   loadHudPosition,
@@ -1126,4 +1134,64 @@ test('saveHudPosition reuses in-memory orientation cache without re-reading stor
   assert.equal(landscape.rx, 0.2);
   assert.equal(portrait.custom, true);
   assert.equal(portrait.rx, 0.5);
+});
+
+test('resolution presets, video profile formatter, and play locale keys stay consistent', () => {
+  assert.deepEqual(
+    QUICK_RESOLUTION_PRESETS.map((p) => p.label),
+    ['720p', '1080p', '1440p', '2160p']
+  );
+  assert.equal(RESOLUTION_PRESETS.at(-1)?.label, '3840×2160 (2160p)');
+  assert.ok(RESOLUTION_PRESETS.every((p) => !/\b4K\b/i.test(p.label)));
+  assert.equal(formatResolution(2560, 1440), '2560×1440');
+  assert.equal(formatResolution(0, 1080), '');
+
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'hevc', bitDepth: 8, chromaSubsampling: '420', colorSpace: 'bt709', hdrMode: 'sdr' },
+      { includeCodec: true }
+    ),
+    'HEVC'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'hevc', bitDepth: 10, chromaSubsampling: '444', colorSpace: 'bt2020', hdrMode: 'sdr' },
+      { includeCodec: true }
+    ),
+    'HEVC 10-bit 4:4:4 Rec.2020'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'av1', bitDepth: 10, chromaSubsampling: '420', colorSpace: 'bt2020', hdrMode: 'pq' },
+      { includeBaseline: true }
+    ),
+    '10-bit 4:2:0 Rec.2020 HDR10'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'h264', bitDepth: 8, chromaSubsampling: '420', colorSpace: 'bt709', hdrMode: 'sdr' },
+      { includeBaseline: true }
+    ),
+    '8-bit 4:2:0 Rec.709'
+  );
+
+  const zh = JSON.parse(
+    fs.readFileSync(new URL('../../src_assets/common/assets/web/public/assets/locale/zh.json', import.meta.url), 'utf8')
+  );
+  const en = JSON.parse(
+    fs.readFileSync(new URL('../../src_assets/common/assets/web/public/assets/locale/en.json', import.meta.url), 'utf8')
+  );
+  assert.deepEqual(Object.keys(zh.play).sort(), Object.keys(en.play).sort());
+
+  for (const preset of [...PACKETSIZE_PRESETS, ...AUDIO_BITRATE_PRESETS, ...AUDIO_PTIME_PRESETS]) {
+    const key = preset.i18nKey.replace(/^play\./, '');
+    assert.ok(zh.play[key], `Missing zh play.${key}`);
+    assert.ok(en.play[key], `Missing en play.${key}`);
+  }
+  for (const opt of HIDPI_SCALE_OPTIONS) {
+    if (!opt.noteKey) continue;
+    const key = opt.noteKey.replace(/^play\./, '');
+    assert.ok(zh.play[key], `Missing zh play.${key}`);
+    assert.ok(en.play[key], `Missing en play.${key}`);
+  }
 });

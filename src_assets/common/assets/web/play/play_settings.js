@@ -61,12 +61,12 @@ export const BUILTIN_SCENE_PRESETS = [
 ];
 
 export const HIDPI_SCALE_OPTIONS = [
-  { value: 1.0, label: '1.0×', preLabel: '1.0× (Native)' },
-  { value: 1.25, label: '1.25×', preLabel: '1.25×' },
-  { value: 1.333333, label: '1.33×', preLabel: '1.33× (4:3 Retina)' },
-  { value: 1.5, label: '1.5×', preLabel: '1.5×' },
-  { value: 1.75, label: '1.75×', preLabel: '1.75×' },
-  { value: 2.0, label: '2.0×', preLabel: '2.0× (2× Retina)' },
+  { value: 1.0, label: '1.0×', noteKey: 'play.scale_note_native' },
+  { value: 1.25, label: '1.25×', noteKey: '' },
+  { value: 1.333333, label: '1.33×', noteKey: 'play.scale_note_4_3_retina' },
+  { value: 1.5, label: '1.5×', noteKey: '' },
+  { value: 1.75, label: '1.75×', noteKey: '' },
+  { value: 2.0, label: '2.0×', noteKey: 'play.scale_note_2x_retina' },
 ];
 
 export const RESOLUTION_MIN_WIDTH = 640;
@@ -76,13 +76,26 @@ export const RESOLUTION_MAX_HEIGHT = 4320;
 export const PORTRAIT_SPLIT_TOP_OFFSET_PX = 52;
 export const PORTRAIT_SPLIT_HEIGHT_RATIO = 0.58;
 
+export function formatResolution(width, height) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  return w > 0 && h > 0 ? `${w}×${h}` : '';
+}
+
+export const QUICK_RESOLUTION_PRESETS = [
+  { label: '720p', width: 1280, height: 720 },
+  { label: '1080p', width: 1920, height: 1080 },
+  { label: '1440p', width: 2560, height: 1440 },
+  { label: '2160p', width: 3840, height: 2160 },
+];
+
 export const RESOLUTION_PRESETS = [
-  { value: '1280x720', label: '1280×720 (720p)' },
-  { value: '1920x1080', label: '1920×1080 (1080p)' },
-  { value: '2560x1080', label: '2560×1080 (21:9)' },
-  { value: '2560x1440', label: '2560×1440 (1440p)' },
-  { value: '3440x1440', label: '3440×1440 (21:9)' },
-  { value: '3840x2160', label: '3840×2160 (4K)' },
+  { value: '1280x720', label: `${formatResolution(1280, 720)} (720p)` },
+  { value: '1920x1080', label: `${formatResolution(1920, 1080)} (1080p)` },
+  { value: '2560x1080', label: `${formatResolution(2560, 1080)} (21:9)` },
+  { value: '2560x1440', label: `${formatResolution(2560, 1440)} (1440p)` },
+  { value: '3440x1440', label: `${formatResolution(3440, 1440)} (21:9)` },
+  { value: '3840x2160', label: `${formatResolution(3840, 2160)} (2160p)` },
 ];
 
 export const FPS_OPTIONS = [30, 60, 90, 120, 144];
@@ -93,9 +106,76 @@ export const BACKGROUND_FPS_MODES = ['off', 'hidden', 'blur'];
 export const BACKGROUND_FPS_OPTIONS = [1, 5, 10, 15, 30];
 export const DEFAULT_BACKGROUND_FPS_MODE = 'off';
 export const DEFAULT_BACKGROUND_FPS = 10;
-export const PACKETSIZE_OPTIONS = [0, 1024, 1150, 1200, 1392];
-export const AUDIO_BITRATE_OPTIONS = [32, 48, 64, 96, 128, 192];
-export const AUDIO_PTIME_OPTIONS = [10, 20, 40];
+export const PACKETSIZE_PRESETS = [
+  { value: 1024, i18nKey: 'play.packetsize_conservative_vpn' },
+  { value: 1150, i18nKey: 'play.packetsize_wireguard' },
+  { value: 1200, i18nKey: 'play.packetsize_standard' },
+  { value: 1392, i18nKey: 'play.packetsize_lan' },
+];
+export const PACKETSIZE_OPTIONS = [0, ...PACKETSIZE_PRESETS.map((p) => p.value)];
+export const AUDIO_BITRATE_PRESETS = [
+  { value: 32, i18nKey: 'play.audio_bitrate_voice' },
+  { value: 48, i18nKey: 'play.audio_bitrate_saver' },
+  { value: 64, i18nKey: 'play.audio_bitrate_balanced' },
+  { value: 96, i18nKey: 'play.audio_bitrate_high' },
+  { value: 128, i18nKey: 'play.audio_bitrate_ultra' },
+  { value: 192, i18nKey: 'play.audio_bitrate_max' },
+];
+export const AUDIO_BITRATE_OPTIONS = AUDIO_BITRATE_PRESETS.map((p) => p.value);
+export const AUDIO_PTIME_PRESETS = [
+  { value: 10, i18nKey: 'play.audio_ptime_low_latency' },
+  { value: 20, i18nKey: 'play.audio_ptime_balanced' },
+  { value: 40, i18nKey: 'play.audio_ptime_low_overhead' },
+];
+export const AUDIO_PTIME_OPTIONS = AUDIO_PTIME_PRESETS.map((p) => p.value);
+export const COLOR_SPACE_LABELS = {
+  bt709: 'Rec.709',
+  p3: 'Display P3',
+  bt2020: 'Rec.2020',
+};
+export const COLOR_SPACE_SHORT_LABELS = {
+  bt709: 'Rec.709',
+  p3: 'P3',
+  bt2020: 'Rec.2020',
+};
+export const HDR_MODE_LABELS = {
+  sdr: 'SDR',
+  pq: 'HDR10',
+  hlg: 'HLG',
+};
+
+/**
+ * Formats negotiated video codec / bit-depth / chroma / color-space / HDR tags
+ * consistently across HUD badges, quick settings, and session summaries.
+ *
+ * @param {Record<string, any> | null | undefined} negotiated
+ * @param {{ includeCodec?: boolean, includeBaseline?: boolean }} [opts]
+ * @returns {string}
+ */
+export function formatVideoProfileSummary(negotiated, { includeCodec = false, includeBaseline = false } = {}) {
+  if (!negotiated || typeof negotiated !== 'object') return '';
+  const parts = [];
+  if (includeCodec) {
+    const codec = String(negotiated.codec || '').trim().toUpperCase();
+    if (!codec) return '';
+    parts.push(codec);
+  }
+  const bitDepth = Number(negotiated.bitDepth) === 10 ? 10 : 8;
+  const chroma = negotiated.chromaSubsampling === '444' ? '4:4:4' : '4:2:0';
+  if (includeBaseline || bitDepth === 10) parts.push(`${bitDepth}-bit`);
+  if (includeBaseline || chroma === '4:4:4') parts.push(chroma);
+  const colorSpace = negotiated.colorSpace || 'bt709';
+  const hdrMode = negotiated.hdrMode || 'sdr';
+  if (includeBaseline) {
+    parts.push(COLOR_SPACE_SHORT_LABELS[colorSpace] || COLOR_SPACE_SHORT_LABELS.bt709);
+    if (hdrMode === 'pq' || hdrMode === 'hlg') parts.push(HDR_MODE_LABELS[hdrMode]);
+  } else if (hdrMode === 'pq' || hdrMode === 'hlg') {
+    parts.push(HDR_MODE_LABELS[hdrMode]);
+  } else if (colorSpace === 'p3' || colorSpace === 'bt2020') {
+    parts.push(COLOR_SPACE_SHORT_LABELS[colorSpace]);
+  }
+  return parts.join(' ');
+}
 export const SHARPNESS_PRESETS = [0, 0.35, 0.55, 0.75];
 export const SCREEN_MODE_OPTIONS = [-1, 0, 1, 2, 3, 4];
 export const HUD_DOCK_EDGES = ['none', 'left', 'right', 'top', 'bottom'];

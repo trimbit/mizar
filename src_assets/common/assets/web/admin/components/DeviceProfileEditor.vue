@@ -69,7 +69,7 @@ async function save() {
         <label class="mz-field"><span class="mz-label">{{ t('devices.fps') }} · Hz</span>
           <input v-model.number="profile.fps" class="mz-input" type="number" min="0" max="240" step="1" />
         </label>
-        <label class="mz-field"><span class="mz-label">{{ t('devices.limit') }} · Kbps</span>
+        <label class="mz-field"><span class="mz-label">{{ t('devices.limit') }} · kbps</span>
           <input v-model.number="profile.maxKbps" class="mz-input" type="number" min="0" max="800000" step="1" />
         </label>
         <label class="mz-field"><span class="mz-label">{{ t('devices.size') }}</span>

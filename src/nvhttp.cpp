@@ -2200,7 +2200,7 @@ namespace nvhttp {
       if (parsed_len != bitrate_it->second.size() || bitrate <= 0 || bitrate > dynamic_param::max_bitrate_kbps) {
         tree.put("root.bitrate", 0);
         tree.put("root.<xmlattr>.status_code", 400);
-        tree.put("root.<xmlattr>.status_message", "Invalid bitrate value. Must be between 1 and 800000 Kbps");
+        tree.put("root.<xmlattr>.status_message", "Invalid bitrate value. Must be between 1 and 800000 kbps");
         return;
       }
 

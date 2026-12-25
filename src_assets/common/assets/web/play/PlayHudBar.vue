@@ -126,7 +126,7 @@
       >
         <span v-if="activeStatsConfig.codec && codecBadgeLabel" class="play-hud-codec">{{ codecBadgeLabel }}</span>
         <span v-if="activeStatsConfig.resolution && hudResolutionLabel" class="play-hud-stat-mini">{{ hudResolutionLabel }}</span>
-        <span v-if="activeStatsConfig.fps" class="play-hud-stat-mini play-hud-stat-fps">{{ formattedStats.fps }} fps</span>
+        <span v-if="activeStatsConfig.fps" class="play-hud-stat-mini play-hud-stat-fps">{{ formattedStats.fps }} FPS</span>
         <span v-if="activeStatsConfig.bitrate" class="play-hud-stat-mini play-hud-stat-bitrate">
           {{ formattedStats.bitrate }}<span v-if="hudConfig.showBitrateTarget" class="play-hud-target" :class="{ 'play-hud-target-pulse': abrPulse }">/{{ formattedStats.bitrateTarget }}</span> Mbps
         </span>
@@ -457,7 +457,7 @@
       >
         <span v-if="hudConfig.stats.codec && codecBadgeLabel" class="play-hud-codec">{{ codecBadgeLabel }}</span>
         <span v-if="hudConfig.stats.resolution && hudResolutionLabel"><strong>{{ hudResolutionLabel }}</strong></span>
-        <span v-if="hudConfig.stats.fps" class="play-hud-stat-fps"><strong>{{ formattedStats.fps }}</strong> fps</span>
+        <span v-if="hudConfig.stats.fps" class="play-hud-stat-fps"><strong>{{ formattedStats.fps }}</strong> FPS</span>
         <span v-if="hudConfig.stats.bitrate" class="play-hud-stat-bitrate">
           <strong>{{ formattedStats.bitrate }}</strong><span v-if="hudConfig.showBitrateTarget" class="play-hud-target" :class="{ 'play-hud-target-pulse': abrPulse }">/{{ formattedStats.bitrateTarget }}</span> Mbps
         </span>
@@ -920,6 +920,8 @@ import { getVisibleProfilesForPlatform, isMacHostPlatform } from './custom_butto
 import {
   clampHudRectPosition,
   computeNormalizedHudPosition,
+  formatResolution,
+  formatVideoProfileSummary,
   getViewportOrientation,
   resolveHudAutoHideEdge,
   resolveHudPixelPosition,
@@ -1090,27 +1092,18 @@ function triggerFitWindowNow() {
 }
 
 const hudResolutionLabel = computed(() => {
-  const w = props.stats.videoWidth || props.negotiated?.width || 0;
-  const h = props.stats.videoHeight || props.negotiated?.height || 0;
-  if (!w || !h) return '';
+  const dim = formatResolution(
+    props.stats.videoWidth || props.negotiated?.width || 0,
+    props.stats.videoHeight || props.negotiated?.height || 0
+  );
+  if (!dim) return '';
   if (props.adaptiveResState.scaled && props.adaptiveResState.baseWidth > 0 && props.adaptiveResState.baseHeight > 0) {
-    return `${w}×${h} (↓${props.adaptiveResState.baseWidth}×${props.adaptiveResState.baseHeight})`;
+    return `${dim} (↓${formatResolution(props.adaptiveResState.baseWidth, props.adaptiveResState.baseHeight)})`;
   }
-  return `${w}×${h}`;
+  return dim;
 });
 
-const codecBadgeLabel = computed(() => {
-  const n = props.negotiated;
-  if (!n?.codec) return '';
-  const parts = [String(n.codec).toUpperCase()];
-  if (n.bitDepth === 10) parts.push('10b');
-  if (n.chromaSubsampling === '444') parts.push('4:4:4');
-  if (n.hdrMode === 'pq') parts.push('HDR10');
-  else if (n.hdrMode === 'hlg') parts.push('HLG');
-  else if (n.colorSpace === 'p3') parts.push('P3');
-  else if (n.colorSpace === 'bt2020') parts.push('2020');
-  return parts.join(' ');
-});
+const codecBadgeLabel = computed(() => formatVideoProfileSummary(props.negotiated, { includeCodec: true }));
 
 const activeStatsConfig = computed(() =>
   props.hudState === 'compact' ? props.hudConfig.compactStats || props.hudConfig.stats : props.hudConfig.stats

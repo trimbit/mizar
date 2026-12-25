@@ -363,7 +363,7 @@ export default {
     loadFailed: "Could not update clients. Refresh and try again.",
     width: "Width",
     height: "Height",
-    limitHint: "Use 0 to inherit refresh rate or bitrate. Custom bitrate range is 2,000–800,000 Kbps.",
+    limitHint: "Use 0 to inherit refresh rate or bitrate. Custom bitrate range is 2,000–800,000 kbps.",
     profile: "Device settings",
     profileInfo: "Reconnect to apply these settings. Host restrictions always take priority.",
     pairedAt: "Paired {time}",
@@ -777,7 +777,7 @@ export default {
         desc: 'Attempt automatic router port forwarding.',
       },
       max_bitrate: {
-        label: 'Max Bitrate Cap (Kbps)',
+        label: 'Max Bitrate Cap (kbps)',
         desc: '0 means unlimited (applies immediately).',
       },
       webrtc_port_range: {

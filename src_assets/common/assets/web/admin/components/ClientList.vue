@@ -53,7 +53,7 @@ function identity(row: Row) {
   return [agent ? 'Web' : 'Moonlight', description, address, network && t('webClients.' + network)].filter(Boolean).join(' · ');
 }
 function spec(stream: { width?: number; height?: number; fps?: number; codec?: string }) {
-  return [stream.width && stream.height && stream.width + ' × ' + stream.height,
+  return [stream.width && stream.height && `${stream.width}×${stream.height}`,
     stream.fps && stream.fps + ' FPS', stream.codec].filter(Boolean).join(' · ');
 }
 function recent(row: Row) {

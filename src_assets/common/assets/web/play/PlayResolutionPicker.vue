@@ -74,10 +74,12 @@
 import { computed, ref, watch } from 'vue';
 import { ArrowLeftRight } from 'lucide-vue-next';
 import {
+  QUICK_RESOLUTION_PRESETS,
   RESOLUTION_MAX_HEIGHT,
   RESOLUTION_MAX_WIDTH,
   RESOLUTION_MIN_HEIGHT,
   RESOLUTION_MIN_WIDTH,
+  formatResolution,
   sanitizeStreamResolution,
 } from './play_settings.js';
 
@@ -93,12 +95,7 @@ const props = defineProps({
   },
   presets: {
     type: /** @type {import('vue').PropType<Array<{ label: string, width: number, height: number }>>} */ (Array),
-    default: () => [
-      { label: '720p', width: 1280, height: 720 },
-      { label: '1080p', width: 1920, height: 1080 },
-      { label: '1440p', width: 2560, height: 1440 },
-      { label: '4K', width: 3840, height: 2160 },
-    ],
+    default: () => QUICK_RESOLUTION_PRESETS,
   },
   showHeader: { type: Boolean, default: true },
   disabled: { type: Boolean, default: false },
@@ -110,11 +107,9 @@ const emit = defineEmits(['apply']);
 const customWidth = ref(1920);
 const customHeight = ref(1080);
 
-const currentResolutionLabel = computed(() => {
-  const w = Number(props.currentResolution?.width || 0);
-  const h = Number(props.currentResolution?.height || 0);
-  return w > 0 && h > 0 ? `${w}×${h}` : '';
-});
+const currentResolutionLabel = computed(() =>
+  formatResolution(props.currentResolution?.width, props.currentResolution?.height)
+);
 
 function syncDraft() {
   customWidth.value = Number(props.currentResolution?.width || props.fallbackWidth || 1920);
@@ -202,10 +197,18 @@ function submitCustom() {
   gap: 5px;
 }
 
+.play-res-presets .play-ui-chip {
+  white-space: nowrap;
+}
+
 .play-res-picker-popover .play-res-presets {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
+}
+
+.play-res-picker-popover .play-res-presets .play-ui-chip {
+  padding-inline: 4px;
 }
 
 .play-res-form {

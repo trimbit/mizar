@@ -42,7 +42,7 @@
         <div v-if="hasVisibleStats" class="hc-preview-stats">
           <span v-if="activeStatsMap?.codec" class="hc-preview-codec">HEVC</span>
           <span v-if="activeStatsMap?.resolution">1920×1080</span>
-          <span v-if="activeStatsMap?.fps"><strong>60</strong> fps</span>
+          <span v-if="activeStatsMap?.fps"><strong>60</strong> FPS</span>
           <span v-if="activeStatsMap?.bitrate">
             <strong>14.2</strong><span v-if="config.showBitrateTarget" class="hc-preview-target">/20</span> Mbps
           </span>
@@ -146,7 +146,7 @@
           :class="{ active: (config.autoHideSec || 0) === sec }"
           @click="config.autoHideSec = sec"
         >
-          {{ sec === 0 ? $t('play.off') : `${sec}s` }}
+          {{ sec === 0 ? $t('play.off') : `${sec} s` }}
         </button>
       </div>
     </div>
@@ -263,7 +263,7 @@
 
     <div class="hc-slider-block">
       <div class="hc-row">
-        <span>{{ $t('play.panel_blur') }}: <strong>{{ effectivePanelBlur }}px</strong></span>
+        <span>{{ $t('play.panel_blur') }}: <strong>{{ effectivePanelBlur }} px</strong></span>
         <div class="hc-mini-group">
           <button
             v-for="presetBlur in PANEL_BLUR_SHORTCUTS"
@@ -273,7 +273,7 @@
             :class="{ active: effectivePanelBlur === presetBlur }"
             @click="setHudPanelBlur(config, presetBlur)"
           >
-            {{ presetBlur === 0 ? $t('play.off') : `${presetBlur}` }}
+            {{ presetBlur === 0 ? $t('play.off') : `${presetBlur} px` }}
           </button>
         </div>
       </div>

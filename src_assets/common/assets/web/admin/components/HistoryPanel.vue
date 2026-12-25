@@ -79,7 +79,7 @@ onMounted(() => load());
       <div v-for="entry in filtered.slice(0, limit)" :key="entry.id" class="history-row">
         <div>
           <strong>{{ entry.name || t('devices.unnamed') }}</strong>
-          <span class="mz-hint"> · {{ entry.transport === 'webrtc' ? 'WebRTC' : 'Moonlight' }} · {{ entry.width }} × {{ entry.height }}</span>
+          <span class="mz-hint"> · {{ entry.transport === 'webrtc' ? 'WebRTC' : 'Moonlight' }} · {{ entry.width }}×{{ entry.height }}</span>
           <div class="mz-hint tabular">{{ date(entry.startedAt) }} – {{ date(entry.endedAt) }}</div>
         </div>
         <div class="tabular">
