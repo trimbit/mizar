@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reorganize the `/play` toolbar customizer into content, behavior, toolbar appearance and a collapsed global appearance section. Toolbar buttons use a compact grid with drag or `Alt`+arrow reordering, and the performance overlay view is switched only on the overlay itself.
+- Saved toolbar presets now restore auto-hide, edge mode, position lock and button order. Built-in presets still leave behavior unchanged, and no preset changes the global accent color or blur.
 - Raise the WebRTC client’s custom frame rate and live frame rate cap from 240 to 500 FPS.
 - Show Moonlight pairings and web logins in one Clients list with live stream details, per-client access controls and automatic PIN prompts for incoming pairings.
 - Remove time limits and the remember-me switch for web logins. Migrate valid saved logins and refresh the browser cookie when the console or player opens.

@@ -696,10 +696,13 @@ export function updateHudPreset(presets, id, { name = undefined, config = undefi
   return list.map((preset) => {
     if (!preset || preset.id !== id) return preset;
     const nextName = name !== undefined ? String(name || '').trim().slice(0, 32) : preset.name;
+    const overwrite = Boolean(config && typeof config === 'object');
     return {
       ...preset,
       name: name !== undefined ? nextName || preset.name : preset.name,
-      config: config && typeof config === 'object' ? normalizeHudConfig(config) : preset.config,
+      // An overwritten factory preset now holds the user's own settings, behavior included.
+      builtin: overwrite ? false : preset.builtin,
+      config: overwrite ? normalizeHudConfig(config) : preset.config,
     };
   });
 }
@@ -713,6 +716,11 @@ export function restoreDefaultHudPresets(presets = []) {
   const defaultIds = new Set(defaults.map((p) => p.id));
   const custom = normalizeHudPresets(presets).filter((p) => !p.builtin && !defaultIds.has(p.id));
   return [...defaults, ...custom];
+}
+
+/** Presets saved by the user also carry toolbar behavior; factory presets leave it alone. */
+function presetOwnsBehavior(preset) {
+  return Boolean(preset && typeof preset === 'object' && preset.config && preset.builtin === false);
 }
 
 export function applyHudPreset(target, presetOrId, { includeTheme = false, presets = null } = {}) {
@@ -736,17 +744,25 @@ export function applyHudPreset(target, presetOrId, { includeTheme = false, prese
     }
   }
   if (!next) return false;
+  const source =
+    presetOrId && typeof presetOrId === 'object'
+      ? presetOrId
+      : Array.isArray(presets)
+        ? presets.find((p) => p && p.id === presetOrId)
+        : null;
   target.scale = next.scale;
   target.opacity = next.opacity;
   target.hoverOpaque = next.hoverOpaque;
   target.showGrip = next.showGrip;
   target.showStatusDot = next.showStatusDot;
   target.showBitrateTarget = next.showBitrateTarget;
-  if (includeTheme) {
+  if (includeTheme || presetOwnsBehavior(source)) {
     target.autoHideSec = next.autoHideSec;
     target.lockPosition = next.lockPosition;
+    setHudEdgeMode(target, getHudEdgeMode(next));
+  }
+  if (includeTheme) {
     target.perfOverlayMode = next.perfOverlayMode;
-    setHudEdgeMode(target, next.edgeMode);
     setHudPanelBlur(target, next.panelBlur);
     target.panelOpacity = next.panelOpacity;
     target.accentTheme = next.accentTheme;
@@ -798,6 +814,15 @@ export function findActiveHudPresetId(config, presets = null) {
       Boolean(config.showGrip) !== Boolean(p.showGrip) ||
       Boolean(config.showStatusDot) !== Boolean(p.showStatusDot) ||
       Boolean(config.showBitrateTarget) !== Boolean(p.showBitrateTarget)
+    ) {
+      continue;
+    }
+    if (
+      presetOwnsBehavior(snap) &&
+      (Number(config.autoHideSec || 0) !== Number(p.autoHideSec || 0) ||
+        Boolean(config.lockPosition) !== Boolean(p.lockPosition) ||
+        getHudEdgeMode(config) !== getHudEdgeMode(p) ||
+        String(config.buttonOrder) !== String(p.buttonOrder))
     ) {
       continue;
     }

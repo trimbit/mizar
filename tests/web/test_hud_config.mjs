@@ -583,3 +583,35 @@ test('editable HUD presets support create, rename, overwrite, delete, empty pers
   saveHudPresets([], storage);
   assert.deepEqual(loadHudPresets(storage), []);
 });
+
+test('user-saved HUD presets restore toolbar behavior while factory presets and global appearance stay untouched', () => {
+  const saved = createDefaultHudConfig();
+  saved.autoHideSec = 10;
+  saved.lockPosition = true;
+  setHudEdgeMode(saved, 'autohide');
+  saved.accentTheme = 'rose';
+  saved.buttonOrder.reverse();
+  const mine = createHudPresetFromConfig('Mine', saved);
+
+  const target = createDefaultHudConfig();
+  target.accentTheme = 'teal';
+  assert.equal(findActiveHudPresetId(target, [mine]), '', 'differing behavior must not be reported as active');
+  assert.equal(applyHudPreset(target, mine), true);
+  assert.equal(target.autoHideSec, 10);
+  assert.equal(target.lockPosition, true);
+  assert.equal(target.edgeAutoHide, true);
+  assert.deepEqual(target.buttonOrder, saved.buttonOrder);
+  assert.equal(target.accentTheme, 'teal');
+  assert.equal(findActiveHudPresetId(target, [mine]), mine.id);
+
+  // Factory presets keep the user's behavior; overwriting one turns it into a user preset
+  const factory = loadHudPresets(createMemoryStorage());
+  applyHudPreset(target, 'office', { presets: factory });
+  assert.equal(target.autoHideSec, 10);
+  assert.equal(findActiveHudPresetId(target, factory), 'office');
+  const overwritten = updateHudPreset(factory, 'office', { config: target });
+  const fresh = createDefaultHudConfig();
+  applyHudPreset(fresh, 'office', { presets: overwritten });
+  assert.equal(fresh.autoHideSec, 10);
+  assert.equal(updateHudPreset(factory, 'office', { name: 'Renamed' }).find((p) => p.id === 'office').builtin, true);
+});

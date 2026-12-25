@@ -3,31 +3,12 @@
     <!-- Live preview strip when customizing before connecting -->
     <div v-if="showPreview && !streaming" class="hc-preview-stage">
       <div class="hc-preview-head">
-        <div class="hc-preview-caption">{{ $t('play.hud_preview') }}</div>
-        <div class="play-ui-mini-group" role="tablist" :aria-label="$t('play.hud_edit_target')">
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="editTarget === 'expanded'"
-            class="play-ui-mini-chip"
-            :class="{ active: editTarget === 'expanded' }"
-            @click="editTarget = 'expanded'"
-          >
-            {{ $t('play.hud_state_expanded') }}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="editTarget === 'compact'"
-            class="play-ui-mini-chip"
-            :class="{ active: editTarget === 'compact' }"
-            @click="editTarget = 'compact'"
-          >
-            {{ $t('play.hud_state_compact') }}
-          </button>
-        </div>
+        <span class="hc-preview-caption">{{ $t('play.hud_preview') }}</span>
+        <span class="hc-preview-caption">
+          {{ $t(editTarget === 'compact' ? 'play.hud_edit_target_compact' : 'play.hud_edit_target_expanded') }}
+        </span>
       </div>
-      <div class="hc-preview-scroll">
+      <div class="hc-preview-body">
         <div
           class="hc-preview-pill"
           :class="{
@@ -51,7 +32,6 @@
             <span v-if="activeStatsMap?.decode">dec <strong>2.1</strong> ms</span>
             <span v-if="activeStatsMap?.loss">loss <strong>0.0</strong>%</span>
           </div>
-          <span v-if="hasVisibleStats" class="hc-preview-sep"></span>
           <template v-for="btnId in previewButtons" :key="btnId">
             <span
               class="hc-preview-btn"
@@ -223,264 +203,96 @@
       </div>
     </section>
 
-    <!-- Card 2: Layout & Behavior -->
+    <!-- Card 2: Content (the only place that switches the edited form) -->
     <section class="play-ui-card">
       <div class="play-ui-card-head">
-        <span class="play-ui-card-title">{{ $t('play.hud_state_and_pos') }}</span>
+        <span class="play-ui-card-title">{{ $t('play.hud_content_section') }}</span>
+      </div>
+
+      <div class="play-ui-segmented" role="tablist" :aria-label="$t('play.hud_edit_target')">
         <button
-          v-if="streaming && hasCustomPos"
+          v-for="target in EDIT_TARGETS"
+          :key="target.id"
           type="button"
-          class="play-ui-link-btn"
-          @click="emit('reset-position')"
+          role="tab"
+          :aria-selected="editTarget === target.id"
+          class="play-ui-segmented-btn"
+          :class="{ active: editTarget === target.id }"
+          @click="editTarget = target.id"
         >
-          {{ $t('play.hud_reset_position') }}
+          {{ $t(target.i18nKey) }}
         </button>
       </div>
 
-      <div v-if="streaming" class="play-ui-segmented play-ui-segmented-3 hc-mb">
-        <button
-          type="button"
-          class="play-ui-segmented-btn"
-          :class="{ active: hudState === 'expanded' }"
-          @click="emit('set-hud-state', 'expanded')"
-        >
-          {{ $t('play.hud_state_expanded') }}
-        </button>
-        <button
-          type="button"
-          class="play-ui-segmented-btn"
-          :class="{ active: hudState === 'compact' }"
-          @click="emit('set-hud-state', 'compact')"
-        >
-          {{ $t('play.hud_state_compact') }}
-        </button>
-        <button
-          type="button"
-          class="play-ui-segmented-btn"
-          :class="{ active: hudState === 'icon' }"
-          @click="emit('set-hud-state', 'icon')"
-        >
-          {{ $t('play.hud_icon') }}
-        </button>
-      </div>
-
-      <div class="play-ui-row-list">
-        <div class="play-ui-setting-row">
-          <span class="play-ui-setting-label">{{ $t('play.hud_auto_hide') }}</span>
-          <div class="play-ui-mini-group">
-            <button
-              v-for="sec in HUD_AUTO_HIDE_OPTIONS"
-              :key="sec"
-              type="button"
-              class="play-ui-mini-chip"
-              :class="{ active: (config.autoHideSec || 0) === sec }"
-              @click="config.autoHideSec = sec"
-            >
-              {{ sec === 0 ? $t('play.off') : `${sec}s` }}
+      <div class="play-ui-subblock hc-section">
+        <div class="play-ui-subhead">
+          <span class="play-ui-sub-label">{{ $t('play.hud_info_items') }}</span>
+          <div class="hc-head-links">
+            <button type="button" class="play-ui-link-btn" @click="setAllStats(true)">
+              {{ $t('play.hud_select_all') }}
+            </button>
+            <button type="button" class="play-ui-link-btn" @click="setAllStats(false)">
+              {{ $t('play.hud_hide_all') }}
             </button>
           </div>
         </div>
-
-        <div class="play-ui-setting-row">
-          <span class="play-ui-setting-label">{{ $t('play.hud_edge_mode') }}</span>
-          <div class="play-ui-mini-group" role="radiogroup" :aria-label="$t('play.hud_edge_mode')">
-            <button
-              v-for="mode in HUD_EDGE_MODE_OPTIONS"
-              :key="mode.id"
-              type="button"
-              role="radio"
-              :aria-checked="edgeMode === mode.id"
-              class="play-ui-mini-chip"
-              :class="{ active: edgeMode === mode.id }"
-              @click="setHudEdgeMode(config, mode.id)"
-            >
-              {{ $t(mode.i18nKey) }}
-            </button>
-          </div>
-        </div>
-
-        <div class="play-ui-setting-row">
-          <span class="play-ui-setting-label">{{ $t('play.perf_overlay_mode') }}</span>
-          <div class="play-ui-mini-group">
-            <button
-              v-for="pm in HUD_PERF_MODE_OPTIONS"
-              :key="pm.id"
-              type="button"
-              class="play-ui-mini-chip"
-              :class="{ active: (config.perfOverlayMode || 'graph') === pm.id }"
-              @click="config.perfOverlayMode = pm.id"
-            >
-              {{ $t(pm.i18nKey) }}
-            </button>
-          </div>
-        </div>
-
-        <div class="play-ui-setting-row">
-          <span class="play-ui-setting-label">{{ $t('play.hud_lock_position') }}</span>
+        <div class="play-ui-chips">
           <button
+            v-for="item in HUD_STAT_ITEMS"
+            :key="item.id"
             type="button"
-            role="switch"
-            :aria-checked="Boolean(config.lockPosition)"
-            class="play-ui-switch"
-            :class="{ active: Boolean(config.lockPosition) }"
-            @click="config.lockPosition = !config.lockPosition"
+            class="play-ui-chip"
+            :class="{ active: Boolean(activeStatsMap?.[item.id]) }"
+            @click="toggleStat(item.id)"
           >
-            <span class="play-ui-switch-thumb"></span>
+            {{ $t(item.i18nKey) }}
           </button>
         </div>
       </div>
-    </section>
 
-    <!-- Card 3: Appearance -->
-    <section class="play-ui-card">
-      <div class="play-ui-card-head">
-        <span class="play-ui-card-title">{{ $t('play.hud_appearance') }}</span>
-        <span class="hc-accent-code">{{ activeAccentHex.toUpperCase() }}</span>
-      </div>
-
-      <div class="hc-swatches">
-        <button
-          v-for="theme in PLAY_ACCENT_THEMES"
-          :key="theme.id"
-          type="button"
-          class="hc-swatch"
-          :class="{ active: config.accentTheme === theme.id }"
-          :style="{ '--swatch-color': theme.hex }"
-          :title="$t(theme.i18nKey)"
-          @click="config.accentTheme = theme.id"
-        >
-          <Check v-if="config.accentTheme === theme.id" :size="12" />
-        </button>
-        <label
-          class="hc-swatch hc-swatch-custom"
-          :class="{ active: config.accentTheme === 'custom' }"
-          :style="{ '--swatch-color': config.customAccent }"
-          :title="$t('play.theme_accent_custom')"
-        >
-          <input
-            type="color"
-            class="hc-color-input"
-            :value="config.customAccent"
-            @input="onCustomAccentInput"
-          />
-          <span class="hc-swatch-plus">+</span>
-        </label>
-      </div>
-
-      <div class="play-ui-divider"></div>
-
-      <div class="hc-slider-stack">
-        <div class="hc-slider-block">
-          <div class="hc-row">
-            <span class="play-ui-setting-label">
-              {{ $t('play.hud_size') }}
-              <strong class="play-ui-value-pill">{{ Math.round(config.scale * 100) }}%</strong>
-            </span>
-            <div class="play-ui-mini-group">
-              <button
-                v-for="presetScale in SCALE_SHORTCUTS"
-                :key="presetScale"
-                type="button"
-                class="play-ui-mini-chip"
-                :class="{ active: Math.abs(config.scale - presetScale) < 0.01 }"
-                @click="config.scale = presetScale"
-              >
-                {{ Math.round(presetScale * 100) }}%
-              </button>
-            </div>
-          </div>
-          <input
-            type="range"
-            class="play-ui-range"
-            :min="HUD_SCALE_MIN"
-            :max="HUD_SCALE_MAX"
-            :step="HUD_SCALE_STEP"
-            v-model.number="config.scale"
-          />
-        </div>
-
-        <div class="hc-slider-block">
-          <div class="hc-row">
-            <span class="play-ui-setting-label">
-              {{ $t('play.hud_opacity') }}
-              <strong class="play-ui-value-pill">{{ Math.round(config.opacity * 100) }}%</strong>
-            </span>
-            <div class="play-ui-mini-group">
-              <button
-                v-for="presetOpacity in OPACITY_SHORTCUTS"
-                :key="presetOpacity"
-                type="button"
-                class="play-ui-mini-chip"
-                :class="{ active: Math.abs(config.opacity - presetOpacity) < 0.01 }"
-                @click="config.opacity = presetOpacity"
-              >
-                {{ Math.round(presetOpacity * 100) }}%
-              </button>
-            </div>
-          </div>
-          <input
-            type="range"
-            class="play-ui-range"
-            :min="HUD_OPACITY_MIN"
-            :max="HUD_OPACITY_MAX"
-            :step="HUD_OPACITY_STEP"
-            v-model.number="config.opacity"
-          />
-          <div class="hc-inline-switch-row">
-            <span class="play-ui-sub-label">{{ $t('play.hud_hover_opaque') }}</span>
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="Boolean(config.hoverOpaque)"
-              class="play-ui-switch"
-              :class="{ active: Boolean(config.hoverOpaque) }"
-              @click="config.hoverOpaque = !config.hoverOpaque"
-            >
-              <span class="play-ui-switch-thumb"></span>
+      <div class="play-ui-subblock hc-section">
+        <div class="play-ui-subhead">
+          <span class="play-ui-sub-label">
+            {{ $t('play.hud_button_items') }}
+            <span class="play-ui-value-pill">{{ enabledButtonCount }}/{{ config.buttonOrder.length }}</span>
+          </span>
+          <div class="hc-head-links">
+            <button type="button" class="play-ui-link-btn" @click="setAllButtons(true)">
+              {{ $t('play.hud_select_all') }}
+            </button>
+            <button type="button" class="play-ui-link-btn" @click="setAllButtons(false)">
+              {{ $t('play.hud_hide_all') }}
             </button>
           </div>
         </div>
-
-        <div class="hc-slider-block">
-          <div class="hc-row">
-            <span class="play-ui-setting-label">
-              {{ $t('play.panel_blur') }}
-              <strong class="play-ui-value-pill" :class="{ 'play-ui-value-pill-warn': effectivePanelBlur > 0 }">
-                {{ effectivePanelBlur === 0 ? $t('play.off') : `${effectivePanelBlur}px` }}
-              </strong>
+        <div ref="btnGridRef" class="hc-btn-grid" @contextmenu.prevent @touchmove="onBtnTouchMove">
+          <button
+            v-for="btnId in config.buttonOrder"
+            :key="btnId"
+            type="button"
+            :data-btn-id="btnId"
+            class="hc-btn-tile"
+            :class="{
+              enabled: Boolean(activeButtonsMap?.[btnId]),
+              dragging: draggingBtnId === btnId,
+            }"
+            :aria-pressed="Boolean(activeButtonsMap?.[btnId])"
+            :title="$t(BUTTON_MAP[btnId]?.i18nKey || btnId)"
+            @pointerdown="onBtnPointerDown($event, btnId)"
+            @click="onBtnClick($event, btnId)"
+            @keydown="onBtnKeydown($event, btnId)"
+          >
+            <span class="hc-btn-icon">
+              <template v-if="btnId === 'scaleMode'">1:1</template>
+              <component v-else :is="BUTTON_ICONS[btnId]" :size="15" />
             </span>
-            <div class="play-ui-mini-group">
-              <button
-                v-for="presetBlur in PANEL_BLUR_SHORTCUTS"
-                :key="presetBlur"
-                type="button"
-                class="play-ui-mini-chip"
-                :class="{ active: effectivePanelBlur === presetBlur }"
-                @click="setHudPanelBlur(config, presetBlur)"
-              >
-                {{ presetBlur === 0 ? $t('play.off') : `${presetBlur}px` }}
-              </button>
-            </div>
-          </div>
-          <input
-            type="range"
-            class="play-ui-range"
-            :min="PANEL_BLUR_MIN"
-            :max="PANEL_BLUR_MAX"
-            :step="PANEL_BLUR_STEP"
-            :value="effectivePanelBlur"
-            @input="onPanelBlurInput"
-          />
-          <div class="play-ui-notice hc-mt-sm" :class="{ 'play-ui-notice-warn': effectivePanelBlur > 0 }">
-            <span class="play-ui-notice-dot" aria-hidden="true">{{ effectivePanelBlur > 0 ? '!' : 'i' }}</span>
-            <span>{{ $t(effectivePanelBlur > 0 ? 'play.hud_blur_perf_warn' : 'play.hud_blur_perf_hint') }}</span>
-          </div>
+            <span class="hc-btn-name">{{ $t(BUTTON_MAP[btnId]?.i18nKey || btnId) }}</span>
+          </button>
         </div>
+        <p class="hc-hint">{{ $t('play.hud_drag_reorder_hint') }}</p>
       </div>
 
-      <div class="play-ui-divider"></div>
-
-      <div class="play-ui-subblock">
+      <div class="play-ui-subblock hc-section">
         <div class="play-ui-subhead">
           <span class="play-ui-sub-label">{{ $t('play.hud_details_label') }}</span>
         </div>
@@ -514,141 +326,205 @@
       </div>
     </section>
 
-    <!-- Card 4: Content & Buttons -->
+    <!-- Card 3: Behavior -->
     <section class="play-ui-card">
       <div class="play-ui-card-head">
-        <span class="play-ui-card-title">{{ $t('play.hud_content_section') }}</span>
+        <span class="play-ui-card-title">{{ $t('play.hud_state_and_pos') }}</span>
+        <button
+          v-if="streaming && hasCustomPos"
+          type="button"
+          class="play-ui-link-btn"
+          @click="emit('reset-position')"
+        >
+          {{ $t('play.hud_reset_position') }}
+        </button>
       </div>
 
-      <div class="hc-target-block">
-        <div class="play-ui-segmented" role="tablist" :aria-label="$t('play.hud_edit_target')">
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="editTarget === 'expanded'"
-            class="play-ui-segmented-btn"
-            :class="{ active: editTarget === 'expanded' }"
-            @click="editTarget = 'expanded'"
-          >
-            {{ $t('play.hud_edit_target_expanded') }}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="editTarget === 'compact'"
-            class="play-ui-segmented-btn"
-            :class="{ active: editTarget === 'compact' }"
-            @click="editTarget = 'compact'"
-          >
-            {{ $t('play.hud_edit_target_compact') }}
-          </button>
-        </div>
-        <p class="hc-target-hint">
-          {{ $t(editTarget === 'compact' ? 'play.hud_compact_customize_hint' : 'play.hud_expanded_customize_hint') }}
-        </p>
-      </div>
-
-      <div class="play-ui-divider"></div>
-
-      <div class="play-ui-subblock">
-        <div class="play-ui-subhead">
-          <span class="play-ui-sub-label">{{ $t('play.hud_info_items') }}</span>
-          <div class="hc-head-links">
-            <button type="button" class="play-ui-link-btn" @click="setAllStats(true)">
-              {{ $t('play.hud_select_all') }}
-            </button>
-            <button type="button" class="play-ui-link-btn" @click="setAllStats(false)">
-              {{ $t('play.hud_hide_all') }}
-            </button>
-          </div>
-        </div>
-        <div class="play-ui-chips">
-          <button
-            v-for="item in HUD_STAT_ITEMS"
-            :key="item.id"
-            type="button"
-            class="play-ui-chip"
-            :class="{ active: Boolean(activeStatsMap?.[item.id]) }"
-            @click="toggleStat(item.id)"
-          >
-            {{ $t(item.i18nKey) }}
-          </button>
-        </div>
-      </div>
-
-      <div class="play-ui-divider"></div>
-
-      <div class="play-ui-subblock">
-        <div class="play-ui-subhead">
-          <span class="play-ui-sub-label">
-            {{ $t('play.hud_button_items') }}
-            <span class="play-ui-value-pill">{{ enabledButtonCount }}/{{ config.buttonOrder.length }}</span>
-          </span>
-          <div class="hc-head-links">
-            <button type="button" class="play-ui-link-btn" @click="setAllButtons(true)">
-              {{ $t('play.hud_select_all') }}
-            </button>
-            <button type="button" class="play-ui-link-btn" @click="setAllButtons(false)">
-              {{ $t('play.hud_hide_all') }}
-            </button>
-          </div>
-        </div>
-        <div ref="btnListRef" class="hc-btn-list">
-          <div
-            v-for="(btnId, index) in config.buttonOrder"
-            :key="btnId"
-            :data-btn-id="btnId"
-            class="hc-btn-item"
-            :class="{
-              enabled: Boolean(activeButtonsMap?.[btnId]),
-              dragging: draggingBtnId === btnId,
-            }"
-          >
-            <span
-              class="hc-drag-handle"
-              :title="$t('play.hud_drag_reorder_hint')"
-              @pointerdown.stop.prevent="onBtnDragStart($event, btnId)"
-            >
-              <GripVertical :size="13" />
-            </span>
+      <div class="play-ui-row-list">
+        <div v-if="streaming" class="play-ui-setting-row">
+          <span class="play-ui-setting-label">{{ $t('play.hud_current_state') }}</span>
+          <div class="play-ui-mini-group" role="radiogroup" :aria-label="$t('play.hud_current_state')">
             <button
+              v-for="state in HUD_STATES"
+              :key="state.id"
               type="button"
-              class="hc-btn-toggle"
-              @click="toggleButton(btnId)"
+              role="radio"
+              :aria-checked="hudState === state.id"
+              class="play-ui-mini-chip"
+              :class="{ active: hudState === state.id }"
+              @click="emit('set-hud-state', state.id)"
             >
-              <span class="hc-btn-check" :class="{ checked: Boolean(activeButtonsMap?.[btnId]) }">
-                <Check v-if="activeButtonsMap?.[btnId]" :size="11" />
-              </span>
-              <span class="hc-btn-icon">
-                <template v-if="btnId === 'scaleMode'">1:1</template>
-                <component v-else :is="BUTTON_ICONS[btnId]" :size="13" />
-              </span>
-              <span class="hc-btn-name">{{ $t(BUTTON_MAP[btnId]?.i18nKey || btnId) }}</span>
-              <span v-if="showHiddenTag" class="hc-btn-state">
-                {{ activeButtonsMap?.[btnId] ? '' : $t('play.hud_hidden_tag') }}
-              </span>
+              {{ $t(state.i18nKey) }}
             </button>
-            <div class="hc-btn-order">
-              <button
-                type="button"
-                class="hc-order-btn"
-                :disabled="index === 0"
-                @click="moveHudButton(config, btnId, -1)"
-                :title="$t('play.hud_move_up')"
-              >
-                <ArrowUp :size="12" />
-              </button>
-              <button
-                type="button"
-                class="hc-order-btn"
-                :disabled="index === config.buttonOrder.length - 1"
-                @click="moveHudButton(config, btnId, 1)"
-                :title="$t('play.hud_move_down')"
-              >
-                <ArrowDown :size="12" />
-              </button>
-            </div>
           </div>
+        </div>
+
+        <div class="play-ui-setting-row hc-row-wrap">
+          <span class="play-ui-setting-label">{{ $t('play.hud_auto_hide') }}</span>
+          <div class="play-ui-mini-group">
+            <button
+              v-for="sec in HUD_AUTO_HIDE_OPTIONS"
+              :key="sec"
+              type="button"
+              class="play-ui-mini-chip"
+              :class="{ active: (config.autoHideSec || 0) === sec }"
+              @click="config.autoHideSec = sec"
+            >
+              {{ sec === 0 ? $t('play.off') : `${sec}s` }}
+            </button>
+          </div>
+          <p class="hc-hint">{{ $t('play.hud_auto_hide_hint') }}</p>
+        </div>
+
+        <div class="play-ui-setting-row hc-row-wrap">
+          <span class="play-ui-setting-label">{{ $t('play.hud_edge_mode') }}</span>
+          <div class="play-ui-mini-group" role="radiogroup" :aria-label="$t('play.hud_edge_mode')">
+            <button
+              v-for="mode in HUD_EDGE_MODE_OPTIONS"
+              :key="mode.id"
+              type="button"
+              role="radio"
+              :aria-checked="edgeMode === mode.id"
+              class="play-ui-mini-chip"
+              :class="{ active: edgeMode === mode.id }"
+              @click="setHudEdgeMode(config, mode.id)"
+            >
+              {{ $t(mode.i18nKey) }}
+            </button>
+          </div>
+          <p class="hc-hint">{{ $t(EDGE_MODE_HINTS[edgeMode]) }}</p>
+        </div>
+
+        <div class="play-ui-setting-row">
+          <span class="play-ui-setting-label">{{ $t('play.hud_lock_position') }}</span>
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="Boolean(config.lockPosition)"
+            class="play-ui-switch"
+            :class="{ active: Boolean(config.lockPosition) }"
+            @click="config.lockPosition = !config.lockPosition"
+          >
+            <span class="play-ui-switch-thumb"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Card 4: Toolbar appearance -->
+    <section class="play-ui-card">
+      <div class="play-ui-card-head">
+        <span class="play-ui-card-title">{{ $t('play.hud_appearance') }}</span>
+      </div>
+
+      <div class="play-ui-row-list">
+        <label class="play-ui-setting-row hc-slider-row">
+          <span class="play-ui-setting-label">{{ $t('play.hud_size') }}</span>
+          <input
+            type="range"
+            class="play-ui-range"
+            :min="HUD_SCALE_MIN"
+            :max="HUD_SCALE_MAX"
+            :step="HUD_SCALE_STEP"
+            v-model.number="config.scale"
+          />
+          <strong class="play-ui-value-pill">{{ Math.round(config.scale * 100) }}%</strong>
+        </label>
+
+        <label class="play-ui-setting-row hc-slider-row">
+          <span class="play-ui-setting-label">{{ $t('play.hud_opacity') }}</span>
+          <input
+            type="range"
+            class="play-ui-range"
+            :min="HUD_OPACITY_MIN"
+            :max="HUD_OPACITY_MAX"
+            :step="HUD_OPACITY_STEP"
+            v-model.number="config.opacity"
+          />
+          <strong class="play-ui-value-pill">{{ Math.round(config.opacity * 100) }}%</strong>
+        </label>
+
+        <div class="play-ui-setting-row">
+          <span class="play-ui-setting-label">{{ $t('play.hud_hover_opaque') }}</span>
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="Boolean(config.hoverOpaque)"
+            class="play-ui-switch"
+            :class="{ active: Boolean(config.hoverOpaque) }"
+            @click="config.hoverOpaque = !config.hoverOpaque"
+          >
+            <span class="play-ui-switch-thumb"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Card 5: Global appearance shared by every Web Play panel -->
+    <section class="play-ui-card">
+      <button
+        type="button"
+        class="hc-collapse-head"
+        :aria-expanded="globalAppearanceOpen"
+        @click="globalAppearanceOpen = !globalAppearanceOpen"
+      >
+        <span class="play-ui-card-title">{{ $t('play.hud_global_appearance') }}</span>
+        <span class="hc-collapse-meta">
+          <span class="hc-accent-dot" :style="{ background: activeAccentHex }"></span>
+          <ChevronDown :size="14" class="hc-collapse-icon" :class="{ open: globalAppearanceOpen }" />
+        </span>
+      </button>
+
+      <div v-if="globalAppearanceOpen" class="hc-collapse-body">
+        <p class="hc-hint">{{ $t('play.hud_global_appearance_hint') }}</p>
+
+        <div class="hc-swatches">
+          <button
+            v-for="theme in PLAY_ACCENT_THEMES"
+            :key="theme.id"
+            type="button"
+            class="hc-swatch"
+            :class="{ active: config.accentTheme === theme.id }"
+            :style="{ '--swatch-color': theme.hex }"
+            :title="$t(theme.i18nKey)"
+            @click="config.accentTheme = theme.id"
+          >
+            <Check v-if="config.accentTheme === theme.id" :size="12" />
+          </button>
+          <label
+            class="hc-swatch hc-swatch-custom"
+            :class="{ active: config.accentTheme === 'custom' }"
+            :style="{ '--swatch-color': config.customAccent }"
+            :title="$t('play.theme_accent_custom')"
+          >
+            <input
+              type="color"
+              class="hc-color-input"
+              :value="config.customAccent"
+              @input="onCustomAccentInput"
+            />
+            <span class="hc-swatch-plus">+</span>
+          </label>
+        </div>
+
+        <label class="play-ui-setting-row hc-slider-row">
+          <span class="play-ui-setting-label">{{ $t('play.panel_blur') }}</span>
+          <input
+            type="range"
+            class="play-ui-range"
+            :min="PANEL_BLUR_MIN"
+            :max="PANEL_BLUR_MAX"
+            :step="PANEL_BLUR_STEP"
+            :value="effectivePanelBlur"
+            @input="onPanelBlurInput"
+          />
+          <strong class="play-ui-value-pill" :class="{ 'play-ui-value-pill-warn': effectivePanelBlur > 0 }">
+            {{ effectivePanelBlur === 0 ? $t('play.off') : `${effectivePanelBlur}px` }}
+          </strong>
+        </label>
+        <div class="play-ui-notice" :class="{ 'play-ui-notice-warn': effectivePanelBlur > 0 }">
+          <span class="play-ui-notice-dot" aria-hidden="true">{{ effectivePanelBlur > 0 ? '!' : 'i' }}</span>
+          <span>{{ $t(effectivePanelBlur > 0 ? 'play.hud_blur_perf_warn' : 'play.hud_blur_perf_hint') }}</span>
         </div>
       </div>
     </section>
@@ -660,8 +536,6 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Activity,
-  ArrowDown,
-  ArrowUp,
   Check,
   ChevronDown,
   ChevronUp,
@@ -695,7 +569,6 @@ import {
   HUD_OPACITY_MAX,
   HUD_OPACITY_MIN,
   HUD_OPACITY_STEP,
-  HUD_PERF_MODE_OPTIONS,
   HUD_SCALE_MAX,
   HUD_SCALE_MIN,
   HUD_SCALE_STEP,
@@ -732,7 +605,6 @@ const props = defineProps({
   isMacHost: { type: Boolean, default: true },
   showPreview: { type: Boolean, default: false },
   showResetButton: { type: Boolean, default: false },
-  showHiddenTag: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -817,14 +689,22 @@ function onPanelBlurInput(event) {
   if (input) setHudPanelBlur(props.config, Number(input.value));
 }
 
-const btnListRef = ref(null);
-const draggingBtnId = ref(null);
-let btnDragPointerId = null;
-let btnDragMetrics = null;
+const EDIT_TARGETS = [
+  { id: 'expanded', i18nKey: 'play.hud_edit_target_expanded' },
+  { id: 'compact', i18nKey: 'play.hud_edit_target_compact' },
+];
+const HUD_STATES = [
+  { id: 'expanded', i18nKey: 'play.hud_state_expanded' },
+  { id: 'compact', i18nKey: 'play.hud_state_compact' },
+  { id: 'icon', i18nKey: 'play.hud_icon' },
+];
+const EDGE_MODE_HINTS = {
+  off: 'play.hud_edge_mode_off_hint',
+  icon: 'play.hud_edge_mode_icon_hint',
+  autohide: 'play.hud_edge_auto_hide_hint',
+};
 
-const SCALE_SHORTCUTS = [0.85, 1.0, 1.15];
-const OPACITY_SHORTCUTS = [0.45, 0.75, 0.95];
-const PANEL_BLUR_SHORTCUTS = [0, 8, 16, 24];
+const globalAppearanceOpen = ref(false);
 
 const BUTTON_MAP = Object.fromEntries(HUD_BUTTON_ITEMS.map((item) => [item.id, item]));
 
@@ -954,76 +834,96 @@ function setAllButtons(val) {
   }
 }
 
-/* ---------- Pointer Drag-to-Reorder ---------- */
+/* ---------- Tile tap / drag-to-reorder ----------
+ * Mouse and pen drag after a small movement. Touch needs a long press, so a plain
+ * swipe that starts on a tile still scrolls the drawer. */
 
-function detachBtnDragListeners() {
-  window.removeEventListener('pointermove', onBtnDragMove);
-  window.removeEventListener('pointerup', onBtnDragEnd);
-  window.removeEventListener('pointercancel', onBtnDragEnd);
+const DRAG_THRESHOLD_PX = 5;
+const TOUCH_LONG_PRESS_MS = 280;
+const DRAG_SCROLL_EDGE_PX = 36;
+
+const btnGridRef = ref(null);
+const draggingBtnId = ref('');
+/** @type {{ id: string, pointerId: number, x: number, y: number, touch: boolean } | null} */
+let btnPress = null;
+let longPressTimer = null;
+let suppressBtnClick = false;
+
+function onBtnPointerDown(e, btnId) {
+  if (btnPress || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  suppressBtnClick = false;
+  const touch = e.pointerType === 'touch';
+  btnPress = { id: btnId, pointerId: e.pointerId, x: e.clientX, y: e.clientY, touch };
+  if (touch) longPressTimer = setTimeout(beginBtnDrag, TOUCH_LONG_PRESS_MS);
+  window.addEventListener('pointermove', onBtnPointerMove);
+  window.addEventListener('pointerup', endBtnPress);
+  window.addEventListener('pointercancel', endBtnPress);
 }
 
-function onBtnDragStart(e, btnId) {
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  draggingBtnId.value = btnId;
-  btnDragPointerId = e.pointerId;
-  btnDragMetrics = captureBtnDragMetrics();
-  window.addEventListener('pointermove', onBtnDragMove);
-  window.addEventListener('pointerup', onBtnDragEnd);
-  window.addEventListener('pointercancel', onBtnDragEnd);
+function beginBtnDrag() {
+  if (!btnPress) return;
+  draggingBtnId.value = btnPress.id;
+  suppressBtnClick = true;
 }
 
-function captureBtnDragMetrics() {
-  if (!btnListRef.value) return null;
-  const rows = btnListRef.value.querySelectorAll('[data-btn-id]');
-  const count = rows.length;
-  if (count <= 1) return null;
-  const firstRect = rows[0].getBoundingClientRect();
-  const secondRect = rows[1].getBoundingClientRect();
-  const rowStep = Math.max(1, secondRect.top - firstRect.top || firstRect.height);
-  const scrollContainer = btnListRef.value.closest('.play-shell-drawer-body');
-  const scrollRect = scrollContainer ? scrollContainer.getBoundingClientRect() : null;
-  return {
-    count,
-    firstTop: firstRect.top,
-    startScrollTop: scrollContainer ? scrollContainer.scrollTop : 0,
-    rowStep,
-    scrollContainer,
-    scrollTopEdge: scrollRect ? scrollRect.top + 36 : 0,
-    scrollBottomEdge: scrollRect ? scrollRect.bottom - 36 : 0,
-  };
-}
-
-function onBtnDragMove(e) {
-  if (!draggingBtnId.value || e.pointerId !== btnDragPointerId || !btnDragMetrics) return;
-  const m = btnDragMetrics;
-  const scrollDelta = m.scrollContainer ? m.scrollContainer.scrollTop - m.startScrollTop : 0;
-  const offsetY = e.clientY - (m.firstTop - scrollDelta);
-  const targetIdx = Math.max(0, Math.min(m.count - 1, Math.floor(offsetY / m.rowStep)));
-  moveHudButtonToIndex(props.config, draggingBtnId.value, targetIdx);
-
-  if (m.scrollContainer) {
-    if (e.clientY < m.scrollTopEdge) {
-      m.scrollContainer.scrollTop -= 8;
-    } else if (e.clientY > m.scrollBottomEdge) {
-      m.scrollContainer.scrollTop += 8;
+function onBtnPointerMove(e) {
+  if (!btnPress || e.pointerId !== btnPress.pointerId) return;
+  if (!draggingBtnId.value) {
+    if (Math.hypot(e.clientX - btnPress.x, e.clientY - btnPress.y) < DRAG_THRESHOLD_PX) return;
+    if (btnPress.touch) {
+      endBtnPress(e);
+      return;
     }
+    beginBtnDrag();
+  }
+  const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-btn-id]');
+  const overId = tile && btnGridRef.value?.contains(tile) ? tile.getAttribute('data-btn-id') : '';
+  if (overId && overId !== draggingBtnId.value) {
+    moveHudButtonToIndex(props.config, draggingBtnId.value, props.config.buttonOrder.indexOf(overId));
+  }
+
+  const scroller = btnGridRef.value?.closest('.play-shell-drawer-body');
+  if (scroller) {
+    const rect = scroller.getBoundingClientRect();
+    if (e.clientY < rect.top + DRAG_SCROLL_EDGE_PX) scroller.scrollTop -= 8;
+    else if (e.clientY > rect.bottom - DRAG_SCROLL_EDGE_PX) scroller.scrollTop += 8;
   }
 }
 
-function onBtnDragEnd(e) {
-  if (btnDragPointerId !== null && e.pointerId !== btnDragPointerId) return;
-  draggingBtnId.value = null;
-  btnDragPointerId = null;
-  btnDragMetrics = null;
-  detachBtnDragListeners();
+function onBtnTouchMove(e) {
+  if (draggingBtnId.value && e.cancelable) e.preventDefault();
 }
 
-onBeforeUnmount(() => {
-  detachBtnDragListeners();
-  draggingBtnId.value = null;
-  btnDragPointerId = null;
-  btnDragMetrics = null;
-});
+function endBtnPress(e) {
+  if (e && btnPress && e.pointerId !== btnPress.pointerId) return;
+  clearTimeout(longPressTimer);
+  longPressTimer = null;
+  btnPress = null;
+  draggingBtnId.value = '';
+  window.removeEventListener('pointermove', onBtnPointerMove);
+  window.removeEventListener('pointerup', endBtnPress);
+  window.removeEventListener('pointercancel', endBtnPress);
+}
+
+function onBtnClick(e, btnId) {
+  // Keyboard activation reports detail 0 and never follows a drag.
+  if (suppressBtnClick && e.detail !== 0) {
+    suppressBtnClick = false;
+    return;
+  }
+  toggleButton(btnId);
+}
+
+function onBtnKeydown(e, btnId) {
+  if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  e.preventDefault();
+  const tile = e.currentTarget;
+  if (moveHudButton(props.config, btnId, e.key === 'ArrowLeft' ? -1 : 1)) {
+    nextTick(() => tile?.focus?.());
+  }
+}
+
+onBeforeUnmount(() => endBtnPress());
 </script>
 
 <style scoped>
@@ -1049,18 +949,20 @@ onBeforeUnmount(() => {
   color: var(--play-text-muted);
 }
 
-.hc-preview-scroll {
-  overflow-x: auto;
-  padding: var(--play-space-1) 2px;
-  text-align: center;
+.hc-preview-body {
+  display: flex;
+  justify-content: center;
 }
 
+/* The real toolbar is one line; the preview wraps so every item stays visible in the drawer. */
 .hc-preview-pill {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  max-width: 100%;
   gap: calc(5px * var(--hud-scale, 1));
   padding: calc(4px * var(--hud-scale, 1)) calc(8px * var(--hud-scale, 1));
-  border-radius: var(--play-radius-pill);
+  border-radius: calc(16px * var(--hud-scale, 1));
   background: var(--play-surface-bar);
   border: 1px solid var(--play-border-strong);
   color: var(--play-text);
@@ -1093,9 +995,7 @@ onBeforeUnmount(() => {
 }
 
 .hc-preview-stats {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(7px * var(--hud-scale, 1));
+  display: contents;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1111,13 +1011,6 @@ onBeforeUnmount(() => {
 
 .hc-preview-target {
   color: var(--play-text-muted);
-}
-
-.hc-preview-sep {
-  width: 1px;
-  height: calc(14px * var(--hud-scale, 1));
-  background: var(--play-border-strong);
-  margin: 0 1px;
 }
 
 .hc-preview-btn {
@@ -1148,15 +1041,23 @@ onBeforeUnmount(() => {
   background: var(--play-danger-bg);
 }
 
-.hc-target-block {
-  padding-bottom: 2px;
+.hc-section {
+  margin-top: var(--play-space-4);
 }
 
-.hc-target-hint {
-  margin: var(--play-space-2) 0 0;
+.hc-hint {
+  margin: 0;
   font-size: var(--play-font-sm);
   line-height: 1.45;
   color: var(--play-text-muted);
+}
+
+.hc-row-wrap {
+  flex-wrap: wrap;
+}
+
+.hc-row-wrap .hc-hint {
+  flex-basis: 100%;
 }
 
 .hc-preset-grid,
@@ -1262,30 +1163,20 @@ onBeforeUnmount(() => {
   padding-top: 2px;
 }
 
-.hc-slider-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--play-space-4);
+.hc-slider-row .play-ui-setting-label {
+  flex: 0 0 auto;
+  min-width: 72px;
 }
 
-.hc-slider-block {
-  margin-bottom: 0;
+.hc-slider-row .play-ui-range {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.hc-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--play-space-3);
-  margin-bottom: 5px;
-}
-
-.hc-inline-switch-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--play-space-3);
-  margin-top: var(--play-space-2);
+.hc-slider-row .play-ui-value-pill {
+  flex: 0 0 auto;
+  min-width: 46px;
+  justify-content: center;
 }
 
 .hc-head-links {
@@ -1294,10 +1185,44 @@ onBeforeUnmount(() => {
   gap: var(--play-space-4);
 }
 
-.hc-accent-code {
-  font-size: var(--play-font-xs);
-  font-family: var(--play-font-mono);
+.hc-collapse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hc-collapse-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--play-space-2);
   color: var(--play-text-muted);
+}
+
+.hc-accent-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--play-radius-pill);
+}
+
+.hc-collapse-icon {
+  transition: transform 140ms ease;
+}
+
+.hc-collapse-icon.open {
+  transform: rotate(180deg);
+}
+
+.hc-collapse-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--play-space-3);
+  margin-top: var(--play-space-3);
 }
 
 .hc-swatches {
@@ -1364,126 +1289,62 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.hc-btn-list {
-  display: flex;
-  flex-direction: column;
+.hc-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
 }
 
-.hc-btn-item {
+.hc-btn-tile {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--play-space-2);
-  padding: 5px 7px;
+  gap: 3px;
+  min-height: 54px;
+  padding: 6px 3px 4px;
   border-radius: var(--play-radius-control);
   background: var(--play-surface-subtle);
   border: 1px solid var(--play-border-subtle);
-  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
-}
-
-.hc-btn-item.enabled {
-  background: var(--play-accent-subtle);
-  border-color: var(--play-border-accent);
-}
-
-.hc-btn-item.dragging {
-  background: var(--play-accent-soft);
-  border-color: var(--play-border-accent-strong);
-  box-shadow: var(--play-shadow-panel);
-  z-index: 2;
-}
-
-.hc-drag-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 24px;
   color: var(--play-text-muted);
-  cursor: grab;
-  touch-action: none;
-  flex-shrink: 0;
-  border-radius: var(--play-radius-sm);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.hc-drag-handle:active {
-  cursor: grabbing;
+.hc-btn-tile.enabled {
+  background: var(--play-accent-soft);
+  border-color: var(--play-accent-border);
   color: var(--play-text);
 }
 
-.hc-btn-toggle {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--play-space-3);
-  border: none;
-  background: transparent;
-  color: inherit;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-}
-
-.hc-btn-check {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  border: 1px solid var(--play-border-strong);
-  background: var(--play-surface-inset);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  color: var(--play-accent-fg);
-}
-
-.hc-btn-check.checked {
-  background: var(--play-accent);
-  border-color: var(--play-accent-border);
+.hc-btn-tile.dragging {
+  border-color: var(--play-border-accent-strong);
+  box-shadow: var(--play-shadow-panel);
+  cursor: grabbing;
 }
 
 .hc-btn-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--play-radius-pill);
-  background: var(--play-surface-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--play-font-xs);
+  height: 16px;
+  font-size: var(--play-font-sm);
   font-weight: 700;
-  flex-shrink: 0;
-  color: var(--play-text-secondary);
 }
 
 .hc-btn-name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--play-font-md);
-  color: var(--play-text);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hc-btn-state {
+  width: 100%;
   font-size: var(--play-font-xs);
-  color: var(--play-text-muted);
-  flex-shrink: 0;
-}
-
-.hc-btn-item:not(.enabled) .hc-btn-name,
-.hc-btn-item:not(.enabled) .hc-btn-icon {
-  opacity: 0.55;
-}
-
-.hc-btn-order {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .hc-order-btn {
@@ -1517,11 +1378,6 @@ onBeforeUnmount(() => {
     height: 26px;
   }
 
-  .hc-drag-handle {
-    width: 28px;
-    height: 30px;
-  }
-
   .hc-order-btn {
     width: 28px;
     height: 28px;
@@ -1530,13 +1386,5 @@ onBeforeUnmount(() => {
 
 .hc-icon-lead {
   margin-right: var(--play-space-1);
-}
-
-.hc-mt-sm {
-  margin-top: var(--play-space-2);
-}
-
-.hc-mb {
-  margin-bottom: var(--play-space-3);
 }
 </style>
