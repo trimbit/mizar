@@ -322,7 +322,7 @@ onBeforeUnmount(cancelLongPress);
   .play-hud-btn,
   .play-hud-split-main,
   .play-hud-split-caret {
-    --size: max(40px, calc(var(--play-hud-btn-size) * var(--hud-scale, 1)));
+    --size: max(var(--play-hud-touch-min, 40px), calc(var(--play-hud-btn-size) * var(--hud-scale, 1)));
     border-width: 4px;
   }
 

@@ -120,26 +120,26 @@ Web 串流公共实现 ─ 协议、媒体发送、可选扩展
 
 补查 `src/webrtc_transport.*`、`tests/unit/test_webrtc_transport.cpp`、[构建目标](../../cmake/compile_definitions/common.cmake#L109)和依赖选项。它们不在上述清单里。传输拆分按调用关系逐步进行。基地版已有可用后端时，可先接入播放器和兼容接口，无需强制换后端。
 
-### 40 个播放器文件
+### 50 个播放器文件
 
-源目录为 [play/](../../src_assets/common/assets/web/play)。当前 20 个 Vue 组件、18 个 JS 文件和 2 个 CSS 文件按下表移入播放器，保留宿主可注入的登录、导航、请求头和主题。
+源目录为 [play/](../../src_assets/common/assets/web/play)。当前 24 个 Vue 组件、24 个 JS 文件和 2 个 CSS 文件按下表移入播放器，保留宿主可注入的登录、导航、请求头和主题。
 
 | 组 | 文件 | 迁移时重点 |
 |---|---|---|
 | 入口及连接 4 | `PlayApp.vue`、`PlayConnectForm.vue`、`PlayStatusOverlays.vue`、`PlayDrawer.vue` | 独立挂载、入口和卸载。保留 Mac SPA 懒加载 |
 | 按键编辑与执行 6 | `CustomButtonsEditor.vue`、`CustomButtonsInspector.vue`、`CustomButtonsOverlay.vue`、`CustomButtonsPaletteDrawer.vue`、`CustomButtonsProfilePanel.vue`、`CustomButtonsTransferModal.vue` | 编辑与运行分开，导入不能覆盖用户布局 |
-| HUD 与参数 9 | `HudCustomizerBody.vue`、`HudCustomizerDrawer.vue`、`PlayBitrateControl.vue`、`PlayHudBar.vue`、`PlayHudPopovers.vue`、`PlayPerfOverlay.vue`、`PlayQuickSettingsDrawer.vue`、`PlayResolutionPicker.vue`、`PlayTouchModePicker.vue` | 能力控制和单位转换，降低高频状态刷新范围 |
+| HUD 与参数 13 | `HudCustomizerBody.vue`、`HudCustomizerDrawer.vue`、`PlayBitrateControl.vue`、`PlayHudAction.vue`、`PlayHudBar.vue`、`PlayHudPopovers.vue`、`PlayHudPreview.vue`、`PlayHudStats.vue`、`PlayPerfOverlay.vue`、`PlayQuickSettingsDrawer.vue`、`PlayRange.vue`、`PlayResolutionPicker.vue`、`PlayTouchModePicker.vue` | 能力控制和单位转换，降低高频状态刷新范围 |
 | 文件视图 1 | `FileTransferDrawer.vue` | 可独立关闭，后台任务有明确所有者 |
-| 会话与通信 4 | `webrtc_session.js`、`use_stream_session.js`、`reconnect_controller.js`、`play_http.js` | 接口类型化、取消、旧连接迟到回调、宿主 HTTP |
-| 输入和显示 7 | `cursor_controller.js`、`input_handler.js`、`moonlight_input.js`、`use_escape_stack.js`、`use_host_displays.js`、`use_stage_viewport.js`、`webgl_renderer.js` | 视口、输入格式、恢复及资源回收 |
-| 设置与按钮 5 | `custom_buttons.js`、`custom_buttons_layout.js`、`custom_buttons_runtime.js`、`hud_config.js`、`play_settings.js` | 读入迁移、默认值、备份、存储受限 |
+| 会话与通信 5 | `stream_quality.js`、`webrtc_session.js`、`use_stream_session.js`、`reconnect_controller.js`、`play_http.js` | 接口类型化、取消、旧连接迟到回调、宿主 HTTP |
+| 输入和显示 8 | `cursor_controller.js`、`input_handler.js`、`moonlight_input.js`、`ui_keyboard_nav.js`、`use_escape_stack.js`、`use_host_displays.js`、`use_stage_viewport.js`、`webgl_renderer.js` | 视口、输入格式、恢复及资源回收 |
+| 设置与按钮 9 | `custom_buttons.js`、`custom_buttons_layout.js`、`custom_buttons_runtime.js`、`drawer_position.js`、`hud_action_icons.js`、`hud_actions.js`、`hud_config.js`、`play_settings.js`、`use_hud_tooltip.js` | 读入迁移、默认值、备份、存储受限 |
 | 传输 2 | `file_transfer.js`、`play_clipboard.js` | 任务取消、授权失效和异步进度 |
 | 样式 2 | `custom_buttons_ui.css`、`play_ui.css` | 限定作用域，避免覆盖基地版管理端或依赖其全局选择器 |
 
-### 11 个 Web 测试和 2 个语言子树
+### 15 个 Web 测试和 2 个语言子树
 
-- [tests/web](../../tests/web) 的输入与自定义按键测试共 5 个。`test_cursor_controller.mjs`、`test_custom_buttons.mjs`、`test_custom_buttons_layout.mjs`、`test_custom_buttons_runtime.mjs`、`test_moonlight_input.mjs`。
-- 设置与会话测试共 4 个。`test_hud_config.mjs`、`test_play_settings.mjs`、`test_reconnect_controller.mjs`、`test_runtime_regressions.mjs`。
+- [tests/web](../../tests/web) 的输入与自定义按键测试共 6 个。`test_cursor_controller.mjs`、`test_custom_buttons.mjs`、`test_custom_buttons_layout.mjs`、`test_custom_buttons_runtime.mjs`、`test_moonlight_input.mjs`、`test_ui_keyboard_nav.mjs`。
+- 设置与会话测试共 7 个。`test_drawer_position.mjs`、`test_hud_config.mjs`、`test_hud_render.mjs`、`test_play_settings.mjs`、`test_reconnect_controller.mjs`、`test_runtime_regressions.mjs`、`test_stream_quality.mjs`。`test_hud_render.mjs` 借助 `helpers/render.mjs` 渲染真实组件。
 - 传输测试共 2 个。`test_file_transfer.mjs`、`test_play_clipboard.mjs`。
 - 以上测试改用包内稳定路径。宿主专有的页面和桥接断言迁回宿主，避免继续替换 import 字符串。
 - 从 [en.json](../../src_assets/common/assets/web/public/assets/locale/en.json) 与 [zh.json](../../src_assets/common/assets/web/public/assets/locale/zh.json) 分离 `play` 子树。保留键与插值约定。由各宿主挂载语言资源，不再覆盖或深合并其整个管理端 JSON。

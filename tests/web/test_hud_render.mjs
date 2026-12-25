@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { HUD_BUTTON_ITEMS, createDefaultHudConfig } from '../../src_assets/common/assets/web/play/hud_config.js';
 import { describeHudAction, isHudActionAvailable, layoutHudActions } from '../../src_assets/common/assets/web/play/hud_actions.js';
@@ -6,7 +8,11 @@ import {
   createDefaultPlayForm,
   createInitialStats,
 } from '../../src_assets/common/assets/web/play/play_settings.js';
-import { createComponentRenderer, createHudBarProps } from './helpers/render.mjs';
+import {
+  STREAM_QUALITY_THRESHOLDS,
+  describeStreamStatus,
+} from '../../src_assets/common/assets/web/play/stream_quality.js';
+import { WEB_DIR, createComponentRenderer, createHudBarProps } from './helpers/render.mjs';
 
 let renderer;
 before(async () => {
@@ -129,4 +135,40 @@ test('status explains a degraded stream and stays quiet when it is healthy', asy
   labelled.showStatusLabel = false;
   labelled.showStatusDot = false;
   assert.doesNotMatch(await renderBar({ hudConfig: labelled, streamQuality: { level: 'poor', reason: 'loss', value: 20 } }), /丢包 20/);
+});
+
+test('every quality reason has a label and a hint in both languages', () => {
+  for (const locale of ['zh', 'en']) {
+    const { play } = JSON.parse(fs.readFileSync(path.join(WEB_DIR, `public/assets/locale/${locale}.json`), 'utf8'));
+    for (const reason of Object.keys(STREAM_QUALITY_THRESHOLDS)) {
+      const status = describeStreamStatus('connected', { level: 'fair', reason, value: 1 });
+      for (const key of [status.labelKey, status.hintKey]) {
+        assert.ok(play[key.replace('play.', '')], `${locale} is missing ${key}`);
+      }
+    }
+  }
+});
+
+test('customizer lists every button once with a checkbox per form, Disconnect last and fixed', async () => {
+  const config = createDefaultHudConfig();
+  config.buttonOrder = ['disconnect', ...config.buttonOrder.filter((id) => id !== 'disconnect')];
+  const html = await renderer.render('HudCustomizerBody.vue', { config, streaming: true, hudState: 'expanded' });
+  for (const [label, expanded, compact] of [
+    ['全屏', true, false],
+    ['声音', true, true],
+    ['分辨率', false, false],
+  ]) {
+    assert.match(html, new RegExp(`aria-checked="${expanded}" aria-label="${label} · 展开"`));
+    assert.match(html, new RegExp(`aria-checked="${compact}" aria-label="${label} · 精简"`));
+  }
+  assert.equal(count(html, 'data-btn-id='), HUD_BUTTON_ITEMS.length - 1);
+  assert.ok(html.indexOf('断开连接 · 展开') > html.lastIndexOf('data-btn-id='));
+});
+
+test('customizer preview is built from the same pieces as the toolbar', async () => {
+  const html = await renderer.render('HudCustomizerBody.vue', { config: createDefaultHudConfig(), showPreview: true });
+  const preview = html.slice(html.indexOf('hc-preview'), html.indexOf('play-ui-card'));
+  assert.equal(count(preview, 'lucide-ellipsis-icon'), 2);
+  assert.equal(count(preview, 'lucide-phone-off-icon'), 2);
+  assert.match(preview, /inert/);
 });

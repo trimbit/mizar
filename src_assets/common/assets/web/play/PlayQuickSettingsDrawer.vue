@@ -1017,7 +1017,6 @@
         :has-custom-pos="hasCustomHudPos"
         :is-mac-host="isMacHost"
         :show-reset-button="true"
-        :show-hidden-tag="true"
         @set-hud-state="emit('set-hud-state', $event)"
         @reset-position="emit('reset-hud-position')"
         @reset-defaults="emit('reset-hud-defaults')"

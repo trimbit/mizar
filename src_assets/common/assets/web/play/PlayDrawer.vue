@@ -503,6 +503,7 @@ defineExpose({
 }
 
 .play-shell-drawer-body-padded {
+  --play-drawer-pad-top: var(--play-space-4);
   padding: var(--play-space-4) var(--play-space-5) 14px;
   gap: var(--play-space-4);
 }
@@ -545,6 +546,7 @@ defineExpose({
   }
 
   .play-shell-drawer-body-padded {
+    --play-drawer-pad-top: 10px;
     padding: 10px 14px 16px;
     gap: 12px;
   }
@@ -568,6 +570,7 @@ defineExpose({
   }
 
   .play-shell-drawer-body-padded {
+    --play-drawer-pad-top: 6px;
     padding: 6px 10px 10px;
     gap: 8px;
   }

@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening quick settings with Ctrl+Alt+Shift+P lets you operate the panel from the keyboard. Clicking anywhere or closing the panel returns the keyboard to the host.
 - The `/play` toolbar now judges stream quality instead of only showing "connected". When packet loss, latency, decoding or freezes persist it says which one, and the status popover suggests what to do. Low FPS on a static picture is not treated as a fault.
 - Add a More panel to the `/play` toolbar holding every action that is not on the bar. More and Disconnect stay on screen at any width, so phones no longer need to scroll sideways to reach them.
-- Reorganize the `/play` toolbar customizer into content, behavior, toolbar appearance and a collapsed global appearance section. The performance overlay view is switched only on the overlay itself.
+- Rework the `/play` toolbar customizer into one list of info items and buttons, with a checkbox each for the expanded and compact toolbar, whole-column toggles and a preview drawn with the real toolbar buttons. All appearance settings sit in one collapsed section. The performance overlay view is switched only on the overlay itself.
 - `/play` drawers remember where they were dragged, per drawer and across reloads. Double-clicking the title bar restores the default position, which now follows the side of the screen the toolbar is on.
 - Saved toolbar presets now restore auto-hide, edge mode, position lock and button order. Built-in presets still leave behavior unchanged, and no preset changes the global accent color or blur.
 - Raise the WebRTC client’s custom frame rate and live frame rate cap from 240 to 500 FPS.
