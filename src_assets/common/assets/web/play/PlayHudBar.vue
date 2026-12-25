@@ -268,12 +268,12 @@
         <button
           v-else-if="btnId === 'vkeys'"
           type="button"
-          class="play-hud-btn play-hud-btn-text"
+          class="play-hud-btn"
           :class="{ active: hudKeysOpen }"
           @click="onHudAction(() => emit('toggle-hud-keys'))"
           :title="$t('play.mobile_toolbar')"
         >
-          {{ isMacHost ? '⌘' : 'Win' }}
+          <Touchpad :size="14" />
         </button>
 
         <button
@@ -585,12 +585,12 @@
         <button
           v-else-if="btnId === 'vkeys'"
           type="button"
-          class="play-hud-btn play-hud-btn-text"
+          class="play-hud-btn"
           :class="{ active: hudKeysOpen }"
           @click="onHudAction(() => emit('toggle-hud-keys'))"
           :title="$t('play.mobile_toolbar')"
         >
-          {{ isMacHost ? '⌘' : 'Win' }}
+          <Touchpad :size="15" />
         </button>
 
         <!-- Custom Buttons Split Control: main toggles on/off, caret / long-press opens Custom Buttons Popover -->
@@ -864,6 +864,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Touchpad,
   Volume2,
   VolumeX,
 } from 'lucide-vue-next';

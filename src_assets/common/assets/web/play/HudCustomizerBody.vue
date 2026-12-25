@@ -60,7 +60,6 @@
             }"
           >
             <template v-if="btnId === 'scaleMode'">1:1</template>
-            <template v-else-if="btnId === 'vkeys'">{{ isMacHost ? '⌘' : 'Win' }}</template>
             <component v-else :is="BUTTON_ICONS[btnId]" :size="13" />
           </span>
         </template>
@@ -486,7 +485,6 @@
           </span>
           <span class="hc-btn-icon">
             <template v-if="btnId === 'scaleMode'">1:1</template>
-            <template v-else-if="btnId === 'vkeys'">{{ isMacHost ? '⌘' : 'Win' }}</template>
             <component v-else :is="BUTTON_ICONS[btnId]" :size="13" />
           </span>
           <span class="hc-btn-name">{{ $t(BUTTON_MAP[btnId]?.i18nKey || btnId) }}</span>
@@ -544,6 +542,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Touchpad,
   Volume2,
 } from 'lucide-vue-next';
 import {
@@ -623,6 +622,7 @@ const BUTTON_ICONS = {
   muteAudio: Volume2,
   touchMode: Smartphone,
   softKeyboard: Keyboard,
+  vkeys: Touchpad,
   customButtons: LayoutGrid,
   customButtonsEdit: Pencil,
   perfOverlay: Activity,
@@ -672,7 +672,7 @@ const previewStyle = computed(() => ({
 }));
 
 function isTextButton(id) {
-  return id === 'scaleMode' || id === 'vkeys';
+  return id === 'scaleMode';
 }
 
 function onCustomAccentInput(e) {

@@ -1890,10 +1890,12 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   );
 
   // 2. Host-platform gating for vkeys bar, toggle icons, profile pickers, palette, and inspector
-  assert.ok(hudBarSrc.includes("isMacHost ? '⌘' : 'Win'"));
+  assert.ok(hudBarSrc.includes('<Touchpad'), 'vkeys HUD button should render Touchpad vector icon instead of raw text');
+  assert.ok(!hudBarSrc.includes("isMacHost ? '⌘' : 'Win'"));
   assert.ok(hudBarSrc.includes('<template v-if="isMacHost">') && hudBarSrc.includes('>Ctrl</button>') && hudBarSrc.includes('>Win</button>'));
   assert.ok(hudBarSrc.includes('visibleCustomProfiles'));
-  assert.ok(customizerBodySrc.includes("isMacHost ? '⌘' : 'Win'"));
+  assert.ok(customizerBodySrc.includes('vkeys: Touchpad'));
+  assert.ok(!customizerBodySrc.includes("isMacHost ? '⌘' : 'Win'"));
   assert.ok(customizerSrc.includes(':is-mac-host="isMacHost"'));
   assert.ok(drawerSrc.includes("isMacHost ? 'Ctrl ⇄ Cmd' : 'Ctrl ⇄ Win'"));
   assert.ok(drawerSrc.includes(':is-mac-host="isMacHost"'));
