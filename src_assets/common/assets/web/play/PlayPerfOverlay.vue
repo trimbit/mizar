@@ -25,10 +25,10 @@
         <span>·</span>
         <span>{{ (stats.bitrateMbps || 0).toFixed(1) }} Mbps</span>
         <span>·</span>
-        <span>{{ (stats.rttMs || 0).toFixed(0) }} ms</span>
+        <span :class="rttToneClass">{{ (stats.rttMs || 0).toFixed(0) }} ms</span>
       </span>
-      <span v-else class="play-perf-res">
-        {{ stats.videoWidth || negotiated?.width }}×{{ stats.videoHeight || negotiated?.height }}
+      <span v-else-if="streamResolutionText" class="play-perf-res">
+        {{ streamResolutionText }}
       </span>
       <div class="play-perf-mode-tabs" @pointerdown.stop>
         <button
@@ -46,7 +46,7 @@
 
     <!-- Objective Live SVG Sparklines -->
     <div v-if="effectiveMode !== 'compact'" class="play-perf-sparks">
-      <div class="play-perf-spark-item">
+      <div class="play-perf-spark-item" :title="$t('play.perf_metric_fps_title')">
         <div class="play-perf-spark-meta">
           <span class="play-perf-k">FPS</span>
           <strong class="play-perf-v">{{ Math.round(stats.fps || 0) }}</strong>
@@ -56,20 +56,20 @@
         </svg>
       </div>
 
-      <div class="play-perf-spark-item">
+      <div class="play-perf-spark-item" :title="$t('play.perf_metric_rtt_title')">
         <div class="play-perf-spark-meta">
           <span class="play-perf-k">RTT</span>
-          <strong class="play-perf-v">{{ (stats.rttMs || 0).toFixed(1) }} ms</strong>
+          <strong class="play-perf-v" :class="rttToneClass">{{ (stats.rttMs || 0).toFixed(1) }} ms</strong>
         </div>
         <svg class="play-perf-svg" viewBox="0 0 96 22" preserveAspectRatio="none" aria-hidden="true">
           <polyline class="play-perf-line is-rtt" :points="rttPoints" />
         </svg>
       </div>
 
-      <div class="play-perf-spark-item">
+      <div class="play-perf-spark-item" :title="$t('play.perf_metric_dec_title')">
         <div class="play-perf-spark-meta">
           <span class="play-perf-k">DEC</span>
-          <strong class="play-perf-v">{{ (stats.decodeMs || 0).toFixed(1) }} ms</strong>
+          <strong class="play-perf-v" :class="decToneClass">{{ (stats.decodeMs || 0).toFixed(1) }} ms</strong>
         </div>
         <svg class="play-perf-svg" viewBox="0 0 96 22" preserveAspectRatio="none" aria-hidden="true">
           <polyline class="play-perf-line is-dec" :points="decPoints" />
@@ -79,9 +79,12 @@
 
     <!-- Objective Numeric Row (Graph Mode) -->
     <div v-if="effectiveMode === 'graph'" class="play-perf-summary">
-      <span>{{ (stats.bitrateMbps || 0).toFixed(1) }}/{{ liveBitrateMbps }} Mbps{{ enableAbr ? ' ABR' : '' }}</span>
-      <span>JB {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</span>
-      <span>Loss {{ (stats.lossPct || 0).toFixed(1) }}%</span>
+      <span class="play-perf-summary-item">
+        {{ (stats.bitrateMbps || 0).toFixed(1) }}/{{ liveBitrateMbps }} Mbps
+        <span v-if="enableAbr" class="play-perf-pill is-muted">ABR</span>
+      </span>
+      <span>{{ $t('play.perf_metric_jb') }} {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</span>
+      <span :class="lossToneClass">{{ $t('play.perf_metric_loss') }} {{ (stats.lossPct || 0).toFixed(1) }}%</span>
     </div>
     <div v-if="effectiveMode === 'graph' && fallbackNotice" class="play-perf-fallback">
       {{ fallbackNotice }}
@@ -89,22 +92,98 @@
 
     <!-- Full Objective Counters (Detail Mode) -->
     <div v-if="effectiveMode === 'detail'" class="play-perf-details">
-      <div v-if="videoProfileDetail">Video: {{ videoProfileDetail }}</div>
-      <div v-if="fallbackNotice" class="play-perf-fallback">{{ fallbackNotice }}</div>
-      <div>Render: {{ stats.renderWidth }}×{{ stats.renderHeight }} ({{ windowSize.dpr }}× DPR, {{ webglActive ? 'WebGL2' : 'Native' }})</div>
-      <div>Bitrate: {{ (stats.bitrateMbps || 0).toFixed(1) }}/{{ liveBitrateMbps }} Mbps{{ enableAbr ? ' (ABR)' : '' }}</div>
-      <div>Timing: RTT {{ (stats.rttMs || 0).toFixed(1) }} ms | Dec {{ (stats.decodeMs || 0).toFixed(1) }} ms | JB {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</div>
-      <div>Packets: Loss {{ (stats.lossPct || 0).toFixed(1) }}% | Drop {{ stats.framesDropped }} | NACK {{ stats.nackCount }} | PLI {{ stats.pliCount }} | Frz {{ stats.freezeCount }}</div>
-      <div v-if="stats.iceRoute">
-        Route: {{ stats.iceRoute.toUpperCase() }} ({{ stats.localCandidateType || '?' }} ↔ {{ stats.remoteCandidateType || '?' }}<span v-if="stats.iceProtocol">, {{ stats.iceProtocol }}</span>)
+      <span class="play-perf-label">{{ $t('play.perf_label_video') }}</span>
+      <div class="play-perf-value">
+        <div class="play-perf-value-main">
+          <strong class="play-perf-emphasis">{{ streamResolutionText || '—' }}</strong>
+          <span v-if="targetFps > 0" class="play-perf-muted">@ {{ targetFps }} FPS</span>
+        </div>
+        <div v-if="videoProfileDetail" class="play-perf-value-sub">{{ videoProfileDetail }}</div>
       </div>
+
+      <div v-if="fallbackNotice" class="play-perf-fallback play-perf-full-span">{{ fallbackNotice }}</div>
+
+      <span class="play-perf-label">{{ $t('play.perf_label_render') }}</span>
+      <div class="play-perf-value">
+        <div class="play-perf-value-main">
+          <strong class="play-perf-emphasis">{{ renderResolutionText || '—' }}</strong>
+          <span
+            v-if="renderMatchBadge"
+            class="play-perf-pill"
+            :class="`is-${renderMatchBadge.severity}`"
+            :title="renderMatchBadge.title"
+          >{{ renderMatchBadge.label }}</span>
+        </div>
+        <div class="play-perf-value-sub">
+          <span>{{ rendererLabel }}</span>
+          <span class="play-perf-sep">·</span>
+          <span class="play-perf-dpr" :title="screenDprTitle">{{ screenDprLabel }}</span>
+        </div>
+      </div>
+
+      <span class="play-perf-label">{{ $t('play.perf_label_bitrate') }}</span>
+      <div class="play-perf-value">
+        <div class="play-perf-value-main">
+          <span>{{ (stats.bitrateMbps || 0).toFixed(1) }} / {{ liveBitrateMbps }} Mbps</span>
+          <span v-if="enableAbr" class="play-perf-pill is-muted">ABR</span>
+        </div>
+      </div>
+
+      <span class="play-perf-label">{{ $t('play.perf_label_timing') }}</span>
+      <div class="play-perf-value">
+        <div class="play-perf-value-main">
+          <span :class="rttToneClass">{{ $t('play.perf_metric_rtt') }} {{ (stats.rttMs || 0).toFixed(1) }}</span>
+          <span class="play-perf-sep">·</span>
+          <span :class="decToneClass">{{ $t('play.perf_metric_dec') }} {{ (stats.decodeMs || 0).toFixed(1) }}</span>
+          <span class="play-perf-sep">·</span>
+          <span>{{ $t('play.perf_metric_jb') }} {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</span>
+        </div>
+      </div>
+
+      <span class="play-perf-label">{{ $t('play.perf_label_packets') }}</span>
+      <div class="play-perf-value">
+        <div class="play-perf-value-main">
+          <span :class="lossToneClass">{{ $t('play.perf_metric_loss') }} {{ (stats.lossPct || 0).toFixed(1) }}%</span>
+          <span class="play-perf-sep">·</span>
+          <span :class="{ 'play-perf-tone-warn': (stats.framesDropped || 0) > 0 }">
+            {{ $t('play.perf_metric_drop') }} {{ stats.framesDropped || 0 }}
+          </span>
+          <span class="play-perf-sep">·</span>
+          <span :class="{ 'play-perf-tone-warn': (stats.freezeCount || 0) > 0 }">
+            {{ $t('play.perf_metric_freeze') }} {{ stats.freezeCount || 0 }}
+          </span>
+        </div>
+        <div class="play-perf-value-sub">
+          NACK {{ stats.nackCount || 0 }} · PLI {{ stats.pliCount || 0 }}
+        </div>
+      </div>
+
+      <template v-if="stats.iceRoute">
+        <span class="play-perf-label">{{ $t('play.perf_label_route') }}</span>
+        <div class="play-perf-value">
+          <div class="play-perf-value-main">
+            <span>{{ routeTypeLabel }}</span>
+            <span class="play-perf-muted">
+              ({{ stats.localCandidateType || '?' }} ↔ {{ stats.remoteCandidateType || '?' }}<span v-if="stats.iceProtocol"> · {{ String(stats.iceProtocol).toUpperCase() }}</span>)
+            </span>
+          </div>
+        </div>
+      </template>
     </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { formatVideoProfileSummary } from './play_settings.js';
+import { useI18n } from 'vue-i18n';
+import {
+  computeRenderMatchInfo,
+  formatDprValue,
+  formatResolution,
+  formatVideoProfileSummary,
+} from './play_settings.js';
+
+const { t } = useI18n();
 
 const MAX_SAMPLES = 36;
 const PERF_POS_STORAGE_KEY = 'mizar.play.perfPos.v1';
@@ -149,6 +228,88 @@ const videoProfileDetail = computed(() => {
   if (!summary) return '';
   const range = props.negotiated?.fullRange ? 'Full' : 'Limited';
   return `${summary} (${range})`;
+});
+
+const streamWidth = computed(() => Number(props.stats?.videoWidth) || Number(props.negotiated?.width) || 0);
+const streamHeight = computed(() => Number(props.stats?.videoHeight) || Number(props.negotiated?.height) || 0);
+const streamResolutionText = computed(() => formatResolution(streamWidth.value, streamHeight.value));
+
+const renderWidth = computed(() => Number(props.stats?.renderWidth) || 0);
+const renderHeight = computed(() => Number(props.stats?.renderHeight) || 0);
+const renderResolutionText = computed(() => formatResolution(renderWidth.value, renderHeight.value));
+
+const targetFps = computed(() => {
+  const fps = Number(props.negotiated?.fps);
+  return Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 0;
+});
+
+const renderMatchBadge = computed(() => {
+  const info = computeRenderMatchInfo(
+    streamWidth.value,
+    streamHeight.value,
+    renderWidth.value,
+    renderHeight.value
+  );
+  if (!info) return null;
+  if (info.status === 'exact') {
+    return {
+      label: t('play.perf_scale_exact'),
+      title: t('play.perf_scale_exact_title'),
+      severity: 'ok',
+    };
+  }
+  if (info.status === 'near') {
+    return {
+      label: t('play.perf_scale_near'),
+      title: t('play.perf_scale_near_title'),
+      severity: 'ok',
+    };
+  }
+  if (info.status === 'upscaled') {
+    return {
+      label: t('play.perf_scale_up', { ratio: info.ratioText }),
+      title: t('play.perf_scale_up_title', { ratio: info.ratioText }),
+      severity: info.severity,
+    };
+  }
+  return {
+    label: t('play.perf_scale_down', { ratio: info.ratioText }),
+    title: t('play.perf_scale_down_title', { ratio: info.ratioText }),
+    severity: info.severity,
+  };
+});
+
+const rendererLabel = computed(() => (props.webglActive ? 'WebGL2' : t('play.perf_renderer_native')));
+const formattedDpr = computed(() => formatDprValue(props.windowSize?.dpr));
+const screenDprLabel = computed(() => t('play.perf_screen_dpr', { dpr: formattedDpr.value }));
+const screenDprTitle = computed(() => t('play.perf_screen_dpr_title', { dpr: formattedDpr.value }));
+
+const rttToneClass = computed(() => {
+  const rtt = Number(props.stats?.rttMs) || 0;
+  if (rtt >= 120) return 'play-perf-tone-danger';
+  if (rtt >= 60) return 'play-perf-tone-warn';
+  return '';
+});
+
+const decToneClass = computed(() => {
+  const dec = Number(props.stats?.decodeMs) || 0;
+  if (dec >= 33) return 'play-perf-tone-danger';
+  if (dec >= 16) return 'play-perf-tone-warn';
+  return '';
+});
+
+const lossToneClass = computed(() => {
+  const loss = Number(props.stats?.lossPct) || 0;
+  if (loss >= 3) return 'play-perf-tone-danger';
+  if (loss >= 0.5) return 'play-perf-tone-warn';
+  return '';
+});
+
+const routeTypeLabel = computed(() => {
+  const raw = String(props.stats?.iceRoute || '').trim().toLowerCase();
+  if (raw === 'direct') return t('play.perf_route_direct');
+  if (raw === 'relay') return t('play.perf_route_relay');
+  return raw.toUpperCase();
 });
 
 const overlayStyle = computed(() => {
@@ -354,6 +515,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   display: flex;
   align-items: center;
   gap: var(--play-space-2);
+  min-width: 0;
 }
 
 .play-perf-codec {
@@ -361,6 +523,9 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   font-size: var(--play-font-md);
   letter-spacing: 0.02em;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .play-perf-codec-fallback {
@@ -374,6 +539,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   gap: var(--play-space-1);
   color: var(--play-text-secondary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .play-perf-mode-tabs {
@@ -385,6 +551,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   border-radius: var(--play-radius-sm);
   background: var(--play-surface-inset);
   border: 1px solid var(--play-border-subtle);
+  flex-shrink: 0;
 }
 
 .play-perf-tab {
@@ -471,7 +638,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--play-space-3);
+  gap: var(--play-space-2);
   margin-top: var(--play-space-2);
   padding-top: 5px;
   border-top: 1px solid var(--play-border-subtle);
@@ -479,13 +646,116 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   color: var(--play-text-secondary);
 }
 
+.play-perf-summary-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--play-space-1);
+}
+
 .play-perf-details {
   margin-top: var(--play-space-3);
   padding-top: var(--play-space-2);
   border-top: 1px solid var(--play-border-subtle);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--play-space-3);
+  row-gap: 6px;
+  align-items: baseline;
+}
+
+.play-perf-label {
+  color: var(--play-text-muted);
+  font-size: var(--play-font-xs);
+  white-space: nowrap;
+}
+
+.play-perf-value {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.play-perf-value-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--play-space-1);
+  color: var(--play-text-secondary);
+}
+
+.play-perf-value-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--play-text-muted);
+  font-size: var(--play-font-xs);
+  line-height: 1.35;
+}
+
+.play-perf-emphasis {
+  color: var(--play-text);
+  font-weight: 600;
+}
+
+.play-perf-muted {
+  color: var(--play-text-muted);
+}
+
+.play-perf-sep {
+  color: var(--play-text-muted);
+  opacity: 0.7;
+}
+
+.play-perf-dpr {
+  text-decoration: underline dotted rgba(255, 255, 255, 0.25);
+  text-underline-offset: 2px;
+  cursor: help;
+}
+
+.play-perf-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: var(--play-radius-pill);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--play-border-subtle);
+  background: var(--play-surface-subtle);
+  color: var(--play-text-secondary);
+}
+
+.play-perf-pill.is-ok {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.36);
+}
+
+.play-perf-pill.is-warn {
+  color: var(--play-warn-text);
+  background: var(--play-warn-bg);
+  border-color: var(--play-warn-border);
+}
+
+.play-perf-pill.is-muted {
+  color: var(--play-text-muted);
+  background: var(--play-surface-subtle);
+  border-color: var(--play-border-subtle);
+}
+
+.play-perf-tone-warn {
+  color: var(--play-warn-text);
+}
+
+.play-perf-tone-danger {
+  color: var(--play-danger-text);
+}
+
+.play-perf-full-span {
+  grid-column: 1 / -1;
 }
 
 .play-perf-fallback {

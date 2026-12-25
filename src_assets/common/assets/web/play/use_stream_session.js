@@ -23,6 +23,7 @@ import {
   computeEffectiveBackgroundFpsCap,
   computeLogicalResolution,
   createInitialStats,
+  formatDprValue,
   formatResolution,
   formatScaleLabel,
   formatVideoProfileSummary,
@@ -236,7 +237,7 @@ export function useStreamSession({
     const n = negotiated.value;
     const ren =
       stats.renderWidth > 0
-        ? ` | render ${formatResolution(stats.renderWidth, stats.renderHeight)} (${viewportCtx.windowSize.dpr}× DPR)`
+        ? ` | render ${formatResolution(stats.renderWidth, stats.renderHeight)} (${formatDprValue(viewportCtx.windowSize.dpr)}× DPR)`
         : '';
     const hidpi = liveScale.value > 1.005 ? ` · ${formatScaleLabel(liveScale.value)} HiDPI` : '';
     const profileStr = formatVideoProfileSummary(n, { includeCodec: true, includeChroma: true });

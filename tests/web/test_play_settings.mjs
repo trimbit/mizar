@@ -36,6 +36,7 @@ import {
   computeLogicalResolution,
   computeMacOsMaxHidpiScale,
   computeNormalizedHudPosition,
+  computeRenderMatchInfo,
   computeVideoPresentationStyle,
   computeViewportGesture,
   computeWindowResolution,
@@ -43,6 +44,7 @@ import {
   createInitialStats,
   createScenePresetFromForm,
   deleteCustomScenePreset,
+  formatDprValue,
   deriveEffectivePlayOptions,
   exportFullPlayBackup,
   formatResolution,
@@ -1237,4 +1239,53 @@ test('resolution presets, video profile formatter, and play locale keys stay con
     assert.ok(zh.play[key], `Missing zh play.${key}`);
     assert.ok(en.play[key], `Missing en play.${key}`);
   }
+});
+
+test('formatDprValue and computeRenderMatchInfo classify perf overlay render ratios accurately', () => {
+  assert.equal(formatDprValue(3), '3');
+  assert.equal(formatDprValue(2), '2');
+  assert.equal(formatDprValue(1.2500001), '1.25');
+  assert.equal(formatDprValue(1.5), '1.5');
+  assert.equal(formatDprValue(0), '1');
+  assert.equal(formatDprValue(NaN), '1');
+
+  assert.equal(computeRenderMatchInfo(0, 1080, 1920, 1080), null);
+  assert.equal(computeRenderMatchInfo(1920, 1080, 0, 0), null);
+
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 1920, 1080), {
+    status: 'exact',
+    ratio: 1,
+    ratioText: '1',
+    severity: 'ok',
+  });
+  assert.deepEqual(computeRenderMatchInfo(2560, 1440, 2559, 1440), {
+    status: 'exact',
+    ratio: 1,
+    ratioText: '1',
+    severity: 'ok',
+  });
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 1940, 1091), {
+    status: 'near',
+    ratio: 1.01,
+    ratioText: '1.01',
+    severity: 'ok',
+  });
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 2096, 1179), {
+    status: 'upscaled',
+    ratio: 1.09,
+    ratioText: '1.09',
+    severity: 'muted',
+  });
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 2560, 1440), {
+    status: 'upscaled',
+    ratio: 1.33,
+    ratioText: '1.33',
+    severity: 'warn',
+  });
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 1179, 663), {
+    status: 'downscaled',
+    ratio: 0.61,
+    ratioText: '0.61',
+    severity: 'muted',
+  });
 });

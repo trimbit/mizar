@@ -1722,3 +1722,57 @@ export function parseFullPlayBackup(rawInput) {
     },
   };
 }
+
+/**
+ * Formats a devicePixelRatio value without floating-point noise (e.g. 3, 2, 1.25).
+ *
+ * @param {number | string | null | undefined} dpr
+ * @returns {string}
+ */
+export function formatDprValue(dpr) {
+  const num = Number(dpr);
+  if (!Number.isFinite(num) || num <= 0) return '1';
+  const rounded = Math.round(num * 100) / 100;
+  return String(rounded);
+}
+
+/**
+ * Compares decoded video stream dimensions with rendered physical canvas dimensions
+ * so the performance overlay can report exact 1:1 matching or scaling ratio.
+ *
+ * @param {number} streamWidth
+ * @param {number} streamHeight
+ * @param {number} renderWidth
+ * @param {number} renderHeight
+ * @returns {{ status: 'exact' | 'near' | 'upscaled' | 'downscaled', ratio: number, ratioText: string, severity: 'ok' | 'warn' | 'muted' } | null}
+ */
+export function computeRenderMatchInfo(streamWidth, streamHeight, renderWidth, renderHeight) {
+  const sw = Number(streamWidth);
+  const sh = Number(streamHeight);
+  const rw = Number(renderWidth);
+  const rh = Number(renderHeight);
+  if (!Number.isFinite(sw) || !Number.isFinite(sh) || !Number.isFinite(rw) || !Number.isFinite(rh)) {
+    return null;
+  }
+  if (sw <= 0 || sh <= 0 || rw <= 0 || rh <= 0) {
+    return null;
+  }
+  if (Math.abs(rw - sw) <= 1 && Math.abs(rh - sh) <= 1) {
+    return { status: 'exact', ratio: 1, ratioText: '1', severity: 'ok' };
+  }
+  const rawRatio = Math.sqrt((rw * rh) / (sw * sh));
+  const ratio = Math.round(rawRatio * 100) / 100;
+  const ratioText = String(ratio);
+  if (rawRatio >= 0.98 && rawRatio <= 1.02) {
+    return { status: 'near', ratio, ratioText, severity: 'ok' };
+  }
+  if (rawRatio > 1.02) {
+    return {
+      status: 'upscaled',
+      ratio,
+      ratioText,
+      severity: rawRatio >= 1.25 ? 'warn' : 'muted',
+    };
+  }
+  return { status: 'downscaled', ratio, ratioText, severity: 'muted' };
+}
