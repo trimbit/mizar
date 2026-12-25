@@ -21,15 +21,57 @@ if (process.env.SUNSHINE_BUILD_HOMEBREW) {
   }
 }
 
-export default defineConfig({
+const devProxyTarget = (process.env.MIZAR_DEV_PROXY_TARGET || 'https://127.0.0.1:47990').replace(/\/+$/, '');
+const devHost = process.env.MIZAR_DEV_HOST || '127.0.0.1';
+const devPort = Number(process.env.MIZAR_DEV_PORT) || 5173;
+
+function rewriteCookieForHttpDev(cookie) {
+  return String(cookie).replace(/;\s*Secure\b/gi, '');
+}
+
+export default defineConfig(({ command }) => ({
   resolve: {
     alias: {
       vue: 'vue/dist/vue.esm-bundler.js',
     },
   },
-  base: './',
+  base: command === 'serve' ? '/' : './',
   plugins: [vue()],
   root: resolve(assetsSrcPath),
+  server: {
+    host: devHost,
+    port: devPort,
+    proxy: {
+      '/api': {
+        target: devProxyTarget,
+        changeOrigin: true,
+        secure: false,
+        ws: true,
+        configure(proxy) {
+          proxy.on('proxyReq', (proxyReq) => {
+            if (proxyReq.getHeader('origin')) {
+              proxyReq.setHeader('origin', devProxyTarget);
+            }
+            const referer = proxyReq.getHeader('referer');
+            if (typeof referer === 'string') {
+              try {
+                const parsed = new URL(referer);
+                proxyReq.setHeader('referer', `${devProxyTarget}${parsed.pathname}${parsed.search}`);
+              } catch (_) {}
+            }
+          });
+          proxy.on('proxyRes', (proxyRes) => {
+            const setCookie = proxyRes.headers['set-cookie'];
+            if (Array.isArray(setCookie)) {
+              proxyRes.headers['set-cookie'] = setCookie.map(rewriteCookieForHttpDev);
+            } else if (typeof setCookie === 'string') {
+              proxyRes.headers['set-cookie'] = rewriteCookieForHttpDev(setCookie);
+            }
+          });
+        },
+      },
+    },
+  },
   build: {
     outDir: resolve(assetsDstPath),
     emptyOutDir: true,
@@ -39,4 +81,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

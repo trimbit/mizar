@@ -118,6 +118,20 @@ By default, `/play` uploads go directly to the sandbox root at `~/Downloads/Miza
 make check-all   # Full quality gate: shellcheck, VERSION SSOT, vue-tsc, Web/Swift/C++ tests, Mizar.app smoke test
 ```
 
+### Fast Web UI Hot Reload (No `.app` Repackaging)
+
+- **Vite HMR Dev Server (recommended for `/play` & UI iteration):**
+  ```bash
+  make dev-hmr     # Starts http://127.0.0.1:5173 proxying /api -> https://127.0.0.1:47990
+  ```
+  Override target/bind with `MIZAR_DEV_PROXY_TARGET`, `MIZAR_DEV_HOST` (e.g. `0.0.0.0` for LAN devices), and `MIZAR_DEV_PORT`.
+- **Watch Build + `MIZAR_WEB_DIR` Override (for both browser & native WKWebView):**
+  ```bash
+  make dev-web     # Continuously builds into build/assets/web on save
+  MIZAR_WEB_DIR="$PWD/build/assets/web" /Applications/Mizar.app/Contents/MacOS/Mizar
+  ```
+  (`mizar-core` serves static assets directly from `MIZAR_WEB_DIR` when it points to an existing directory, and falls back to the bundled `Contents/Resources/assets/web` otherwise.)
+
 See [docs/development-standards.md](docs/development-standards.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for branching, commit conventions, versioning, cross-boundary contracts, and the release regression checklist.
 
 The [maintenance plan (Chinese)](docs/maintenance-plan.zh-CN.md) covers upstream Sunshine updates, client compatibility checks, and independent delivery of the Web streaming module.

@@ -2577,3 +2577,40 @@ TEST(MizarDiagnosticsTest, RedactionTailAndLoopbackEndpointsWorkDirectly) {
   EXPECT_EQ(endpoints[0].at("kind"), "loopback");
   EXPECT_EQ(endpoints[0].at("playUrl"), "https://127.0.0.1:47990/play");
 }
+
+TEST(ConfigHttpWebDirTest, HonorsValidEnvOverrideAndFallsBackOtherwise) {
+  struct EnvGuard {
+    std::string key;
+    std::optional<std::string> prev;
+    explicit EnvGuard(std::string k):
+        key(std::move(k)) {
+      if (const char *v = std::getenv(key.c_str())) {
+        prev = v;
+      }
+    }
+    ~EnvGuard() {
+      if (prev) {
+        setenv(key.c_str(), prev->c_str(), 1);
+      } else {
+        unsetenv(key.c_str());
+      }
+    }
+  } guard("MIZAR_WEB_DIR");
+
+  unsetenv("MIZAR_WEB_DIR");
+  const auto default_dir = confighttp::web_dir();
+  EXPECT_EQ(default_dir.filename(), "web");
+
+  const auto tmp_dir = std::filesystem::temp_directory_path() / "mizar_web_dir_override_test";
+  std::error_code ec;
+  std::filesystem::create_directories(tmp_dir, ec);
+  ASSERT_FALSE(ec);
+  setenv("MIZAR_WEB_DIR", tmp_dir.c_str(), 1);
+  EXPECT_EQ(confighttp::web_dir(), std::filesystem::weakly_canonical(tmp_dir, ec));
+
+  const auto missing_dir = tmp_dir / "does_not_exist";
+  setenv("MIZAR_WEB_DIR", missing_dir.c_str(), 1);
+  EXPECT_EQ(confighttp::web_dir(), default_dir);
+
+  std::filesystem::remove_all(tmp_dir, ec);
+}

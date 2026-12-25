@@ -6,6 +6,7 @@
     "build": "vite build --debug",
     "build-clean": "vite build --debug --emptyOutDir",
     "dev": "vite build --watch",
+    "dev:hmr": "vite",
     "serve": "serve ./tests/fixtures/http --no-port-switching",
     "typecheck": "vue-tsc --noEmit && vue-tsc -p tsconfig.play.json --noEmit",
     "test": "node --test tests/web/*.mjs"

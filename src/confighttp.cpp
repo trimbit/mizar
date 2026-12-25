@@ -1618,6 +1618,15 @@ namespace confighttp {
    * @todo combine these functions into a single function that accepts the page, i.e "index", "pin", "apps"
    */
   std::filesystem::path web_dir() {
+    if (const char *override_env = std::getenv("MIZAR_WEB_DIR"); override_env && override_env[0] != '\0') {
+      std::error_code ec;
+      fs::path candidate(override_env);
+      if (fs::is_directory(candidate, ec) && !ec) {
+        auto canonical = fs::weakly_canonical(candidate, ec);
+        return ec ? candidate : canonical;
+      }
+      BOOST_LOG(warning) << "Ignoring MIZAR_WEB_DIR (not an existing directory): "sv << candidate;
+    }
     return platf::assets_dir() / "web";
   }
 

@@ -33,7 +33,7 @@ namespace confighttp {
   remote_access_t remote_access(bool credentials_configured);
 
   /**
-   * @brief Return the resolved Web UI assets directory (`<assets_dir>/web`).
+   * @brief Return the resolved Web UI assets directory (`MIZAR_WEB_DIR` override when valid, else `<assets_dir>/web`).
    */
   std::filesystem::path web_dir();
 
