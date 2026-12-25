@@ -3,6 +3,7 @@ import { CURSOR_MODE_REMOTE, normalizeCursorMode } from './cursor_controller.js'
 export const PLAY_SETTINGS_STORAGE_KEY = 'mizar.play.settings.v1';
 export const HUD_POS_STORAGE_KEY = 'mizar.play.hudPos.v1';
 export const PLAY_SCENE_PRESETS_STORAGE_KEY = 'mizar.play.scenePresets.v1';
+export const PLAY_SCENE_PRESETS_V2_STORAGE_KEY = 'mizar.play.scenePresets.v2';
 export const PLAY_BACKUP_SCHEMA = 'mizar-play-backup';
 export const BITRATE_MIN_MBPS = 1;
 export const BITRATE_MAX_MBPS = 500;
@@ -1596,6 +1597,110 @@ const SCENE_PRESET_KEYS = [
   'rendererMode',
 ];
 
+export function createDefaultScenePresets() {
+  return BUILTIN_SCENE_PRESETS.map((preset) => ({
+    id: preset.id,
+    name: preset.label,
+    builtin: true,
+    patch: { ...preset.patch },
+  }));
+}
+
+export function normalizeScenePresets(raw) {
+  if (!Array.isArray(raw)) return [];
+  const defaults = createDefaultPlayForm();
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    const name = String(item.name || item.label || '').trim().slice(0, 32);
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    const normalized = normalizePlaySettings(item.patch || {}, defaults);
+    const patch = {};
+    for (const k of SCENE_PRESET_KEYS) {
+      if (item.patch && Object.prototype.hasOwnProperty.call(item.patch, k)) {
+        patch[k] = normalized[k];
+      }
+    }
+    out.push({ id, name, builtin: Boolean(item.builtin), patch });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
+/**
+ * Loads the unified editable list of scene presets (built-in + custom).
+ * Migrates from v1 custom presets on first run if v2 storage has not been written yet.
+ *
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function loadScenePresets({ storage = undefined } = {}) {
+  const store = resolveStorage(storage);
+  if (!store) return createDefaultScenePresets();
+  try {
+    const rawV2 = store.getItem(PLAY_SCENE_PRESETS_V2_STORAGE_KEY);
+    if (rawV2 !== null) {
+      const parsed = JSON.parse(rawV2);
+      if (Array.isArray(parsed)) {
+        return normalizeScenePresets(parsed);
+      }
+    }
+  } catch (_) {}
+  const builtins = createDefaultScenePresets();
+  const builtinIds = new Set(builtins.map((p) => p.id));
+  const legacyCustom = loadCustomScenePresets({ storage: store }).filter((p) => !builtinIds.has(p.id));
+  return [...builtins, ...legacyCustom];
+}
+
+/**
+ * @param {any[]} presets
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function saveScenePresets(presets, { storage = undefined } = {}) {
+  const store = resolveStorage(storage);
+  if (!store) return false;
+  try {
+    store.setItem(PLAY_SCENE_PRESETS_V2_STORAGE_KEY, JSON.stringify(normalizeScenePresets(presets)));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export function updateScenePreset(presets, id, { name = undefined, form = undefined } = {}) {
+  const list = Array.isArray(presets) ? presets : [];
+  return list.map((preset) => {
+    if (!preset || preset.id !== id) return preset;
+    const nextName = name !== undefined ? String(name || '').trim().slice(0, 32) : preset.name;
+    let nextPatch = preset.patch;
+    if (form && typeof form === 'object') {
+      const normalized = normalizePlaySettings(form);
+      nextPatch = {};
+      for (const k of SCENE_PRESET_KEYS) {
+        nextPatch[k] = normalized[k];
+      }
+    }
+    return {
+      ...preset,
+      name: nextName || preset.name,
+      patch: nextPatch,
+    };
+  });
+}
+
+export function deleteScenePreset(presets, id) {
+  return (Array.isArray(presets) ? presets : []).filter((p) => p && p.id !== id);
+}
+
+export function restoreDefaultScenePresets(presets = []) {
+  const defaults = createDefaultScenePresets();
+  const defaultIds = new Set(defaults.map((p) => p.id));
+  const custom = normalizeScenePresets(presets).filter((p) => !p.builtin && !defaultIds.has(p.id));
+  return [...defaults, ...custom];
+}
+
 export function normalizeCustomScenePresets(raw) {
   if (!Array.isArray(raw)) return [];
   const defaults = createDefaultPlayForm();
@@ -1685,16 +1790,32 @@ export function deleteCustomScenePreset(presets, id) {
 }
 
 /**
- * @param {{ form?: Record<string, any>, customPresets?: any[], hudConfig?: any, customButtons?: any }} [params]
+ * @param {{ form?: Record<string, any>, customPresets?: any[], scenePresets?: any[], hudConfig?: any, hudPresets?: any[], customButtons?: any }} [params]
  */
-export function exportFullPlayBackup({ form = undefined, customPresets = [], hudConfig = null, customButtons = null } = {}) {
+export function exportFullPlayBackup({
+  form = undefined,
+  customPresets = [],
+  scenePresets = null,
+  hudConfig = null,
+  hudPresets = null,
+  customButtons = null,
+} = {}) {
+  const normalizedScenePresets = Array.isArray(scenePresets) ? normalizeScenePresets(scenePresets) : null;
+  const legacyCustom =
+    Array.isArray(customPresets) && customPresets.length > 0
+      ? normalizeCustomScenePresets(customPresets)
+      : normalizedScenePresets
+        ? normalizeCustomScenePresets(normalizedScenePresets.filter((p) => !p.builtin))
+        : [];
   return {
     schema: PLAY_BACKUP_SCHEMA,
     version: 1,
     exportedAt: new Date().toISOString(),
     settings: normalizePlaySettings(form),
-    scenePresets: normalizeCustomScenePresets(customPresets),
+    scenePresets: legacyCustom,
+    ...(normalizedScenePresets ? { scenePresetsV2: normalizedScenePresets } : {}),
     hudConfig: hudConfig && typeof hudConfig === 'object' ? JSON.parse(JSON.stringify(hudConfig)) : null,
+    ...(Array.isArray(hudPresets) ? { hudPresets: JSON.parse(JSON.stringify(hudPresets)) } : {}),
     customButtons: customButtons && typeof customButtons === 'object' ? JSON.parse(JSON.stringify(customButtons)) : null,
   };
 }
@@ -1717,7 +1838,9 @@ export function parseFullPlayBackup(rawInput) {
     data: {
       settings: obj.settings && typeof obj.settings === 'object' ? normalizePlaySettings(obj.settings) : null,
       scenePresets: Array.isArray(obj.scenePresets) ? normalizeCustomScenePresets(obj.scenePresets) : null,
+      scenePresetsV2: Array.isArray(obj.scenePresetsV2) ? normalizeScenePresets(obj.scenePresetsV2) : null,
       hudConfig: obj.hudConfig && typeof obj.hudConfig === 'object' ? obj.hudConfig : null,
+      hudPresets: Array.isArray(obj.hudPresets) ? obj.hudPresets : null,
       customButtons: obj.customButtons && typeof obj.customButtons === 'object' ? obj.customButtons : null,
     },
   };

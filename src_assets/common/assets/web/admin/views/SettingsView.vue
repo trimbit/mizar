@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Activity,
   ArrowRight,
+  Check,
   RotateCcw, Search, X, WandSparkles,
   ChevronDown,
   ChevronUp,
@@ -16,6 +17,7 @@ import {
   KeyRound,
   Monitor,
   Network,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCw,
@@ -30,7 +32,18 @@ import ConfirmModal from '../components/ConfirmModal.vue';
 import KeybindingsEditor from '../components/KeybindingsEditor.vue';
 import SettingsBackup from '../components/SettingsBackup.vue';
 import StatusPill from '../components/StatusPill.vue';
-import { privateField, presets, selectedPreset, validValue, type Preset } from '../lib/configTools';
+import {
+  createStreamPresetFromDraft,
+  deleteStreamPreset,
+  findMatchingStreamPreset,
+  loadStreamPresets,
+  privateField,
+  restoreDefaultStreamPresets,
+  saveStreamPresets,
+  updateStreamPreset,
+  validValue,
+  type StreamPreset,
+} from '../lib/configTools';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError, type ActiveSession, type HostDisplaysSnapshot } from '../lib/api';
 import {
@@ -128,7 +141,14 @@ const query = ref('');
 const active = ref(props.initialGroup || (props.network ? 'network' : 'general'));
 const review = ref<HTMLDialogElement>();
 const presetDialog = ref<HTMLDialogElement>();
-const selected = ref<Preset>('game');
+const streamPresets = ref<StreamPreset[]>(loadStreamPresets());
+const selectedPresetId = ref<string>(streamPresets.value[0]?.id ?? '');
+const creatingPreset = ref(false);
+const newPresetName = ref('');
+const newPresetInput = ref<HTMLInputElement>();
+const renamingPreset = ref(false);
+const renamePresetName = ref('');
+const renamePresetInput = ref<HTMLInputElement>();
 const confirmingRestart = ref(false);
 const loadFailed = ref(false);
 const networkGroup = (group: string) => group === 'network' || group === 'security';
@@ -143,8 +163,28 @@ function codecState(mode: number, disabled: boolean) {
   return mode >= 3 ? t('prefs.codec10bit') : t('prefs.codec8bit');
 }
 const pendingRestart = computed(() => new Set(schema.value.pendingRestart ?? []));
-const currentPreset = computed(() => selectedPreset(draft.value));
-const presetFields = computed(() => schema.value.fields.filter((field) => Object.hasOwn(presets[selected.value], field.key)));
+const selectedPresetItem = computed(
+  () => streamPresets.value.find((p) => p.id === selectedPresetId.value) ?? streamPresets.value[0] ?? null,
+);
+const matchedPreset = computed(() => findMatchingStreamPreset(draft.value, streamPresets.value));
+const currentPresetLabel = computed(() =>
+  matchedPreset.value ? streamPresetLabel(matchedPreset.value) : t('prefs.custom'),
+);
+const presetFields = computed(() => {
+  const values = selectedPresetItem.value?.values;
+  if (!values) return [];
+  return schema.value.fields.filter((field) => Object.hasOwn(values, field.key));
+});
+watch(
+  streamPresets,
+  (list) => {
+    if (!list.some((p) => p.id === selectedPresetId.value)) {
+      selectedPresetId.value = list[0]?.id ?? '';
+      renamingPreset.value = false;
+    }
+  },
+  { immediate: true },
+);
 const search = computed(() => query.value.trim().toLowerCase());
 const categories = computed(() => orderedGroups.value.filter((group) => networkGroup(group.id) === props.network));
 const shownGroups = computed(() => {
@@ -189,9 +229,94 @@ function restore(settings: Record<string, string>) {
   Object.assign(draft.value, settings);
   review.value?.showModal();
 }
+function streamPresetLabel(preset: StreamPreset) {
+  if (preset.name) return preset.name;
+  if (preset.i18nKey) return t(preset.i18nKey);
+  return preset.id;
+}
+function openPresetDialog() {
+  creatingPreset.value = false;
+  renamingPreset.value = false;
+  if (matchedPreset.value) {
+    selectedPresetId.value = matchedPreset.value.id;
+  } else if (!streamPresets.value.some((p) => p.id === selectedPresetId.value)) {
+    selectedPresetId.value = streamPresets.value[0]?.id ?? '';
+  }
+  presetDialog.value?.showModal();
+}
+function selectStreamPresetTab(id: string) {
+  selectedPresetId.value = id;
+  renamingPreset.value = false;
+  creatingPreset.value = false;
+}
+function startCreateStreamPreset() {
+  creatingPreset.value = true;
+  renamingPreset.value = false;
+  newPresetName.value = '';
+  nextTick(() => newPresetInput.value?.focus());
+}
+function confirmCreateStreamPreset() {
+  const created = createStreamPresetFromDraft(newPresetName.value, draft.value);
+  if (!created) return;
+  streamPresets.value = [...streamPresets.value, created];
+  saveStreamPresets(streamPresets.value);
+  selectedPresetId.value = created.id;
+  creatingPreset.value = false;
+  newPresetName.value = '';
+  emit('toast', { tone: 'ok', message: t('prefs.presetSaved', { name: created.name }) });
+}
+function startRenameStreamPreset() {
+  const target = selectedPresetItem.value;
+  if (!target) return;
+  renamingPreset.value = true;
+  creatingPreset.value = false;
+  renamePresetName.value = streamPresetLabel(target);
+  nextTick(() => {
+    renamePresetInput.value?.focus();
+    renamePresetInput.value?.select();
+  });
+}
+function confirmRenameStreamPreset() {
+  const target = selectedPresetItem.value;
+  const nextName = renamePresetName.value.trim();
+  if (!target || !nextName) return;
+  streamPresets.value = updateStreamPreset(streamPresets.value, target.id, { name: nextName });
+  saveStreamPresets(streamPresets.value);
+  renamingPreset.value = false;
+  renamePresetName.value = '';
+  emit('toast', { tone: 'ok', message: t('prefs.presetUpdated', { name: nextName }) });
+}
+function updateSelectedStreamPresetFromDraft() {
+  const target = selectedPresetItem.value;
+  if (!target) return;
+  streamPresets.value = updateStreamPreset(streamPresets.value, target.id, { draft: draft.value });
+  saveStreamPresets(streamPresets.value);
+  emit('toast', { tone: 'ok', message: t('prefs.presetUpdated', { name: streamPresetLabel(target) }) });
+}
+function removeSelectedStreamPreset() {
+  const target = selectedPresetItem.value;
+  if (!target) return;
+  const label = streamPresetLabel(target);
+  streamPresets.value = deleteStreamPreset(streamPresets.value, target.id);
+  saveStreamPresets(streamPresets.value);
+  renamingPreset.value = false;
+  emit('toast', { tone: 'info', message: t('prefs.presetDeleted', { name: label }) });
+}
+function resetStreamPresets() {
+  streamPresets.value = restoreDefaultStreamPresets(streamPresets.value);
+  saveStreamPresets(streamPresets.value);
+  renamingPreset.value = false;
+  creatingPreset.value = false;
+  if (!streamPresets.value.some((p) => p.id === selectedPresetId.value)) {
+    selectedPresetId.value = streamPresets.value[0]?.id ?? '';
+  }
+  emit('toast', { tone: 'ok', message: t('prefs.presetRestored') });
+}
 function applyPreset() {
+  const target = selectedPresetItem.value;
+  if (!target) return;
   presetDialog.value?.close();
-  restore(Object.fromEntries(presetFields.value.map((field) => [field.key, presets[selected.value][field.key]])));
+  restore(Object.fromEntries(presetFields.value.map((field) => [field.key, target.values[field.key]])));
 }
 
 
@@ -525,8 +650,8 @@ onMounted(() => {
         <label class="search">
           <Search :size="15" /><input v-model="query" class="mz-input" type="search" :placeholder="t('prefs.search')" :aria-label="t('prefs.search')" />
         </label>
-        <button class="mz-btn mz-btn-sm" @click="presetDialog?.showModal()">
-          <WandSparkles :size="14" />{{ t('prefs.preset') }} · {{ t('prefs.' + currentPreset) }}
+        <button class="mz-btn mz-btn-sm" @click="openPresetDialog">
+          <WandSparkles :size="14" />{{ t('prefs.preset') }} · {{ currentPresetLabel }}
         </button>
         <SettingsBackup :schema="schema" :values="draft" @restore="restore" @toast="emit('toast', $event)" />
       </div>
@@ -890,16 +1015,85 @@ onMounted(() => {
         <button class="mz-btn mz-btn-icon mz-btn-ghost" :aria-label="t('common.close')" @click="presetDialog?.close()"><X :size="16" /></button>
       </div>
       <div class="category-tabs">
-        <button v-for="(_, key) in presets" :key="key" class="mz-btn mz-btn-sm mz-btn-ghost" :class="{ selected: selected === key }" :aria-pressed="selected === key" @click="selected = key">{{ t('prefs.' + key) }}</button>
+        <button
+          v-for="preset in streamPresets"
+          :key="preset.id"
+          class="mz-btn mz-btn-sm mz-btn-ghost"
+          :class="{ selected: selectedPresetItem?.id === preset.id }"
+          :aria-pressed="selectedPresetItem?.id === preset.id"
+          @click="selectStreamPresetTab(preset.id)"
+        >
+          {{ streamPresetLabel(preset) }}
+        </button>
+        <button class="mz-btn mz-btn-sm" @click="startCreateStreamPreset">
+          <Plus :size="13" />{{ t('prefs.presetSaveCurrent') }}
+        </button>
       </div>
-      <p class="mz-hint">{{ t('prefs.presetHint') }}</p>
-      <div class="diff captions"><span>{{ t('prefs.field') }}</span><span>{{ t('prefs.next') }}</span><span>{{ t('prefs.preset') }}</span></div>
-      <div v-for="field in presetFields" :key="field.key" class="diff">
-        <span>{{ fieldLabel(field.key) }}</span>
-        <span>{{ display(field, draft[field.key]) }}</span>
-        <span>{{ display(field, presets[selected][field.key]) }}</span>
+      <div v-if="creatingPreset" class="preset-inline-form">
+        <input
+          ref="newPresetInput"
+          v-model="newPresetName"
+          type="text"
+          class="mz-input"
+          maxlength="32"
+          :placeholder="t('prefs.presetNamePlaceholder')"
+          @keydown.enter.prevent="confirmCreateStreamPreset"
+          @keydown.esc.prevent="creatingPreset = false"
+        />
+        <button class="mz-btn mz-btn-sm mz-btn-primary" :disabled="!newPresetName.trim()" @click="confirmCreateStreamPreset">
+          <Check :size="13" />{{ t('common.save') }}
+        </button>
+        <button class="mz-btn mz-btn-sm" @click="creatingPreset = false">
+          <X :size="13" />
+        </button>
       </div>
-      <button class="mz-btn mz-btn-primary apply" @click="applyPreset">{{ t('prefs.apply') }}</button>
+      <div class="preset-toolbar">
+        <template v-if="selectedPresetItem">
+          <div v-if="renamingPreset" class="preset-inline-form preset-inline-form-grow">
+            <input
+              ref="renamePresetInput"
+              v-model="renamePresetName"
+              type="text"
+              class="mz-input"
+              maxlength="32"
+              :placeholder="t('prefs.presetNamePlaceholder')"
+              @keydown.enter.prevent="confirmRenameStreamPreset"
+              @keydown.esc.prevent="renamingPreset = false"
+            />
+            <button class="mz-btn mz-btn-sm mz-btn-primary" :disabled="!renamePresetName.trim()" @click="confirmRenameStreamPreset">
+              <Check :size="13" />
+            </button>
+            <button class="mz-btn mz-btn-sm" @click="renamingPreset = false">
+              <X :size="13" />
+            </button>
+          </div>
+          <div v-else class="preset-toolbar-actions">
+            <button class="mz-btn mz-btn-sm mz-btn-ghost" @click="startRenameStreamPreset">
+              <Pencil :size="13" />{{ t('prefs.presetRename') }}
+            </button>
+            <button class="mz-btn mz-btn-sm mz-btn-ghost" @click="updateSelectedStreamPresetFromDraft">
+              <RefreshCw :size="13" />{{ t('prefs.presetUpdateFromDraft') }}
+            </button>
+            <button class="mz-btn mz-btn-sm mz-btn-ghost preset-delete-btn" @click="removeSelectedStreamPreset">
+              <Trash2 :size="13" />{{ t('common.delete') }}
+            </button>
+          </div>
+        </template>
+        <button class="mz-btn mz-btn-sm mz-btn-ghost preset-restore-btn" @click="resetStreamPresets">
+          <RotateCcw :size="13" />{{ t('prefs.presetRestoreDefaults') }}
+        </button>
+      </div>
+      <template v-if="selectedPresetItem">
+        <p class="mz-hint">{{ t('prefs.presetHint') }}</p>
+        <div class="diff captions"><span>{{ t('prefs.field') }}</span><span>{{ t('prefs.next') }}</span><span>{{ t('prefs.preset') }}</span></div>
+        <div v-for="field in presetFields" :key="field.key" class="diff">
+          <span>{{ fieldLabel(field.key) }}</span>
+          <span>{{ display(field, draft[field.key]) }}</span>
+          <span>{{ display(field, selectedPresetItem.values[field.key]) }}</span>
+        </div>
+        <button class="mz-btn mz-btn-primary apply" @click="applyPreset">{{ t('prefs.apply') }}</button>
+      </template>
+      <p v-else class="mz-hint">{{ t('prefs.presetEmpty') }}</p>
     </dialog>
     <dialog ref="review" class="mz-sheet" aria-labelledby="diff-title">
       <div class="mz-card-head">
@@ -964,6 +1158,13 @@ onMounted(() => {
 .reset:hover { color: var(--mz-accent); }
 .diff { display: grid; grid-template-columns: 1.55fr 1fr 1fr; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--mz-divider); font-size: 13px; overflow-wrap: anywhere; }
 .diff:not(.captions) span:last-child { color: var(--mz-accent); }
+.preset-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mz-divider); }
+.preset-toolbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.preset-inline-form { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.preset-inline-form-grow { flex: 1; min-width: 180px; margin-top: 0; }
+.preset-inline-form .mz-input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 13px; }
+.preset-delete-btn:hover { color: var(--mz-danger, #ef4444); }
+.preset-restore-btn { margin-left: auto; }
 .captions, .diff small { font-size: 11px; color: var(--mz-text-muted); }
 .diff small { display: block; }
 .apply { display: flex; margin: 16px 0 0 auto; }

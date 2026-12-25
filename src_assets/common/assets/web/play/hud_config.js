@@ -4,6 +4,7 @@
  */
 
 export const HUD_CONFIG_STORAGE_KEY = 'mizar.play.hudConfig.v1';
+export const HUD_PRESETS_STORAGE_KEY = 'mizar.play.hudPresets.v1';
 
 export const HUD_SCALE_MIN = 0.7;
 export const HUD_SCALE_MAX = 1.35;
@@ -615,10 +616,126 @@ export function saveHudConfig(config, storage = typeof localStorage !== 'undefin
   } catch (_) {}
 }
 
-export function applyHudPreset(target, presetId, { includeTheme = false } = {}) {
-  const preset = HUD_PRESETS.find((p) => p.id === presetId);
-  if (!preset) return false;
-  const next = preset.build();
+const BUILTIN_HUD_PRESET_I18N = Object.fromEntries(HUD_PRESETS.map((p) => [p.id, p.i18nKey]));
+
+export function createDefaultHudPresets() {
+  return HUD_PRESETS.map((preset) => ({
+    id: preset.id,
+    name: '',
+    i18nKey: preset.i18nKey,
+    builtin: true,
+    config: preset.build(),
+  }));
+}
+
+export function normalizeHudPresets(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    if (!id || seen.has(id)) continue;
+    const builtin = Boolean(item.builtin);
+    const name = String(item.name || '').trim().slice(0, 32);
+    const i18nKey =
+      typeof item.i18nKey === 'string' && item.i18nKey.trim()
+        ? item.i18nKey.trim()
+        : builtin && BUILTIN_HUD_PRESET_I18N[id]
+          ? BUILTIN_HUD_PRESET_I18N[id]
+          : '';
+    if (!name && !i18nKey) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name,
+      i18nKey,
+      builtin,
+      config: normalizeHudConfig(item.config || {}),
+    });
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export function loadHudPresets(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage) return createDefaultHudPresets();
+  try {
+    const raw = storage.getItem(HUD_PRESETS_STORAGE_KEY);
+    if (raw === null) return createDefaultHudPresets();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return normalizeHudPresets(parsed);
+  } catch (_) {}
+  return createDefaultHudPresets();
+}
+
+export function saveHudPresets(presets, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage) return false;
+  try {
+    storage.setItem(HUD_PRESETS_STORAGE_KEY, JSON.stringify(normalizeHudPresets(presets)));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export function createHudPresetFromConfig(name, config) {
+  const cleanName = String(name || '').trim().slice(0, 32);
+  if (!cleanName) return null;
+  return {
+    id: `hud_custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    i18nKey: '',
+    builtin: false,
+    config: normalizeHudConfig(config),
+  };
+}
+
+export function updateHudPreset(presets, id, { name = undefined, config = undefined } = {}) {
+  const list = Array.isArray(presets) ? presets : [];
+  return list.map((preset) => {
+    if (!preset || preset.id !== id) return preset;
+    const nextName = name !== undefined ? String(name || '').trim().slice(0, 32) : preset.name;
+    return {
+      ...preset,
+      name: name !== undefined ? nextName || preset.name : preset.name,
+      config: config && typeof config === 'object' ? normalizeHudConfig(config) : preset.config,
+    };
+  });
+}
+
+export function deleteHudPreset(presets, id) {
+  return (Array.isArray(presets) ? presets : []).filter((p) => p && p.id !== id);
+}
+
+export function restoreDefaultHudPresets(presets = []) {
+  const defaults = createDefaultHudPresets();
+  const defaultIds = new Set(defaults.map((p) => p.id));
+  const custom = normalizeHudPresets(presets).filter((p) => !p.builtin && !defaultIds.has(p.id));
+  return [...defaults, ...custom];
+}
+
+export function applyHudPreset(target, presetOrId, { includeTheme = false, presets = null } = {}) {
+  let next = null;
+  if (presetOrId && typeof presetOrId === 'object') {
+    if (typeof presetOrId.build === 'function') {
+      next = presetOrId.build();
+    } else if (presetOrId.config && typeof presetOrId.config === 'object') {
+      next = normalizeHudConfig(presetOrId.config);
+    }
+  } else {
+    const fromCustomList = Array.isArray(presets) ? presets.find((p) => p && p.id === presetOrId) : null;
+    if (fromCustomList) {
+      next =
+        typeof fromCustomList.build === 'function'
+          ? fromCustomList.build()
+          : normalizeHudConfig(fromCustomList.config);
+    } else {
+      const builtin = HUD_PRESETS.find((p) => p.id === presetOrId);
+      if (builtin) next = builtin.build();
+    }
+  }
+  if (!next) return false;
   target.scale = next.scale;
   target.opacity = next.opacity;
   target.hoverOpaque = next.hoverOpaque;
@@ -668,10 +785,12 @@ const HUD_PRESET_SNAPSHOTS = HUD_PRESETS.map((preset) => ({
   config: preset.build(),
 }));
 
-export function findActiveHudPresetId(config) {
+export function findActiveHudPresetId(config, presets = null) {
   if (!config || typeof config !== 'object') return '';
-  for (const snap of HUD_PRESET_SNAPSHOTS) {
-    const p = snap.config;
+  const snapshots = Array.isArray(presets) ? presets : HUD_PRESET_SNAPSHOTS;
+  for (const snap of snapshots) {
+    const p = snap?.config;
+    if (!p) continue;
     if (
       Math.abs(Number(config.scale) - Number(p.scale)) >= 0.005 ||
       Math.abs(Number(config.opacity) - Number(p.opacity)) >= 0.005 ||

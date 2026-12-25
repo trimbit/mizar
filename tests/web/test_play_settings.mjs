@@ -13,6 +13,7 @@ import {
   HUD_POS_STORAGE_KEY,
   PACKETSIZE_PRESETS,
   PLAY_SCENE_PRESETS_STORAGE_KEY,
+  PLAY_SCENE_PRESETS_V2_STORAGE_KEY,
   PLAY_SETTINGS_STORAGE_KEY,
   QUICK_RESOLUTION_PRESETS,
   RESOLUTION_PRESETS,
@@ -41,9 +42,11 @@ import {
   computeViewportGesture,
   computeWindowResolution,
   createDefaultPlayForm,
+  createDefaultScenePresets,
   createInitialStats,
   createScenePresetFromForm,
   deleteCustomScenePreset,
+  deleteScenePreset,
   formatDprValue,
   deriveEffectivePlayOptions,
   exportFullPlayBackup,
@@ -55,6 +58,7 @@ import {
   loadCustomScenePresets,
   loadHudPosition,
   loadPlaySettings,
+  loadScenePresets,
   mapHudModeToHudState,
   mapHudStateToHudMode,
   normalizePlaySettings,
@@ -63,6 +67,9 @@ import {
   resolveHudAutoHideEdge,
   resolveHudPixelPosition,
   resolveStreamDimensions,
+  restoreDefaultScenePresets,
+  saveScenePresets,
+  updateScenePreset,
   sanitizeStreamResolution,
   saveCustomScenePresets,
   saveHudPosition,
@@ -1288,4 +1295,77 @@ test('formatDprValue and computeRenderMatchInfo classify perf overlay render rat
     ratioText: '0.61',
     severity: 'muted',
   });
+});
+
+test('unified scene presets support v1 migration, editing/deleting built-ins, empty persistence, and restore defaults', () => {
+  const storage = createMemoryStorage();
+  const form = createDefaultPlayForm();
+  form.resolution = '2560x1440';
+  form.fps = 120;
+  form.bitrateMbps = 95;
+
+  // Migrate legacy v1 custom preset alongside defaults
+  const legacyCustom = createScenePresetFromForm('Desk Pro', form);
+  saveCustomScenePresets([legacyCustom], { storage });
+  let list = loadScenePresets({ storage });
+  assert.equal(list.length, createDefaultScenePresets().length + 1);
+  assert.equal(list[list.length - 1].name, 'Desk Pro');
+
+  // Rename and overwrite a built-in preset from current form
+  list = updateScenePreset(list, '1080p_60', { name: 'Office 1440p', form });
+  const edited = list.find((p) => p.id === '1080p_60');
+  assert.equal(edited?.name, 'Office 1440p');
+  assert.equal(edited?.patch.resolution, '2560x1440');
+  assert.equal(edited?.patch.bitrateMbps, 95);
+  assert.equal(saveScenePresets(list, { storage }), true);
+  assert.equal(storage.getItem(PLAY_SCENE_PRESETS_V2_STORAGE_KEY) !== null, true);
+
+  // Delete a built-in preset and verify persistence
+  list = deleteScenePreset(list, '720p_60');
+  saveScenePresets(list, { storage });
+  const reloaded = loadScenePresets({ storage });
+  assert.equal(reloaded.some((p) => p.id === '720p_60'), false);
+  assert.equal(reloaded.find((p) => p.id === '1080p_60')?.name, 'Office 1440p');
+
+  // Restoring defaults resets built-ins back to factory values while preserving custom presets
+  const restored = restoreDefaultScenePresets(reloaded);
+  assert.equal(restored.some((p) => p.id === '720p_60'), true);
+  assert.equal(restored.find((p) => p.id === '1080p_60')?.name, '1080p*60Hz');
+  assert.equal(restored.find((p) => p.id === '1080p_60')?.patch.resolution, '1920x1080');
+  assert.equal(restored.some((p) => p.id === legacyCustom.id && p.name === 'Desk Pro'), true);
+
+  // Deleting every preset persists as empty list instead of reverting to defaults
+  saveScenePresets([], { storage });
+  assert.deepEqual(loadScenePresets({ storage }), []);
+
+  // Full backup roundtrip preserves scenePresetsV2 and hudPresets
+  const backup = exportFullPlayBackup({
+    form,
+    scenePresets: reloaded,
+    hudPresets: [{ id: 'full', name: 'My HUD', builtin: true, config: { scale: 1.1 } }],
+  });
+  const parsed = parseFullPlayBackup(JSON.stringify(backup));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.data.scenePresetsV2?.length, reloaded.length);
+  assert.equal(parsed.data.hudPresets?.length, 1);
+
+  // New preset management locale keys exist in both zh.json and en.json
+  const zh = JSON.parse(fs.readFileSync('src_assets/common/assets/web/public/assets/locale/zh.json', 'utf8'));
+  const en = JSON.parse(fs.readFileSync('src_assets/common/assets/web/public/assets/locale/en.json', 'utf8'));
+  for (const key of [
+    'preset_manage',
+    'preset_manage_hint',
+    'preset_done',
+    'preset_rename',
+    'preset_update_current',
+    'preset_delete',
+    'preset_empty',
+    'preset_restore_defaults',
+    'preset_updated_toast',
+    'preset_restored_toast',
+    'cancel',
+  ]) {
+    assert.ok(zh.play[key], `Missing zh play.${key}`);
+    assert.ok(en.play[key], `Missing en play.${key}`);
+  }
 });

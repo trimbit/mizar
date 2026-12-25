@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { makeBackup, readBackup, presets, selectedPreset } from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
+import {
+  STREAM_PRESETS_STORAGE_KEY,
+  createDefaultStreamPresets,
+  createStreamPresetFromDraft,
+  deleteStreamPreset,
+  findMatchingStreamPreset,
+  loadStreamPresets,
+  makeBackup,
+  presets,
+  readBackup,
+  restoreDefaultStreamPresets,
+  saveStreamPresets,
+  selectedPreset,
+  updateStreamPreset,
+} from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
 import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
 import { clientKey, clientRows, groupBrowsers } from '../../src_assets/common/assets/web/admin/lib/browserClients.ts';
 import { api, ApiError, browserKey } from '../../src_assets/common/assets/web/admin/lib/api.ts';
@@ -248,6 +262,59 @@ test('portable settings exclude private fields and reject altered backups before
   for (const invalid of [{ max_bitrate: '1e8' }, { webrtc_port_range: '50000-40000' }, { webrtc_port_range: '80-90' }, { virtual_display: 'sometimes' }]) {
     assert.throws(() => readBackup(SAMPLE_SCHEMA, { ...backup, settings: invalid }));
   }
+});
+
+test('editable admin streaming presets support create, rename, overwrite, delete, empty persistence, and restore defaults', () => {
+  const map = new Map();
+  const storage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+
+  let list = loadStreamPresets(storage);
+  assert.equal(list.length, createDefaultStreamPresets().length);
+  assert.equal(list[0].id, 'game');
+
+  const draft = {
+    idle_fps_enabled: 'enabled',
+    idle_stage2_fps: '0.5',
+    max_bitrate: '60000',
+    auto_bitrate: 'disabled',
+    auto_fec: 'enabled',
+    dscp_tagging: 'disabled',
+  };
+  const custom = createStreamPresetFromDraft('Studio LAN', draft);
+  assert.ok(custom && custom.name === 'Studio LAN' && !custom.builtin);
+  assert.equal(custom.values.max_bitrate, '60000');
+  list = [...list, custom];
+  assert.equal(findMatchingStreamPreset(draft, list)?.id, custom.id);
+
+  // Rename and update a built-in preset from draft
+  list = updateStreamPreset(list, 'game', { name: 'FPS Turbo', draft: { ...draft, idle_fps_enabled: 'disabled', max_bitrate: '100000' } });
+  const game = list.find((p) => p.id === 'game');
+  assert.equal(game?.name, 'FPS Turbo');
+  assert.equal(game?.values.max_bitrate, '100000');
+  assert.equal('idle_stage2_fps' in (game?.values ?? {}), false);
+
+  // Delete a built-in preset and persist
+  list = deleteStreamPreset(list, 'limited');
+  assert.equal(saveStreamPresets(list, storage), true);
+  assert.ok(storage.getItem(STREAM_PRESETS_STORAGE_KEY));
+  const reloaded = loadStreamPresets(storage);
+  assert.equal(reloaded.some((p) => p.id === 'limited'), false);
+  assert.equal(reloaded.find((p) => p.id === 'game')?.name, 'FPS Turbo');
+
+  // Restore defaults resets built-ins while keeping custom presets
+  const restored = restoreDefaultStreamPresets(reloaded);
+  assert.equal(restored.some((p) => p.id === 'limited'), true);
+  assert.equal(restored.find((p) => p.id === 'game')?.name, '');
+  assert.equal(restored.find((p) => p.id === 'game')?.values.max_bitrate, '40000');
+  assert.equal(restored.some((p) => p.id === custom.id && p.name === 'Studio LAN'), true);
+
+  // Deleting all presets persists empty list
+  saveStreamPresets([], storage);
+  assert.deepEqual(loadStreamPresets(storage), []);
 });
 
 test('restoring live settings sends the default value to the running core', () => {

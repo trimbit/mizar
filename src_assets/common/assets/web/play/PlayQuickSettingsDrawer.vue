@@ -1014,6 +1014,7 @@
     <template v-else>
       <HudCustomizerBody
         :config="hudConfig"
+        :presets="hudPresets"
         :streaming="streaming"
         :hud-state="hudState"
         :has-custom-pos="hasCustomHudPos"
@@ -1023,6 +1024,10 @@
         @set-hud-state="emit('set-hud-state', $event)"
         @reset-position="emit('reset-hud-position')"
         @reset-defaults="emit('reset-hud-defaults')"
+        @save-preset="emit('save-hud-preset', $event)"
+        @update-preset="emit('update-hud-preset', $event)"
+        @delete-preset="emit('delete-hud-preset', $event)"
+        @restore-presets="emit('restore-hud-presets')"
       />
     </template>
   </PlayDrawer>
@@ -1049,6 +1054,7 @@ import {
 } from 'lucide-vue-next';
 import PlayDrawer from './PlayDrawer.vue';
 import HudCustomizerBody from './HudCustomizerBody.vue';
+import { createDefaultHudPresets } from './hud_config.js';
 import PlayBitrateControl from './PlayBitrateControl.vue';
 import PlayResolutionPicker from './PlayResolutionPicker.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
@@ -1092,6 +1098,10 @@ const props = defineProps({
   form: { type: Object, required: true },
   serverConfig: { type: Object, required: true },
   hudConfig: { type: Object, required: true },
+  hudPresets: {
+    type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array),
+    default: () => createDefaultHudPresets(),
+  },
   hudState: { type: String, required: true },
   hasCustomHudPos: { type: Boolean, default: false },
   customButtonsState: { type: Object, required: true },
@@ -1179,6 +1189,10 @@ const emit = defineEmits([
   'open-custom-transfer',
   'reset-hud-position',
   'reset-hud-defaults',
+  'save-hud-preset',
+  'update-hud-preset',
+  'delete-hud-preset',
+  'restore-hud-presets',
   'set-hud-state',
   'send-host-combo',
   'start-host-switcher',

@@ -78,21 +78,148 @@
     <section class="play-ui-card">
       <div class="play-ui-card-head">
         <span class="play-ui-card-title">{{ $t('play.hud_presets') }}</span>
-        <button v-if="showResetButton" type="button" class="play-ui-link-btn" @click="emit('reset-defaults')">
-          <RotateCcw :size="11" class="hc-icon-lead" />{{ $t('play.reset_defaults') }}
+        <div class="hc-head-links">
+          <button type="button" class="play-ui-link-btn" @click="startSavePreset">
+            <Plus :size="11" class="hc-icon-lead" />{{ $t('play.preset_save_current') }}
+          </button>
+          <button type="button" class="play-ui-link-btn" @click="toggleManagePresets">
+            <Check v-if="managingPresets" :size="11" class="hc-icon-lead" />
+            <Pencil v-else :size="11" class="hc-icon-lead" />{{
+              managingPresets ? $t('play.preset_done') : $t('play.preset_manage')
+            }}
+          </button>
+          <button v-if="showResetButton" type="button" class="play-ui-link-btn" @click="emit('reset-defaults')">
+            <RotateCcw :size="11" class="hc-icon-lead" />{{ $t('play.reset_defaults') }}
+          </button>
+        </div>
+      </div>
+
+      <div v-if="savingPreset" class="hc-preset-inline-form">
+        <input
+          ref="presetNameInputRef"
+          type="text"
+          class="play-ui-input hc-preset-input"
+          maxlength="32"
+          :placeholder="$t('play.preset_save_prompt')"
+          v-model="presetNameDraft"
+          @keydown.enter.prevent="confirmSavePreset"
+          @keydown.esc.prevent="cancelSavePreset"
+        />
+        <button
+          type="button"
+          class="play-ui-chip play-ui-chip-compact active"
+          :disabled="!presetNameDraft.trim()"
+          @click="confirmSavePreset"
+        >
+          <Check :size="12" />
+        </button>
+        <button type="button" class="play-ui-chip play-ui-chip-compact" @click="cancelSavePreset">
+          <X :size="12" />
         </button>
       </div>
-      <div class="hc-preset-grid">
-        <button
-          v-for="preset in HUD_PRESETS"
-          :key="preset.id"
-          type="button"
-          class="play-ui-chip hc-chip-grid"
-          :class="{ active: activePresetId === preset.id }"
-          @click="applyHudPreset(config, preset.id)"
-        >
-          {{ $t(preset.i18nKey) }}
-        </button>
+
+      <template v-if="!managingPresets">
+        <div v-if="presets.length" class="hc-preset-grid">
+          <button
+            v-for="preset in presets"
+            :key="preset.id"
+            type="button"
+            class="play-ui-chip hc-chip-grid"
+            :class="{ active: activePresetId === preset.id }"
+            :title="presetLabel(preset)"
+            @click="applyHudPreset(config, preset)"
+          >
+            {{ presetLabel(preset) }}
+          </button>
+        </div>
+        <div v-else class="hc-preset-empty">
+          <span>{{ $t('play.preset_empty') }}</span>
+          <button type="button" class="play-ui-link-btn" @click="emit('restore-presets')">
+            <RotateCcw :size="11" class="hc-icon-lead" />{{ $t('play.preset_restore_defaults') }}
+          </button>
+        </div>
+      </template>
+
+      <div v-else class="hc-preset-manage-wrap">
+        <div v-if="presets.length === 0" class="hc-preset-empty">
+          <span>{{ $t('play.preset_empty') }}</span>
+        </div>
+        <div v-else class="hc-preset-manage-list">
+          <div
+            v-for="preset in presets"
+            :key="preset.id"
+            class="hc-preset-manage-row"
+            :class="{ active: activePresetId === preset.id }"
+          >
+            <template v-if="renamingPresetId === preset.id">
+              <input
+                ref="renamePresetInputRef"
+                type="text"
+                class="play-ui-input hc-preset-input"
+                maxlength="32"
+                v-model="renamePresetDraft"
+                @keydown.enter.prevent="confirmRenamePreset(preset.id)"
+                @keydown.esc.prevent="cancelRenamePreset"
+              />
+              <div class="hc-preset-row-actions">
+                <button
+                  type="button"
+                  class="hc-order-btn"
+                  :disabled="!renamePresetDraft.trim()"
+                  :title="$t('play.custom_apply_btn')"
+                  @click="confirmRenamePreset(preset.id)"
+                >
+                  <Check :size="12" />
+                </button>
+                <button type="button" class="hc-order-btn" :title="$t('play.cancel')" @click="cancelRenamePreset">
+                  <X :size="12" />
+                </button>
+              </div>
+            </template>
+            <template v-else>
+              <button type="button" class="hc-preset-row-name" @click="applyHudPreset(config, preset)">
+                {{ presetLabel(preset) }}
+              </button>
+              <div class="hc-preset-row-actions">
+                <button
+                  type="button"
+                  class="hc-order-btn"
+                  :title="$t('play.preset_rename')"
+                  :aria-label="$t('play.preset_rename')"
+                  @click="startRenamePreset(preset)"
+                >
+                  <Pencil :size="12" />
+                </button>
+                <button
+                  type="button"
+                  class="hc-order-btn"
+                  :title="$t('play.preset_update_current')"
+                  :aria-label="$t('play.preset_update_current')"
+                  @click="emit('update-preset', { id: preset.id, fromCurrent: true })"
+                >
+                  <RefreshCw :size="12" />
+                </button>
+                <button
+                  type="button"
+                  class="hc-order-btn hc-order-btn-danger"
+                  :title="$t('play.preset_delete')"
+                  :aria-label="$t('play.preset_delete')"
+                  @click="emit('delete-preset', preset.id)"
+                >
+                  <Trash2 :size="12" />
+                </button>
+              </div>
+            </template>
+          </div>
+        </div>
+        <div class="hc-preset-manage-foot">
+          <button type="button" class="play-ui-link-btn" @click="emit('restore-presets')">
+            <RotateCcw :size="11" class="hc-icon-lead" />{{ $t('play.preset_restore_defaults') }}
+          </button>
+          <button type="button" class="play-ui-chip play-ui-chip-compact active" @click="toggleManagePresets">
+            {{ $t('play.preset_done') }}
+          </button>
+        </div>
       </div>
     </section>
 
@@ -529,7 +656,8 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import {
   Activity,
   ArrowDown,
@@ -549,13 +677,16 @@ import {
   PanelRight,
   Pencil,
   PhoneOff,
+  Plus,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
   Touchpad,
+  Trash2,
   Volume2,
+  X,
 } from 'lucide-vue-next';
 import {
   HUD_AUTO_HIDE_OPTIONS,
@@ -565,7 +696,6 @@ import {
   HUD_OPACITY_MIN,
   HUD_OPACITY_STEP,
   HUD_PERF_MODE_OPTIONS,
-  HUD_PRESETS,
   HUD_SCALE_MAX,
   HUD_SCALE_MIN,
   HUD_SCALE_STEP,
@@ -575,6 +705,7 @@ import {
   PANEL_BLUR_STEP,
   PLAY_ACCENT_THEMES,
   applyHudPreset,
+  createDefaultHudPresets,
   findActiveHudPresetId,
   getEffectivePanelBlur,
   getHudEdgeMode,
@@ -587,8 +718,14 @@ import {
   setHudPanelBlur,
 } from './hud_config.js';
 
+const { t } = useI18n();
+
 const props = defineProps({
   config: { type: Object, required: true },
+  presets: {
+    type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array),
+    default: () => createDefaultHudPresets(),
+  },
   streaming: { type: Boolean, default: false },
   hudState: { type: String, default: 'expanded' },
   hasCustomPos: { type: Boolean, default: false },
@@ -598,7 +735,79 @@ const props = defineProps({
   showHiddenTag: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['set-hud-state', 'reset-position', 'reset-defaults']);
+const emit = defineEmits([
+  'set-hud-state',
+  'reset-position',
+  'reset-defaults',
+  'save-preset',
+  'update-preset',
+  'delete-preset',
+  'restore-presets',
+]);
+
+const savingPreset = ref(false);
+const presetNameDraft = ref('');
+const presetNameInputRef = ref(null);
+const managingPresets = ref(false);
+const renamingPresetId = ref('');
+const renamePresetDraft = ref('');
+const renamePresetInputRef = ref(null);
+
+function presetLabel(preset) {
+  if (!preset) return '';
+  if (preset.name) return preset.name;
+  if (preset.i18nKey) return t(preset.i18nKey);
+  return preset.id || '';
+}
+
+function startSavePreset() {
+  savingPreset.value = true;
+  presetNameDraft.value = '';
+  nextTick(() => {
+    presetNameInputRef.value?.focus();
+  });
+}
+
+function cancelSavePreset() {
+  savingPreset.value = false;
+  presetNameDraft.value = '';
+}
+
+function confirmSavePreset() {
+  const name = presetNameDraft.value.trim();
+  if (!name) return;
+  emit('save-preset', name);
+  cancelSavePreset();
+}
+
+function toggleManagePresets() {
+  managingPresets.value = !managingPresets.value;
+  if (!managingPresets.value) {
+    cancelRenamePreset();
+  }
+}
+
+function startRenamePreset(preset) {
+  renamingPresetId.value = preset.id;
+  renamePresetDraft.value = presetLabel(preset);
+  nextTick(() => {
+    const el = Array.isArray(renamePresetInputRef.value) ? renamePresetInputRef.value[0] : renamePresetInputRef.value;
+    el?.focus();
+    el?.select?.();
+  });
+}
+
+function cancelRenamePreset() {
+  renamingPresetId.value = '';
+  renamePresetDraft.value = '';
+}
+
+function confirmRenamePreset(id) {
+  const name = renamePresetDraft.value.trim();
+  if (!name) return;
+  emit('update-preset', { id, name });
+  cancelRenamePreset();
+}
 
 /**
  * @param {Event} event
@@ -652,7 +861,7 @@ watch(
 const activeAccentHex = computed(() => resolveAccentHex(props.config));
 const edgeMode = computed(() => getHudEdgeMode(props.config));
 const effectivePanelBlur = computed(() => getEffectivePanelBlur(props.config));
-const activePresetId = computed(() => findActiveHudPresetId(props.config));
+const activePresetId = computed(() => findActiveHudPresetId(props.config, props.presets));
 
 const activeStatsMap = computed(() =>
   editTarget.value === 'compact'
@@ -964,6 +1173,93 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.hc-preset-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: var(--play-space-2);
+}
+
+.hc-preset-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--play-font-sm);
+}
+
+.hc-preset-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--play-font-sm);
+  color: var(--play-text-muted);
+  padding: 4px 2px;
+}
+
+.hc-preset-manage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--play-space-2);
+}
+
+.hc-preset-manage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hc-preset-manage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--play-radius-sm);
+  border: 1px solid var(--play-border);
+  background: var(--play-surface-elevated);
+}
+
+.hc-preset-manage-row.active {
+  border-color: var(--play-accent-border);
+  background: var(--play-accent-soft);
+}
+
+.hc-preset-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--play-text);
+  font-size: var(--play-font-md);
+  font-weight: 560;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.hc-preset-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hc-order-btn-danger:hover:not(:disabled) {
+  color: var(--play-danger, #ef4444);
+  border-color: var(--play-danger-border, rgba(239, 68, 68, 0.45));
+}
+
+.hc-preset-manage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .hc-slider-stack {

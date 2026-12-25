@@ -153,94 +153,203 @@
 
           <!-- Section 0: Scene Presets & Full Backup -->
           <div class="play-presets-bar">
-            <div class="play-presets-chips">
-              <span class="play-presets-label">{{ $t('play.scene_presets') }}</span>
-              <button
-                v-for="preset in BUILTIN_SCENE_PRESETS"
-                :key="preset.id"
-                type="button"
-                class="mz-btn mz-btn-sm play-preset-chip"
-                :class="{ active: isBuiltinPresetActive(preset) }"
-                :title="formatBuiltinPresetTitle(preset)"
-                :disabled="connecting"
-                @click="emit('apply-scene-preset', preset)"
-              >
-                {{ preset.label || (preset.i18nKey ? $t(preset.i18nKey) : preset.name) }}
-              </button>
-              <span v-for="preset in customScenePresets" :key="preset.id" class="play-preset-group">
-                <button
-                  type="button"
-                  class="mz-btn mz-btn-sm play-preset-chip play-preset-chip-custom"
-                  :disabled="connecting"
-                  @click="emit('apply-scene-preset', preset)"
-                >
-                  {{ preset.name }}
-                </button>
-                <button
-                  type="button"
-                  class="mz-btn mz-btn-sm play-preset-del"
-                  :disabled="connecting"
-                  :aria-label="preset.name"
-                  @click="emit('delete-scene-preset', preset.id)"
-                >
-                  ×
-                </button>
-              </span>
-            </div>
-            <div class="play-presets-actions">
-              <div v-if="savingPreset" class="play-preset-save-inline">
-                <input
-                  ref="presetNameInputRef"
-                  type="text"
-                  class="mz-input play-input-sm"
-                  maxlength="40"
-                  :placeholder="$t('play.preset_save_prompt')"
-                  v-model="presetNameDraft"
-                  @keydown.enter.prevent="confirmSaveScenePreset"
-                  @keydown.esc.prevent="cancelSaveScenePreset"
-                />
-                <button
-                  type="button"
-                  class="mz-btn mz-btn-primary mz-btn-sm"
-                  :disabled="!presetNameDraft.trim()"
-                  @click="confirmSaveScenePreset"
-                >
-                  {{ $t('play.custom_apply_btn') }}
-                </button>
-                <button type="button" class="mz-btn mz-btn-sm" @click="cancelSaveScenePreset">×</button>
+            <div class="play-presets-top">
+              <div class="play-presets-chips">
+                <span class="play-presets-label">{{ $t('play.scene_presets') }}</span>
+                <template v-if="!managingPresets">
+                  <button
+                    v-for="preset in scenePresets"
+                    :key="preset.id"
+                    type="button"
+                    class="mz-btn mz-btn-sm play-preset-chip"
+                    :class="{ active: isScenePresetActive(preset) }"
+                    :title="formatScenePresetTitle(preset)"
+                    :disabled="connecting"
+                    @click="emit('apply-scene-preset', preset)"
+                  >
+                    {{ preset.name || preset.label }}
+                  </button>
+                  <template v-if="scenePresets.length === 0">
+                    <span class="play-presets-empty">{{ $t('play.preset_empty') }}</span>
+                    <button
+                      type="button"
+                      class="mz-btn mz-btn-sm"
+                      :disabled="connecting"
+                      @click="emit('restore-scene-presets')"
+                    >
+                      <RotateCcw :size="12" />
+                      <span>{{ $t('play.preset_restore_defaults') }}</span>
+                    </button>
+                  </template>
+                </template>
+                <span v-else class="play-presets-manage-hint">{{ $t('play.preset_manage_hint') }}</span>
               </div>
-              <button
-                v-else
-                type="button"
-                class="mz-btn mz-btn-sm"
-                :disabled="connecting"
-                @click="startSaveScenePreset"
-              >
-                + {{ $t('play.preset_save_current') }}
-              </button>
-              <button
-                type="button"
-                class="mz-btn mz-btn-sm"
-                :disabled="connecting"
-                @click="emit('export-full-backup')"
-              >
-                {{ $t('play.backup_export') }}
-              </button>
-              <button
-                type="button"
-                class="mz-btn mz-btn-sm"
-                :disabled="connecting"
-                @click="triggerBackupImport"
-              >
-                {{ $t('play.backup_import') }}
-              </button>
-              <input
-                ref="backupFileInputRef"
-                type="file"
-                accept=".json,application/json"
+              <div class="play-presets-actions">
+                <div v-if="savingPreset" class="play-preset-save-inline">
+                  <input
+                    ref="presetNameInputRef"
+                    type="text"
+                    class="mz-input play-input-sm"
+                    maxlength="32"
+                    :placeholder="$t('play.preset_save_prompt')"
+                    v-model="presetNameDraft"
+                    @keydown.enter.prevent="confirmSaveScenePreset"
+                    @keydown.esc.prevent="cancelSaveScenePreset"
+                  />
+                  <button
+                    type="button"
+                    class="mz-btn mz-btn-primary mz-btn-sm"
+                    :disabled="!presetNameDraft.trim()"
+                    @click="confirmSaveScenePreset"
+                  >
+                    {{ $t('play.custom_apply_btn') }}
+                  </button>
+                  <button type="button" class="mz-btn mz-btn-sm" @click="cancelSaveScenePreset">
+                    <X :size="12" />
+                  </button>
+                </div>
+                <button
+                  v-else
+                  type="button"
+                  class="mz-btn mz-btn-sm"
+                  :disabled="connecting"
+                  @click="startSaveScenePreset"
+                >
+                  + {{ $t('play.preset_save_current') }}
+                </button>
+                <button
+                  type="button"
+                  class="mz-btn mz-btn-sm"
+                  :class="{ 'mz-btn-primary': managingPresets }"
+                  :disabled="connecting"
+                  @click="toggleManagePresets"
+                >
+                  <Check v-if="managingPresets" :size="12" />
+                  <Pencil v-else :size="12" />
+                  <span>{{ managingPresets ? $t('play.preset_done') : $t('play.preset_manage') }}</span>
+                </button>
+                <button
+                  v-if="managingPresets"
+                  type="button"
+                  class="mz-btn mz-btn-sm"
+                  :disabled="connecting"
+                  @click="emit('restore-scene-presets')"
+                >
+                  <RotateCcw :size="12" />
+                  <span>{{ $t('play.preset_restore_defaults') }}</span>
+                </button>
+                <template v-if="!managingPresets">
+                  <button
+                    type="button"
+                    class="mz-btn mz-btn-sm"
+                    :disabled="connecting"
+                    @click="emit('export-full-backup')"
+                  >
+                    {{ $t('play.backup_export') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="mz-btn mz-btn-sm"
+                    :disabled="connecting"
+                    @click="triggerBackupImport"
+                  >
+                    {{ $t('play.backup_import') }}
+                  </button>
+                </template>
+                <input
+                  ref="backupFileInputRef"
+                  type="file"
+                  accept=".json,application/json"
                 class="play-hidden-input"
                 @change="onBackupFileSelected"
               />
+            </div>
+            </div>
+
+            <div v-if="managingPresets" class="play-presets-manage-list">
+              <div v-if="scenePresets.length === 0" class="play-presets-empty">
+                {{ $t('play.preset_empty') }}
+              </div>
+              <div
+                v-for="preset in scenePresets"
+                :key="preset.id"
+                class="play-preset-manage-row"
+                :class="{ active: isScenePresetActive(preset) }"
+              >
+                <template v-if="renamingPresetId === preset.id">
+                  <input
+                    ref="renamePresetInputRef"
+                    type="text"
+                    class="mz-input play-input-sm play-preset-rename-input"
+                    maxlength="32"
+                    v-model="renamePresetDraft"
+                    @keydown.enter.prevent="confirmRenameScenePreset(preset.id)"
+                    @keydown.esc.prevent="cancelRenameScenePreset"
+                  />
+                  <div class="play-preset-row-actions">
+                    <button
+                      type="button"
+                      class="mz-btn mz-btn-primary mz-btn-sm"
+                      :disabled="!renamePresetDraft.trim()"
+                      :title="$t('play.custom_apply_btn')"
+                      @click="confirmRenameScenePreset(preset.id)"
+                    >
+                      <Check :size="12" />
+                    </button>
+                    <button
+                      type="button"
+                      class="mz-btn mz-btn-sm"
+                      :title="$t('play.cancel')"
+                      @click="cancelRenameScenePreset"
+                    >
+                      <X :size="12" />
+                    </button>
+                  </div>
+                </template>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="play-preset-row-main"
+                    :disabled="connecting"
+                    @click="emit('apply-scene-preset', preset)"
+                  >
+                    <span class="play-preset-row-name">{{ preset.name || preset.label }}</span>
+                    <span class="play-preset-row-meta">{{ formatScenePresetTitle(preset) }}</span>
+                  </button>
+                  <div class="play-preset-row-actions">
+                    <button
+                      type="button"
+                      class="mz-btn mz-btn-sm"
+                      :disabled="connecting"
+                      :title="$t('play.preset_rename')"
+                      :aria-label="$t('play.preset_rename')"
+                      @click="startRenameScenePreset(preset)"
+                    >
+                      <Pencil :size="12" />
+                    </button>
+                    <button
+                      type="button"
+                      class="mz-btn mz-btn-sm"
+                      :disabled="connecting"
+                      :title="$t('play.preset_update_current')"
+                      :aria-label="$t('play.preset_update_current')"
+                      @click="emit('update-scene-preset', { id: preset.id, fromCurrent: true })"
+                    >
+                      <RefreshCw :size="12" />
+                    </button>
+                    <button
+                      type="button"
+                      class="mz-btn mz-btn-sm play-preset-row-danger"
+                      :disabled="connecting"
+                      :title="$t('play.preset_delete')"
+                      :aria-label="$t('play.preset_delete')"
+                      @click="emit('delete-scene-preset', preset.id)"
+                    >
+                      <Trash2 :size="12" />
+                    </button>
+                  </div>
+                </template>
+              </div>
             </div>
           </div>
 
@@ -891,13 +1000,25 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { FolderUp, Loader2, MonitorPlay, Play, Power, RefreshCw, SlidersHorizontal, X } from 'lucide-vue-next';
+import {
+  Check,
+  FolderUp,
+  Loader2,
+  MonitorPlay,
+  Pencil,
+  Play,
+  Power,
+  RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-vue-next';
 import PlayBitrateControl from './PlayBitrateControl.vue';
 import {
   AUDIO_BITRATE_PRESETS,
   AUDIO_PTIME_PRESETS,
   BACKGROUND_FPS_OPTIONS,
-  BUILTIN_SCENE_PRESETS,
   FPS_MIN,
   FPS_OPTIONS,
   resolveHostStreamLimits,
@@ -910,6 +1031,7 @@ import {
   RESOLUTION_PRESETS,
   SHARPNESS_PRESETS,
   clampStreamFps,
+  createDefaultScenePresets,
   formatResolution,
   selectedAppId,
 } from './play_settings.js';
@@ -921,7 +1043,10 @@ const props = defineProps({
   serverConfig: { type: Object, required: true },
   apps: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), required: true },
   availableCodecs: { type: /** @type {import('vue').PropType<string[]>} */ (Array), required: true },
-  customScenePresets: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), default: () => [] },
+  scenePresets: {
+    type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array),
+    default: () => createDefaultScenePresets(),
+  },
   windowResolution: { type: Object, required: true },
   logicalPreview: { type: Object, required: true },
   localCursorSupported: { type: Boolean, default: true },
@@ -942,7 +1067,9 @@ const emit = defineEmits([
   'toggle-hud-customizer',
   'apply-scene-preset',
   'save-scene-preset',
+  'update-scene-preset',
   'delete-scene-preset',
+  'restore-scene-presets',
   'export-full-backup',
   'import-full-backup',
   'clear-error',
@@ -957,18 +1084,69 @@ const isSelectedAppMissing = computed(
 const savingPreset = ref(false);
 const presetNameDraft = ref('');
 const presetNameInputRef = ref(null);
+const managingPresets = ref(false);
+const renamingPresetId = ref('');
+const renamePresetDraft = ref('');
+const renamePresetInputRef = ref(null);
 
-function isBuiltinPresetActive(preset) {
+function isScenePresetActive(preset) {
   const patch = preset?.patch;
   if (!patch) return false;
-  return props.form.resolution === patch.resolution && Number(props.form.fps) === Number(patch.fps);
+  const entries = Object.entries(patch);
+  if (!entries.length) return false;
+  return entries.every(([k, v]) => {
+    if (k === 'customWidth' || k === 'customHeight') {
+      return props.form.resolution !== 'custom' || Number(props.form[k]) === Number(v);
+    }
+    if (typeof v === 'number') return Number(props.form[k]) === v;
+    if (typeof v === 'boolean') return Boolean(props.form[k]) === v;
+    return props.form[k] === v;
+  });
 }
 
-function formatBuiltinPresetTitle(preset) {
+function formatScenePresetTitle(preset) {
   const patch = preset?.patch;
   if (!patch) return '';
-  const res = String(patch.resolution || '').replace('x', '×');
-  return `${res} · ${patch.fps} Hz · ${patch.bitrateMbps} Mbps`;
+  const parts = [];
+  if (patch.resolution === 'custom' && patch.customWidth && patch.customHeight) {
+    parts.push(`${patch.customWidth}×${patch.customHeight}`);
+  } else if (patch.resolution === 'window') {
+    parts.push(t('play.match_window'));
+  } else if (patch.resolution) {
+    parts.push(String(patch.resolution).replace('x', '×'));
+  }
+  if (patch.fps) parts.push(`${patch.fps} Hz`);
+  if (patch.bitrateMbps) parts.push(`${patch.bitrateMbps} Mbps`);
+  return parts.join(' · ');
+}
+
+function toggleManagePresets() {
+  managingPresets.value = !managingPresets.value;
+  if (!managingPresets.value) {
+    cancelRenameScenePreset();
+  }
+}
+
+function startRenameScenePreset(preset) {
+  renamingPresetId.value = preset.id;
+  renamePresetDraft.value = String(preset.name || preset.label || '');
+  nextTick(() => {
+    const el = Array.isArray(renamePresetInputRef.value) ? renamePresetInputRef.value[0] : renamePresetInputRef.value;
+    el?.focus();
+    el?.select?.();
+  });
+}
+
+function cancelRenameScenePreset() {
+  renamingPresetId.value = '';
+  renamePresetDraft.value = '';
+}
+
+function confirmRenameScenePreset(id) {
+  const name = renamePresetDraft.value.trim();
+  if (!name) return;
+  emit('update-scene-preset', { id, name });
+  cancelRenameScenePreset();
 }
 
 function startSaveScenePreset() {
@@ -1322,14 +1500,20 @@ const activeSessionBadges = computed(() => {
 
 .play-presets-bar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
   border-radius: var(--mz-radius-md);
   border: 1px solid var(--mz-border);
   background: var(--mz-surface-subtle);
+}
+
+.play-presets-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .play-presets-chips,
@@ -1347,9 +1531,10 @@ const activeSessionBadges = computed(() => {
   margin-right: 2px;
 }
 
-.play-preset-group {
-  display: inline-flex;
-  align-items: stretch;
+.play-presets-empty,
+.play-presets-manage-hint {
+  font-size: 12px;
+  color: var(--mz-text-muted);
 }
 
 .play-preset-chip {
@@ -1365,21 +1550,85 @@ const activeSessionBadges = computed(() => {
   font-weight: 600;
 }
 
-.play-preset-chip-custom {
-  border-color: var(--mz-accent-border);
-  color: var(--mz-accent);
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+.play-presets-manage-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--mz-divider);
 }
 
-.play-preset-del {
-  padding: 4px 7px;
-  font-size: 12px;
+.play-preset-manage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: var(--mz-radius-sm);
+  border: 1px solid var(--mz-border);
+  background: var(--mz-surface);
+  min-width: 0;
+}
+
+.play-preset-manage-row.active {
   border-color: var(--mz-accent-border);
-  color: var(--mz-accent);
-  border-left: 0;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+  background: var(--mz-accent-soft, rgba(124, 92, 255, 0.1));
+}
+
+.play-preset-row-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.play-preset-row-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mz-text);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.play-preset-row-meta {
+  font-size: 11px;
+  color: var(--mz-text-muted);
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.play-preset-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.play-preset-row-actions .mz-btn {
+  padding: 4px 6px;
+}
+
+.play-preset-row-danger:hover {
+  color: var(--mz-danger, #ef4444);
+  border-color: var(--mz-danger-border, rgba(239, 68, 68, 0.45));
+}
+
+.play-preset-rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .play-preset-save-inline {

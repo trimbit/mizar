@@ -8,6 +8,7 @@ import {
   HUD_OPACITY_MAX,
   HUD_OPACITY_MIN,
   HUD_PRESETS,
+  HUD_PRESETS_STORAGE_KEY,
   HUD_SCALE_MAX,
   HUD_SCALE_MIN,
   HUD_STAT_ITEMS,
@@ -19,18 +20,25 @@ import {
   applyHudPreset,
   buildPlayThemeVars,
   createDefaultHudConfig,
+  createDefaultHudPresets,
+  createHudPresetFromConfig,
+  deleteHudPreset,
   findActiveHudPresetId,
   formatHudStats,
   getHudEdgeMode,
   getVisibleHudButtons,
   hasAnyVisibleStat,
   loadHudConfig,
+  loadHudPresets,
   moveHudButton,
   moveHudButtonToIndex,
   normalizeHudConfig,
   resolveAccentHex,
+  restoreDefaultHudPresets,
   saveHudConfig,
+  saveHudPresets,
   setHudEdgeMode,
+  updateHudPreset,
 } from '../../src_assets/common/assets/web/play/hud_config.js';
 
 function createMemoryStorage() {
@@ -520,4 +528,58 @@ test('compactStats, compactButtons, presets, migration, reactivity, and visibili
   const reloaded = loadHudConfig(storage);
   assert.deepEqual(reloaded.compactStats, saved.compactStats);
   assert.deepEqual(reloaded.compactButtons, saved.compactButtons);
+});
+
+test('editable HUD presets support create, rename, overwrite, delete, empty persistence, and restore defaults', () => {
+  const storage = createMemoryStorage();
+  let list = loadHudPresets(storage);
+  assert.equal(list.length, HUD_PRESETS.length);
+  assert.equal(list[0].id, 'full');
+  assert.equal(list[0].i18nKey, 'play.hud_preset_full');
+
+  // Create custom HUD preset from current config
+  const customCfg = createDefaultHudConfig();
+  customCfg.scale = 1.2;
+  customCfg.opacity = 0.6;
+  customCfg.stats.decode = true;
+  const created = createHudPresetFromConfig('Stream Lab', customCfg);
+  assert.ok(created && created.name === 'Stream Lab' && !created.builtin);
+  list = [...list, created];
+
+  // Rename and overwrite a built-in HUD preset
+  const editedCfg = createDefaultHudConfig();
+  editedCfg.scale = 0.8;
+  editedCfg.opacity = 0.5;
+  list = updateHudPreset(list, 'office', { name: 'My Office', config: editedCfg });
+  const office = list.find((p) => p.id === 'office');
+  assert.equal(office?.name, 'My Office');
+  assert.equal(office?.config.scale, 0.8);
+
+  // Applying and matching against editable list works
+  const target = createDefaultHudConfig();
+  assert.equal(applyHudPreset(target, office), true);
+  assert.equal(target.scale, 0.8);
+  assert.equal(findActiveHudPresetId(target, list), 'office');
+  assert.equal(applyHudPreset(target, created.id, { presets: list }), true);
+  assert.equal(target.scale, 1.2);
+  assert.equal(findActiveHudPresetId(target, list), created.id);
+
+  // Delete a built-in preset & persist
+  list = deleteHudPreset(list, 'minimal');
+  assert.equal(saveHudPresets(list, storage), true);
+  assert.ok(storage.getItem(HUD_PRESETS_STORAGE_KEY));
+  const reloaded = loadHudPresets(storage);
+  assert.equal(reloaded.some((p) => p.id === 'minimal'), false);
+  assert.equal(reloaded.find((p) => p.id === 'office')?.name, 'My Office');
+
+  // Restore defaults brings back factory built-ins while keeping custom presets
+  const restored = restoreDefaultHudPresets(reloaded);
+  assert.equal(restored.some((p) => p.id === 'minimal'), true);
+  assert.equal(restored.find((p) => p.id === 'office')?.name, '');
+  assert.equal(restored.find((p) => p.id === 'office')?.config.scale, 0.95);
+  assert.equal(restored.some((p) => p.id === created.id && p.name === 'Stream Lab'), true);
+
+  // Deleting all presets persists empty list
+  saveHudPresets([], storage);
+  assert.deepEqual(loadHudPresets(storage), []);
 });

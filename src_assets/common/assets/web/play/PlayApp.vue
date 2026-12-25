@@ -8,7 +8,7 @@
         :server-config="serverConfig"
         :apps="apps"
         :available-codecs="availableCodecs"
-        :custom-scene-presets="customScenePresets"
+        :scene-presets="scenePresets"
         :window-resolution="windowResolution"
         :logical-preview="logicalPreview"
         :local-cursor-supported="localCursorSupported"
@@ -26,7 +26,9 @@
         @toggle-hud-customizer="toggleHudCustomizer"
         @apply-scene-preset="applyScenePreset"
         @save-scene-preset="saveScenePreset"
+        @update-scene-preset="editScenePreset"
         @delete-scene-preset="removeScenePreset"
+        @restore-scene-presets="restoreScenePresets"
         @export-full-backup="exportFullBackup"
         @import-full-backup="importFullBackup"
         @clear-error="errorMsg = ''"
@@ -236,6 +238,7 @@
         :form="form"
         :server-config="serverConfig"
         :hud-config="hudConfig"
+        :hud-presets="hudPresets"
         :hud-state="hudState"
         :has-custom-hud-pos="hudPos.custom"
         :custom-buttons-state="customButtonsState"
@@ -291,6 +294,10 @@
         @open-custom-transfer="openCustomTransferFromDrawer"
         @reset-hud-position="resetHudPosition"
         @reset-hud-defaults="resetHudConfig"
+        @save-hud-preset="saveHudPresetItem"
+        @update-hud-preset="editHudPresetItem"
+        @delete-hud-preset="removeHudPresetItem"
+        @restore-hud-presets="restoreHudPresets"
         @set-hud-state="setHudState"
         @send-host-combo="sendMacCombo"
         @start-host-switcher="startHostSwitcher"
@@ -355,6 +362,7 @@
         :open="hudCustomizerOpen"
         :streaming="isStreaming"
         :config="hudConfig"
+        :presets="hudPresets"
         :hud-state="hudState"
         :has-custom-pos="hudPos.custom"
         :is-mac-host="isMacHost"
@@ -362,6 +370,10 @@
         @set-hud-state="setHudState"
         @reset-position="resetHudPosition"
         @reset-defaults="resetHudConfig"
+        @save-preset="saveHudPresetItem"
+        @update-preset="editHudPresetItem"
+        @delete-preset="removeHudPresetItem"
+        @restore-presets="restoreHudPresets"
       />
 
       <!-- Pre-connect shared toast (in-stream toasts render anchored to the movable HUD) -->
@@ -394,9 +406,16 @@ import {
 import {
   applyHudPreset,
   buildPlayThemeVars,
+  createHudPresetFromConfig,
+  deleteHudPreset,
   hasAnyVisibleStat,
   loadHudConfig,
+  loadHudPresets,
+  normalizeHudPresets,
+  restoreDefaultHudPresets,
   saveHudConfig,
+  saveHudPresets,
+  updateHudPreset,
 } from './hud_config.js';
 import { PlayClipboardController, isEditableElement } from './play_clipboard.js';
 import {
@@ -404,20 +423,23 @@ import {
   applyScenePresetToForm,
   clampFormToHostLimits,
   createDefaultPlayForm,
+  createDefaultScenePresets,
   createScenePresetFromForm,
-  deleteCustomScenePreset,
+  deleteScenePreset,
   exportFullPlayBackup,
   getViewportOrientation,
-  loadCustomScenePresets,
   loadHudPosition,
   loadPlaySettings,
+  loadScenePresets,
   mapHudModeToHudState,
   mapHudStateToHudMode,
   selectedAppId,
   parseFullPlayBackup,
-  saveCustomScenePresets,
+  restoreDefaultScenePresets,
   saveHudPosition,
   savePlaySettings,
+  saveScenePresets,
+  updateScenePreset,
 } from './play_settings.js';
 import { useHostDisplays } from './use_host_displays.js';
 import { useStageViewport } from './use_stage_viewport.js';
@@ -536,7 +558,8 @@ const hadSavedCustomButtons = (() => {
 const customButtonsState = reactive(loadCustomButtonsState({ isTouch: isCoarsePointer }));
 const openCustomDockIds = reactive(new Set());
 const customButtonsEditing = ref(false);
-const customScenePresets = ref(loadCustomScenePresets());
+const scenePresets = ref(loadScenePresets());
+const hudPresets = ref(loadHudPresets());
 
 const isStatsUiVisible = computed(
   () =>
@@ -1202,32 +1225,100 @@ function resetDefaults() {
 
 function applyScenePreset(preset) {
   applyScenePresetToForm(form, preset, availableCodecs.value);
-  const label = preset?.label || (preset?.builtin && preset?.i18nKey ? t(preset.i18nKey) : preset?.name || '');
+  const label = preset?.name || preset?.label || (preset?.builtin && preset?.i18nKey ? t(preset.i18nKey) : '');
   showHudToast(t('play.preset_applied_toast', { name: label }));
 }
 
 function saveScenePreset(name) {
   const created = createScenePresetFromForm(name, form);
   if (!created) return;
-  customScenePresets.value = [...customScenePresets.value, created];
-  saveCustomScenePresets(customScenePresets.value);
+  scenePresets.value = [...scenePresets.value, created];
+  saveScenePresets(scenePresets.value);
   showHudToast(t('play.preset_saved_toast', { name: created.name }));
 }
 
+/**
+ * @param {{ id?: string, name?: string, fromCurrent?: boolean }} [payload]
+ */
+function editScenePreset({ id = '', name = undefined, fromCurrent = false } = {}) {
+  if (!id) return;
+  const before = scenePresets.value.find((p) => p.id === id);
+  if (!before) return;
+  scenePresets.value = updateScenePreset(scenePresets.value, id, {
+    name,
+    form: fromCurrent ? form : undefined,
+  });
+  saveScenePresets(scenePresets.value);
+  const after = scenePresets.value.find((p) => p.id === id);
+  const label = after?.name || before.name || '';
+  showHudToast(t('play.preset_updated_toast', { name: label }));
+}
+
 function removeScenePreset(id) {
-  const target = customScenePresets.value.find((p) => p.id === id);
-  customScenePresets.value = deleteCustomScenePreset(customScenePresets.value, id);
-  saveCustomScenePresets(customScenePresets.value);
+  const target = scenePresets.value.find((p) => p.id === id);
+  scenePresets.value = deleteScenePreset(scenePresets.value, id);
+  saveScenePresets(scenePresets.value);
   if (target) {
-    showHudToast(t('play.preset_deleted_toast', { name: target.name }));
+    showHudToast(t('play.preset_deleted_toast', { name: target.name || '' }));
   }
+}
+
+function restoreScenePresets() {
+  scenePresets.value = restoreDefaultScenePresets(scenePresets.value);
+  saveScenePresets(scenePresets.value);
+  showHudToast(t('play.preset_restored_toast'));
+}
+
+function hudPresetLabel(preset) {
+  if (!preset) return '';
+  return preset.name || (preset.i18nKey ? t(preset.i18nKey) : preset.id || '');
+}
+
+function saveHudPresetItem(name) {
+  const created = createHudPresetFromConfig(name, hudConfig);
+  if (!created) return;
+  hudPresets.value = [...hudPresets.value, created];
+  saveHudPresets(hudPresets.value);
+  showHudToast(t('play.preset_saved_toast', { name: created.name }));
+}
+
+/**
+ * @param {{ id?: string, name?: string, fromCurrent?: boolean }} [payload]
+ */
+function editHudPresetItem({ id = '', name = undefined, fromCurrent = false } = {}) {
+  if (!id) return;
+  const before = hudPresets.value.find((p) => p.id === id);
+  if (!before) return;
+  hudPresets.value = updateHudPreset(hudPresets.value, id, {
+    name,
+    config: fromCurrent ? hudConfig : undefined,
+  });
+  saveHudPresets(hudPresets.value);
+  const after = hudPresets.value.find((p) => p.id === id);
+  showHudToast(t('play.preset_updated_toast', { name: hudPresetLabel(after || before) }));
+}
+
+function removeHudPresetItem(id) {
+  const target = hudPresets.value.find((p) => p.id === id);
+  hudPresets.value = deleteHudPreset(hudPresets.value, id);
+  saveHudPresets(hudPresets.value);
+  if (target) {
+    showHudToast(t('play.preset_deleted_toast', { name: hudPresetLabel(target) }));
+  }
+}
+
+function restoreHudPresets() {
+  hudPresets.value = restoreDefaultHudPresets(hudPresets.value);
+  saveHudPresets(hudPresets.value);
+  showHudToast(t('play.preset_restored_toast'));
 }
 
 function exportFullBackup() {
   const payload = exportFullPlayBackup({
     form,
-    customPresets: customScenePresets.value,
+    scenePresets: scenePresets.value,
     hudConfig,
+    hudPresets: hudPresets.value,
     customButtons: customButtonsState,
   });
   try {
@@ -1258,13 +1349,22 @@ function importFullBackup(rawText) {
     Object.assign(form, parsed.data.settings);
     form.appid = currentAppId;
   }
-  if (parsed.data.scenePresets) {
-    customScenePresets.value = parsed.data.scenePresets;
-    saveCustomScenePresets(customScenePresets.value);
+  if (parsed.data.scenePresetsV2) {
+    scenePresets.value = parsed.data.scenePresetsV2;
+    saveScenePresets(scenePresets.value);
+  } else if (parsed.data.scenePresets) {
+    const defaults = createDefaultScenePresets();
+    const defaultIds = new Set(defaults.map((p) => p.id));
+    scenePresets.value = [...defaults, ...parsed.data.scenePresets.filter((p) => !defaultIds.has(p.id))];
+    saveScenePresets(scenePresets.value);
   }
   if (parsed.data.hudConfig) {
     Object.assign(hudConfig, parsed.data.hudConfig);
     saveHudConfig(hudConfig);
+  }
+  if (parsed.data.hudPresets) {
+    hudPresets.value = normalizeHudPresets(parsed.data.hudPresets);
+    saveHudPresets(hudPresets.value);
   }
   if (parsed.data.customButtons) {
     Object.assign(customButtonsState, parsed.data.customButtons);
