@@ -384,6 +384,7 @@ namespace display_device {
       .session_requests_hdr = enable_hdr,
     });
     platf::wake_display();
+    const auto resize_start = std::chrono::steady_clock::now();
     bool recreated = false;
     char fallback_reason[128] = {0};
     const auto vd_id = ::virtual_display_resize_ex(
@@ -419,7 +420,9 @@ namespace display_device {
                     << ", hdr=" << (effective_hdr ? "yes" : "no")
                     << ", mode=" << (recreated ? "recreated" : "in-place")
                     << (recreated && fallback_reason[0] != '\0' ? (std::string(", reason=") + fallback_reason) : std::string())
-                    << ")";
+                    << ", took="
+                    << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - resize_start).count()
+                    << "ms)";
     if (recreated) {
       if (!platf::wait_for_virtual_display_ready(vd_id, 2000)) {
         BOOST_LOG(warning) << "Recreated virtual display " << vd_id

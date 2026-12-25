@@ -88,18 +88,27 @@ API (macOS 14+), eliminating third-party virtual display apps.
 directly inside the main streaming daemon hits TCC and WindowServer context
 constraints. Spawning `vd_helper` isolates display ownership in a clean process:
 
-1. Builds a `CGVirtualDisplayDescriptor` matching the requested resolution and
-   geometry-derived Retina backing mode first so WindowServer selects the
-   target HiDPI mode immediately upon creation.
+1. Builds a `CGVirtualDisplayDescriptor` with a 4096×4096 pixel limit (raised for
+   larger requests) so later geometries fit without recreating the display, and
+   lists the requested backing mode first.
 2. Creates the `CGVirtualDisplay` and activates it via `SLSConfigureDisplayEnabled`
    (SkyLight private API).
 3. Forces extend mode (macOS may otherwise auto-mirror new virtual displays,
    hiding them from `CGGetActiveDisplayList`).
-4. Validates the resulting logical/pixel dimensions (`CGDisplaySetDisplayMode`
-   is kept only as a native 1x fallback; HiDPI never relies on post-create mode
-   switching).
+4. Validates the resulting logical/pixel dimensions. A new display may start in
+   the 1x twin of a HiDPI mode; `vd_helper` then switches it explicitly. If the
+   HiDPI mode is not synthesized, creation is retried with a descriptor sized
+   exactly to the request, then with native 1x.
 5. Writes `<displayID> <potentialEDR>` to stdout (consumed by Mizar).
 6. Stays alive holding the display reference until terminated with `SIGTERM`.
+
+**In-place resize:** Resolution, orientation and scale changes send `RESIZE` to
+the live `vd_helper`, which applies new settings and commits a display
+configuration. The `CGDirectDisplayID` and the running `SCStream` survive, so
+capture only updates its configuration (`try_live_resize`). Reconnecting to a
+warm display with another geometry uses the same path. The display is recreated
+only when HDR is toggled, the request exceeds the descriptor limit, or the
+in-place attempt fails.
 
 **Physical Dimensions & ColorSync Identity:** `CGVirtualDisplay` rejects
 excessive pixel densities relative to declared physical size, so Mizar declares
@@ -107,7 +116,8 @@ a fixed 27-inch equivalent (`597×336 mm`) purely as display metadata. To preven
 macOS ColorSync from accumulating duplicate ICC profiles across sessions,
 native 1x modes share a single product ID (`0x4D01`), while HiDPI modes derive
 a deterministic product ID from `(logical, backing)` geometry alone (excluding
-refresh rate and HDR state).
+refresh rate and HDR state). A display keeps the identity it was created with
+across in-place resizes.
 
 ### 2. Native System Audio Capture
 

@@ -276,17 +276,18 @@ namespace platf {
       height = target_height;
       env_width = target_width;
       env_height = target_height;
-      if (auto mode = CGDisplayCopyDisplayMode(display_id)) {
+      // vd_helper has validated the new mode, while CoreGraphics in this process may still report the
+      // previous one right after an in-place resize, which would skew pointer mapping.
+      int vd_log_w = 0, vd_log_h = 0, vd_back_w = 0, vd_back_h = 0;
+      if (display_id != 0 && display_id == platf::virtual_display_get_id() &&
+          ::virtual_display_get_actual_mode(&vd_log_w, &vd_log_h, &vd_back_w, &vd_back_h) &&
+          vd_log_w > 0 && vd_log_h > 0) {
+        logical_width = vd_log_w;
+        logical_height = vd_log_h;
+      } else if (auto mode = CGDisplayCopyDisplayMode(display_id)) {
         logical_width = (int) CGDisplayModeGetWidth(mode);
         logical_height = (int) CGDisplayModeGetHeight(mode);
         CFRelease(mode);
-      } else if (display_id != 0 && display_id == platf::virtual_display_get_id()) {
-        int vd_log_w = 0, vd_log_h = 0, vd_back_w = 0, vd_back_h = 0;
-        if (::virtual_display_get_actual_mode(&vd_log_w, &vd_log_h, &vd_back_w, &vd_back_h) &&
-            vd_log_w > 0 && vd_log_h > 0) {
-          logical_width = vd_log_w;
-          logical_height = vd_log_h;
-        }
       }
       BOOST_LOG(info) << "ScreenCaptureKit live resized display "sv << display_id
                       << " to "sv << target_width << 'x' << target_height

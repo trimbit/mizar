@@ -592,6 +592,78 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
   return displayID;
 }
 
+static void copy_resize_reason(char *out_buf, size_t out_size, const char *reason) {
+  if (!out_buf || out_size == 0) {
+    return;
+  }
+  snprintf(out_buf, out_size, "%s", (reason && reason[0] != '\0') ? reason : "unknown");
+}
+
+// Ask the live vd_helper to change geometry without destroying the display, so its CGDirectDisplayID
+// and any running capture stream survive. Must be called with vd_mutex held. Returns 0 (and a reason)
+// when the caller has to recreate the display instead.
+static uint32_t virtual_display_resize_in_place_locked(int stream_width, int stream_height, int fps,
+                                                       int logical_width, int logical_height,
+                                                       int backing_width, int backing_height,
+                                                       uint32_t product_id, bool enable_hdr,
+                                                       char *out_reason, size_t reason_size) {
+  if (vd_ctrl_pipe_write == -1 || vd_ctrl_pipe_read == -1) {
+    copy_resize_reason(out_reason, reason_size, "no_ctrl_pipe");
+    return 0;
+  }
+
+  const bool hidpi = (logical_width != stream_width || logical_height != stream_height) ||
+                     (backing_width != logical_width || backing_height != logical_height);
+  char cmd[128];
+  int len = snprintf(cmd, sizeof(cmd), "RESIZE %d %d %d %d %d %d %d\n",
+                     logical_width, logical_height, backing_width, backing_height,
+                     fps, hidpi ? 1 : 0, enable_hdr ? 1 : 0);
+  if (len <= 0 || (size_t)len >= sizeof(cmd)) {
+    copy_resize_reason(out_reason, reason_size, "cmd_format_failed");
+    return 0;
+  }
+  if (!write_all(vd_ctrl_pipe_write, cmd, (size_t)len)) {
+    copy_resize_reason(out_reason, reason_size, "pipe_write_failed");
+    return 0;
+  }
+
+  // Normally ~1s. A busy WindowServer can take several seconds, and recreating would be slower still.
+  char resp[128] = {0};
+  if (read_line_with_timeout(vd_ctrl_pipe_read, resp, sizeof(resp), 5000) <= 0) {
+    copy_resize_reason(out_reason, reason_size, "pipe_read_timeout");
+    return 0;
+  }
+  if (strncmp(resp, "OK ", 3) != 0) {
+    resp[strcspn(resp, "\r\n")] = '\0';
+    copy_resize_reason(out_reason, reason_size, strncmp(resp, "ERR ", 4) == 0 ? resp + 4 : "helper_err");
+    return 0;
+  }
+  const uint32_t displayID = (uint32_t)strtoul(resp + 3, NULL, 10);
+  if (displayID == 0) {
+    copy_resize_reason(out_reason, reason_size, "invalid_ok_id");
+    return 0;
+  }
+
+  atomic_store_explicit(&vd_display_id, displayID, memory_order_release);
+  // product_id is the identity this geometry would get on a fresh create. The live display keeps
+  // the one it was created with; only the request is tracked here so warm reuse can match it.
+  vd_last_params = (vd_params_t){
+    .valid = true,
+    .stream_width = stream_width,
+    .stream_height = stream_height,
+    .fps = fps,
+    .logical_width = logical_width,
+    .logical_height = logical_height,
+    .backing_width = backing_width,
+    .backing_height = backing_height,
+    .product_id = product_id,
+    .enable_hdr = enable_hdr,
+  };
+  NSLog(@"[Mizar] Resized virtual display %u in-place to logical=%dx%d backing=%dx%d@%d",
+        displayID, logical_width, logical_height, backing_width, backing_height, fps);
+  return displayID;
+}
+
 uint32_t virtual_display_create_ex(int stream_width, int stream_height, int fps,
                                    int logical_width, int logical_height,
                                    int backing_width, int backing_height,
@@ -605,18 +677,34 @@ uint32_t virtual_display_create_ex(int stream_width, int stream_height, int fps,
   cancel_pending_destroy_locked();
 
   const uint32_t existingID = atomic_load_explicit(&vd_display_id, memory_order_acquire);
-  if (params_match_locked(stream_width, stream_height, fps,
-                          logical_width, logical_height,
-                          backing_width, backing_height,
-                          product_id, enable_hdr) &&
-      is_warm_display_healthy_locked(existingID)) {
-    NSLog(@"[Mizar] Reusing warm virtual display %u (%dx%d@%dHz, hdr=%s)",
-          existingID, stream_width, stream_height, fps, enable_hdr ? "yes" : "no");
-    if (out_reused) {
-      *out_reused = true;
+  if (is_warm_display_healthy_locked(existingID)) {
+    uint32_t warmID = 0;
+    if (params_match_locked(stream_width, stream_height, fps,
+                            logical_width, logical_height,
+                            backing_width, backing_height,
+                            product_id, enable_hdr)) {
+      warmID = existingID;
+    } else {
+      // Reconnecting with another geometry: reshape the warm display instead of recreating it.
+      char reason[128] = {0};
+      warmID = virtual_display_resize_in_place_locked(stream_width, stream_height, fps,
+                                                      logical_width, logical_height,
+                                                      backing_width, backing_height,
+                                                      product_id, enable_hdr,
+                                                      reason, sizeof(reason));
+      if (warmID == 0) {
+        NSLog(@"[Mizar] Warm virtual display %u could not be resized in-place (%s); recreating", existingID, reason);
+      }
     }
-    pthread_mutex_unlock(&vd_mutex);
-    return existingID;
+    if (warmID != 0) {
+      NSLog(@"[Mizar] Reusing warm virtual display %u (%dx%d@%dHz, hdr=%s)",
+            warmID, stream_width, stream_height, fps, enable_hdr ? "yes" : "no");
+      if (out_reused) {
+        *out_reused = true;
+      }
+      pthread_mutex_unlock(&vd_mutex);
+      return warmID;
+    }
   }
 
   uint32_t displayID = virtual_display_create_locked(stream_width, stream_height, fps,
@@ -635,13 +723,6 @@ uint32_t virtual_display_create(int stream_width, int stream_height, int fps,
                                    logical_width, logical_height,
                                    backing_width, backing_height,
                                    product_id, enable_hdr, NULL);
-}
-
-static void copy_resize_reason(char *out_buf, size_t out_size, const char *reason) {
-  if (!out_buf || out_size == 0) {
-    return;
-  }
-  snprintf(out_buf, out_size, "%s", (reason && reason[0] != '\0') ? reason : "unknown");
 }
 
 uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
@@ -666,60 +747,14 @@ uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
     return 0;
   }
 
-  const bool hidpi = (logical_width != stream_width || logical_height != stream_height) ||
-                     (backing_width != logical_width || backing_height != logical_height);
-
-  if (hidpi) {
-    copy_resize_reason(out_fallback_reason, fallback_reason_size, "hidpi");
-  } else if (vd_ctrl_pipe_write == -1 || vd_ctrl_pipe_read == -1) {
-    copy_resize_reason(out_fallback_reason, fallback_reason_size, "no_ctrl_pipe");
-  } else {
-    char cmd[128];
-    int len = snprintf(cmd, sizeof(cmd), "RESIZE %d %d %d %d %d %d %d\n",
-                       logical_width, logical_height, backing_width, backing_height,
-                       fps, hidpi ? 1 : 0, enable_hdr ? 1 : 0);
-    if (len <= 0 || (size_t)len >= sizeof(cmd)) {
-      copy_resize_reason(out_fallback_reason, fallback_reason_size, "cmd_format_failed");
-    } else if (!write_all(vd_ctrl_pipe_write, cmd, (size_t)len)) {
-      copy_resize_reason(out_fallback_reason, fallback_reason_size, "pipe_write_failed");
-    } else {
-      char resp[128] = {0};
-      ssize_t n = read_line_with_timeout(vd_ctrl_pipe_read, resp, sizeof(resp), 3000);
-      if (n <= 0) {
-        copy_resize_reason(out_fallback_reason, fallback_reason_size, "pipe_read_timeout");
-      } else if (strncmp(resp, "OK ", 3) == 0) {
-        uint32_t newID = (uint32_t)strtoul(resp + 3, NULL, 10);
-        if (newID != 0) {
-          atomic_store_explicit(&vd_display_id, newID, memory_order_release);
-          vd_last_params = (vd_params_t){
-            .valid = true,
-            .stream_width = stream_width,
-            .stream_height = stream_height,
-            .fps = fps,
-            .logical_width = logical_width,
-            .logical_height = logical_height,
-            .backing_width = backing_width,
-            .backing_height = backing_height,
-            .product_id = product_id,
-            .enable_hdr = enable_hdr,
-          };
-          NSLog(@"[Mizar] Resized virtual display %u in-place to %dx%d@%d",
-                newID, backing_width, backing_height, fps);
-          pthread_mutex_unlock(&vd_mutex);
-          return newID;
-        }
-        copy_resize_reason(out_fallback_reason, fallback_reason_size, "invalid_ok_id");
-      } else if (strncmp(resp, "ERR ", 4) == 0) {
-        size_t rlen = strlen(resp + 4);
-        while (rlen > 0 && (resp[4 + rlen - 1] == '\n' || resp[4 + rlen - 1] == '\r')) {
-          resp[4 + rlen - 1] = '\0';
-          --rlen;
-        }
-        copy_resize_reason(out_fallback_reason, fallback_reason_size, resp + 4);
-      } else {
-        copy_resize_reason(out_fallback_reason, fallback_reason_size, "helper_err");
-      }
-    }
+  const uint32_t resizedID = virtual_display_resize_in_place_locked(stream_width, stream_height, fps,
+                                                                    logical_width, logical_height,
+                                                                    backing_width, backing_height,
+                                                                    product_id, enable_hdr,
+                                                                    out_fallback_reason, fallback_reason_size);
+  if (resizedID != 0) {
+    pthread_mutex_unlock(&vd_mutex);
+    return resizedID;
   }
 
   // Fallback: recreate virtual display while still holding vd_mutex so destroy() cannot interleave.

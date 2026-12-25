@@ -73,6 +73,14 @@ static CGVirtualDisplay *keepAlive = nil;
 static CGVirtualDisplayDescriptor *keepDesc = nil;
 static BOOL currentHidpi = NO;
 static BOOL currentHDR = NO;
+// YES when keepDesc reserves resize headroom, NO when it had to be sized exactly to one geometry.
+static BOOL currentHeadroom = NO;
+
+// Descriptor side (pixels) reserved in both dimensions so applySettings: can move between
+// landscape, portrait, 1x and HiDPI geometries without destroying the display. Larger geometries
+// raise it. Do not oversize this: 8192 made every WindowServer reconfiguration 2-4x slower than
+// 4096 on macOS 26.6 / M4.
+static const int kDescriptorHeadroomSide = 4096;
 static dispatch_source_t stdin_src = nil;
 static dispatch_queue_t ctrl_queue = nil;
 static dispatch_semaphore_t displayReconfigSem = nil;
@@ -493,8 +501,9 @@ static BOOL waitForDisplayValidation(CGDirectDisplayID displayID, int expectedLo
       }
     }
 
-    if (!mirrored && now >= minSettleUntil && now >= unmirrorSettleUntil && checkDisplayInList(displayID, NULL)) {
-      if (validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
+    if (!mirrored && now >= unmirrorSettleUntil && checkDisplayInList(displayID, NULL)) {
+      if (now >= minSettleUntil &&
+          validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
                           expectedPixelWidth, expectedPixelHeight, expectedFPS, hidpi, NO)) {
         return validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
                                expectedPixelWidth, expectedPixelHeight, expectedFPS, hidpi, YES);
@@ -706,22 +715,16 @@ static CGVirtualDisplaySettings *makeSettings(int logicalWidth, int logicalHeigh
   // preferred mode and programmatic mode changes are unreliable/no-op.
   [modes addObject:makeDisplayMode(modeClass, (unsigned int)backingWidth, (unsigned int)backingHeight, (double)fps, hdr)];
   if (hidpi) {
-    // Keep the descriptor's maximum pixel mode in the list as well. On
-    // macOS 26 this extra headroom is what makes WindowServer synthesize the
-    // first (preferred) mode as a real 2x HiDPI mode instead of accepting it
-    // as a raw 1x mode.
-    if (maxPixelsWidth != backingWidth || maxPixelsHeight != backingHeight) {
-      [modes addObject:makeDisplayMode(modeClass, (unsigned int)maxPixelsWidth, (unsigned int)maxPixelsHeight, (double)fps, hdr)];
-    }
-    // Keep a rich, geometry-derived list so WindowServer synthesizes the
-    // HiDPI variants. This has no resolution whitelist; every entry derives
-    // from this session's maximum pixel geometry.
-    const double ratios[] = {0.9, 0.8, 0.75, 2.0 / 3.0, 0.5};
-    for (size_t i = 0; i < sizeof(ratios) / sizeof(ratios[0]); ++i) {
-      unsigned int width = roundToEven(maxPixelsWidth * ratios[i]);
-      unsigned int height = roundToEven(maxPixelsHeight * ratios[i]);
-      if (width == (unsigned int)backingWidth && height == (unsigned int)backingHeight) continue;
-      [modes addObject:makeDisplayMode(modeClass, width, height, (double)fps, hdr)];
+    // With an exactly sized descriptor, keep a rich, geometry-derived list so
+    // WindowServer synthesizes the HiDPI variants. This has no resolution
+    // whitelist; every entry derives from this session's pixel geometry.
+    // A descriptor with headroom synthesizes them from the entries below alone.
+    if (maxPixelsWidth == backingWidth && maxPixelsHeight == backingHeight) {
+      const double ratios[] = {0.9, 0.8, 0.75, 2.0 / 3.0, 0.5};
+      for (size_t i = 0; i < sizeof(ratios) / sizeof(ratios[0]); ++i) {
+        [modes addObject:makeDisplayMode(modeClass, roundToEven(maxPixelsWidth * ratios[i]),
+                                         roundToEven(maxPixelsHeight * ratios[i]), (double)fps, hdr)];
+      }
     }
     // Explicitly include the logical-size entry. Besides documenting the
     // requested desktop geometry, this is needed for some fractional sizes
@@ -804,13 +807,11 @@ static BOOL tryCreateActivateAndValidate(const char *stage,
                                          int streamWidth, int streamHeight, int fps,
                                          int logicalWidth, int logicalHeight,
                                          int backingWidth, int backingHeight,
-                                         uint32_t productID, BOOL hidpi, BOOL hdr,
+                                         uint32_t productID, BOOL hidpi, BOOL hdr, BOOL headroom,
                                          uint32_t *outDisplayID, double *outPotentialEDR) {
-  // For native 1x displays, reserve up to 4K descriptor headroom so in-place applySettings:
-  // can dynamically resize up or down without destroying the display. Keep HiDPI descriptors
-  // strictly sized to backingWidth x backingHeight so macOS 26 HiDPI mode synthesis stays exact.
-  const int maxPixelsWidth = hidpi ? backingWidth : (backingWidth > 3840 ? backingWidth : 3840);
-  const int maxPixelsHeight = hidpi ? backingHeight : (backingHeight > 2160 ? backingHeight : 2160);
+  const int headroomSide = MAX(kDescriptorHeadroomSide, MAX(backingWidth, backingHeight));
+  const int maxPixelsWidth = headroom ? headroomSide : backingWidth;
+  const int maxPixelsHeight = headroom ? headroomSide : backingHeight;
   CGVirtualDisplayDescriptor *desc = makeDescriptor(maxPixelsWidth, maxPixelsHeight, productID, hdr);
   CGVirtualDisplaySettings *settings = makeSettings(logicalWidth, logicalHeight, backingWidth, backingHeight,
                                                     maxPixelsWidth, maxPixelsHeight, fps, hidpi, hdr);
@@ -852,7 +853,10 @@ static BOOL tryCreateActivateAndValidate(const char *stage,
                                         100, 1000, YES);
   if (hidpi && !valid) {
     tryLegacyModeSelection(resultID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps);
-    valid = validateDisplay(resultID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps, hidpi, YES);
+    // The early LoDPI-twin exit skips the settle window, so re-check mirroring after the switch.
+    valid = waitForDisplayValidation(resultID, logicalWidth, logicalHeight,
+                                     backingWidth, backingHeight, fps, hidpi,
+                                     0, 300, YES);
   }
   if (!valid && !hidpi) {
     // Compatibility fallback for older WindowServer versions. Never use
@@ -874,6 +878,7 @@ static BOOL tryCreateActivateAndValidate(const char *stage,
   if (valid) {
     currentHidpi = hidpi;
     currentHDR = hdr;
+    currentHeadroom = headroom;
     uint32_t count = 0;
     BOOL found = checkDisplayInList(resultID, &count);
     fprintf(stderr, "[vd_helper] Display %u - %s in active list (%u total)\n", resultID, found ? "FOUND" : "NOT found", count);
@@ -903,10 +908,10 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
     }
     return NO;
   }
-  if (hidpi || currentHidpi || hdr != currentHDR) {
-    fprintf(stderr, "[vd_helper] In-place resize skipped (hidpi/hdr change requires recreate)\n");
+  if (hdr != currentHDR || ((hidpi || currentHidpi) && !currentHeadroom)) {
+    fprintf(stderr, "[vd_helper] In-place resize skipped (hdr change or exact-size HiDPI descriptor requires recreate)\n");
     if (reasonBuf && reasonSize > 0) {
-      snprintf(reasonBuf, reasonSize, "hidpi_or_hdr");
+      snprintf(reasonBuf, reasonSize, hdr != currentHDR ? "hdr_change" : "exact_descriptor");
     }
     return NO;
   }
@@ -923,10 +928,11 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
     return NO;
   }
 
+  const double startUptime = [[NSProcessInfo processInfo] systemUptime];
   CGVirtualDisplaySettings *settings = makeSettings(logicalWidth, logicalHeight,
                                                     backingWidth, backingHeight,
                                                     (int)keepDesc.maxPixelsWide, (int)keepDesc.maxPixelsHigh,
-                                                    fps, NO, hdr);
+                                                    fps, hidpi, hdr);
   if (![keepAlive applySettings:settings]) {
     fprintf(stderr, "[vd_helper] In-place applySettings failed for %dx%d@%d\n", backingWidth, backingHeight, fps);
     if (reasonBuf && reasonSize > 0) {
@@ -954,7 +960,7 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
   }
 
   BOOL valid = validateDisplay(displayID, logicalWidth, logicalHeight,
-                               backingWidth, backingHeight, fps, NO, YES);
+                               backingWidth, backingHeight, fps, hidpi, YES);
   if (!valid) {
     // If WindowServer kept a previously remembered mode instead of auto-activating the new
     // preferred mode, switch explicitly via transactional display configuration.
@@ -963,7 +969,7 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
     );
     if (!wanted) {
       valid = waitForDisplayValidation(displayID, logicalWidth, logicalHeight,
-                                       backingWidth, backingHeight, fps, NO,
+                                       backingWidth, backingHeight, fps, hidpi,
                                        0, 200, NO);
       if (!valid) {
         wanted = copyMatchingDisplayMode(
@@ -987,18 +993,20 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
       }
       CFRelease(wanted);
       valid = validateDisplay(displayID, logicalWidth, logicalHeight,
-                              backingWidth, backingHeight, fps, NO, YES);
+                              backingWidth, backingHeight, fps, hidpi, YES);
       if (!valid) {
         valid = waitForDisplayValidation(displayID, logicalWidth, logicalHeight,
-                                         backingWidth, backingHeight, fps, NO,
+                                         backingWidth, backingHeight, fps, hidpi,
                                          0, 200, NO);
       }
     }
   }
 
   if (valid) {
-    fprintf(stderr, "[vd_helper] In-place resize succeeded: display=%u %dx%d@%d\n",
-            displayID, backingWidth, backingHeight, fps);
+    currentHidpi = hidpi;
+    fprintf(stderr, "[vd_helper] In-place resize succeeded in %.0fms: display=%u logical=%dx%d backing=%dx%d@%d\n",
+            ([[NSProcessInfo processInfo] systemUptime] - startUptime) * 1000.0,
+            displayID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps);
   } else if (reasonBuf && reasonSize > 0) {
     if (!checkDisplayInList(displayID, NULL)) {
       snprintf(reasonBuf, reasonSize, "validation_not_in_list");
@@ -1099,8 +1107,20 @@ int main(int argc, const char *argv[]) {
                                            streamWidth, streamHeight, fps,
                                            logicalWidth, logicalHeight,
                                            backingWidth, backingHeight,
-                                           productID, hidpi, enableHDR,
+                                           productID, hidpi, enableHDR, YES,
                                            &resultID, &potEDR);
+
+    // Compatibility: WindowServer versions that refuse to synthesize the HiDPI mode below the
+    // descriptor maximum need a descriptor sized exactly to this geometry (no in-place resize).
+    if (!ok && hidpi) {
+      fprintf(stderr, "[vd_helper] HiDPI creation with resize headroom failed; retrying with exact descriptor\n");
+      ok = tryCreateActivateAndValidate("descriptor-exact",
+                                        streamWidth, streamHeight, fps,
+                                        logicalWidth, logicalHeight,
+                                        backingWidth, backingHeight,
+                                        productID, YES, enableHDR, NO,
+                                        &resultID, &potEDR);
+    }
 
     // Attempt 2: if HiDPI + HDR failed, try native 1x HDR on MIZAR_VD_NATIVE_PRODUCT_ID
     if (!ok && hidpi && enableHDR) {
@@ -1110,7 +1130,7 @@ int main(int argc, const char *argv[]) {
                                         streamWidth, streamHeight, fps,
                                         streamWidth, streamHeight,
                                         streamWidth, streamHeight,
-                                        MIZAR_VD_NATIVE_PRODUCT_ID, NO, YES,
+                                        MIZAR_VD_NATIVE_PRODUCT_ID, NO, YES, YES,
                                         &resultID, &potEDR);
       if (ok) {
         actualLogicalW = streamWidth;
@@ -1128,7 +1148,7 @@ int main(int argc, const char *argv[]) {
                                         streamWidth, streamHeight, fps,
                                         streamWidth, streamHeight,
                                         streamWidth, streamHeight,
-                                        MIZAR_VD_NATIVE_PRODUCT_ID, NO, NO,
+                                        MIZAR_VD_NATIVE_PRODUCT_ID, NO, NO, YES,
                                         &resultID, &potEDR);
       if (ok) {
         actualLogicalW = streamWidth;

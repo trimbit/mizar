@@ -610,6 +610,12 @@ export function useStageViewport({
         window.scrollTo(0, 0);
       }
       onResize();
+      // Rotation is a single discrete change that has settled by now: resize the display right away
+      // instead of waiting out another window-drag debounce.
+      if (form.dynamicResize) {
+        clearTimeout(resizeTimer);
+        maybeResizeForCurrentWindow({ force: false });
+      }
       if (isStreaming.value) {
         getSession?.()?.ensureVideoPlayback();
       }

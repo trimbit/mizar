@@ -91,6 +91,34 @@ static BOOL isPrivacyIndicatorWindow(NSString *title, NSString *bundleIdentifier
     return [title isEqualToString:@"StatusIndicator"] && bundleIdentifier.length == 0;
 }
 
+// SCShareableContent queries take 0.5-2s right after WindowServer reconfigures displays. The content
+// that confirmed a new virtual display is handed to the capture created next, so it is queried once.
+static const NSTimeInterval kReadyContentMaxAgeSec = 3.0;
+static os_unfair_lock readyContentLock = OS_UNFAIR_LOCK_INIT;
+static SCShareableContent *readyContent = nil;
+static CGDirectDisplayID readyContentDisplayID = kCGNullDirectDisplay;
+static NSTimeInterval readyContentUptime = 0.0;
+
+static void storeReadyContent(SCShareableContent *content, CGDirectDisplayID displayID) {
+    os_unfair_lock_lock(&readyContentLock);
+    SCShareableContent *previous = readyContent;
+    readyContent = content;
+    readyContentDisplayID = displayID;
+    readyContentUptime = [[NSProcessInfo processInfo] systemUptime];
+    os_unfair_lock_unlock(&readyContentLock);
+    (void) previous;  // Released after unlocking.
+}
+
+static SCShareableContent *takeReadyContent(CGDirectDisplayID displayID) {
+    os_unfair_lock_lock(&readyContentLock);
+    SCShareableContent *content = readyContent;
+    const BOOL usable = content && readyContentDisplayID == displayID &&
+                        [[NSProcessInfo processInfo] systemUptime] - readyContentUptime <= kReadyContentMaxAgeSec;
+    readyContent = nil;
+    os_unfair_lock_unlock(&readyContentLock);
+    return usable ? content : nil;
+}
+
 static NSArray<SCWindow *> *privacyIndicatorWindows(SCShareableContent *content) {
     NSMutableArray<SCWindow *> *windows = [NSMutableArray array];
     for (SCWindow *window in content.windows) {
@@ -280,6 +308,11 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
 
         // Ensure display is awake before querying ScreenCaptureKit shareable content
         macos_wake_display();
+
+        self.shareableContent = takeReadyContent(displayID);
+        if (self.shareableContent) {
+            return self;
+        }
 
         // Initialize ScreenCaptureKit
         dispatch_semaphore_t initSemaphore = dispatch_semaphore_create(0);
@@ -1200,6 +1233,7 @@ bool macos_wait_for_display_in_sck(uint32_t display_id, int timeout_ms) {
                     for (SCDisplay *display in content.displays) {
                         if (display.displayID == (CGDirectDisplayID) display_id &&
                             display.width > 0 && display.height > 0) {
+                            storeReadyContent(content, display.displayID);
                             found = YES;
                             break;
                         }
