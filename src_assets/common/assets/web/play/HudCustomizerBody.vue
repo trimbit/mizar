@@ -855,7 +855,7 @@ onBeforeUnmount(() => {
 }
 
 .hc-preview-caption {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--play-text-muted);
 }
 
@@ -874,7 +874,7 @@ onBeforeUnmount(() => {
   background: var(--play-surface-bar);
   border: 1px solid var(--play-border-strong);
   color: var(--play-text);
-  font-size: calc(11px * var(--hud-scale, 1));
+  font-size: calc(12px * var(--hud-scale, 1));
   opacity: var(--hud-opacity, 0.95);
   white-space: nowrap;
   transition: opacity 150ms ease;
@@ -915,7 +915,7 @@ onBeforeUnmount(() => {
   background: var(--play-accent-soft);
   border: 1px solid var(--play-accent-border);
   color: var(--play-accent-text);
-  font-size: calc(9px * var(--hud-scale, 1));
+  font-size: calc(10px * var(--hud-scale, 1));
   font-weight: 700;
 }
 
@@ -934,8 +934,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(24px * var(--hud-scale, 1));
-  height: calc(24px * var(--hud-scale, 1));
+  width: calc(22px * var(--hud-scale, 1));
+  height: calc(22px * var(--hud-scale, 1));
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
@@ -943,8 +943,8 @@ onBeforeUnmount(() => {
 }
 
 .hc-preview-btn :deep(svg) {
-  width: calc(13px * var(--hud-scale, 1));
-  height: calc(13px * var(--hud-scale, 1));
+  width: calc(12px * var(--hud-scale, 1));
+  height: calc(12px * var(--hud-scale, 1));
 }
 
 .hc-preview-btn-text {
@@ -986,7 +986,7 @@ onBeforeUnmount(() => {
   border: 1px solid transparent;
   background: transparent;
   color: var(--play-text-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -1008,8 +1008,8 @@ onBeforeUnmount(() => {
 
 .hc-target-hint {
   margin: 6px 0 0;
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 11.5px;
+  line-height: 1.45;
   color: var(--play-text-muted);
 }
 
@@ -1062,7 +1062,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--play-text);
   white-space: nowrap;
 }
@@ -1084,7 +1084,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--play-text-secondary);
 }
@@ -1094,7 +1094,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: var(--play-surface-control);
   color: var(--play-text);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -1157,13 +1157,13 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   gap: 6px;
   margin-top: 6px;
-  padding: 5px 8px;
+  padding: 6px 8px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--play-border-subtle);
   color: var(--play-text-muted);
-  font-size: 11px;
-  line-height: 1.4;
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 
 .hc-perf-note-warn {
@@ -1204,10 +1204,10 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--play-text-secondary);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
 }
 
 .hc-count-badge {
@@ -1215,7 +1215,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: var(--play-surface-control);
   color: var(--play-text-secondary);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1232,7 +1232,7 @@ onBeforeUnmount(() => {
   background: transparent;
   padding: 0;
   color: var(--play-accent-text);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -1244,7 +1244,7 @@ onBeforeUnmount(() => {
 }
 
 .hc-accent-code {
-  font-size: 10px;
+  font-size: 11px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--play-text-muted);
 }
@@ -1262,8 +1262,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 21px;
+  height: 21px;
   padding: 0;
   border-radius: var(--play-radius-pill);
   border: 2px solid rgba(255, 255, 255, 0.22);
@@ -1336,12 +1336,12 @@ onBeforeUnmount(() => {
 }
 
 .hc-mini-chip {
-  padding: 2px 7px;
+  padding: 3px 7px;
   border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--play-text-secondary);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -1371,12 +1371,12 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 9px;
+  padding: 5px 9px;
   border-radius: var(--play-radius-control);
   border: 1px solid var(--play-border-strong);
   background: var(--play-surface-control);
   color: var(--play-text);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
@@ -1479,8 +1479,8 @@ onBeforeUnmount(() => {
 }
 
 .hc-btn-icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   display: inline-flex;
@@ -1495,7 +1495,7 @@ onBeforeUnmount(() => {
 .hc-btn-name {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: 12.5px;
   color: #e2e8f0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1503,7 +1503,7 @@ onBeforeUnmount(() => {
 }
 
 .hc-btn-state {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--play-text-muted);
   flex-shrink: 0;
 }
