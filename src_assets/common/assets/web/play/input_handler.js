@@ -186,6 +186,10 @@ export class StreamInputHandler {
     this.vScrollRemainder = 0;
     this.hScrollRemainder = 0;
 
+    // Fractional accumulators for sub-pixel pointer-lock relative mouse motion
+    this.relMouseRemX = 0;
+    this.relMouseRemY = 0;
+
     // Consolidated touch gesture state & timers
     this.touch = createInitialTouchState();
     this.longPressTimer = null;
@@ -493,6 +497,8 @@ export class StreamInputHandler {
       } catch (_) {}
     }
     this.pointerLocked = false;
+    this.relMouseRemX = 0;
+    this.relMouseRemY = 0;
   }
 
   releaseKeyboardInputs() {
@@ -560,6 +566,8 @@ export class StreamInputHandler {
       this.session.sendControlBinary(encodeMouseButtonPacket(btn, false));
     }
     this.pressedMouseButtons.clear();
+    this.relMouseRemX = 0;
+    this.relMouseRemY = 0;
     this._clearLongPress();
     this._cancelPendingTap();
     this._clearIosVisualLongPress();
@@ -576,6 +584,9 @@ export class StreamInputHandler {
     this.pointerLocked = locked;
     if (wasLocked && !locked) {
       this.releaseAllInputs();
+    } else if (!wasLocked && locked) {
+      this.relMouseRemX = 0;
+      this.relMouseRemY = 0;
     }
     this.onPointerLockChange(this.pointerLocked);
   }
@@ -849,9 +860,15 @@ export class StreamInputHandler {
   _handleMouseMove(e) {
     if (this._isEmulatedTouchMouseEvent(e)) return;
     if (this.pointerLocked) {
-      const dx = Math.round(e.movementX || 0);
-      const dy = Math.round(e.movementY || 0);
+      const rawX = Number(e.movementX);
+      const rawY = Number(e.movementY);
+      if (Number.isFinite(rawX)) this.relMouseRemX += rawX;
+      if (Number.isFinite(rawY)) this.relMouseRemY += rawY;
+      const dx = Math.trunc(this.relMouseRemX);
+      const dy = Math.trunc(this.relMouseRemY);
       if (dx !== 0 || dy !== 0) {
+        this.relMouseRemX -= dx;
+        this.relMouseRemY -= dy;
         this.session.sendMotionBinary(encodeRelMouseMovePacket(dx, dy));
       }
     } else {

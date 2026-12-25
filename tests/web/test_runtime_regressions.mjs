@@ -2262,3 +2262,53 @@ test('useHostDisplays does not block dynamic resize before active display is res
   assert.equal(ctx.canResizeActiveDisplay.value, true);
 });
 
+test('StreamInputHandler accumulates sub-pixel pointer-lock deltas and resets on release', () => {
+  const sent = [];
+  const decodeRel = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return {
+      dx: view.getInt16(8, false),
+      dy: view.getInt16(10, false),
+    };
+  };
+
+  const handler = new StreamInputHandler({
+    targetEl: {},
+    videoEl: {},
+    session: {
+      sendMotionBinary(bytes) {
+        sent.push(decodeRel(bytes));
+      },
+      sendControlBinary() {},
+    },
+  });
+
+  handler.pointerLocked = true;
+
+  // Sub-pixel positive deltas accumulate without being rounded away to 0.
+  handler._handleMouseMove({ movementX: 0.4, movementY: -0.4 });
+  handler._handleMouseMove({ movementX: 0.4, movementY: -0.4 });
+  assert.equal(sent.length, 0);
+
+  handler._handleMouseMove({ movementX: 0.4, movementY: -0.4 });
+  assert.deepEqual(sent, [{ dx: 1, dy: -1 }]);
+  assert.ok(Math.abs(handler.relMouseRemX - 0.2) < 1e-9);
+  assert.ok(Math.abs(handler.relMouseRemY + 0.2) < 1e-9);
+
+  // Non-finite values are ignored without poisoning the remainder.
+  handler._handleMouseMove({ movementX: Number.NaN, movementY: Number.POSITIVE_INFINITY });
+  handler._handleMouseMove({ movementX: 0.85, movementY: 0 });
+  assert.deepEqual(sent, [
+    { dx: 1, dy: -1 },
+    { dx: 1, dy: 0 },
+  ]);
+
+  // Releasing inputs drops any leftover fractional remainder.
+  handler._handleMouseMove({ movementX: 0.6, movementY: -0.6 });
+  handler.releaseAllInputs();
+  assert.equal(handler.relMouseRemX, 0);
+  assert.equal(handler.relMouseRemY, 0);
+  handler._handleMouseMove({ movementX: 0.5, movementY: -0.5 });
+  assert.equal(sent.length, 2);
+});
+
