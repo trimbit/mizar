@@ -33,6 +33,7 @@ export function useStageViewport({
   clampHudPosition,
   showHudToast,
   isUnmounted,
+  t,
 }) {
   const windowSize = reactive({
     width: typeof window !== 'undefined' ? window.innerWidth : 1920,
@@ -452,7 +453,7 @@ export function useStageViewport({
     viewport.scale = 1;
     viewport.panX = 0;
     viewport.panY = 0;
-    showHudToast?.('Zoom: 1.0×');
+    showHudToast?.(typeof t === 'function' ? t('play.zoom_reset_toast') : 'Zoom: 1.0×');
   }
 
   function setTouchAnchor(pt) {

@@ -165,7 +165,7 @@ export function useHostDisplays({ serverConfig, isStreaming, getSession, showHud
       const label = matched.label || matched.name || `#${matched.index + 1}`;
       showHudToast?.(label);
     } else if (typeof msg?.index === 'number' && msg.index >= 0) {
-      showHudToast?.(`Display #${msg.index + 1}`);
+      showHudToast?.(tr('play.display_index_label', `Display #${msg.index + 1}`, { index: msg.index + 1 }));
     }
   }
 

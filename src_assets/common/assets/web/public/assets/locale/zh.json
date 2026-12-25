@@ -63,6 +63,8 @@
     "video_profile_section": "色彩与画质",
     "apply_and_reconnect": "应用并快速重连",
     "applying_video_profile_toast": "正在应用新画质参数...",
+    "zoom_reset_toast": "画面缩放：1.0×",
+    "display_index_label": "显示器 #{index}",
     "jitter_ultra_short": "极速 (0 ms)",
     "jitter_balanced_short": "均衡 (20 ms)",
     "jitter_smooth_short": "流畅 (自适应)",

@@ -149,10 +149,13 @@ export const HDR_MODE_LABELS = {
  * consistently across HUD badges, quick settings, and session summaries.
  *
  * @param {Record<string, any> | null | undefined} negotiated
- * @param {{ includeCodec?: boolean, includeBaseline?: boolean }} [opts]
+ * @param {{ includeCodec?: boolean, includeBaseline?: boolean, includeChroma?: boolean }} [opts]
  * @returns {string}
  */
-export function formatVideoProfileSummary(negotiated, { includeCodec = false, includeBaseline = false } = {}) {
+export function formatVideoProfileSummary(
+  negotiated,
+  { includeCodec = false, includeBaseline = false, includeChroma = false } = {}
+) {
   if (!negotiated || typeof negotiated !== 'object') return '';
   const parts = [];
   if (includeCodec) {
@@ -163,7 +166,7 @@ export function formatVideoProfileSummary(negotiated, { includeCodec = false, in
   const bitDepth = Number(negotiated.bitDepth) === 10 ? 10 : 8;
   const chroma = negotiated.chromaSubsampling === '444' ? '4:4:4' : '4:2:0';
   if (includeBaseline || bitDepth === 10) parts.push(`${bitDepth}-bit`);
-  if (includeBaseline || chroma === '4:4:4') parts.push(chroma);
+  if (includeBaseline || includeChroma || chroma === '4:4:4') parts.push(chroma);
   const colorSpace = negotiated.colorSpace || 'bt709';
   const hdrMode = negotiated.hdrMode || 'sdr';
   if (includeBaseline) {
@@ -175,6 +178,41 @@ export function formatVideoProfileSummary(negotiated, { includeCodec = false, in
     parts.push(COLOR_SPACE_SHORT_LABELS[colorSpace]);
   }
   return parts.join(' ');
+}
+
+/**
+ * Detects requested video profile capabilities (4:4:4, 10-bit, HDR) that fell back
+ * during WebRTC SDP negotiation.
+ *
+ * @param {Record<string, any> | null | undefined} form
+ * @param {Record<string, any> | null | undefined} negotiated
+ * @returns {{ missing: string[], actualLabel: string, hasFallback: boolean }}
+ */
+export function getVideoProfileFallbacks(form, negotiated) {
+  if (!form || !negotiated || typeof form !== 'object' || typeof negotiated !== 'object') {
+    return { missing: [], actualLabel: '', hasFallback: false };
+  }
+  const missing = [];
+  if (form.chromaSubsampling === '444' && negotiated.chromaSubsampling !== '444') {
+    missing.push('4:4:4');
+  }
+  const requested10Bit =
+    Number(form.bitDepth) === 10 ||
+    (form.hdrMode && form.hdrMode !== 'sdr') ||
+    form.colorSpace === 'bt2020';
+  if (requested10Bit && Number(negotiated.bitDepth) !== 10) {
+    missing.push('10-bit');
+  }
+  if ((form.hdrMode === 'pq' || form.hdrMode === 'hlg') && negotiated.hdrMode !== form.hdrMode) {
+    missing.push(HDR_MODE_LABELS[form.hdrMode] || 'HDR');
+  }
+  const actualBitDepth = Number(negotiated.bitDepth) === 10 ? 10 : 8;
+  const actualChroma = negotiated.chromaSubsampling === '444' ? '4:4:4' : '4:2:0';
+  return {
+    missing,
+    actualLabel: `${actualBitDepth}-bit ${actualChroma}`,
+    hasFallback: missing.length > 0,
+  };
 }
 export const SHARPNESS_PRESETS = [0, 0.35, 0.55, 0.75];
 export const SCREEN_MODE_OPTIONS = [-1, 0, 1, 2, 3, 4];

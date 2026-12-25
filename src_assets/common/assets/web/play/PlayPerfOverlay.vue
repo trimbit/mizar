@@ -15,7 +15,11 @@
   >
     <!-- Header Bar -->
     <div class="play-perf-head">
-      <strong class="play-perf-codec">{{ codecBadgeLabel || (negotiated?.codec || '').toUpperCase() || 'STREAM' }}</strong>
+      <strong
+        class="play-perf-codec"
+        :class="{ 'play-perf-codec-fallback': Boolean(fallbackNotice) }"
+        :title="fallbackNotice || videoProfileDetail || codecBadgeLabel"
+      >{{ codecBadgeLabel || (negotiated?.codec || '').toUpperCase() || 'STREAM' }}</strong>
       <span v-if="effectiveMode === 'compact'" class="play-perf-inline-metrics">
         <span>{{ Math.round(stats.fps || 0) }} FPS</span>
         <span>·</span>
@@ -79,9 +83,14 @@
       <span>JB {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</span>
       <span>Loss {{ (stats.lossPct || 0).toFixed(1) }}%</span>
     </div>
+    <div v-if="effectiveMode === 'graph' && fallbackNotice" class="play-perf-fallback">
+      {{ fallbackNotice }}
+    </div>
 
     <!-- Full Objective Counters (Detail Mode) -->
     <div v-if="effectiveMode === 'detail'" class="play-perf-details">
+      <div v-if="videoProfileDetail">Video: {{ videoProfileDetail }}</div>
+      <div v-if="fallbackNotice" class="play-perf-fallback">{{ fallbackNotice }}</div>
       <div>Render: {{ stats.renderWidth }}×{{ stats.renderHeight }} ({{ windowSize.dpr }}× DPR, {{ webglActive ? 'WebGL2' : 'Native' }})</div>
       <div>Bitrate: {{ (stats.bitrateMbps || 0).toFixed(1) }}/{{ liveBitrateMbps }} Mbps{{ enableAbr ? ' (ABR)' : '' }}</div>
       <div>Timing: RTT {{ (stats.rttMs || 0).toFixed(1) }} ms | Dec {{ (stats.decodeMs || 0).toFixed(1) }} ms | JB {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</div>
@@ -95,6 +104,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { formatVideoProfileSummary } from './play_settings.js';
 
 const MAX_SAMPLES = 36;
 const PERF_POS_STORAGE_KEY = 'mizar.play.perfPos.v1';
@@ -109,6 +119,7 @@ const props = defineProps({
   show: { type: Boolean, default: false },
   mode: { type: String, default: 'graph' },
   codecBadgeLabel: { type: String, default: '' },
+  fallbackNotice: { type: String, default: '' },
   negotiated: { type: Object, default: null },
   stats: { type: Object, required: true },
   windowSize: { type: Object, required: true },
@@ -129,6 +140,16 @@ const rttHistory = ref([]);
 const decHistory = ref([]);
 
 const effectiveMode = computed(() => (VALID_MODES.has(props.mode) ? props.mode : 'graph'));
+
+const videoProfileDetail = computed(() => {
+  const summary = formatVideoProfileSummary(props.negotiated, {
+    includeCodec: true,
+    includeBaseline: true,
+  });
+  if (!summary) return '';
+  const range = props.negotiated?.fullRange ? 'Full' : 'Limited';
+  return `${summary} (${range})`;
+});
 
 const overlayStyle = computed(() => {
   if (!pos.custom) return {};
@@ -337,6 +358,11 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   color: var(--play-text);
   font-size: 11px;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.play-perf-codec-fallback {
+  color: #fde68a;
 }
 
 .play-perf-res,
@@ -457,5 +483,12 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.play-perf-fallback {
+  margin-top: 4px;
+  color: #fde68a;
+  font-size: 10px;
+  line-height: 1.35;
 }
 </style>

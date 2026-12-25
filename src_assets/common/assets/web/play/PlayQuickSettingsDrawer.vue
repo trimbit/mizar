@@ -340,6 +340,9 @@
             {{ $t('play.color_range_full_short') }}
           </button>
         </div>
+        <div v-if="streaming && videoProfileFallbackNotice" class="play-drawer-warn play-drawer-sub">
+          {{ videoProfileFallbackNotice }}
+        </div>
         <div v-if="streaming && videoProfilePendingReconnect" class="play-drawer-sub">
           <button type="button" class="play-chip active play-chip-full" @click="emit('apply-video-profile')">
             <RefreshCw :size="12" class="play-chip-icon" />{{ $t('play.apply_and_reconnect') }}
@@ -723,6 +726,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import {
   Gamepad2,
   LayoutGrid,
@@ -754,6 +758,7 @@ import {
   computeMacOsMaxHidpiScale,
   formatScaleLabel,
   formatVideoProfileSummary,
+  getVideoProfileFallbacks,
   resolveHostStreamLimits,
 } from './play_settings.js';
 
@@ -877,8 +882,19 @@ function onAbrCheckboxChange(event) {
 
 const drawerRef = ref(null);
 const activeTab = ref(TABS.some((t) => t.id === props.initialTab) ? props.initialTab : 'media');
+const { t } = useI18n();
+
 const liveVideoProfileLabel = computed(() =>
   formatVideoProfileSummary(props.negotiated, { includeBaseline: true })
+);
+const videoProfileFallback = computed(() => getVideoProfileFallbacks(props.form, props.negotiated));
+const videoProfileFallbackNotice = computed(() =>
+  videoProfileFallback.value.hasFallback
+    ? t('play.video_profile_fallback_toast', {
+        actual: videoProfileFallback.value.actualLabel,
+        requested: videoProfileFallback.value.missing.join(' / '),
+      })
+    : ''
 );
 const videoProfilePendingReconnect = computed(() => {
   const n = props.negotiated;
@@ -1165,6 +1181,16 @@ defineExpose({
 .play-drawer-hint {
   font-size: 10px;
   color: #94a3b8;
+  line-height: 1.4;
+}
+
+.play-drawer-warn {
+  font-size: 10.5px;
+  color: #fde68a;
+  background: rgba(180, 83, 9, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 7px;
+  padding: 5px 8px;
   line-height: 1.4;
 }
 

@@ -63,6 +63,8 @@
     "video_profile_section": "Color & Video Profile",
     "apply_and_reconnect": "Apply & Fast Reconnect",
     "applying_video_profile_toast": "Applying video profile...",
+    "zoom_reset_toast": "Zoom: 1.0×",
+    "display_index_label": "Display #{index}",
     "jitter_ultra_short": "Lowest (0 ms)",
     "jitter_balanced_short": "Balanced (20 ms)",
     "jitter_smooth_short": "Smoothest (Auto)",

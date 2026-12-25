@@ -26,6 +26,7 @@ import {
   formatResolution,
   formatScaleLabel,
   formatVideoProfileSummary,
+  getVideoProfileFallbacks,
   mapHudModeToHudState,
   resetStats,
   resolveStreamDimensions,
@@ -238,7 +239,7 @@ export function useStreamSession({
         ? ` | render ${formatResolution(stats.renderWidth, stats.renderHeight)} (${viewportCtx.windowSize.dpr}× DPR)`
         : '';
     const hidpi = liveScale.value > 1.005 ? ` · ${formatScaleLabel(liveScale.value)} HiDPI` : '';
-    const profileStr = formatVideoProfileSummary(n, { includeCodec: true });
+    const profileStr = formatVideoProfileSummary(n, { includeCodec: true, includeChroma: true });
     const dimStr = formatResolution(stats.videoWidth || n.width, stats.videoHeight || n.height);
     const mode = webglActive.value ? 'WebGL2' : 'Native';
     return `${profileStr} ${dimStr} @ ${n.fps} FPS${hidpi} (${mode}${ren})`;
@@ -754,20 +755,7 @@ export function useStreamSession({
         return { ok: false, error: 'Session cancelled' };
       }
       negotiated.value = result.negotiated;
-      const reqMissing = [];
-      if (form.chromaSubsampling === '444' && result.negotiated?.chromaSubsampling !== '444') {
-        reqMissing.push('4:4:4');
-      }
-      if (
-        (form.bitDepth === 10 || form.hdrMode !== 'sdr' || form.colorSpace === 'bt2020') &&
-        result.negotiated?.bitDepth !== 10
-      ) {
-        reqMissing.push('10-bit');
-      }
-      if (reqMissing.length > 0) {
-        const actualLabel = `${result.negotiated?.bitDepth || 8}-bit ${result.negotiated?.chromaSubsampling === '444' ? '4:4:4' : '4:2:0'}`;
-        showHudToast(t('play.video_profile_fallback_toast', { actual: actualLabel, requested: reqMissing.join(' / ') }));
-      }
+      const profileFallback = getVideoProfileFallbacks(form, result.negotiated);
       liveScale.value = snapScaleOption(result.negotiated?.scale ?? form.scale);
       scaleUpdating.value = false;
       if (newSession.getConnectionHealth() === 'dead') throw new Error('WebRTC connection failed');
@@ -799,6 +787,15 @@ export function useStreamSession({
       await nextTick();
       if (!isCurrent() || !isStreaming.value) {
         return { ok: false, error: 'Session cancelled' };
+      }
+      if (profileFallback.hasFallback) {
+        showHudToast(
+          t('play.video_profile_fallback_toast', {
+            actual: profileFallback.actualLabel,
+            requested: profileFallback.missing.join(' / '),
+          }),
+          { durationMs: 5500, priority: 1 }
+        );
       }
       if (typeof window !== 'undefined') {
         window.scrollTo(0, 0);
@@ -879,7 +876,7 @@ export function useStreamSession({
    * Intentional in-stream renegotiation (e.g. changing 10-bit / 4:4:4 / HDR video profile).
    * Separate from fault ReconnectController so it does NOT flash the "Connection lost" overlay.
    */
-  async function restartStream() {
+  async function restartStream({ preserveToast = false } = {}) {
     if (connecting.value || reconnecting.value || phase.value === 'restarting') return { ok: false, error: 'Stream busy' };
     reconnectController.cancel();
     if (!isStreaming.value) {
@@ -890,6 +887,7 @@ export function useStreamSession({
       notifyServer: true,
       keepStage: true,
       showDisconnectOverlay: false,
+      preserveToast,
     });
     if (isUnmounted() || phase.value !== 'restarting') {
       return { ok: false, error: 'Restart cancelled' };
@@ -912,8 +910,8 @@ export function useStreamSession({
 
   async function applyVideoProfileInStream() {
     closeDrawer();
-    showHudToast(t('play.applying_video_profile_toast'));
-    await restartStream();
+    showHudToast(t('play.applying_video_profile_toast'), { durationMs: 3000 });
+    await restartStream({ preserveToast: true });
   }
 
   async function cleanupLocalSession({
@@ -921,6 +919,7 @@ export function useStreamSession({
     notifyServer = true,
     keepStage = false,
     showDisconnectOverlay = keepStage,
+    preserveToast = false,
   } = {}) {
     clearTimeout(scaleUpdateTimer);
     scaleUpdateTimer = null;
@@ -929,7 +928,9 @@ export function useStreamSession({
     clearTimeout(abrPulseTimer);
     abrPulseTimer = null;
     abrPulse.value = false;
-    clearHudToast();
+    if (!preserveToast) {
+      clearHudToast();
+    }
     displaysCtx.resetDisplayState({ preserveLiveOverride: keepStage });
     clipboardController.resetSessionState();
     dismissClipboardFileOffer();

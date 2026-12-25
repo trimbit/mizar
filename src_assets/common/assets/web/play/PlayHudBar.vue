@@ -119,12 +119,17 @@
         role="button"
         tabindex="0"
         :aria-expanded="activePopover === 'stream'"
-        :title="$t('play.hud_popover_stream_hint')"
+        :title="statsTriggerTitle"
         @click.stop="onStatsTriggerClick($event)"
         @keydown.enter.prevent="togglePopover('stream', $event.currentTarget)"
         @keydown.space.prevent="togglePopover('stream', $event.currentTarget)"
       >
-        <span v-if="activeStatsConfig.codec && codecBadgeLabel" class="play-hud-codec">{{ codecBadgeLabel }}</span>
+        <span
+          v-if="activeStatsConfig.codec && codecBadgeLabel"
+          class="play-hud-codec"
+          :class="{ 'play-hud-codec-fallback': videoProfileFallback.hasFallback }"
+          :title="videoProfileFallbackNotice || codecBadgeLabel"
+        >{{ codecBadgeLabel }}</span>
         <span v-if="activeStatsConfig.resolution && hudResolutionLabel" class="play-hud-stat-mini">{{ hudResolutionLabel }}</span>
         <span v-if="activeStatsConfig.fps" class="play-hud-stat-mini play-hud-stat-fps">{{ formattedStats.fps }} FPS</span>
         <span v-if="activeStatsConfig.bitrate" class="play-hud-stat-mini play-hud-stat-bitrate">
@@ -450,12 +455,17 @@
         role="button"
         tabindex="0"
         :aria-expanded="activePopover === 'stream'"
-        :title="negotiatedSummary || $t('play.hud_popover_stream_hint')"
+        :title="statsTriggerTitle"
         @click.stop="onStatsTriggerClick($event)"
         @keydown.enter.prevent="togglePopover('stream', $event.currentTarget)"
         @keydown.space.prevent="togglePopover('stream', $event.currentTarget)"
       >
-        <span v-if="hudConfig.stats.codec && codecBadgeLabel" class="play-hud-codec">{{ codecBadgeLabel }}</span>
+        <span
+          v-if="hudConfig.stats.codec && codecBadgeLabel"
+          class="play-hud-codec"
+          :class="{ 'play-hud-codec-fallback': videoProfileFallback.hasFallback }"
+          :title="videoProfileFallbackNotice || codecBadgeLabel"
+        >{{ codecBadgeLabel }}</span>
         <span v-if="hudConfig.stats.resolution && hudResolutionLabel"><strong>{{ hudResolutionLabel }}</strong></span>
         <span v-if="hudConfig.stats.fps" class="play-hud-stat-fps"><strong>{{ formattedStats.fps }}</strong> FPS</span>
         <span v-if="hudConfig.stats.bitrate" class="play-hud-stat-bitrate">
@@ -871,6 +881,7 @@
     :show="showPerfOverlay"
     :mode="hudConfig.perfOverlayMode"
     :codec-badge-label="codecBadgeLabel"
+    :fallback-notice="videoProfileFallbackNotice"
     :negotiated="negotiated"
     :stats="stats"
     :window-size="windowSize"
@@ -922,6 +933,7 @@ import {
   computeNormalizedHudPosition,
   formatResolution,
   formatVideoProfileSummary,
+  getVideoProfileFallbacks,
   getViewportOrientation,
   resolveHudAutoHideEdge,
   resolveHudPixelPosition,
@@ -1103,7 +1115,25 @@ const hudResolutionLabel = computed(() => {
   return dim;
 });
 
-const codecBadgeLabel = computed(() => formatVideoProfileSummary(props.negotiated, { includeCodec: true }));
+const codecBadgeLabel = computed(() =>
+  formatVideoProfileSummary(props.negotiated, { includeCodec: true, includeChroma: true })
+);
+
+const videoProfileFallback = computed(() => getVideoProfileFallbacks(props.form, props.negotiated));
+
+const videoProfileFallbackNotice = computed(() =>
+  videoProfileFallback.value.hasFallback
+    ? t('play.video_profile_fallback_toast', {
+        actual: videoProfileFallback.value.actualLabel,
+        requested: videoProfileFallback.value.missing.join(' / '),
+      })
+    : ''
+);
+
+const statsTriggerTitle = computed(() => {
+  const base = props.negotiatedSummary || t('play.hud_popover_stream_hint');
+  return videoProfileFallbackNotice.value ? `${base}\n${videoProfileFallbackNotice.value}` : base;
+});
 
 const activeStatsConfig = computed(() =>
   props.hudState === 'compact' ? props.hudConfig.compactStats || props.hudConfig.stats : props.hudConfig.stats
@@ -2596,6 +2626,12 @@ watch(
   font-size: calc(10px * var(--hud-scale, 1));
   font-weight: 700;
   letter-spacing: 0.04em;
+}
+
+.play-hud-codec-fallback {
+  background: rgba(180, 83, 9, 0.28);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
 }
 
 .play-hud-pill-compact {

@@ -48,6 +48,7 @@ import {
   formatResolution,
   formatScaleLabel,
   formatVideoProfileSummary,
+  getVideoProfileFallbacks,
   getViewportOrientation,
   loadCustomScenePresets,
   loadHudPosition,
@@ -1152,6 +1153,41 @@ test('resolution presets, video profile formatter, and play locale keys stay con
       { includeCodec: true }
     ),
     'HEVC'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'hevc', bitDepth: 8, chromaSubsampling: '420', colorSpace: 'bt709', hdrMode: 'sdr' },
+      { includeCodec: true, includeChroma: true }
+    ),
+    'HEVC 4:2:0'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'hevc', bitDepth: 8, chromaSubsampling: '444', colorSpace: 'bt709', hdrMode: 'sdr' },
+      { includeCodec: true, includeChroma: true }
+    ),
+    'HEVC 4:4:4'
+  );
+  assert.deepEqual(
+    getVideoProfileFallbacks(
+      { chromaSubsampling: '444', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' },
+      { chromaSubsampling: '420', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' }
+    ),
+    { missing: ['4:4:4'], actualLabel: '8-bit 4:2:0', hasFallback: true }
+  );
+  assert.deepEqual(
+    getVideoProfileFallbacks(
+      { chromaSubsampling: '444', bitDepth: 10, hdrMode: 'pq', colorSpace: 'bt2020' },
+      { chromaSubsampling: '420', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' }
+    ),
+    { missing: ['4:4:4', '10-bit', 'HDR10'], actualLabel: '8-bit 4:2:0', hasFallback: true }
+  );
+  assert.deepEqual(
+    getVideoProfileFallbacks(
+      { chromaSubsampling: '444', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' },
+      { chromaSubsampling: '444', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' }
+    ),
+    { missing: [], actualLabel: '8-bit 4:4:4', hasFallback: false }
   );
   assert.equal(
     formatVideoProfileSummary(

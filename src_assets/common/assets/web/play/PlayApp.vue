@@ -471,6 +471,7 @@ const errorMsg = ref('');
 const warningMsg = ref('');
 const hudToast = ref('');
 let toastTimer = null;
+let toastPriority = 0;
 let isUnmounted = false;
 
 const streamState = createStreamState();
@@ -545,17 +546,33 @@ const isStatsUiVisible = computed(
         hasAnyVisibleStat(hudConfig, hudState.value === 'compact' ? 'compact' : 'expanded')))
 );
 
-function showHudToast(text) {
+/**
+ * @param {string} text
+ * @param {number | { durationMs?: number, priority?: number }} [options]
+ */
+function showHudToast(text, options = {}) {
+  const isNumber = typeof options === 'number';
+  const durationMs = isNumber
+    ? Math.max(800, options)
+    : Math.max(800, Number(options?.durationMs) || 2200);
+  const priority = !isNumber && options ? Number(options.priority) || 0 : 0;
+  if (hudToast.value && toastPriority > priority) {
+    return;
+  }
   hudToast.value = text;
+  toastPriority = priority;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     hudToast.value = '';
-  }, 2200);
+    toastPriority = 0;
+    toastTimer = null;
+  }, durationMs);
 }
 
 function clearHudToast() {
   clearTimeout(toastTimer);
   toastTimer = null;
+  toastPriority = 0;
   hudToast.value = '';
 }
 
@@ -705,6 +722,7 @@ const viewportCtx = useStageViewport({
   clampHudPosition,
   showHudToast,
   isUnmounted: () => isUnmounted,
+  t,
 });
 
 function restoreStageFocusAfterDrawerClose() {
@@ -758,14 +776,24 @@ function handleShortcut(action, payload = null) {
     streamCtx?.disconnectStream();
   } else if (action === 'stats') {
     showPerfOverlay.value = !showPerfOverlay.value;
-    showHudToast(showPerfOverlay.value ? 'Perf Overlay: ON' : 'Perf Overlay: OFF');
+    showHudToast(
+      t('play.toggle_state_toast', {
+        label: t('play.hud_stat_perf_short'),
+        state: t(showPerfOverlay.value ? 'play.custom_enabled' : 'play.custom_disabled'),
+      })
+    );
   } else if (action === 'pointer_lock') {
     streamCtx?.togglePointerLock();
   } else if (action === 'fullscreen') {
     streamCtx?.toggleFullscreen();
   } else if (action === 'mouse_mode') {
     form.mouseMode = form.mouseMode === 'gaming' ? 'desktop' : 'gaming';
-    showHudToast(`Mouse: ${form.mouseMode === 'gaming' ? 'Gaming' : 'Desktop'}`);
+    showHudToast(
+      t('play.toggle_state_toast', {
+        label: t('play.mouse_mode'),
+        state: t(form.mouseMode === 'gaming' ? 'play.mouse_gaming_short' : 'play.mouse_desktop_short'),
+      })
+    );
   } else if (action === 'drawer') {
     toggleDrawer();
   } else if (action === 'soft_keyboard') {
@@ -1248,11 +1276,11 @@ function selectTouchMode(mode) {
   if (mode !== 'ios' && mode !== 'trackpad' && mode !== 'direct') return;
   form.touchMode = mode;
   if (mode === 'trackpad') {
-    showHudToast('Mouse / Trackpad Mode');
+    showHudToast(t('play.touch_trackpad'));
   } else if (mode === 'direct') {
-    showHudToast('Direct Click / Drag Mode');
+    showHudToast(t('play.touch_direct'));
   } else {
-    showHudToast('iOS Native Touch Mode');
+    showHudToast(t('play.touch_ios'));
   }
 }
 
