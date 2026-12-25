@@ -282,7 +282,6 @@ function createFullHudConfig({ isTouch = false } = {}) {
     accentTheme: 'violet',
     customAccent: '#7c5cff',
     hoverOpaque: true,
-    showGrip: true,
     showStatusDot: true,
     showStatusLabel: false,
     showBitrateTarget: !isTouch,
@@ -321,7 +320,6 @@ export function createDefaultHudConfig({ isTouch = false } = {}) {
   const layout = isTouch ? STANDARD_TOUCH_LAYOUT : STANDARD_LAYOUT;
   return {
     ...createFullHudConfig({ isTouch }),
-    showGrip: false,
     showStatusLabel: true,
     stats: pickVisible(ALL_STAT_IDS, STANDARD_STATS),
     compactStats: pickVisible(ALL_STAT_IDS, STANDARD_STATS),
@@ -399,7 +397,6 @@ export const HUD_PRESETS = [
         scale: 0.85,
         opacity: 0.65,
         hoverOpaque: true,
-        showGrip: false,
         showBitrateTarget: false,
         stats: {
           codec: false,
@@ -443,7 +440,6 @@ export const HUD_PRESETS = [
         scale: 0.85,
         opacity: 0.7,
         hoverOpaque: true,
-        showGrip: false,
         showBitrateTarget: false,
         stats: {
           codec: false,
@@ -554,7 +550,6 @@ export function normalizeHudConfig(raw, { isTouch = false } = {}) {
         ? raw.customAccent.toLowerCase()
         : defaults.customAccent,
     hoverOpaque: typeof raw.hoverOpaque === 'boolean' ? raw.hoverOpaque : defaults.hoverOpaque,
-    showGrip: typeof raw.showGrip === 'boolean' ? raw.showGrip : defaults.showGrip,
     showStatusDot: typeof raw.showStatusDot === 'boolean' ? raw.showStatusDot : defaults.showStatusDot,
     showStatusLabel: typeof raw.showStatusLabel === 'boolean' ? raw.showStatusLabel : defaults.showStatusLabel,
     showBitrateTarget: typeof raw.showBitrateTarget === 'boolean' ? raw.showBitrateTarget : defaults.showBitrateTarget,
@@ -797,7 +792,6 @@ export function applyHudPreset(target, presetOrId, { includeTheme = false, prese
   target.scale = next.scale;
   target.opacity = next.opacity;
   target.hoverOpaque = next.hoverOpaque;
-  target.showGrip = next.showGrip;
   target.showStatusDot = next.showStatusDot;
   target.showStatusLabel = next.showStatusLabel;
   target.showBitrateTarget = next.showBitrateTarget;
@@ -856,7 +850,6 @@ export function findActiveHudPresetId(config, presets = null) {
       Math.abs(Number(config.scale) - Number(p.scale)) >= 0.005 ||
       Math.abs(Number(config.opacity) - Number(p.opacity)) >= 0.005 ||
       Boolean(config.hoverOpaque) !== Boolean(p.hoverOpaque) ||
-      Boolean(config.showGrip) !== Boolean(p.showGrip) ||
       Boolean(config.showStatusDot) !== Boolean(p.showStatusDot) ||
       Boolean(config.showStatusLabel) !== Boolean(p.showStatusLabel) ||
       Boolean(config.showBitrateTarget) !== Boolean(p.showBitrateTarget)

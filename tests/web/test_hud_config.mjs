@@ -64,7 +64,6 @@ test('default config includes all stats, buttons, and theme defaults', () => {
   assert.equal(cfg.hoverOpaque, true);
   assert.equal('backdropBlur' in cfg, false);
   assert.equal(cfg.edgeMode, 'icon');
-  assert.equal(cfg.showGrip, false);
   assert.equal(cfg.showStatusDot, true);
   assert.equal(cfg.showStatusLabel, true);
   assert.deepEqual(getVisibleHudButtons(cfg), ['fullscreen', 'muteAudio', 'pointerLock', 'fileTransfer', 'disconnect']);
@@ -100,7 +99,7 @@ test('normalizeHudConfig clamps numeric fields, validates accent hex, deduplicat
   // Legacy backdropBlur migration: false -> panelBlur 0, true without panelBlur -> 16
   assert.equal(normalizeHudConfig({ backdropBlur: false, panelBlur: 20 }).panelBlur, 0);
   assert.equal(normalizeHudConfig({ backdropBlur: true }).panelBlur, 16);
-  assert.equal(normalized.showGrip, false);
+  assert.equal('showGrip' in normalized, false, 'the removed grip option is dropped from saved configs');
   assert.equal(normalized.stats.fps, false);
   assert.equal(normalized.stats.rtt, true);
   assert.equal('unknownStat' in normalized.stats, false);
@@ -622,7 +621,6 @@ test('layouts saved before the quiet default load exactly as they were', () => {
 
   // Fields missing from even older configs are filled from the original defaults, not the new ones.
   const older = normalizeHudConfig({ scale: 1.1 });
-  assert.equal(older.showGrip, true);
   assert.equal(getVisibleHudButtons(older).length, getVisibleHudButtons(fullConfig()).length);
   assert.equal(older.stats.fps, true);
 });

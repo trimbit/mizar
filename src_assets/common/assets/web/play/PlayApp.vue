@@ -196,7 +196,6 @@
         :can-resize-active-display="canResizeActiveDisplay"
         :is-coarse-pointer="isCoarsePointer"
         @set-hud-state="setHudState"
-        @reset-hud-position="resetHudPosition"
         @save-hud-position="onSaveHudPosition"
         @open-hud-customizer="openHudCustomizer"
         @reset-viewport-zoom="resetViewportZoom"

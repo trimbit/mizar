@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
 
 ### Fixed
-- The `/play` toolbar can be dragged from anywhere on it, including its buttons and stats. When it is too narrow for its content on a touch screen, swipe sideways to scroll the buttons and up or down to move the toolbar.
+- The `/play` toolbar can be dragged from anywhere on it, including its buttons and stats. When it is too narrow for its content on a touch screen, swipe sideways to scroll the buttons and up or down to move the toolbar. The separate drag grip and its setting are gone; reset the position from the toolbar customizer.
 - The `/play` speaker button shows sound as off when the browser blocks autoplay or the volume is zero, and turning it on always brings sound back. On iPhone and iPad, where pages cannot change the volume, the slider is replaced by a hint.
 - Switching the microphone off in `/play` stops recording at once instead of at the next reconnect. If the browser refuses the microphone, the panel says so and offers a retry.
 - `/play` no longer counts a freeze when a static screen merely makes the browser request a keyframe. The freeze count in the performance overlay and the toolbar status now reflect real stalls.

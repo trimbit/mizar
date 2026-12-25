@@ -551,7 +551,6 @@ const DETAIL_TOGGLES = [
   { key: 'showStatusDot', i18nKey: 'play.hud_show_status_dot', hintKey: 'play.hud_show_status_dot_hint' },
   { key: 'showStatusLabel', i18nKey: 'play.hud_show_status_label', hintKey: 'play.hud_show_status_label_hint' },
   { key: 'showBitrateTarget', i18nKey: 'play.hud_show_bitrate_target', hintKey: 'play.hud_show_bitrate_target_hint' },
-  { key: 'showGrip', i18nKey: 'play.hud_show_grip', hintKey: 'play.hud_show_grip_hint' },
 ];
 const EDGE_MODE_HINTS = {
   off: 'play.hud_edge_mode_off_hint',

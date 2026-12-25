@@ -98,17 +98,6 @@
       @pointerdown.stop="onHudPointerDown($event, false)"
       @click.capture="onPillClickCapture"
     >
-      <span
-        v-if="hudConfig.showGrip"
-        class="play-hud-grip"
-        :class="{ 'play-hud-grip-locked': hudConfig.lockPosition }"
-        :data-hud-tip="hudConfig.lockPosition ? $t('play.hud_lock_position') : $t('play.drag_hud_hint')"
-        @dblclick.stop="!hudConfig.lockPosition && emit('reset-hud-position')"
-      >
-        <Lock v-if="hudConfig.lockPosition" :size="11" />
-        <GripVertical v-else :size="13" />
-      </span>
-
       <!-- Status: always fully visible, explains itself when the stream degrades -->
       <button
         v-if="showStatusArea"
@@ -323,8 +312,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  GripVertical,
-  Lock,
   MonitorPlay,
 } from 'lucide-vue-next';
 import { formatHudStats, hasAnyVisibleStat } from './hud_config.js';
@@ -400,7 +387,6 @@ const props = defineProps({
 
 const emit = defineEmits([
   'set-hud-state',
-  'reset-hud-position',
   'save-hud-position',
   'open-hud-customizer',
   'reset-viewport-zoom',
@@ -2030,31 +2016,6 @@ watch(
 
 /* ---------- HUD Pill ---------- */
 
-.play-hud-grip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(203, 213, 225, 0.58);
-  padding: 2px 2px 2px 4px;
-  cursor: grab;
-  touch-action: none;
-  flex-shrink: 0;
-  transition: color 140ms ease;
-}
-
-.play-hud-grip :deep(svg) {
-  width: calc(13px * var(--hud-scale, 1));
-  height: calc(13px * var(--hud-scale, 1));
-}
-
-.play-hud-grip:hover {
-  color: #f8fafc;
-}
-
-.play-hud-grip.play-hud-grip-locked:hover {
-  color: rgba(203, 213, 225, 0.58);
-}
-
 .play-hud-pill {
   pointer-events: auto;
   touch-action: none;
@@ -2131,14 +2092,12 @@ watch(
   gap: inherit;
 }
 
-.play-hud-pill.play-hud-dragging,
-.play-hud-pill.play-hud-dragging .play-hud-grip {
+.play-hud-pill.play-hud-dragging {
   cursor: grabbing;
   border-color: var(--play-border-accent-strong);
   opacity: 0.96;
 }
 
-.play-hud-grip.play-hud-grip-locked,
 .play-hud-pill.play-hud-pill-locked,
 .play-hud-icon-btn.play-hud-icon-locked {
   cursor: default;
