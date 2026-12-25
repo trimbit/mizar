@@ -19,12 +19,13 @@
     </div>
 
     <div v-else-if="showHeader" class="play-bitrate-head">
-      <span class="play-bitrate-label">
-        {{ $t('play.bitrate') }}<template v-if="variant === 'drawer'">: <strong>{{ modelValue }} Mbps</strong></template>
+      <span class="play-ui-setting-label play-bitrate-label">
+        {{ $t('play.bitrate') }}
+        <strong v-if="variant === 'drawer'" class="play-ui-value-pill">{{ modelValue }} Mbps</strong>
       </span>
       <slot name="header-end">
-        <span v-if="variant === 'popover'" class="play-bitrate-val">
-          <strong>{{ modelValue }}</strong> Mbps
+        <span v-if="variant === 'popover'" class="play-ui-value-pill">
+          {{ modelValue }} Mbps
         </span>
       </slot>
     </div>
@@ -207,25 +208,19 @@ function selectPreset(mbps) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--play-space-3);
 }
 
 .play-bitrate-ctl-popover .play-bitrate-label {
-  font-size: 11px;
+  font-size: var(--play-font-md);
   font-weight: 600;
-  color: var(--play-text-secondary);
-}
-
-.play-bitrate-val {
-  font-size: 11px;
-  color: var(--play-text-secondary);
-  font-variant-numeric: tabular-nums;
+  color: var(--play-text);
 }
 
 .play-bitrate-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--play-space-2);
 }
 
 .play-bitrate-presets .play-ui-chip {

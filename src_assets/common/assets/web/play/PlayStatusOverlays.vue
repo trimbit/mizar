@@ -179,22 +179,22 @@ defineExpose({
 }
 
 .play-reconnect-desc {
-  margin: 0 0 8px;
-  font-size: 12.5px;
+  margin: 0 0 var(--play-space-3);
+  font-size: var(--play-font-base);
   color: var(--play-text-secondary);
 }
 
 .play-reconnect-warn {
-  margin: 0 0 12px;
-  font-size: 12px;
-  color: #fbbf24;
+  margin: 0 0 var(--play-space-5);
+  font-size: var(--play-font-md);
+  color: var(--play-warn-strong);
 }
 
 .play-reconnect-actions {
   display: flex;
   justify-content: center;
-  gap: 8px;
-  margin-top: 10px;
+  gap: var(--play-space-3);
+  margin-top: var(--play-space-4);
 }
 
 .play-overlay-btn {
@@ -202,12 +202,12 @@ defineExpose({
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 5px 12px;
+  padding: 5px var(--play-space-5);
   border-radius: var(--play-radius-control);
   border: 1px solid var(--play-border-strong);
   background: var(--play-surface-control);
   color: var(--play-text);
-  font-size: 12.5px;
+  font-size: var(--play-font-base);
   font-weight: 560;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease;
@@ -285,9 +285,11 @@ defineExpose({
   bottom: 16px;
   z-index: var(--play-z-drop);
   width: min(320px, calc(100vw - 32px));
-  padding: 12px 14px;
+  padding: var(--play-space-5) 14px;
   border-radius: var(--play-radius-panel);
   background: var(--play-surface-drawer);
+  backdrop-filter: var(--play-blur-drawer);
+  -webkit-backdrop-filter: var(--play-blur-drawer);
   border: 1px solid var(--play-border-strong);
   color: var(--play-text);
   box-shadow: var(--play-shadow-drawer);
@@ -299,15 +301,15 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: var(--play-space-3);
+  margin-bottom: var(--play-space-2);
 }
 
 .play-file-offer-title-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: var(--play-space-2);
+  font-size: var(--play-font-base);
   font-weight: 600;
 }
 
@@ -317,7 +319,7 @@ defineExpose({
 }
 
 .play-file-offer-timer {
-  font-size: 11px;
+  font-size: var(--play-font-sm);
   font-variant-numeric: tabular-nums;
   color: var(--play-text-muted);
 }
@@ -326,9 +328,9 @@ defineExpose({
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-  font-size: 12px;
+  gap: var(--play-space-3);
+  margin-bottom: var(--play-space-4);
+  font-size: var(--play-font-md);
 }
 
 .play-file-offer-name {
@@ -347,23 +349,23 @@ defineExpose({
 .play-file-offer-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--play-space-3);
 }
 
 .play-file-offer-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
+  gap: var(--play-space-1);
+  padding: var(--play-space-1) var(--play-space-4);
+  font-size: var(--play-font-md);
 }
 
 .play-file-offer-mute {
   margin-left: auto;
   border: none;
   background: transparent;
-  padding: 2px 4px;
-  font-size: 11px;
+  padding: 2px var(--play-space-1);
+  font-size: var(--play-font-sm);
   color: var(--play-text-muted);
   cursor: pointer;
 }

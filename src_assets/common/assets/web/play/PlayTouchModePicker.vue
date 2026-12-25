@@ -21,7 +21,7 @@
       <div v-if="showSensitivity && mode === 'trackpad'" class="play-touch-sub">
         <div class="play-touch-head">
           <span class="play-touch-subtitle">{{ $t('play.trackpad_sensitivity') }}</span>
-          <span class="play-touch-val">{{ formattedSensitivity }}×</span>
+          <span class="play-ui-value-pill">{{ formattedSensitivity }}×</span>
         </div>
         <input
           type="range"
@@ -36,12 +36,12 @@
     </template>
 
     <template v-else>
-      <div class="play-touch-chips">
+      <div class="play-ui-segmented play-ui-segmented-3">
         <button
           v-for="opt in TOUCH_OPTIONS"
           :key="opt.id"
           type="button"
-          class="play-ui-chip"
+          class="play-ui-segmented-btn"
           :class="{ active: mode === opt.id }"
           @click="emit('select', opt.id)"
         >
@@ -49,7 +49,10 @@
         </button>
       </div>
       <div v-if="showSensitivity && mode === 'trackpad'" class="play-touch-row">
-        <span>{{ $t('play.trackpad_sensitivity') }}: <strong>{{ formattedSensitivity }}×</strong></span>
+        <span class="play-ui-setting-label">
+          {{ $t('play.trackpad_sensitivity') }}
+          <strong class="play-ui-value-pill">{{ formattedSensitivity }}×</strong>
+        </span>
         <input
           type="range"
           class="play-ui-range play-touch-range-half"
@@ -99,54 +102,48 @@ function onSensitivityInput(event) {
 .play-touch-picker {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--play-space-2);
 }
 
 .play-touch-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--play-space-3);
 }
 
 .play-touch-title {
-  font-size: 11px;
+  font-size: var(--play-font-md);
   font-weight: 600;
-  color: var(--play-text-secondary);
+  color: var(--play-text);
 }
 
 .play-touch-subtitle {
-  font-size: 11px;
+  font-size: var(--play-font-sm);
   color: var(--play-text-muted);
-}
-
-.play-touch-val {
-  font-size: 11px;
-  color: var(--play-text-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
 .play-touch-options {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--play-space-1);
 }
 
 .play-touch-range-half {
-  width: 50%;
+  width: 46%;
 }
 
 .play-touch-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--play-space-3);
   width: 100%;
-  padding: 6px 8px;
+  padding: var(--play-space-2) var(--play-space-3);
   border-radius: var(--play-radius-control);
   border: 1px solid transparent;
   background: var(--play-surface-subtle);
   color: var(--play-text);
-  font-size: 12px;
+  font-size: var(--play-font-md);
   text-align: left;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease;
@@ -179,8 +176,8 @@ function onSensitivityInput(event) {
 .play-touch-sub {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 6px;
+  gap: var(--play-space-1);
+  padding-top: var(--play-space-2);
   border-top: 1px solid var(--play-border-subtle);
 }
 
@@ -189,17 +186,11 @@ function onSensitivityInput(event) {
   height: 18px;
 }
 
-.play-touch-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .play-touch-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 2px;
+  gap: var(--play-space-3);
+  margin-top: var(--play-space-1);
 }
 </style>

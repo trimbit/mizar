@@ -1,9 +1,9 @@
 <template>
   <div class="play-res-picker" :class="`play-res-picker-${variant}`">
     <div v-if="showHeader" class="play-res-head">
-      <span class="play-res-title">{{ $t('play.resolution') }}</span>
+      <span class="play-ui-setting-label play-res-title">{{ $t('play.resolution') }}</span>
       <span v-if="disabled && disabledHint" class="play-res-hint">{{ disabledHint }}</span>
-      <strong v-else-if="currentResolutionLabel" class="play-res-val">{{ currentResolutionLabel }}</strong>
+      <strong v-else-if="currentResolutionLabel" class="play-ui-value-pill">{{ currentResolutionLabel }}</strong>
     </div>
 
     <div class="play-res-presets">
@@ -171,30 +171,24 @@ function submitCustom() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--play-space-3);
 }
 
 .play-res-picker-popover .play-res-title {
-  font-size: 11px;
+  font-size: var(--play-font-md);
   font-weight: 600;
-  color: var(--play-text-secondary);
-}
-
-.play-res-val {
-  font-size: 11px;
-  color: var(--play-text-secondary);
-  font-variant-numeric: tabular-nums;
+  color: var(--play-text);
 }
 
 .play-res-hint {
-  font-size: 11px;
+  font-size: var(--play-font-sm);
   color: var(--play-text-muted);
 }
 
 .play-res-presets {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--play-space-2);
 }
 
 .play-res-presets .play-ui-chip {
@@ -204,11 +198,11 @@ function submitCustom() {
 .play-res-picker-popover .play-res-presets {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--play-space-1);
 }
 
 .play-res-picker-popover .play-res-presets .play-ui-chip {
-  padding-inline: 4px;
+  padding-inline: var(--play-space-1);
 }
 
 .play-res-form {
@@ -226,7 +220,7 @@ function submitCustom() {
 }
 
 .play-res-sep {
-  font-size: 12px;
+  font-size: var(--play-font-md);
   color: var(--play-text-muted);
   flex-shrink: 0;
 }

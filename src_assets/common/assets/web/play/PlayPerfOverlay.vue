@@ -315,14 +315,16 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   pointer-events: auto;
   touch-action: none;
   contain: layout style paint;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(14, 17, 23, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  padding: var(--play-space-3) var(--play-space-4);
+  border-radius: var(--play-radius-card);
+  background: var(--play-surface-panel);
+  backdrop-filter: var(--play-blur-panel);
+  -webkit-backdrop-filter: var(--play-blur-panel);
+  border: 1px solid var(--play-border-strong);
+  box-shadow: var(--play-shadow-panel);
   color: var(--play-text-secondary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-family: var(--play-font-mono);
+  font-size: var(--play-font-sm);
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
   user-select: none;
@@ -336,40 +338,40 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 }
 
 .play-perf-mode-compact {
-  padding: 5px 9px;
-  border-radius: 999px;
+  padding: 5px var(--play-space-4);
+  border-radius: var(--play-radius-pill);
 }
 
 .play-perf-mode-graph {
-  width: min(312px, calc(100vw - 24px));
+  width: min(326px, calc(100vw - 24px));
 }
 
 .play-perf-mode-detail {
-  width: min(380px, calc(100vw - 24px));
+  width: min(392px, calc(100vw - 24px));
 }
 
 .play-perf-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--play-space-2);
 }
 
 .play-perf-codec {
   color: var(--play-text);
-  font-size: 11px;
+  font-size: var(--play-font-md);
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
 .play-perf-codec-fallback {
-  color: #fde68a;
+  color: var(--play-warn-text);
 }
 
 .play-perf-res,
 .play-perf-inline-metrics {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--play-space-1);
   color: var(--play-text-secondary);
   white-space: nowrap;
 }
@@ -380,18 +382,19 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.05);
+  border-radius: var(--play-radius-sm);
+  background: var(--play-surface-inset);
+  border: 1px solid var(--play-border-subtle);
 }
 
 .play-perf-tab {
-  padding: 1px 6px;
+  padding: 2px var(--play-space-2);
   border: none;
-  border-radius: 5px;
+  border-radius: calc(var(--play-radius-sm) - 1px);
   background: transparent;
   color: var(--play-text-muted);
   font-family: inherit;
-  font-size: 10px;
+  font-size: var(--play-font-xs);
   cursor: pointer;
 }
 
@@ -400,42 +403,42 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 }
 
 .play-perf-tab.active {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--play-text);
+  background: var(--play-accent-bg);
+  color: var(--play-accent-fg);
   font-weight: 600;
 }
 
 .play-perf-sparks {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 7px;
+  gap: var(--play-space-2);
+  margin-top: var(--play-space-3);
 }
 
 .play-perf-spark-item {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 5px 6px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 5px var(--play-space-2);
+  border-radius: var(--play-radius-control);
+  background: var(--play-surface-subtle);
+  border: 1px solid var(--play-border-subtle);
 }
 
 .play-perf-spark-meta {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px;
+  gap: var(--play-space-1);
 }
 
 .play-perf-k {
-  font-size: 9px;
+  font-size: var(--play-font-xs);
   color: var(--play-text-muted);
 }
 
 .play-perf-v {
-  font-size: 11px;
+  font-size: var(--play-font-md);
   color: var(--play-text);
 }
 
@@ -453,42 +456,42 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 }
 
 .play-perf-line.is-fps {
-  stroke: #34d399;
+  stroke: var(--play-metric-fps);
 }
 
 .play-perf-line.is-rtt {
-  stroke: #38bdf8;
+  stroke: var(--play-metric-rtt);
 }
 
 .play-perf-line.is-dec {
-  stroke: #c084fc;
+  stroke: var(--play-metric-dec);
 }
 
 .play-perf-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 6px;
+  gap: var(--play-space-3);
+  margin-top: var(--play-space-2);
   padding-top: 5px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 10.5px;
+  border-top: 1px solid var(--play-border-subtle);
+  font-size: var(--play-font-sm);
   color: var(--play-text-secondary);
 }
 
 .play-perf-details {
-  margin-top: 7px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: var(--play-space-3);
+  padding-top: var(--play-space-2);
+  border-top: 1px solid var(--play-border-subtle);
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 .play-perf-fallback {
-  margin-top: 4px;
-  color: #fde68a;
-  font-size: 10px;
-  line-height: 1.35;
+  margin-top: var(--play-space-1);
+  color: var(--play-warn-text);
+  font-size: var(--play-font-xs);
+  line-height: 1.4;
 }
 </style>

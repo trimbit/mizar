@@ -17,7 +17,7 @@
       <template v-if="activePopover === 'audio'">
         <div class="play-pop-head">
           <span class="play-pop-title">{{ $t('play.hud_popover_audio') }}</span>
-          <span class="play-pop-val">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</span>
+          <span class="play-ui-value-pill">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</span>
         </div>
         <input
           type="range"
@@ -169,7 +169,7 @@
         <div v-if="customButtonsState" class="play-pop-sub">
           <div class="play-pop-head">
             <span class="play-pop-subtitle">{{ $t('play.custom_global_opacity') }}</span>
-            <span class="play-pop-val">{{ Math.round((customButtonsState.globalOpacity ?? 0.88) * 100) }}%</span>
+            <span class="play-ui-value-pill">{{ Math.round((customButtonsState.globalOpacity ?? 0.88) * 100) }}%</span>
           </div>
           <input
             type="range"
@@ -335,10 +335,10 @@ defineExpose({ getEl });
 .play-hud-popover {
   pointer-events: auto;
   z-index: var(--play-z-popover);
-  width: min(264px, calc(100vw - 16px));
+  width: min(272px, calc(100vw - 16px));
   max-height: calc(100dvh - 80px);
   overflow-y: auto;
-  padding: 10px 12px;
+  padding: var(--play-space-4) var(--play-space-5);
   border-radius: var(--play-radius-panel);
   background: var(--play-surface-panel);
   backdrop-filter: var(--play-blur-panel);
@@ -346,10 +346,10 @@ defineExpose({ getEl });
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-panel);
   color: var(--play-text);
-  font-size: 12px;
+  font-size: var(--play-font-md);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--play-space-3);
   transform: translateX(var(--pop-offset-x, 0px));
   cursor: default;
   user-select: none;
@@ -375,24 +375,18 @@ defineExpose({ getEl });
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--play-space-3);
 }
 
 .play-pop-title {
-  font-size: 12px;
+  font-size: var(--play-font-base);
   font-weight: 600;
   color: var(--play-text);
 }
 
 .play-pop-subtitle {
-  font-size: 11px;
+  font-size: var(--play-font-sm);
   color: var(--play-text-muted);
-}
-
-.play-pop-val {
-  font-size: 11px;
-  color: var(--play-text-secondary);
-  font-variant-numeric: tabular-nums;
 }
 
 .play-pop-range {
@@ -403,19 +397,19 @@ defineExpose({ getEl });
 .play-pop-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--play-space-2);
 }
 
 .play-pop-sub {
-  padding-top: 6px;
+  padding-top: var(--play-space-2);
   border-top: 1px solid var(--play-border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--play-space-2);
 }
 
 .play-pop-footer {
-  padding-top: 4px;
+  padding-top: var(--play-space-2);
   border-top: 1px solid var(--play-border-subtle);
 }
 </style>

@@ -13,705 +13,805 @@
 
     <!-- 4-Tab Segmented Subheader -->
     <template #subheader>
-      <div class="play-qs-tabs" role="tablist">
-        <button
-          v-for="tab in TABS"
-          :key="tab.id"
-          type="button"
-          role="tab"
-          class="play-qs-tab"
-          :class="{ active: activeTab === tab.id }"
-          :aria-selected="activeTab === tab.id"
-          @click="activeTab = tab.id"
-        >
-          <component :is="tab.icon" :size="13" />
-          <span>{{ $t(tab.i18nKey) }}</span>
-        </button>
+      <div class="play-qs-tabs-wrap">
+        <div class="play-ui-segmented play-ui-segmented-4" role="tablist">
+          <button
+            v-for="tab in TABS"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            class="play-ui-segmented-btn play-qs-tab"
+            :class="{ active: activeTab === tab.id }"
+            :aria-selected="activeTab === tab.id"
+            @click="activeTab = tab.id"
+          >
+            <component :is="tab.icon" :size="13" />
+            <span>{{ $t(tab.i18nKey) }}</span>
+          </button>
+        </div>
       </div>
     </template>
 
     <!-- TAB 1: Media (Audio, Video, Bitrate, Display, Portrait Split Layout) -->
     <template v-if="activeTab === 'media'">
-      <!-- Audio & Mic -->
-      <div class="play-drawer-section">
-        <div class="play-drawer-row">
-          <span>{{ $t('play.volume') }}: <strong>{{ form.volume }}%</strong></span>
-          <div class="play-drawer-inline">
-            <button type="button" class="play-chip" :class="{ active: form.muteAudio }" @click="emit('toggle-audio-mute')">
-              <VolumeX v-if="form.muteAudio" :size="13" />
-              <Volume2 v-else :size="13" />
+      <div class="play-ui-stack">
+        <!-- Card 1: Audio & Mic -->
+        <section class="play-ui-card">
+          <div class="play-qs-row">
+            <span class="play-ui-setting-label">
+              {{ $t('play.volume') }}
+              <strong class="play-ui-value-pill">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</strong>
+            </span>
+            <div class="play-qs-inline">
+              <button
+                type="button"
+                class="play-ui-chip play-ui-chip-compact"
+                :class="{ active: form.muteAudio }"
+                @click="emit('toggle-audio-mute')"
+              >
+                <VolumeX v-if="form.muteAudio" :size="13" />
+                <Volume2 v-else :size="13" />
+              </button>
+              <button
+                v-if="hasActiveMic"
+                type="button"
+                class="play-ui-chip play-ui-chip-compact"
+                :class="{ active: micMuted }"
+                @click="emit('toggle-mic-mute')"
+                :title="$t('play.mute_mic')"
+              >
+                <MicOff v-if="micMuted" :size="13" />
+                <Mic v-else :size="13" />
+              </button>
+            </div>
+          </div>
+          <input
+            type="range"
+            class="play-ui-range"
+            min="0"
+            max="100"
+            step="2"
+            v-model.number="form.volume"
+            @input="emit('volume-change')"
+          />
+        </section>
+
+        <!-- Card 2: Bitrate & Resolution -->
+        <section class="play-ui-card">
+          <PlayBitrateControl
+            variant="drawer"
+            :model-value="liveBitrateMbps"
+            :presets="BITRATE_QUICK_PRESETS"
+            :min-mbps="streamLimits.minBitrateMbps"
+            :max-mbps="streamLimits.maxBitrateMbps"
+            @update:model-value="emit('update:liveBitrateMbps', $event)"
+            @commit="emit('commit-live-bitrate', $event)"
+          >
+            <template #header-end>
+              <div class="play-qs-switch-inline">
+                <span class="play-ui-sub-label">ABR</span>
+                <button
+                  type="button"
+                  role="switch"
+                  :aria-checked="Boolean(form.enableAbr)"
+                  class="play-ui-switch"
+                  :class="{ active: Boolean(form.enableAbr) }"
+                  @click="emit('toggle-live-abr', !form.enableAbr)"
+                >
+                  <span class="play-ui-switch-thumb"></span>
+                </button>
+              </div>
+            </template>
+          </PlayBitrateControl>
+
+          <div class="play-ui-divider"></div>
+
+          <PlayResolutionPicker
+            variant="drawer"
+            :active="open"
+            :current-resolution="currentResolution"
+            :fallback-width="form.customWidth"
+            :fallback-height="form.customHeight"
+            :disabled="streaming && !canResizeActiveDisplay"
+            :disabled-hint="$t('play.resize_virtual_only_hint')"
+            @apply="emit('apply-live-resolution', $event)"
+          />
+        </section>
+
+        <!-- Card 3: Display & Render -->
+        <section class="play-ui-card">
+          <div class="play-ui-chips">
+            <button
+              v-if="serverConfig.capabilities.adaptiveResolution"
+              type="button"
+              class="play-ui-chip"
+              :class="{ active: form.enableAdaptiveResolution }"
+              @click="emit('toggle-live-adaptive-resolution', !form.enableAdaptiveResolution)"
+            >
+              {{ $t('play.adaptive_resolution_chip') }}
             </button>
             <button
-              v-if="hasActiveMic"
               type="button"
-              class="play-chip"
-              :class="{ active: micMuted }"
-              @click="emit('toggle-mic-mute')"
-              :title="$t('play.mute_mic')"
+              class="play-ui-chip"
+              :class="{ active: form.dynamicResize && canResizeActiveDisplay }"
+              :disabled="streaming && !canResizeActiveDisplay"
+              :title="streaming && !canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
+              @click="form.dynamicResize = !form.dynamicResize"
             >
-              <MicOff v-if="micMuted" :size="13" />
-              <Mic v-else :size="13" />
+              {{ $t('play.dynamic_resize') }}
+            </button>
+            <button
+              type="button"
+              class="play-ui-chip"
+              :disabled="streaming && !canResizeActiveDisplay"
+              :title="streaming && !canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
+              @click="emit('fit-window-now')"
+            >
+              {{ $t('play.fit_window_now') }}
+            </button>
+            <button type="button" class="play-ui-chip" :class="{ active: form.scaleMode === 'native' }" @click="emit('toggle-scale-mode')">
+              1:1
+            </button>
+            <button type="button" class="play-ui-chip" :class="{ active: webglActive }" @click="emit('toggle-renderer')">
+              WebGL2
+            </button>
+            <button type="button" class="play-ui-chip" :class="{ active: showPerfOverlay }" @click="emit('toggle-perf-overlay')">
+              {{ $t('play.perf_overlay') }}
+            </button>
+            <button type="button" class="play-ui-chip" @click="emit('request-idr')">
+              <RefreshCw :size="12" />IDR
             </button>
           </div>
-        </div>
-        <input type="range" class="play-ui-range" min="0" max="100" step="2" v-model.number="form.volume" @input="emit('volume-change')" />
-      </div>
 
-      <!-- Bitrate & ABR -->
-      <div class="play-drawer-section">
-        <PlayBitrateControl
-          variant="drawer"
-          :model-value="liveBitrateMbps"
-          :presets="BITRATE_QUICK_PRESETS"
-          :min-mbps="streamLimits.minBitrateMbps"
-          :max-mbps="streamLimits.maxBitrateMbps"
-          @update:model-value="emit('update:liveBitrateMbps', $event)"
-          @commit="emit('commit-live-bitrate', $event)"
-        >
-          <template #header-end>
-            <label class="play-toggle-inline">
-              <input type="checkbox" :checked="form.enableAbr" @change="onAbrCheckboxChange" />
-              <span>ABR</span>
-            </label>
+          <template v-if="form.scaleMode !== 'native'">
+            <div class="play-ui-divider"></div>
+            <div class="play-ui-subblock">
+              <span class="play-ui-sub-label">{{ $t('play.video_fit_mode') }}</span>
+              <div class="play-ui-segmented play-ui-segmented-3">
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: (form.videoFitMode || 'contain') === 'contain' }"
+                  @click="form.videoFitMode = 'contain'"
+                >
+                  {{ $t('play.video_fit_contain') }}
+                </button>
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.videoFitMode === 'cover' }"
+                  @click="form.videoFitMode = 'cover'"
+                >
+                  {{ $t('play.video_fit_cover') }}
+                </button>
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.videoFitMode === 'fill' }"
+                  @click="form.videoFitMode = 'fill'"
+                >
+                  {{ $t('play.video_fit_fill') }}
+                </button>
+              </div>
+            </div>
           </template>
-        </PlayBitrateControl>
-      </div>
 
-      <!-- Live Resolution -->
-      <div class="play-drawer-section">
-        <PlayResolutionPicker
-          variant="drawer"
-          :active="open"
-          :current-resolution="currentResolution"
-          :fallback-width="form.customWidth"
-          :fallback-height="form.customHeight"
-          :disabled="streaming && !canResizeActiveDisplay"
-          :disabled-hint="$t('play.resize_virtual_only_hint')"
-          @apply="emit('apply-live-resolution', $event)"
-        />
-      </div>
-
-      <!-- Display & Render -->
-      <div class="play-drawer-section">
-        <div class="play-drawer-chips">
-          <button
-            v-if="serverConfig.capabilities.adaptiveResolution"
-            type="button"
-            class="play-chip"
-            :class="{ active: form.enableAdaptiveResolution }"
-            @click="emit('toggle-live-adaptive-resolution', !form.enableAdaptiveResolution)"
-          >
-            {{ $t('play.adaptive_resolution_chip') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.dynamicResize && canResizeActiveDisplay }"
-            :disabled="streaming && !canResizeActiveDisplay"
-            :title="streaming && !canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
-            @click="form.dynamicResize = !form.dynamicResize"
-          >
-            {{ $t('play.dynamic_resize') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :disabled="streaming && !canResizeActiveDisplay"
-            :title="streaming && !canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
-            @click="emit('fit-window-now')"
-          >
-            {{ $t('play.fit_window_now') }}
-          </button>
-          <button type="button" class="play-chip" :class="{ active: form.scaleMode === 'native' }" @click="emit('toggle-scale-mode')">
-            1:1
-          </button>
-          <button type="button" class="play-chip" :class="{ active: webglActive }" @click="emit('toggle-renderer')">
-            WebGL2
-          </button>
-          <button type="button" class="play-chip" :class="{ active: showPerfOverlay }" @click="emit('toggle-perf-overlay')">
-            {{ $t('play.perf_overlay') }}
-          </button>
-          <button type="button" class="play-chip" @click="emit('request-idr')">
-            <RefreshCw :size="12" class="play-chip-icon" />IDR
-          </button>
-        </div>
-        <div v-if="form.scaleMode !== 'native'" class="play-drawer-sub">
-          <div class="play-drawer-label">{{ $t('play.video_fit_mode') }}</div>
-          <div class="play-drawer-chips">
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: (form.videoFitMode || 'contain') === 'contain' }"
-              @click="form.videoFitMode = 'contain'"
-            >
-              {{ $t('play.video_fit_contain') }}
-            </button>
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: form.videoFitMode === 'cover' }"
-              @click="form.videoFitMode = 'cover'"
-            >
-              {{ $t('play.video_fit_cover') }}
-            </button>
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: form.videoFitMode === 'fill' }"
-              @click="form.videoFitMode = 'fill'"
-            >
-              {{ $t('play.video_fit_fill') }}
-            </button>
-          </div>
-        </div>
-        <div v-if="webglActive" class="play-drawer-row play-drawer-sub">
-          <span>{{ $t('play.sharpness') }}: <strong>{{ Math.round(form.sharpness * 100) }}%</strong></span>
-          <input type="range" class="play-ui-range play-range-half" min="0" max="0.75" step="0.05" v-model.number="form.sharpness" @input="emit('sharpness-change')" />
-        </div>
-        <div v-if="serverConfig.capabilities.hidpiScale" class="play-drawer-sub">
-          <div class="play-drawer-row play-drawer-row-tight">
-            <span>
-              {{ $t('play.scale') }}: <strong>{{ formatScaleLabel(liveScale) }}</strong>
-              <span v-if="liveLogicalPreview" class="play-drawer-muted">
-                ({{ liveLogicalPreview.width }}×{{ liveLogicalPreview.height }})
+          <template v-if="webglActive">
+            <div class="play-ui-divider"></div>
+            <div class="play-qs-row">
+              <span class="play-ui-setting-label">
+                {{ $t('play.sharpness') }}
+                <strong class="play-ui-value-pill">{{ Math.round(form.sharpness * 100) }}%</strong>
               </span>
-            </span>
-            <span v-if="scaleUpdating" class="play-drawer-meta">…</span>
-            <span v-else-if="streaming && !canResizeActiveDisplay" class="play-drawer-meta">
-              {{ $t('play.hidpi_virtual_only_hint') }}
-            </span>
-            <span v-else-if="liveMaxHidpiScale < 1.995" class="play-drawer-meta">
-              {{ $t('play.hidpi_max_hint', { scale: formatScaleLabel(liveMaxHidpiScale) }) }}
-            </span>
-          </div>
-          <div class="play-drawer-chips">
-            <button
-              v-for="opt in HIDPI_SCALE_OPTIONS"
-              :key="opt.value"
-              type="button"
-              class="play-chip"
-              :class="{ active: Math.abs(liveScale - opt.value) < 0.005 }"
-              :style="opt.value > liveMaxHidpiScale + 0.015 ? { opacity: 0.55 } : undefined"
-              :disabled="scaleUpdating || (streaming && !canResizeActiveDisplay)"
-              :title="streaming && !canResizeActiveDisplay ? $t('play.hidpi_virtual_only_hint') : ''"
-              @click="emit('select-live-scale', opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
-        </div>
-        <!-- Instant Hot-Switch: Jitter Buffer Mode -->
-        <div class="play-drawer-sub">
-          <div class="play-drawer-label">{{ $t('play.jitter_mode') }}</div>
-          <div class="play-drawer-chips">
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: form.jitterMode === 'ultra' }"
-              @click="form.jitterMode = 'ultra'"
-            >
-              {{ $t('play.jitter_ultra_short') }}
-            </button>
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: form.jitterMode === 'balanced' }"
-              @click="form.jitterMode = 'balanced'"
-            >
-              {{ $t('play.jitter_balanced_short') }}
-            </button>
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: form.jitterMode === 'smooth' }"
-              @click="form.jitterMode = 'smooth'"
-            >
-              {{ $t('play.jitter_smooth_short') }}
-            </button>
-          </div>
-        </div>
-      </div>
+              <input
+                type="range"
+                class="play-ui-range play-range-half"
+                min="0"
+                max="0.75"
+                step="0.05"
+                v-model.number="form.sharpness"
+                @input="emit('sharpness-change')"
+              />
+            </div>
+          </template>
 
-      <!-- Color & Video Profile (applies via fast in-place reconnect) -->
-      <div class="play-drawer-section">
-        <div class="play-drawer-row play-drawer-row-tight">
-          <span>{{ $t('play.video_profile_section') }}</span>
-          <strong v-if="liveVideoProfileLabel" class="play-drawer-val">{{ liveVideoProfileLabel }}</strong>
-        </div>
-        <div class="play-drawer-chips play-drawer-row-tight">
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.colorSpace === 'bt709' }"
-            @click="form.colorSpace = 'bt709'"
-          >
-            {{ COLOR_SPACE_LABELS.bt709 }}
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.colorSpace === 'p3' }"
-            @click="form.colorSpace = 'p3'"
-          >
-            {{ COLOR_SPACE_LABELS.p3 }}
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.colorSpace === 'bt2020' }"
-            @click="form.colorSpace = 'bt2020'"
-          >
-            {{ COLOR_SPACE_LABELS.bt2020 }}
-          </button>
-        </div>
-        <div class="play-drawer-chips play-drawer-row-tight">
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.bitDepth === 8 }"
-            @click="form.bitDepth = 8"
-          >
-            8-bit
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.bitDepth === 10 }"
-            @click="form.bitDepth = 10"
-          >
-            10-bit
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.chromaSubsampling === '420' }"
-            @click="form.chromaSubsampling = '420'"
-          >
-            4:2:0
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.chromaSubsampling === '444' }"
-            @click="form.chromaSubsampling = '444'"
-          >
-            4:4:4
-          </button>
-        </div>
-        <div class="play-drawer-chips">
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.hdrMode === 'sdr' }"
-            @click="form.hdrMode = 'sdr'"
-          >
-            {{ HDR_MODE_LABELS.sdr }}
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.hdrMode === 'pq' }"
-            @click="form.hdrMode = 'pq'"
-          >
-            {{ HDR_MODE_LABELS.pq }}
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.hdrMode === 'hlg' }"
-            @click="form.hdrMode = 'hlg'"
-          >
-            {{ HDR_MODE_LABELS.hlg }}
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: !form.fullRange }"
-            @click="form.fullRange = false"
-          >
-            {{ $t('play.color_range_limited_short') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-compact"
-            :class="{ active: form.fullRange }"
-            @click="form.fullRange = true"
-          >
-            {{ $t('play.color_range_full_short') }}
-          </button>
-        </div>
-        <div v-if="streaming && videoProfileFallbackNotice" class="play-drawer-warn play-drawer-sub">
-          {{ videoProfileFallbackNotice }}
-        </div>
-        <div v-if="streaming && videoProfilePendingReconnect" class="play-drawer-sub">
-          <button type="button" class="play-chip active play-chip-full" @click="emit('apply-video-profile')">
-            <RefreshCw :size="12" class="play-chip-icon" />{{ $t('play.apply_and_reconnect') }}
-          </button>
-        </div>
-      </div>
+          <template v-if="serverConfig.capabilities.hidpiScale">
+            <div class="play-ui-divider"></div>
+            <div class="play-ui-subblock">
+              <div class="play-ui-subhead">
+                <span class="play-ui-setting-label">
+                  {{ $t('play.scale') }}
+                  <strong class="play-ui-value-pill">{{ formatScaleLabel(liveScale) }}</strong>
+                  <span v-if="liveLogicalPreview" class="play-qs-meta">
+                    {{ liveLogicalPreview.width }}×{{ liveLogicalPreview.height }}
+                  </span>
+                </span>
+                <span v-if="scaleUpdating" class="play-qs-meta">…</span>
+                <span v-else-if="streaming && !canResizeActiveDisplay" class="play-qs-meta">
+                  {{ $t('play.hidpi_virtual_only_hint') }}
+                </span>
+                <span v-else-if="liveMaxHidpiScale < 1.995" class="play-qs-meta">
+                  {{ $t('play.hidpi_max_hint', { scale: formatScaleLabel(liveMaxHidpiScale) }) }}
+                </span>
+              </div>
+              <div class="play-ui-chips">
+                <button
+                  v-for="opt in HIDPI_SCALE_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  class="play-ui-chip play-ui-chip-compact"
+                  :class="{ active: Math.abs(liveScale - opt.value) < 0.005 }"
+                  :style="opt.value > liveMaxHidpiScale + 0.015 ? { opacity: 0.55 } : undefined"
+                  :disabled="scaleUpdating || (streaming && !canResizeActiveDisplay)"
+                  :title="streaming && !canResizeActiveDisplay ? $t('play.hidpi_virtual_only_hint') : ''"
+                  @click="emit('select-live-scale', opt.value)"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+          </template>
 
-      <!-- Host Display -->
-      <div v-if="streaming || serverConfig.displays.length > 0" class="play-drawer-section">
-        <div class="play-drawer-label-row">
-          <div class="play-drawer-label">{{ $t('play.host_display') }}</div>
-          <div class="play-drawer-label-actions">
-            <button
-              v-if="streaming && hasVirtualDisplay"
-              type="button"
-              class="play-drawer-inline-btn play-drawer-inline-btn-danger"
-              :title="$t('play.destroy_virtual_display')"
-              :aria-label="$t('play.destroy_virtual_display')"
-              :disabled="displayBusy"
-              @click="emit('destroy-virtual-display')"
+          <div class="play-ui-divider"></div>
+
+          <!-- Instant Hot-Switch: Jitter Buffer Mode -->
+          <div class="play-ui-subblock">
+            <span class="play-ui-sub-label">{{ $t('play.jitter_mode') }}</span>
+            <div class="play-ui-segmented play-ui-segmented-3">
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.jitterMode === 'ultra' }"
+                @click="form.jitterMode = 'ultra'"
+              >
+                {{ $t('play.jitter_ultra_short') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.jitterMode === 'balanced' }"
+                @click="form.jitterMode = 'balanced'"
+              >
+                {{ $t('play.jitter_balanced_short') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.jitterMode === 'smooth' }"
+                @click="form.jitterMode = 'smooth'"
+              >
+                {{ $t('play.jitter_smooth_short') }}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Card 4: Color & Video Profile -->
+        <section class="play-ui-card">
+          <div class="play-ui-card-head">
+            <span class="play-ui-card-title">{{ $t('play.video_profile_section') }}</span>
+            <strong
+              v-if="liveVideoProfileLabel"
+              class="play-ui-value-pill"
+              :class="{ 'play-ui-value-pill-warn': streaming && videoProfileFallback.hasFallback }"
             >
-              <Trash2 :size="11" />
-              <span>{{ $t('play.destroy_virtual_display') }}</span>
-            </button>
-            <button
-              type="button"
-              class="play-drawer-inline-btn"
-              :title="$t('play.refresh_displays')"
-              :aria-label="$t('play.refresh_displays')"
-              :disabled="displaysRefreshing"
-              @click="emit('refresh-host-displays')"
-            >
-              <RefreshCw :size="11" :class="{ 'play-ui-spin': displaysRefreshing }" />
+              {{ liveVideoProfileLabel }}
+            </strong>
+          </div>
+
+          <div class="play-qs-profile-stack">
+            <div class="play-ui-segmented play-ui-segmented-3">
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.colorSpace === 'bt709' }"
+                @click="form.colorSpace = 'bt709'"
+              >
+                {{ COLOR_SPACE_LABELS.bt709 }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.colorSpace === 'p3' }"
+                @click="form.colorSpace = 'p3'"
+              >
+                {{ COLOR_SPACE_LABELS.p3 }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.colorSpace === 'bt2020' }"
+                @click="form.colorSpace = 'bt2020'"
+              >
+                {{ COLOR_SPACE_LABELS.bt2020 }}
+              </button>
+            </div>
+
+            <div class="play-qs-profile-pair">
+              <div class="play-ui-segmented">
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.bitDepth === 8 }"
+                  @click="form.bitDepth = 8"
+                >
+                  8-bit
+                </button>
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.bitDepth === 10 }"
+                  @click="form.bitDepth = 10"
+                >
+                  10-bit
+                </button>
+              </div>
+              <div class="play-ui-segmented">
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.chromaSubsampling === '420' }"
+                  @click="form.chromaSubsampling = '420'"
+                >
+                  4:2:0
+                </button>
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.chromaSubsampling === '444' }"
+                  @click="form.chromaSubsampling = '444'"
+                >
+                  4:4:4
+                </button>
+              </div>
+            </div>
+
+            <div class="play-qs-profile-hdr-row">
+              <div class="play-ui-segmented play-ui-segmented-3">
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.hdrMode === 'sdr' }"
+                  @click="form.hdrMode = 'sdr'"
+                >
+                  {{ HDR_MODE_LABELS.sdr }}
+                </button>
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.hdrMode === 'pq' }"
+                  @click="form.hdrMode = 'pq'"
+                >
+                  {{ HDR_MODE_LABELS.pq }}
+                </button>
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.hdrMode === 'hlg' }"
+                  @click="form.hdrMode = 'hlg'"
+                >
+                  {{ HDR_MODE_LABELS.hlg }}
+                </button>
+              </div>
+              <div class="play-ui-segmented">
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: !form.fullRange }"
+                  @click="form.fullRange = false"
+                >
+                  {{ $t('play.color_range_limited_short') }}
+                </button>
+                <button
+                  type="button"
+                  class="play-ui-segmented-btn"
+                  :class="{ active: form.fullRange }"
+                  @click="form.fullRange = true"
+                >
+                  {{ $t('play.color_range_full_short') }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="streaming && videoProfileFallbackNotice" class="play-ui-notice play-ui-notice-warn play-qs-mt">
+            <span class="play-ui-notice-dot" aria-hidden="true">!</span>
+            <span>{{ videoProfileFallbackNotice }}</span>
+          </div>
+          <div v-if="streaming && videoProfilePendingReconnect" class="play-qs-mt">
+            <button type="button" class="play-ui-chip active play-ui-chip-full" @click="emit('apply-video-profile')">
+              <RefreshCw :size="12" />{{ $t('play.apply_and_reconnect') }}
             </button>
           </div>
-        </div>
-        <div class="play-drawer-chips">
-          <button
-            v-if="streaming && serverConfig.capabilities?.virtualDisplay"
-            type="button"
-            class="play-chip"
-            :class="{ active: activeDisplayIsVirtual }"
-            :disabled="displayBusy"
-            :title="$t('play.virtual_display_label')"
-            @click="emit('switch-host-display', 'virtual')"
-          >
-            <Monitor :size="12" class="play-chip-icon" />{{ $t('play.virtual_display_label') }}
-          </button>
-          <button
-            v-for="d in physicalDisplays"
-            :key="d.id || d.name || d.index"
-            type="button"
-            class="play-chip"
-            :class="{ active: isPhysicalDisplayActive(d) }"
-            :disabled="displayBusy"
-            :title="d.label && d.name && d.label !== d.name ? `${d.label} (${d.name})` : (d.label || d.name || `#${d.index + 1}`)"
-            @click="emit('switch-host-display', d)"
-          >
-            <Monitor :size="12" class="play-chip-icon" />{{ d.label || d.name || `#${d.index + 1}` }}<span v-if="d.isPrimary" class="play-chip-sub"> · {{ $t('play.primary_badge') }}</span>
-          </button>
-          <button
-            v-if="streaming && physicalDisplays.length === 0 && !serverConfig.capabilities?.virtualDisplay"
-            type="button"
-            class="play-chip"
-            @click="emit('switch-host-display', 0)"
-          >
-            <Monitor :size="12" class="play-chip-icon" />#1
-          </button>
-        </div>
-      </div>
+        </section>
 
-      <!-- Background FPS Limit -->
-      <div class="play-drawer-section">
-        <div class="play-drawer-label">{{ $t('play.background_fps_mode') }}</div>
-        <div class="play-drawer-chips">
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.backgroundFpsMode === 'off' }"
-            @click="form.backgroundFpsMode = 'off'"
-          >
-            {{ $t('play.background_fps_off') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.backgroundFpsMode === 'hidden' }"
-            @click="form.backgroundFpsMode = 'hidden'"
-          >
-            {{ $t('play.background_fps_hidden_short') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.backgroundFpsMode === 'blur' }"
-            @click="form.backgroundFpsMode = 'blur'"
-          >
-            {{ $t('play.background_fps_blur_short') }}
-          </button>
-        </div>
-        <div v-if="form.backgroundFpsMode !== 'off'" class="play-drawer-chips play-drawer-sub">
-          <button
-            v-for="fpsVal in BACKGROUND_FPS_OPTIONS"
-            :key="fpsVal"
-            type="button"
-            class="play-chip"
-            :class="{ active: Number(form.backgroundFps) === fpsVal }"
-            @click="form.backgroundFps = fpsVal"
-          >
-            {{ fpsVal }} FPS
-          </button>
-        </div>
-      </div>
+        <!-- Card 5: Host Display, Background FPS & Mobile Split -->
+        <section class="play-ui-card">
+          <template v-if="streaming || serverConfig.displays.length > 0">
+            <div class="play-ui-card-head">
+              <span class="play-ui-card-title">{{ $t('play.host_display') }}</span>
+              <div class="play-qs-inline">
+                <button
+                  v-if="streaming && hasVirtualDisplay"
+                  type="button"
+                  class="play-qs-inline-btn play-qs-inline-btn-danger"
+                  :title="$t('play.destroy_virtual_display')"
+                  :aria-label="$t('play.destroy_virtual_display')"
+                  :disabled="displayBusy"
+                  @click="emit('destroy-virtual-display')"
+                >
+                  <Trash2 :size="11" />
+                  <span>{{ $t('play.destroy_virtual_display') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="play-qs-inline-btn"
+                  :title="$t('play.refresh_displays')"
+                  :aria-label="$t('play.refresh_displays')"
+                  :disabled="displaysRefreshing"
+                  @click="emit('refresh-host-displays')"
+                >
+                  <RefreshCw :size="11" :class="{ 'play-ui-spin': displaysRefreshing }" />
+                </button>
+              </div>
+            </div>
+            <div class="play-ui-chips">
+              <button
+                v-if="streaming && serverConfig.capabilities?.virtualDisplay"
+                type="button"
+                class="play-ui-chip"
+                :class="{ active: activeDisplayIsVirtual }"
+                :disabled="displayBusy"
+                :title="$t('play.virtual_display_label')"
+                @click="emit('switch-host-display', 'virtual')"
+              >
+                <Monitor :size="12" />{{ $t('play.virtual_display_label') }}
+              </button>
+              <button
+                v-for="d in physicalDisplays"
+                :key="d.id || d.name || d.index"
+                type="button"
+                class="play-ui-chip"
+                :class="{ active: isPhysicalDisplayActive(d) }"
+                :disabled="displayBusy"
+                :title="d.label && d.name && d.label !== d.name ? `${d.label} (${d.name})` : (d.label || d.name || `#${d.index + 1}`)"
+                @click="emit('switch-host-display', d)"
+              >
+                <Monitor :size="12" />{{ d.label || d.name || `#${d.index + 1}` }}<span v-if="d.isPrimary" class="play-chip-sub"> · {{ $t('play.primary_badge') }}</span>
+              </button>
+              <button
+                v-if="streaming && physicalDisplays.length === 0 && !serverConfig.capabilities?.virtualDisplay"
+                type="button"
+                class="play-ui-chip"
+                @click="emit('switch-host-display', 0)"
+              >
+                <Monitor :size="12" />#1
+              </button>
+            </div>
+            <div class="play-ui-divider"></div>
+          </template>
 
-      <!-- Mobile Portrait Split Layout Toggle -->
-      <div class="play-drawer-section play-drawer-section-last">
-        <div class="play-drawer-row">
-          <span>{{ $t('play.portrait_split_layout') }}</span>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: Boolean(form.portraitSplitLayout) }"
-            @click="form.portraitSplitLayout = !form.portraitSplitLayout"
-          >
-            {{ form.portraitSplitLayout ? $t('play.custom_enabled') : $t('play.custom_disabled') }}
-          </button>
-        </div>
+          <div class="play-ui-subblock">
+            <span class="play-ui-sub-label">{{ $t('play.background_fps_mode') }}</span>
+            <div class="play-ui-segmented play-ui-segmented-3">
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.backgroundFpsMode === 'off' }"
+                @click="form.backgroundFpsMode = 'off'"
+              >
+                {{ $t('play.background_fps_off') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.backgroundFpsMode === 'hidden' }"
+                @click="form.backgroundFpsMode = 'hidden'"
+              >
+                {{ $t('play.background_fps_hidden_short') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.backgroundFpsMode === 'blur' }"
+                @click="form.backgroundFpsMode = 'blur'"
+              >
+                {{ $t('play.background_fps_blur_short') }}
+              </button>
+            </div>
+            <div v-if="form.backgroundFpsMode !== 'off'" class="play-ui-chips">
+              <button
+                v-for="fpsVal in BACKGROUND_FPS_OPTIONS"
+                :key="fpsVal"
+                type="button"
+                class="play-ui-chip play-ui-chip-compact"
+                :class="{ active: Number(form.backgroundFps) === fpsVal }"
+                @click="form.backgroundFps = fpsVal"
+              >
+                {{ fpsVal }} FPS
+              </button>
+            </div>
+          </div>
+
+          <div class="play-ui-divider"></div>
+
+          <div class="play-ui-setting-row">
+            <span class="play-ui-setting-label">{{ $t('play.portrait_split_layout') }}</span>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="Boolean(form.portraitSplitLayout)"
+              class="play-ui-switch"
+              :class="{ active: Boolean(form.portraitSplitLayout) }"
+              @click="form.portraitSplitLayout = !form.portraitSplitLayout"
+            >
+              <span class="play-ui-switch-thumb"></span>
+            </button>
+          </div>
+        </section>
       </div>
     </template>
 
     <!-- TAB 2: Input & Touch -->
     <template v-else-if="activeTab === 'input'">
-      <!-- Cursor Mode -->
-      <div class="play-drawer-section">
-        <div class="play-drawer-label">{{ $t('play.cursor_mode_label') }}</div>
-        <div class="play-drawer-chips">
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: effectiveCursorMode === 'remote' }"
-            @click="emit('select-cursor-mode', 'remote')"
-          >
-            <MousePointer2 :size="12" class="play-chip-icon" />{{ $t('play.cursor_remote') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: effectiveCursorMode === 'local' }"
-            :title="
-              localCursorSupported || form.touchMode === 'trackpad'
-                ? serverConfig.capabilities.localCursor
-                  ? ''
-                  : $t('play.cursor_local_basic_hint')
-                : $t('play.cursor_local_touch_hint')
-            "
-            @click="emit('select-cursor-mode', 'local')"
-          >
-            <MousePointer2 :size="12" class="play-chip-icon" />{{ $t('play.cursor_local_short') }}
-          </button>
-        </div>
-      </div>
-
-      <!-- Mouse & Touch Mode -->
-      <div class="play-drawer-section">
-        <div class="play-drawer-label">{{ $t('play.mouse_and_touch_label') }}</div>
-        <div class="play-drawer-chips">
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.mouseMode === 'desktop' }"
-            @click="form.mouseMode = 'desktop'"
-          >
-            {{ $t('play.mouse_desktop_short') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ active: form.mouseMode === 'gaming' }"
-            @click="form.mouseMode = 'gaming'"
-          >
-            {{ $t('play.mouse_gaming_short') }}
-          </button>
-        </div>
-        <PlayTouchModePicker
-          class="play-drawer-sub"
-          variant="drawer"
-          :mode="form.touchMode"
-          :sensitivity="form.trackpadSensitivity"
-          @select="onSelectTouchMode"
-          @update:sensitivity="form.trackpadSensitivity = $event"
-        />
-      </div>
-
-      <!-- Input Toggles -->
-      <div class="play-drawer-section">
-        <div class="play-drawer-chips">
-          <button type="button" class="play-chip" :class="{ active: form.swapCtrlMeta }" @click="form.swapCtrlMeta = !form.swapCtrlMeta">
-            {{ isMacHost ? 'Ctrl ⇄ Cmd' : 'Ctrl ⇄ Win' }}
-          </button>
-          <button type="button" class="play-chip" :class="{ active: form.swapMouseButtons }" @click="form.swapMouseButtons = !form.swapMouseButtons">
-            {{ $t('play.swap_mouse_buttons') }}
-          </button>
-          <button type="button" class="play-chip" :class="{ active: form.reverseScroll }" @click="form.reverseScroll = !form.reverseScroll">
-            {{ $t('play.reverse_scroll') }}
-          </button>
-          <button type="button" class="play-chip" :class="{ active: form.keyboardLift }" @click="form.keyboardLift = !form.keyboardLift">
-            {{ $t('play.keyboard_lift') }}
-          </button>
-          <button v-if="viewportScale > 1.02" type="button" class="play-chip active" @click="emit('reset-viewport-zoom')">
-            {{ $t('play.reset_zoom') }} ({{ viewportScale.toFixed(1) }}×)
-          </button>
-          <button type="button" class="play-chip" :class="{ active: form.muteOnFocusLoss }" @click="form.muteOnFocusLoss = !form.muteOnFocusLoss">
-            {{ $t('play.mute_on_focus_loss') }}
-          </button>
-        </div>
-      </div>
-
-      <!-- Host Platform Shortcuts, Quick Actions & Disconnect -->
-      <div class="play-drawer-section play-drawer-section-last">
-        <div class="play-drawer-label">{{ $t('play.host_quick_actions') }}</div>
-        <div class="play-drawer-chips">
-          <template v-if="isMacHost">
-            <button type="button" class="play-chip" @click="emit('send-host-combo', [0xa2], 0x20, 0x02)">
-              {{ $t('play.action_switch_ime') }}
-            </button>
-            <button type="button" class="play-chip" @click="emit('send-host-combo', [0x5b], 0x20, 0x08)">⌘ Space</button>
-            <button
-              type="button"
-              class="play-chip"
-              @click="emit('start-host-switcher', { label: '⌘ Tab', modifiers: [0x5b], vk: 0x09 })"
-            >
-              ⌘ Tab
-            </button>
-            <button type="button" class="play-chip" @click="emit('send-host-combo', [0x5b, 0xa4], 0x1b, 0x0c)">
-              {{ $t('play.action_force_quit') }}
-            </button>
-            <button type="button" class="play-chip" @click="emit('send-host-combo', [0xa2, 0x5b], 0x51, 0x0a)">
-              {{ $t('play.action_lock_screen') }}
-            </button>
-          </template>
-          <template v-else>
-            <button type="button" class="play-chip" @click="emit('send-host-combo', [0x5b], 0x20, 0x08)">
-              {{ $t('play.action_switch_ime') }}
-            </button>
-            <button type="button" class="play-chip" @click="emit('send-host-combo', [0x5b], 0x44, 0x08)">
-              {{ $t('play.action_show_desktop') }}
-            </button>
-            <button
-              type="button"
-              class="play-chip"
-              @click="emit('start-host-switcher', { label: 'Alt+Tab', modifiers: [0xa4], vk: 0x09 })"
-            >
-              Alt+Tab
-            </button>
-            <button type="button" class="play-chip" @click="emit('send-host-combo', [0xa2, 0xa0], 0x1b, 0x03)">
-              {{ $t('play.action_task_manager') }}
-            </button>
-            <button type="button" class="play-chip" @click="emit('send-host-action', 'lock')">
-              {{ $t('play.action_lock_screen') }}
-            </button>
-          </template>
-          <button type="button" class="play-chip" @click="emit('send-host-action', 'wake_display')">
-            {{ $t('play.action_wake_display') }}
-          </button>
-          <button type="button" class="play-chip" @click="emit('send-host-action', 'sleep_display')">
-            {{ $t('play.action_sleep_display') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip"
-            :class="{ 'play-chip-danger': sleepArmed }"
-            :title="sleepArmed ? $t('play.action_sleep_confirm') : $t('play.action_sleep_host')"
-            @click="onConfirmSleepHost"
-          >
-            {{ sleepArmed ? $t('play.action_sleep_confirm') : $t('play.action_sleep_host') }}
-          </button>
-          <button type="button" class="play-chip" @click="emit('tap-key', 0x1b)">Esc</button>
-          <button type="button" class="play-chip" @click="emit('tap-key', 0x09)">Tab</button>
-          <button type="button" class="play-chip play-chip-danger" @click="emit('disconnect')">
-            <PhoneOff :size="12" class="play-chip-icon" />{{ $t('play.disconnect') }}
-          </button>
-          <button
-            type="button"
-            class="play-chip play-chip-danger"
-            :disabled="disconnectingAll"
-            @click="emit('disconnect-all')"
-            :title="$t('play.disconnect_all_hint')"
-          >
-            <Power :size="12" class="play-chip-icon" />{{ disconnectingAll ? $t('play.disconnecting_all') : $t('play.disconnect_all') }}
-          </button>
-        </div>
-        <div class="play-drawer-shortcuts play-drawer-sub">
-          <div class="play-drawer-shortcuts-head">
-            <span class="play-drawer-shortcuts-title">{{ $t('play.shortcuts_title') }}</span>
-            <span class="play-drawer-shortcuts-prefix">Ctrl + Alt + Shift +</span>
-          </div>
-          <div class="play-drawer-shortcuts-grid">
-            <div v-for="item in SHORTCUT_HINTS" :key="item.key" class="play-drawer-shortcut-item">
-              <kbd class="play-drawer-kbd">{{ item.key }}</kbd>
-              <span class="play-drawer-shortcut-label">{{ $t(item.i18nKey) }}</span>
+      <div class="play-ui-stack">
+        <!-- Card 1: Cursor, Mouse & Touch -->
+        <section class="play-ui-card">
+          <div class="play-ui-subblock">
+            <span class="play-ui-sub-label">{{ $t('play.cursor_mode_label') }}</span>
+            <div class="play-ui-segmented">
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: effectiveCursorMode === 'remote' }"
+                @click="emit('select-cursor-mode', 'remote')"
+              >
+                <MousePointer2 :size="12" />{{ $t('play.cursor_remote') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: effectiveCursorMode === 'local' }"
+                :title="
+                  localCursorSupported || form.touchMode === 'trackpad'
+                    ? serverConfig.capabilities.localCursor
+                      ? ''
+                      : $t('play.cursor_local_basic_hint')
+                    : $t('play.cursor_local_touch_hint')
+                "
+                @click="emit('select-cursor-mode', 'local')"
+              >
+                <MousePointer2 :size="12" />{{ $t('play.cursor_local_short') }}
+              </button>
             </div>
           </div>
-        </div>
+
+          <div class="play-ui-divider"></div>
+
+          <div class="play-ui-subblock">
+            <span class="play-ui-sub-label">{{ $t('play.mouse_and_touch_label') }}</span>
+            <div class="play-ui-segmented">
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.mouseMode === 'desktop' }"
+                @click="form.mouseMode = 'desktop'"
+              >
+                {{ $t('play.mouse_desktop_short') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-segmented-btn"
+                :class="{ active: form.mouseMode === 'gaming' }"
+                @click="form.mouseMode = 'gaming'"
+              >
+                {{ $t('play.mouse_gaming_short') }}
+              </button>
+            </div>
+            <PlayTouchModePicker
+              variant="drawer"
+              :mode="form.touchMode"
+              :sensitivity="form.trackpadSensitivity"
+              @select="onSelectTouchMode"
+              @update:sensitivity="form.trackpadSensitivity = $event"
+            />
+          </div>
+        </section>
+
+        <!-- Card 2: Input Toggles -->
+        <section class="play-ui-card">
+          <div class="play-ui-chips">
+            <button type="button" class="play-ui-chip" :class="{ active: form.swapCtrlMeta }" @click="form.swapCtrlMeta = !form.swapCtrlMeta">
+              {{ isMacHost ? 'Ctrl ⇄ Cmd' : 'Ctrl ⇄ Win' }}
+            </button>
+            <button type="button" class="play-ui-chip" :class="{ active: form.swapMouseButtons }" @click="form.swapMouseButtons = !form.swapMouseButtons">
+              {{ $t('play.swap_mouse_buttons') }}
+            </button>
+            <button type="button" class="play-ui-chip" :class="{ active: form.reverseScroll }" @click="form.reverseScroll = !form.reverseScroll">
+              {{ $t('play.reverse_scroll') }}
+            </button>
+            <button type="button" class="play-ui-chip" :class="{ active: form.keyboardLift }" @click="form.keyboardLift = !form.keyboardLift">
+              {{ $t('play.keyboard_lift') }}
+            </button>
+            <button v-if="viewportScale > 1.02" type="button" class="play-ui-chip active" @click="emit('reset-viewport-zoom')">
+              {{ $t('play.reset_zoom') }} ({{ viewportScale.toFixed(1) }}×)
+            </button>
+            <button type="button" class="play-ui-chip" :class="{ active: form.muteOnFocusLoss }" @click="form.muteOnFocusLoss = !form.muteOnFocusLoss">
+              {{ $t('play.mute_on_focus_loss') }}
+            </button>
+          </div>
+        </section>
+
+        <!-- Card 3: Host Quick Actions & Disconnect -->
+        <section class="play-ui-card">
+          <div class="play-ui-card-head">
+            <span class="play-ui-card-title">{{ $t('play.host_quick_actions') }}</span>
+          </div>
+          <div class="play-ui-chips">
+            <template v-if="isMacHost">
+              <button type="button" class="play-ui-chip" @click="emit('send-host-combo', [0xa2], 0x20, 0x02)">
+                {{ $t('play.action_switch_ime') }}
+              </button>
+              <button type="button" class="play-ui-chip" @click="emit('send-host-combo', [0x5b], 0x20, 0x08)">⌘ Space</button>
+              <button
+                type="button"
+                class="play-ui-chip"
+                @click="emit('start-host-switcher', { label: '⌘ Tab', modifiers: [0x5b], vk: 0x09 })"
+              >
+                ⌘ Tab
+              </button>
+              <button type="button" class="play-ui-chip" @click="emit('send-host-combo', [0x5b, 0xa4], 0x1b, 0x0c)">
+                {{ $t('play.action_force_quit') }}
+              </button>
+              <button type="button" class="play-ui-chip" @click="emit('send-host-combo', [0xa2, 0x5b], 0x51, 0x0a)">
+                {{ $t('play.action_lock_screen') }}
+              </button>
+            </template>
+            <template v-else>
+              <button type="button" class="play-ui-chip" @click="emit('send-host-combo', [0x5b], 0x20, 0x08)">
+                {{ $t('play.action_switch_ime') }}
+              </button>
+              <button type="button" class="play-ui-chip" @click="emit('send-host-combo', [0x5b], 0x44, 0x08)">
+                {{ $t('play.action_show_desktop') }}
+              </button>
+              <button
+                type="button"
+                class="play-ui-chip"
+                @click="emit('start-host-switcher', { label: 'Alt+Tab', modifiers: [0xa4], vk: 0x09 })"
+              >
+                Alt+Tab
+              </button>
+              <button type="button" class="play-ui-chip" @click="emit('send-host-combo', [0xa2, 0xa0], 0x1b, 0x03)">
+                {{ $t('play.action_task_manager') }}
+              </button>
+              <button type="button" class="play-ui-chip" @click="emit('send-host-action', 'lock')">
+                {{ $t('play.action_lock_screen') }}
+              </button>
+            </template>
+            <button type="button" class="play-ui-chip" @click="emit('send-host-action', 'wake_display')">
+              {{ $t('play.action_wake_display') }}
+            </button>
+            <button type="button" class="play-ui-chip" @click="emit('send-host-action', 'sleep_display')">
+              {{ $t('play.action_sleep_display') }}
+            </button>
+            <button
+              type="button"
+              class="play-ui-chip"
+              :class="{ 'play-ui-chip-danger': sleepArmed }"
+              :title="sleepArmed ? $t('play.action_sleep_confirm') : $t('play.action_sleep_host')"
+              @click="onConfirmSleepHost"
+            >
+              {{ sleepArmed ? $t('play.action_sleep_confirm') : $t('play.action_sleep_host') }}
+            </button>
+            <button type="button" class="play-ui-chip" @click="emit('tap-key', 0x1b)">Esc</button>
+            <button type="button" class="play-ui-chip" @click="emit('tap-key', 0x09)">Tab</button>
+          </div>
+          <div class="play-ui-divider"></div>
+          <div class="play-ui-chips">
+            <button type="button" class="play-ui-chip play-ui-chip-danger" @click="emit('disconnect')">
+              <PhoneOff :size="12" />{{ $t('play.disconnect') }}
+            </button>
+            <button
+              type="button"
+              class="play-ui-chip play-ui-chip-danger"
+              :disabled="disconnectingAll"
+              @click="emit('disconnect-all')"
+              :title="$t('play.disconnect_all_hint')"
+            >
+              <Power :size="12" />{{ disconnectingAll ? $t('play.disconnecting_all') : $t('play.disconnect_all') }}
+            </button>
+          </div>
+        </section>
+
+        <!-- Card 4: Keyboard Shortcuts Reference -->
+        <section class="play-ui-card">
+          <div class="play-ui-card-head">
+            <span class="play-ui-card-title">{{ $t('play.shortcuts_title') }}</span>
+            <span class="play-qs-shortcuts-prefix">Ctrl + Alt + Shift +</span>
+          </div>
+          <div class="play-qs-shortcuts-grid">
+            <div v-for="item in SHORTCUT_HINTS" :key="item.key" class="play-qs-shortcut-item">
+              <kbd class="play-qs-kbd">{{ item.key }}</kbd>
+              <span class="play-qs-shortcut-label">{{ $t(item.i18nKey) }}</span>
+            </div>
+          </div>
+        </section>
       </div>
     </template>
 
     <!-- TAB 3: Custom Virtual Buttons -->
     <template v-else-if="activeTab === 'buttons'">
-      <div class="play-drawer-section">
-        <div class="play-drawer-row">
-          <span>{{ $t('play.custom_buttons') }}</span>
-          <div class="play-drawer-inline">
+      <div class="play-ui-stack">
+        <section class="play-ui-card">
+          <div class="play-ui-setting-row">
+            <span class="play-ui-setting-label">{{ $t('play.custom_buttons') }}</span>
+            <div class="play-qs-switch-inline">
+              <button
+                type="button"
+                class="play-ui-chip play-ui-chip-compact"
+                :class="{ active: customButtonsEditing }"
+                @click="emit('open-custom-buttons-edit')"
+              >
+                {{ $t('play.custom_edit_layout') }}
+              </button>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="Boolean(customButtonsState.enabled)"
+                class="play-ui-switch"
+                :class="{ active: Boolean(customButtonsState.enabled) }"
+                @click="emit('toggle-custom-buttons')"
+              >
+                <span class="play-ui-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="play-ui-divider"></div>
+
+          <div class="play-qs-row">
+            <span class="play-ui-setting-label">
+              {{ $t('play.custom_global_opacity') }}
+              <strong class="play-ui-value-pill">{{ Math.round(customButtonsState.globalOpacity * 100) }}%</strong>
+            </span>
+          </div>
+          <input
+            type="range"
+            class="play-ui-range"
+            min="0.25"
+            max="1"
+            step="0.05"
+            :disabled="!customButtonsState.enabled"
+            v-model.number="customButtonsState.globalOpacity"
+          />
+        </section>
+
+        <section class="play-ui-card">
+          <div class="play-ui-card-head">
+            <span class="play-ui-card-title">{{ $t('play.custom_profile') }}</span>
+          </div>
+          <div class="play-ui-chips">
             <button
+              v-for="p in visibleCustomProfiles"
+              :key="p.id"
               type="button"
-              class="play-chip"
-              :class="{ active: customButtonsState.enabled }"
-              @click="emit('toggle-custom-buttons')"
+              class="play-ui-chip"
+              :class="{ active: customButtonsState.activeProfileId === p.id }"
+              @click="emit('select-custom-profile', p.id)"
             >
-              {{ customButtonsState.enabled ? $t('play.custom_enabled') : $t('play.custom_disabled') }}
-            </button>
-            <button
-              type="button"
-              class="play-chip"
-              :class="{ active: customButtonsEditing }"
-              @click="emit('open-custom-buttons-edit')"
-            >
-              {{ $t('play.custom_edit_layout') }}
+              {{ p.name }}
             </button>
           </div>
-        </div>
-      </div>
-
-      <div class="play-drawer-section">
-        <div class="play-drawer-label">{{ $t('play.custom_profile') }}</div>
-        <div class="play-drawer-chips">
-          <button
-            v-for="p in visibleCustomProfiles"
-            :key="p.id"
-            type="button"
-            class="play-chip"
-            :class="{ active: customButtonsState.activeProfileId === p.id }"
-            @click="emit('select-custom-profile', p.id)"
-          >
-            {{ p.name }}
-          </button>
-        </div>
-        <div class="play-drawer-chips play-drawer-sub">
-          <button type="button" class="play-chip" @click="emit('open-custom-profile-manager')">
-            {{ $t('play.custom_manage_profiles') }}
-          </button>
-          <button type="button" class="play-chip" @click="emit('open-custom-transfer', 'import')">
-            {{ $t('play.custom_import_export_short') }}
-          </button>
-        </div>
-      </div>
-
-      <div class="play-drawer-section play-drawer-section-last">
-        <div class="play-drawer-row">
-          <span>{{ $t('play.custom_global_opacity') }}: <strong>{{ Math.round(customButtonsState.globalOpacity * 100) }}%</strong></span>
-        </div>
-        <input
-          type="range"
-          class="play-ui-range"
-          min="0.25"
-          max="1"
-          step="0.05"
-          :disabled="!customButtonsState.enabled"
-          v-model.number="customButtonsState.globalOpacity"
-        />
+          <div class="play-ui-divider"></div>
+          <div class="play-ui-chips">
+            <button type="button" class="play-ui-chip" @click="emit('open-custom-profile-manager')">
+              {{ $t('play.custom_manage_profiles') }}
+            </button>
+            <button type="button" class="play-ui-chip" @click="emit('open-custom-transfer', 'import')">
+              {{ $t('play.custom_import_export_short') }}
+            </button>
+          </div>
+        </section>
       </div>
     </template>
 
@@ -891,13 +991,6 @@ const emit = defineEmits([
   'disconnect-all',
 ]);
 
-function onAbrCheckboxChange(event) {
-  const next = Boolean(event.target.checked);
-  // Keep DOM state synced to confirmed host state until the ABR acknowledgement arrives.
-  event.target.checked = Boolean(props.form.enableAbr);
-  emit('toggle-live-abr', next);
-}
-
 const drawerRef = ref(null);
 const activeTab = ref(TABS.some((t) => t.id === props.initialTab) ? props.initialTab : 'media');
 const { t } = useI18n();
@@ -995,30 +1088,14 @@ defineExpose({
 
 <style scoped>
 /* ---------- Segmented 4-Tab Bar ---------- */
-.play-qs-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px 10px;
-  background: rgba(255, 255, 255, 0.02);
+.play-qs-tabs-wrap {
+  padding: var(--play-space-2) var(--play-space-4);
 }
 
 .play-qs-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 6px 4px;
-  border-radius: var(--play-radius-control);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--play-text-muted);
-  font-size: 11px;
+  padding: 5px 4px;
+  font-size: var(--play-font-md);
   font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .play-qs-tab span {
@@ -1026,104 +1103,39 @@ defineExpose({
   text-overflow: ellipsis;
 }
 
-@media (hover: hover) {
-  .play-qs-tab:hover:not(.active) {
-    background: var(--play-surface-control);
-    color: var(--play-text);
-  }
-}
-
-.play-qs-tab.active {
-  background: var(--play-accent-soft);
-  border-color: var(--play-accent-border);
-  color: var(--play-text);
-}
-
-/* ---------- Sections & Shared Controls ---------- */
-.play-drawer-section {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--play-border-subtle);
-}
-
-.play-drawer-section-last {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.play-drawer-row {
+/* ---------- Drawer-Local Layout Helpers ---------- */
+.play-qs-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--play-space-3);
+  margin-bottom: 5px;
 }
 
-.play-drawer-label {
-  font-size: 11px;
-  color: var(--play-text-muted);
-  margin-bottom: 6px;
-}
-
-.play-drawer-label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.play-drawer-label-row .play-drawer-label {
-  margin-bottom: 0;
-}
-
-.play-drawer-label-actions {
+.play-qs-inline {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--play-space-2);
 }
 
-.play-drawer-inline-btn {
+.play-qs-switch-inline {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--play-border);
-  border-radius: 6px;
-  background: transparent;
+  gap: var(--play-space-3);
+}
+
+.play-qs-meta {
+  font-size: var(--play-font-sm);
   color: var(--play-text-muted);
-  cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  font-variant-numeric: tabular-nums;
 }
 
-.play-drawer-inline-btn:hover:not(:disabled) {
-  color: var(--play-text);
-  border-color: var(--play-border-hover, var(--play-border));
-  background: var(--play-surface-hover, rgba(255, 255, 255, 0.06));
+.play-qs-mt {
+  margin-top: var(--play-space-3);
 }
 
-.play-drawer-inline-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.play-drawer-inline-btn.play-drawer-inline-btn-danger {
-  width: auto;
-  height: 22px;
-  gap: 4px;
-  padding: 0 8px;
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-  flex-shrink: 0;
-  color: #fda4af;
-  border-color: rgba(244, 63, 94, 0.35);
-}
-
-.play-drawer-inline-btn.play-drawer-inline-btn-danger:hover:not(:disabled) {
-  background: rgba(244, 63, 94, 0.16);
-  border-color: rgba(244, 63, 94, 0.55);
-  color: #ffe4e6;
+.play-range-half {
+  width: 50%;
 }
 
 .play-chip-sub {
@@ -1134,215 +1146,121 @@ defineExpose({
   opacity: 0.85;
 }
 
-.play-drawer-chips {
+.play-qs-profile-stack {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: var(--play-space-2);
 }
 
-.play-chip {
+.play-qs-profile-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--play-space-2);
+}
+
+.play-qs-profile-hdr-row {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: var(--play-space-2);
+}
+
+.play-qs-inline-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 9px;
-  border-radius: var(--play-radius-control);
-  border: 1px solid var(--play-border-strong);
-  background: var(--play-surface-control);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--play-border);
+  border-radius: var(--play-radius-sm);
+  background: transparent;
+  color: var(--play-text-muted);
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.play-qs-inline-btn:hover:not(:disabled) {
   color: var(--play-text);
-  font-size: 11px;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  border-color: var(--play-border-strong);
+  background: var(--play-surface-control);
 }
 
-.play-chip-compact {
-  padding: 3px 7px;
-  font-size: 10px;
+.play-qs-inline-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
-@media (hover: hover) {
-  .play-chip:hover:not(.active):not(:disabled) {
-    background: var(--play-surface-control-hover);
-  }
+.play-qs-inline-btn-danger {
+  width: auto;
+  gap: var(--play-space-1);
+  padding: 0 var(--play-space-3);
+  font-size: var(--play-font-sm);
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--play-danger-soft-text);
+  border-color: var(--play-danger-soft-border);
 }
 
-.play-chip.active {
-  background: var(--play-accent-bg);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-fg);
-}
-
-.play-chip-danger {
-  background: var(--play-danger-bg);
+.play-qs-inline-btn-danger:hover:not(:disabled) {
+  background: var(--play-danger-soft);
   border-color: var(--play-danger-border);
-  color: #ffffff;
+  color: var(--play-text);
 }
 
-@media (hover: hover) {
-  .play-chip-danger:hover:not(:disabled) {
-    background: var(--play-danger-hover);
-  }
+/* ---------- Shortcuts Card ---------- */
+.play-qs-shortcuts-prefix {
+  font-family: var(--play-font-mono);
+  font-size: var(--play-font-xs);
+  color: var(--play-text-muted);
 }
 
-.play-chip:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.play-toggle-inline {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.play-drawer-hint {
-  font-size: 10px;
-  color: #94a3b8;
-  line-height: 1.4;
-}
-
-.play-drawer-warn {
-  font-size: 10.5px;
-  color: #fde68a;
-  background: rgba(180, 83, 9, 0.22);
-  border: 1px solid rgba(251, 191, 36, 0.35);
-  border-radius: 7px;
-  padding: 5px 8px;
-  line-height: 1.4;
-}
-
-.play-drawer-shortcuts {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.play-drawer-shortcuts-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 7px;
-}
-
-.play-drawer-shortcuts-title {
-  font-size: 11px;
-  font-weight: 600;
-  color: #e2e8f0;
-}
-
-.play-drawer-shortcuts-prefix {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
-  color: #94a3b8;
-}
-
-.play-drawer-shortcuts-grid {
+.play-qs-shortcuts-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 10px;
+  gap: var(--play-space-2) var(--play-space-4);
 }
 
-.play-drawer-shortcut-item {
+.play-qs-shortcut-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--play-space-2);
   min-width: 0;
 }
 
-.play-drawer-kbd {
+.play-qs-kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 19px;
+  min-width: 22px;
+  height: 20px;
   padding: 0 5px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: #f8fafc;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  border-radius: var(--play-radius-sm);
+  background: var(--play-surface-control);
+  border: 1px solid var(--play-border-strong);
+  color: var(--play-text);
+  font-family: var(--play-font-mono);
+  font-size: var(--play-font-sm);
   font-weight: 700;
   flex-shrink: 0;
 }
 
-.play-drawer-shortcut-label {
-  font-size: 11px;
-  color: #cbd5e1;
+.play-qs-shortcut-label {
+  font-size: var(--play-font-md);
+  color: var(--play-text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.play-drawer-inline {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.play-drawer-sub {
-  margin-top: 8px;
-}
-
-.play-drawer-row-tight {
-  margin-bottom: 4px;
-}
-
-.play-drawer-muted {
-  color: var(--play-text-muted);
-  margin-left: 4px;
-}
-
-.play-drawer-meta {
-  font-size: 11px;
-  color: var(--play-text-muted);
-}
-
-.play-drawer-val {
-  font-size: 11px;
-}
-
-.play-range-half {
-  width: 50%;
-}
-
-.play-chip-full {
-  width: 100%;
-}
-
-.play-chip-icon {
-  margin-right: 4px;
-}
-
-/* ---------- Mobile Landscape & Coarse Pointer ---------- */
 @media (max-height: 500px) {
-  .play-qs-tabs {
-    padding: 4px 8px;
+  .play-qs-tabs-wrap {
+    padding: var(--play-space-1) var(--play-space-3);
   }
 
   .play-qs-tab {
-    padding: 4px 4px;
-    font-size: 10px;
-  }
-
-  .play-drawer-section {
-    padding-bottom: 7px;
-  }
-}
-
-@media (pointer: coarse) {
-  .play-qs-tab {
-    min-height: 34px;
-    font-size: 12px;
-  }
-
-  .play-chip {
-    min-height: 32px;
-    padding: 5px 10px;
-    font-size: 12px;
+    padding: 4px 3px;
+    font-size: var(--play-font-sm);
   }
 }
 </style>
