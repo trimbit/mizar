@@ -1902,3 +1902,34 @@ export function computeRenderMatchInfo(streamWidth, streamHeight, renderWidth, r
   }
   return { status: 'downscaled', ratio, ratioText, severity: 'muted' };
 }
+
+/** Settings the host only reads while connecting. */
+const RECONNECT_DEFAULTS = {
+  colorSpace: 'bt709',
+  bitDepth: 8,
+  chromaSubsampling: '420',
+  hdrMode: 'sdr',
+  fullRange: false,
+  audioBitrateKbps: 64,
+  audioPacketDurationMs: 20,
+  audioVbr: true,
+  audioSilenceSuppression: true,
+  hostAudio: false,
+  enableMic: false,
+};
+
+export function pickReconnectSettings(form) {
+  return Object.fromEntries(
+    Object.entries(RECONNECT_DEFAULTS).map(([key, fallback]) => [key, form?.[key] ?? fallback])
+  );
+}
+
+/**
+ * Compares with what was asked for at connect time, not with what was granted: a host that
+ * falls back or a browser that refuses the microphone must not nag the user to reconnect forever.
+ */
+export function hasPendingReconnect(form, requested) {
+  if (!requested) return false;
+  const next = pickReconnectSettings(form);
+  return Object.keys(next).some((key) => String(next[key]) !== String(requested[key]));
+}

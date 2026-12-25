@@ -184,6 +184,7 @@
         :custom-buttons-editing="customButtonsEditing"
         :custom-buttons-state="customButtonsState"
         :open-custom-dock-ids="openCustomDockIds"
+        :autoplay-muted="autoplayMuted"
         :has-active-mic="hasActiveMic"
         :mic-muted="micMuted"
         :show-perf-overlay="showPerfOverlay"
@@ -252,8 +253,11 @@
         :current-resolution="currentStreamResolution"
         :window-resolution="windowResolution"
         :scale-updating="scaleUpdating"
+        :autoplay-muted="autoplayMuted"
         :has-active-mic="hasActiveMic"
         :mic-muted="micMuted"
+        :mic-blocked="micBlocked"
+        :is-coarse-pointer="isCoarsePointer"
         :active-display-index="activeDisplayIndex"
         :active-display-id="activeDisplayId"
         :has-virtual-display="hasVirtualDisplay"
@@ -281,8 +285,7 @@
         @request-idr="requestIdr"
         @sharpness-change="onSharpnessChange"
         @select-live-scale="selectLiveScale"
-        @apply-video-profile="applyVideoProfileInStream"
-        @apply-audio-profile="applyAudioProfileInStream"
+        @reconnect="reconnectWithNewSettings"
         @switch-host-display="switchHostDisplay"
         @destroy-virtual-display="destroyVirtualDisplay"
         @refresh-host-displays="refreshHostDisplays"
@@ -1018,6 +1021,8 @@ const {
   scaleUpdating,
   abrPulse,
   micMuted,
+  micBlocked,
+  autoplayMuted,
   hasActiveMic,
   localCursorSupported,
   effectiveCursorMode,
@@ -1036,8 +1041,7 @@ const {
   isExactOneToOne,
   startStream,
   reconnectStream,
-  applyVideoProfileInStream,
-  applyAudioProfileInStream,
+  reconnectWithNewSettings,
   disconnectStream,
   disconnectAllSessions,
   toggleScaleMode,

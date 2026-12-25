@@ -4,6 +4,7 @@
  * Pure data in / data out so the toolbar, overflow panel and customizer never drift apart.
  */
 
+import { getSoundState } from './sound_state.js';
 import { HUD_BUTTON_ITEMS, getVisibleHudButtons } from './hud_config.js';
 
 export const HUD_SHORTCUTS = {
@@ -59,14 +60,17 @@ const DESCRIBERS = {
     active: s.form?.scaleMode === 'native' || s.isExactOneToOne,
   }),
   renderer: (s) => ({ titleKey: 'play.toggle_renderer', active: s.webglActive }),
-  muteAudio: (s) => ({
-    icon: s.form?.muteAudio ? 'audioMuted' : 'muteAudio',
-    titleKey: 'play.mute_audio',
-    active: s.form?.muteAudio,
-    popover: 'audio',
-    popoverTitleKey: 'play.hud_popover_audio',
-    split: s.mode !== 'compact',
-  }),
+  muteAudio: (s) => {
+    const { silent } = getSoundState(s.form, s);
+    return {
+      icon: silent ? 'audioMuted' : 'muteAudio',
+      titleKey: silent ? 'play.unmute_audio' : 'play.mute_audio',
+      active: silent,
+      popover: 'audio',
+      popoverTitleKey: 'play.hud_popover_audio',
+      split: s.mode !== 'compact',
+    };
+  },
   touchMode: (s) => {
     const meta = getTouchModeMeta(s.form?.touchMode);
     return {

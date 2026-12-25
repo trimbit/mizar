@@ -344,7 +344,7 @@ watch(
       sheetMode.value = isPortraitBottomSheet();
       floatingPos.value = chosenPos;
       nextTick(() => {
-        if (props.open) startTrackingSize();
+        if (props.open && rootRef.value) startTrackingSize();
       });
       return;
     }

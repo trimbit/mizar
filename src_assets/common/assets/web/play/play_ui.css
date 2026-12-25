@@ -367,6 +367,11 @@ body.play-streaming-active {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.play-ui-segmented-6 {
+  /* Sized by label, so a longer one is not cut while short ones have room to spare */
+  grid-template-columns: repeat(6, auto);
+}
+
 .play-ui-segmented-btn {
   display: inline-flex;
   align-items: center;

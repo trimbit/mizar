@@ -29,7 +29,9 @@ import {
   resolveStreamDimensions,
   sanitizeStreamResolution,
   snapScaleOption,
+  pickReconnectSettings,
 } from './play_settings.js';
+import { DEFAULT_AUDIBLE_VOLUME, toggleSound, volumeAdjustable } from './sound_state.js';
 import { createStreamQualityTracker } from './stream_quality.js';
 import { ReconnectController } from './reconnect_controller.js';
 import { WebGlVideoRenderer, shouldBypassWebGlForVideoProfile } from './webgl_renderer.js';
@@ -115,6 +117,8 @@ export function useStreamSession({
   const scaleUpdating = ref(false);
   const abrPulse = ref(false);
   const micMuted = ref(false);
+  /** The user asked for the microphone but the browser or system did not hand one over. */
+  const micBlocked = ref(false);
   const hasActiveMic = ref(false);
   const hostCursorEnabled = ref(true);
   const localCursorCss = ref('auto');
@@ -731,6 +735,7 @@ export function useStreamSession({
         hasTurnRelay: activeHasTurn,
         targetDisplayOverride: isReconnect ? displaysCtx.liveDisplayOverride?.value || '' : '',
       });
+      const requested = pickReconnectSettings(form);
       connectOptions.clipboardBlob = serverConfig.clipboardBlobSupported;
       connectOptions.clipboardAck = serverConfig.clipboardAck;
       confirmedBitrateMbps = bitrateMbps;
@@ -752,6 +757,7 @@ export function useStreamSession({
           result.negotiated?.audioSilenceSuppression ?? connectOptions.audioSilenceSuppression,
         hostAudio: result.negotiated?.hostAudio ?? connectOptions.hostAudio,
         enableMic: Boolean(newSession.hasMic()),
+        requested,
       };
       const profileFallback = getVideoProfileFallbacks(form, result.negotiated);
       liveScale.value = snapScaleOption(result.negotiated?.scale ?? form.scale);
@@ -776,6 +782,7 @@ export function useStreamSession({
         hudState.value = mapHudModeToHudState(form.hudMode);
       }
       hasActiveMic.value = newSession.hasMic();
+      micBlocked.value = Boolean(connectOptions.enableMic) && !hasActiveMic.value;
       micMuted.value = false;
       hudKeysOpen.value = false;
       if (form.keepAwake) {
@@ -907,15 +914,9 @@ export function useStreamSession({
     await startStream();
   }
 
-  async function applyVideoProfileInStream() {
+  async function reconnectWithNewSettings() {
     closeDrawer();
-    showHudToast(t('play.applying_video_profile_toast'), { durationMs: 3000 });
-    await restartStream({ preserveToast: true });
-  }
-
-  async function applyAudioProfileInStream() {
-    closeDrawer();
-    showHudToast(t('play.applying_audio_profile_toast'), { durationMs: 3000 });
+    showHudToast(t('play.reconnect_applying_toast'), { durationMs: 3000 });
     await restartStream({ preserveToast: true });
   }
 
@@ -983,6 +984,7 @@ export function useStreamSession({
     viewportCtx.resetViewportState();
     resetStickyMods();
     hasActiveMic.value = false;
+    micBlocked.value = false;
     micMuted.value = false;
     isPointerLocked.value = false;
     autoplayMuted.value = false;
@@ -1050,20 +1052,24 @@ export function useStreamSession({
   }
 
   function toggleAudioMute() {
-    if (autoplayMuted.value && !form.muteAudio) {
-      autoplayMuted.value = false;
-      applyAudioMute(false);
-      activeSession.value?.ensureVideoPlayback();
-      showHudToast(t('play.audio_unmuted_toast'));
-      return;
-    }
+    const next = toggleSound(form, {
+      autoplayMuted: autoplayMuted.value,
+      volumeAdjustable: volumeAdjustable.value,
+      lastAudibleVolume,
+    });
     autoplayMuted.value = false;
-    form.muteAudio = !form.muteAudio;
-    applyAudioMute(form.muteAudio);
+    form.muteAudio = next.muteAudio;
+    form.volume = next.volume;
+    if (videoRef.value) videoRef.value.volume = next.volume / 100;
+    applyAudioMute(next.muteAudio);
+    if (!next.muteAudio) activeSession.value?.ensureVideoPlayback();
     showHudToast(t(form.muteAudio ? 'play.audio_muted_toast' : 'play.audio_unmuted_toast'));
   }
 
+  let lastAudibleVolume = Number(form.volume) || DEFAULT_AUDIBLE_VOLUME;
+
   function onVolumeChange() {
+    if (form.volume > 0) lastAudibleVolume = form.volume;
     if (videoRef.value) {
       videoRef.value.volume = Math.max(0, Math.min(1, Number(form.volume) / 100));
       if (form.volume > 0 && (form.muteAudio || autoplayMuted.value)) {
@@ -1492,6 +1498,8 @@ export function useStreamSession({
     scaleUpdating,
     abrPulse,
     micMuted,
+    micBlocked,
+    autoplayMuted,
     hasActiveMic,
     hostCursorEnabled,
     localCursorSupported,
@@ -1514,8 +1522,7 @@ export function useStreamSession({
     startStream,
     restartStream,
     reconnectStream,
-    applyVideoProfileInStream,
-    applyAudioProfileInStream,
+    reconnectWithNewSettings,
     disconnectStream,
     disconnectAllSessions,
     toggleScaleMode,

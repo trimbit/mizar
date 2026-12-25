@@ -43,41 +43,13 @@
 
       <!-- 1. Audio Mini-Popover -->
       <template v-else-if="activePopover === 'audio'">
-        <div class="play-pop-head">
-          <span class="play-pop-title">{{ $t('play.hud_popover_audio') }}</span>
-          <span class="play-ui-value-pill">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</span>
-        </div>
-        <PlayRange
-          class="play-pop-range"
-          min="0"
-          max="100"
-          step="2"
-          :model-value="form.volume"
-          @input="onVolumeInput"
+        <PlaySoundRow
+          :form="form"
+          :autoplay-muted="autoplayMuted"
+          @toggle="emit('toggle-audio-mute')"
+          @volume-change="emit('volume-change')"
         />
-        <div class="play-pop-chips">
-          <button
-            type="button"
-            class="play-ui-chip"
-            :class="{ active: form.muteAudio }"
-            @click="emit('toggle-audio-mute')"
-          >
-            <VolumeX v-if="form.muteAudio" :size="13" />
-            <Volume2 v-else :size="13" />
-            <span>{{ $t('play.mute_audio') }}</span>
-          </button>
-          <button
-            v-if="hasActiveMic"
-            type="button"
-            class="play-ui-chip"
-            :class="{ active: micMuted }"
-            @click="emit('toggle-mic-mute')"
-          >
-            <MicOff v-if="micMuted" :size="13" />
-            <Mic v-else :size="13" />
-            <span>{{ $t('play.mute_mic') }}</span>
-          </button>
-        </div>
+        <PlaySoundRow v-if="hasActiveMic" kind="mic" :mic-muted="micMuted" @toggle="emit('toggle-mic-mute')" />
       </template>
 
       <!-- 2. Stream / Bitrate Mini-Popover -->
@@ -250,21 +222,12 @@
               <button
                 type="button"
                 class="play-ui-chip play-ui-chip-compact"
-                :disabled="!canResizeActiveDisplay"
-                :title="!canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
-                @click="emit('fit-window-now')"
-              >
-                {{ $t('play.fit_window_now') }}<template v-if="windowResolution"> ({{ windowResolution.width }}×{{ windowResolution.height }})</template>
-              </button>
-              <button
-                type="button"
-                class="play-ui-chip play-ui-chip-compact"
                 :class="{ active: form.dynamicResize && canResizeActiveDisplay }"
                 :disabled="!canResizeActiveDisplay"
                 :title="!canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
-                @click="form.dynamicResize = !form.dynamicResize"
+                @click="form.dynamicResize ? (form.dynamicResize = false) : emit('fit-window-now')"
               >
-                {{ $t('play.dynamic_resize') }}
+                {{ $t('play.dynamic_resize') }}<template v-if="windowResolution"> ({{ windowResolution.width }}×{{ windowResolution.height }})</template>
               </button>
             </div>
           </template>
@@ -280,18 +243,15 @@ import { useI18n } from 'vue-i18n';
 import {
   Activity,
   ChevronLeft,
-  Mic,
-  MicOff,
   Monitor,
   PanelRight,
   Pencil,
   RefreshCw,
-  Volume2,
-  VolumeX,
 } from 'lucide-vue-next';
 import PlayBitrateControl from './PlayBitrateControl.vue';
 import PlayHudAction from './PlayHudAction.vue';
 import PlayResolutionPicker from './PlayResolutionPicker.vue';
+import PlaySoundRow from './PlaySoundRow.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
 import { BITRATE_QUICK_PRESETS, resolveHostStreamLimits } from './play_settings.js';
 import PlayRange from './PlayRange.vue';
@@ -325,6 +285,7 @@ const props = defineProps({
   windowResolution: { type: Object, default: null },
   canResizeActiveDisplay: { type: Boolean, default: true },
   showPerfOverlay: { type: Boolean, default: false },
+  autoplayMuted: { type: Boolean, default: false },
   hasActiveMic: { type: Boolean, default: false },
   micMuted: { type: Boolean, default: false },
   customButtonsEnabled: { type: Boolean, default: false },
@@ -379,14 +340,6 @@ const emit = defineEmits([
 ]);
 
 const popoverRef = ref(null);
-
-function onVolumeInput(e) {
-  const val = Number(e.target.value);
-  if (Number.isFinite(val)) {
-    props.form.volume = val;
-    emit('volume-change');
-  }
-}
 
 const activeProfileDocks = computed(() => {
   const st = props.customButtonsState;

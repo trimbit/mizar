@@ -363,112 +363,100 @@
     </section>
 
     <!-- Card 4: Appearance, collapsed because it is rarely touched -->
-    <section class="play-ui-card">
-      <button
-        type="button"
-        class="hc-collapse-head"
-        :aria-expanded="appearanceOpen"
-        @click="appearanceOpen = !appearanceOpen"
-      >
-        <span class="play-ui-card-title">{{ $t('play.hud_appearance_all') }}</span>
-        <span class="hc-collapse-meta">
-          <span class="hc-accent-dot" :style="{ background: activeAccentHex }"></span>
-          <ChevronDown :size="14" class="hc-collapse-icon" :class="{ open: appearanceOpen }" />
-        </span>
-      </button>
-
-      <div v-if="appearanceOpen" class="hc-collapse-body">
-        <span class="play-ui-sub-label">{{ $t('play.hud_appearance') }}</span>
-        <div class="play-ui-row-list">
-          <label class="play-ui-setting-row hc-slider-row">
-            <span class="play-ui-setting-label">{{ $t('play.hud_size') }}</span>
-            <PlayRange
-              :min="HUD_SCALE_MIN"
-              :max="HUD_SCALE_MAX"
-              :step="HUD_SCALE_STEP"
-              v-model="config.scale"
-            />
-            <strong class="play-ui-value-pill">{{ Math.round(config.scale * 100) }}%</strong>
-          </label>
-
-          <label class="play-ui-setting-row hc-slider-row">
-            <span class="play-ui-setting-label">{{ $t('play.hud_opacity') }}</span>
-            <PlayRange
-              :min="HUD_OPACITY_MIN"
-              :max="HUD_OPACITY_MAX"
-              :step="HUD_OPACITY_STEP"
-              v-model="config.opacity"
-            />
-            <strong class="play-ui-value-pill">{{ Math.round(config.opacity * 100) }}%</strong>
-          </label>
-
-          <div class="play-ui-setting-row">
-            <span class="play-ui-setting-label">{{ $t('play.hud_hover_opaque') }}</span>
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="Boolean(config.hoverOpaque)"
-              class="play-ui-switch"
-              :class="{ active: Boolean(config.hoverOpaque) }"
-              @click="config.hoverOpaque = !config.hoverOpaque"
-            >
-              <span class="play-ui-switch-thumb"></span>
-            </button>
-          </div>
-        </div>
-
-        <div class="play-ui-divider hc-divider"></div>
-        <span class="play-ui-sub-label">{{ $t('play.hud_global_appearance') }}</span>
-        <p class="hc-hint">{{ $t('play.hud_global_appearance_hint') }}</p>
-
-        <div class="hc-swatches">
-          <button
-            v-for="theme in PLAY_ACCENT_THEMES"
-            :key="theme.id"
-            type="button"
-            class="hc-swatch"
-            :class="{ active: config.accentTheme === theme.id }"
-            :style="{ '--swatch-color': theme.hex }"
-            :title="$t(theme.i18nKey)"
-            @click="config.accentTheme = theme.id"
-          >
-            <Check v-if="config.accentTheme === theme.id" :size="12" />
-          </button>
-          <label
-            class="hc-swatch hc-swatch-custom"
-            :class="{ active: config.accentTheme === 'custom' }"
-            :style="{ '--swatch-color': config.customAccent }"
-            :title="$t('play.theme_accent_custom')"
-          >
-            <input
-              type="color"
-              class="hc-color-input"
-              :value="config.customAccent"
-              @input="onCustomAccentInput"
-            />
-            <span class="hc-swatch-plus">+</span>
-          </label>
-        </div>
+    <PlayCollapseCard :title="$t('play.hud_appearance_all')">
+      <template #summary>
+        <span class="hc-accent-dot" :style="{ background: activeAccentHex }"></span>
+      </template>
+      <span class="play-ui-sub-label">{{ $t('play.hud_appearance') }}</span>
+      <div class="play-ui-row-list">
+        <label class="play-ui-setting-row hc-slider-row">
+          <span class="play-ui-setting-label">{{ $t('play.hud_size') }}</span>
+          <PlayRange
+            :min="HUD_SCALE_MIN"
+            :max="HUD_SCALE_MAX"
+            :step="HUD_SCALE_STEP"
+            v-model="config.scale"
+          />
+          <strong class="play-ui-value-pill">{{ Math.round(config.scale * 100) }}%</strong>
+        </label>
 
         <label class="play-ui-setting-row hc-slider-row">
-          <span class="play-ui-setting-label">{{ $t('play.panel_blur') }}</span>
+          <span class="play-ui-setting-label">{{ $t('play.hud_opacity') }}</span>
           <PlayRange
-            :min="PANEL_BLUR_MIN"
-            :max="PANEL_BLUR_MAX"
-            :step="PANEL_BLUR_STEP"
-            :model-value="effectivePanelBlur"
-            @input="onPanelBlurInput"
+            :min="HUD_OPACITY_MIN"
+            :max="HUD_OPACITY_MAX"
+            :step="HUD_OPACITY_STEP"
+            v-model="config.opacity"
           />
-          <strong class="play-ui-value-pill" :class="{ 'play-ui-value-pill-warn': effectivePanelBlur > 0 }">
-            {{ effectivePanelBlur === 0 ? $t('play.off') : `${effectivePanelBlur}px` }}
-          </strong>
+          <strong class="play-ui-value-pill">{{ Math.round(config.opacity * 100) }}%</strong>
         </label>
-        <div class="play-ui-notice" :class="{ 'play-ui-notice-warn': effectivePanelBlur > 0 }">
-          <span class="play-ui-notice-dot" aria-hidden="true">{{ effectivePanelBlur > 0 ? '!' : 'i' }}</span>
-          <span>{{ $t(effectivePanelBlur > 0 ? 'play.hud_blur_perf_warn' : 'play.hud_blur_perf_hint') }}</span>
+
+        <div class="play-ui-setting-row">
+          <span class="play-ui-setting-label">{{ $t('play.hud_hover_opaque') }}</span>
+          <button
+            type="button"
+            role="switch"
+            :aria-checked="Boolean(config.hoverOpaque)"
+            class="play-ui-switch"
+            :class="{ active: Boolean(config.hoverOpaque) }"
+            @click="config.hoverOpaque = !config.hoverOpaque"
+          >
+            <span class="play-ui-switch-thumb"></span>
+          </button>
         </div>
       </div>
-    </section>
+
+      <div class="play-ui-divider hc-divider"></div>
+      <span class="play-ui-sub-label">{{ $t('play.hud_global_appearance') }}</span>
+      <p class="hc-hint">{{ $t('play.hud_global_appearance_hint') }}</p>
+
+      <div class="hc-swatches">
+        <button
+          v-for="theme in PLAY_ACCENT_THEMES"
+          :key="theme.id"
+          type="button"
+          class="hc-swatch"
+          :class="{ active: config.accentTheme === theme.id }"
+          :style="{ '--swatch-color': theme.hex }"
+          :title="$t(theme.i18nKey)"
+          @click="config.accentTheme = theme.id"
+        >
+          <Check v-if="config.accentTheme === theme.id" :size="12" />
+        </button>
+        <label
+          class="hc-swatch hc-swatch-custom"
+          :class="{ active: config.accentTheme === 'custom' }"
+          :style="{ '--swatch-color': config.customAccent }"
+          :title="$t('play.theme_accent_custom')"
+        >
+          <input
+            type="color"
+            class="hc-color-input"
+            :value="config.customAccent"
+            @input="onCustomAccentInput"
+          />
+          <span class="hc-swatch-plus">+</span>
+        </label>
+      </div>
+
+      <label class="play-ui-setting-row hc-slider-row">
+        <span class="play-ui-setting-label">{{ $t('play.panel_blur') }}</span>
+        <PlayRange
+          :min="PANEL_BLUR_MIN"
+          :max="PANEL_BLUR_MAX"
+          :step="PANEL_BLUR_STEP"
+          :model-value="effectivePanelBlur"
+          @input="onPanelBlurInput"
+        />
+        <strong class="play-ui-value-pill" :class="{ 'play-ui-value-pill-warn': effectivePanelBlur > 0 }">
+          {{ effectivePanelBlur === 0 ? $t('play.off') : `${effectivePanelBlur}px` }}
+        </strong>
+      </label>
+      <div class="play-ui-notice" :class="{ 'play-ui-notice-warn': effectivePanelBlur > 0 }">
+        <span class="play-ui-notice-dot" aria-hidden="true">{{ effectivePanelBlur > 0 ? '!' : 'i' }}</span>
+        <span>{{ $t(effectivePanelBlur > 0 ? 'play.hud_blur_perf_warn' : 'play.hud_blur_perf_hint') }}</span>
+      </div>
+    </PlayCollapseCard>
   </div>
 </template>
 
@@ -479,7 +467,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronDown,
   GripVertical,
   Lock,
   Pencil,
@@ -515,6 +502,7 @@ import {
   setHudPanelBlur,
 } from './hud_config.js';
 import { HUD_ACTION_ICONS } from './hud_action_icons.js';
+import PlayCollapseCard from './PlayCollapseCard.vue';
 import PlayHudPreview from './PlayHudPreview.vue';
 import PlayRange from './PlayRange.vue';
 
@@ -644,7 +632,6 @@ const EDGE_MODE_HINTS = {
   autohide: 'play.hud_edge_auto_hide_hint',
 };
 
-const appearanceOpen = ref(false);
 
 const BUTTON_MAP = Object.fromEntries(HUD_BUTTON_ITEMS.map((item) => [item.id, item]));
 
@@ -900,44 +887,10 @@ onBeforeUnmount(() => {
   gap: var(--play-space-4);
 }
 
-.hc-collapse-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  border: none;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.hc-collapse-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--play-space-2);
-  color: var(--play-text-muted);
-}
-
 .hc-accent-dot {
   width: 12px;
   height: 12px;
   border-radius: var(--play-radius-pill);
-}
-
-.hc-collapse-icon {
-  transition: transform 140ms ease;
-}
-
-.hc-collapse-icon.open {
-  transform: rotate(180deg);
-}
-
-.hc-collapse-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--play-space-3);
-  margin-top: var(--play-space-3);
 }
 
 .hc-swatches {

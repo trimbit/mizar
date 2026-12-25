@@ -670,18 +670,33 @@
               <div class="mz-field">
                 <label for="play-volume" class="mz-label play-label-between">
                   <span>{{ $t('play.volume') }}</span>
-                  <span class="tabular">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</span>
+                  <span class="tabular">{{ form.muteAudio ? $t('play.sound_muted') : `${form.volume}%` }}</span>
                 </label>
-                <input
-                  id="play-volume"
-                  type="range"
-                  class="play-ui-range play-form-range"
-                  min="0"
-                  max="100"
-                  step="2"
-                  v-model.number="form.volume"
-                  :disabled="connecting"
-                />
+                <div class="play-form-volume">
+                  <button
+                    type="button"
+                    class="mz-btn mz-btn-ghost mz-btn-icon mz-btn-sm"
+                    :aria-pressed="form.muteAudio"
+                    :aria-label="$t(form.muteAudio ? 'play.unmute_audio' : 'play.mute_audio')"
+                    :title="$t(form.muteAudio ? 'play.unmute_audio' : 'play.mute_audio')"
+                    :disabled="connecting"
+                    @click="form.muteAudio = !form.muteAudio"
+                  >
+                    <VolumeX v-if="form.muteAudio" :size="16" />
+                    <Volume2 v-else :size="16" />
+                  </button>
+                  <input
+                    id="play-volume"
+                    type="range"
+                    class="play-ui-range play-form-range"
+                    min="0"
+                    max="100"
+                    step="2"
+                    v-model.number="form.volume"
+                    :disabled="connecting"
+                    @input="form.muteAudio = false"
+                  />
+                </div>
               </div>
 
               <div class="mz-field">
@@ -704,6 +719,30 @@
             </div>
 
             <div class="play-switches-row">
+              <label class="play-switch" for="play-mute-focus">
+                <input id="play-mute-focus" class="play-switch-input" type="checkbox" v-model="form.muteOnFocusLoss" :disabled="connecting" />
+                <span class="play-switch-track" aria-hidden="true"></span>
+                <span class="play-switch-label">{{ $t('play.mute_on_focus_loss') }}</span>
+              </label>
+
+              <label class="play-switch" for="play-host-audio">
+                <input id="play-host-audio" class="play-switch-input" type="checkbox" v-model="form.hostAudio" :disabled="connecting" />
+                <span class="play-switch-track" aria-hidden="true"></span>
+                <span class="play-switch-label">{{ $t('play.host_audio') }}</span>
+              </label>
+
+              <label class="play-switch" for="play-mic">
+                <input
+                  id="play-mic"
+                  class="play-switch-input"
+                  type="checkbox"
+                  v-model="form.enableMic"
+                  :disabled="connecting || !serverConfig.micEnabled"
+                />
+                <span class="play-switch-track" aria-hidden="true"></span>
+                <span class="play-switch-label">{{ $t('play.enable_mic') }}</span>
+              </label>
+
               <label class="play-switch" for="play-audio-vbr">
                 <input id="play-audio-vbr" class="play-switch-input" type="checkbox" v-model="form.audioVbr" :disabled="connecting" />
                 <span class="play-switch-track" aria-hidden="true"></span>
@@ -720,36 +759,6 @@
                 />
                 <span class="play-switch-track" aria-hidden="true"></span>
                 <span class="play-switch-label">{{ $t('play.audio_silence_suppression') }}</span>
-              </label>
-
-              <label class="play-switch" for="play-host-audio">
-                <input id="play-host-audio" class="play-switch-input" type="checkbox" v-model="form.hostAudio" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.host_audio') }}</span>
-              </label>
-
-              <label class="play-switch" for="play-mute-audio">
-                <input id="play-mute-audio" class="play-switch-input" type="checkbox" v-model="form.muteAudio" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.mute_audio') }}</span>
-              </label>
-
-              <label class="play-switch" for="play-mute-focus">
-                <input id="play-mute-focus" class="play-switch-input" type="checkbox" v-model="form.muteOnFocusLoss" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.mute_on_focus_loss') }}</span>
-              </label>
-
-              <label class="play-switch" for="play-mic">
-                <input
-                  id="play-mic"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.enableMic"
-                  :disabled="connecting || !serverConfig.micEnabled"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.enable_mic') }}</span>
               </label>
             </div>
           </div>
@@ -1012,6 +1021,8 @@ import {
   RotateCcw,
   SlidersHorizontal,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-vue-next';
 import PlayBitrateControl from './PlayBitrateControl.vue';
@@ -1664,6 +1675,18 @@ const activeSessionBadges = computed(() => {
   color: var(--mz-text);
   border-bottom: 1px solid var(--mz-divider);
   padding-bottom: 8px;
+}
+
+.play-form-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.play-form-volume .play-form-range {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
 }
 
 .play-form-range {

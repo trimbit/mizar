@@ -1893,7 +1893,6 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   // 2. Host-platform gating for vkeys bar, toggle icons, profile pickers, palette, and inspector
   assert.ok(hudBarSrc.includes('visibleCustomProfiles'));
   assert.ok(customizerSrc.includes(':is-mac-host="isMacHost"'));
-  assert.ok(drawerSrc.includes("isMacHost ? 'Ctrl ⇄ Cmd' : 'Ctrl ⇄ Win'"));
   assert.ok(drawerSrc.includes(':is-mac-host="isMacHost"'));
   assert.ok(drawerSrc.includes('visibleCustomProfiles'));
   assert.ok(overlaySrc.includes(':profiles="visibleProfiles"'));

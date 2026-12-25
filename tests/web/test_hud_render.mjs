@@ -7,6 +7,7 @@ import { describeHudAction, isHudActionAvailable, layoutHudActions } from '../..
 import {
   createDefaultPlayForm,
   createInitialStats,
+  pickReconnectSettings,
 } from '../../src_assets/common/assets/web/play/play_settings.js';
 import {
   STREAM_QUALITY_THRESHOLDS,
@@ -171,4 +172,68 @@ test('customizer preview is built from the same pieces as the toolbar', async ()
   assert.equal(count(preview, 'lucide-ellipsis-icon'), 2);
   assert.equal(count(preview, 'lucide-phone-off-icon'), 2);
   assert.match(preview, /inert/);
+});
+
+function createSettingsProps(tab, overrides = {}) {
+  const form = createDefaultPlayForm({});
+  return {
+    open: true,
+    initialTab: tab,
+    form,
+    hudState: 'expanded',
+    hudConfig: createDefaultHudConfig(),
+    customButtonsState: { enabled: false, globalOpacity: 0.9, profiles: [], activeProfileId: '' },
+    serverConfig: { platform: 'macos', micEnabled: true, displays: [], capabilities: {} },
+    negotiated: { requested: pickReconnectSettings(form) },
+    ...overrides,
+  };
+}
+
+test('toolbar speaker shows sound as off when the browser blocked it', async () => {
+  const props = {
+    hudConfig: configShowing(['muteAudio']),
+    form: createDefaultPlayForm({}),
+    stats: createInitialStats(),
+  };
+  const audible = await renderer.render('PlayHudBar.vue', createHudBarProps(props));
+  const blocked = await renderer.render('PlayHudBar.vue', createHudBarProps({ ...props, autoplayMuted: true }));
+  assert.match(audible, /aria-label="静音"/);
+  assert.match(blocked, /aria-label="打开声音"/);
+  assert.match(blocked, /lucide-volume-x/);
+});
+
+test('sound settings have exactly one mute control for the speaker and one for the microphone', async () => {
+  const props = createSettingsProps('audio', { hasActiveMic: true });
+  const html = await renderer.render('PlayQuickSettingsDrawer.vue', props);
+  assert.equal(count(html, 'play-sound-toggle'), 2);
+  assert.equal(count(html, 'aria-label="静音"'), 1);
+  assert.equal(count(html, 'aria-label="静音麦克风"'), 1);
+  assert.doesNotMatch(html, /立即重连/);
+});
+
+test('a setting that needs a reconnect offers it on every tab', async () => {
+  for (const tab of ['media', 'audio', 'input', 'host']) {
+    const props = createSettingsProps(tab);
+    props.form.hostAudio = !props.form.hostAudio;
+    assert.match(await renderer.render('PlayQuickSettingsDrawer.vue', props), /立即重连/, tab);
+  }
+});
+
+test('a refused microphone is explained instead of nagging to reconnect', async () => {
+  const props = createSettingsProps('audio', { micBlocked: true });
+  props.form.enableMic = true;
+  props.negotiated = { enableMic: false, requested: pickReconnectSettings(props.form) };
+  const html = await renderer.render('PlayQuickSettingsDrawer.vue', props);
+  assert.match(html, /没能打开麦克风/);
+  assert.doesNotMatch(html, /立即重连/);
+});
+
+test('touchscreen settings are hidden on hardware without one', async () => {
+  const desktop = await renderer.render('PlayQuickSettingsDrawer.vue', createSettingsProps('input'));
+  const touch = await renderer.render(
+    'PlayQuickSettingsDrawer.vue',
+    createSettingsProps('input', { isCoarsePointer: true })
+  );
+  assert.doesNotMatch(desktop, /弹出软键盘/);
+  assert.match(touch, /弹出软键盘/);
 });

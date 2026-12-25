@@ -197,6 +197,7 @@
         :window-resolution="windowResolution"
         :can-resize-active-display="canResizeActiveDisplay"
         :show-perf-overlay="showPerfOverlay"
+        :autoplay-muted="autoplayMuted"
         :has-active-mic="hasActiveMic"
         :mic-muted="micMuted"
         :custom-buttons-enabled="customButtonsEnabled"
@@ -326,6 +327,7 @@ import {
 } from 'lucide-vue-next';
 import { formatHudStats, hasAnyVisibleStat } from './hud_config.js';
 import { layoutHudActions } from './hud_actions.js';
+import { probeVolumeSupport, volumeAdjustable } from './sound_state.js';
 import { describeStreamStatus } from './stream_quality.js';
 import { getVisibleProfilesForPlatform, isMacHostPlatform } from './custom_buttons.js';
 import {
@@ -380,6 +382,7 @@ const props = defineProps({
   customButtonsEditing: { type: Boolean, default: false },
   customButtonsState: { type: Object, default: null },
   openCustomDockIds: { type: Object, default: null },
+  autoplayMuted: { type: Boolean, default: false },
   hasActiveMic: { type: Boolean, default: false },
   micMuted: { type: Boolean, default: false },
   showPerfOverlay: { type: Boolean, default: false },
@@ -582,6 +585,8 @@ const barMode = computed(() => (props.hudState === 'compact' ? 'compact' : 'expa
 const hudActionState = computed(() => ({
   mode: barMode.value,
   form: props.form,
+  autoplayMuted: props.autoplayMuted,
+  volumeAdjustable: volumeAdjustable.value,
   serverConfig: props.serverConfig,
   activePopover: activePopover.value,
   resolutionLabel: hudResolutionLabel.value,
@@ -1584,6 +1589,7 @@ function containsNode(node) {
 }
 
 onMounted(() => {
+  probeVolumeSupport();
   if (typeof window !== 'undefined' && window.matchMedia) {
     detectedCoarsePointer.value = window.matchMedia('(pointer: coarse)').matches;
   }
