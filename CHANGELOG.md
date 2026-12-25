@@ -27,13 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The default `/play` toolbar shows stream status, latency and a few everyday buttons instead of every control. Saved layouts are untouched; use Reset to defaults or the Recommended preset to switch. The old layout remains as the Full preset.
+- The default `/play` toolbar shows stream status, latency and a few everyday buttons instead of every control. Saved layouts are untouched; use Reset to defaults or the Suggested preset to switch. The old layout remains as the Full preset.
 - Redesign the `/play` toolbar with larger, quieter icon buttons, tooltips that include shortcuts, 44 px touch targets, hand-drawn sliders, a visible keyboard focus ring and reduced-motion support. Accent color is reserved for active and primary controls.
 - Opening quick settings with Ctrl+Alt+Shift+P lets you operate the panel from the keyboard. Clicking anywhere or closing the panel returns the keyboard to the host.
 - The `/play` toolbar now judges stream quality instead of only showing "connected". When packet loss, latency, decoding or freezes persist it says which one, and the status popover suggests what to do. Low FPS on a static picture is not treated as a fault.
 - Reorganize `/play` quick settings. Sound has one mute control for the speaker and one for the microphone, on/off settings are switches, one-off actions are buttons, and host displays, key commands, power and disconnecting move to a new Host tab. Rarely changed color and sound quality settings are collapsed.
 - Changes that only apply after reconnecting now share one bar at the bottom of quick settings, on every tab, with Reconnect and Undo.
-- Following the window size is a single switch that also fits the window right away. Picture size combines fit, crop, stretch and actual size in one choice.
+- `/play` can fit the host resolution to the window once with Fit now, or keep following the window with a separate switch. Picture size combines fit, crop, stretch and actual size in one choice.
+- Every non-obvious `/play` setting now says what it does, including the gaming and desktop mouse modes. The connect page and quick settings use the same names and explanations.
+- Lock, screen off, sleep, removing the virtual display and disconnecting everyone are red in `/play` and ask for a second click. Disconnecting only this page stays a single click with a mouse and asks again on touch screens. Resetting settings and deleting presets also ask first.
+- Replace the `/play` bitrate presets with one slider that is finer at low rates, plus a field for an exact value.
+- Use one set of text sizes, weights and controls across the `/play` toolbar, settings, file transfer, layout editor and connect page.
 - Add a More panel to the `/play` toolbar holding every action that is not on the bar. More and Disconnect stay on screen at any width, so phones no longer need to scroll sideways to reach them.
 - Rework the `/play` toolbar customizer into one list of info items and buttons, with a checkbox each for the expanded and compact toolbar, whole-column toggles and a preview drawn with the real toolbar buttons. All appearance settings sit in one collapsed section. The performance overlay view is switched only on the overlay itself.
 - `/play` drawers remember where they were dragged, per drawer and across reloads. Double-clicking the title bar restores the default position, which now follows the side of the screen the toolbar is on.

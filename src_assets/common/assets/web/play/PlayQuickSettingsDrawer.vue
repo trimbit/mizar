@@ -307,7 +307,11 @@
           />
         </section>
 
-        <section v-if="hasTouchscreen || viewportScale > 1.02" class="play-ui-card">
+        <section
+          v-if="hasTouchscreen || viewportScale > 1.02"
+          class="play-ui-card"
+          :class="{ 'play-qs-first': isCoarsePointer }"
+        >
           <div class="play-ui-card-head">
             <span class="play-ui-card-title">{{ $t('play.touch_mode') }}</span>
           </div>
@@ -917,6 +921,11 @@ defineExpose({
 </script>
 
 <style scoped>
+/* On phones and tablets, touch settings matter more than mouse settings */
+.play-qs-first {
+  order: -1;
+}
+
 .play-qs-tabs {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));

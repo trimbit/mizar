@@ -192,7 +192,6 @@
         :form="form"
         :server-config="serverConfig"
         :live-bitrate-mbps="liveBitrateMbps"
-        :hud-resolution-label="hudResolutionLabel"
         :current-stream-resolution="currentStreamResolution"
         :window-resolution="windowResolution"
         :can-resize-active-display="canResizeActiveDisplay"

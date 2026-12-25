@@ -556,9 +556,10 @@ defineExpose({
 @media (max-height: 500px) {
   .play-shell-drawer,
   .play-shell-drawer-pre {
-    top: max(40px, calc(env(safe-area-inset-top) + 34px));
+    top: max(6px, env(safe-area-inset-top));
     right: max(8px, env(safe-area-inset-right));
     bottom: max(6px, env(safe-area-inset-bottom));
+    max-height: none;
   }
 
   .play-shell-drawer-header {

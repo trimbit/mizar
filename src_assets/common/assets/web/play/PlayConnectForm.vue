@@ -1785,6 +1785,23 @@ const activeSessionBadges = computed(() => {
   padding-right: 20px;
 }
 
+@media (pointer: coarse) {
+  .play-setup-wrap :deep(:is(.mz-btn, .mz-input, .mz-select)) {
+    min-height: 44px;
+  }
+
+  .play-setup-wrap :deep(.mz-btn-sm) {
+    min-height: 38px;
+    padding-inline: 12px;
+  }
+
+  .play-setup-wrap :deep(.mz-btn-icon) {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+  }
+}
+
 @media (max-width: 860px) {
   .play-setup-head,
   .play-setup-body {

@@ -219,7 +219,6 @@ const props = defineProps({
   form: { type: Object, required: true },
   serverConfig: { type: Object, required: true },
   liveBitrateMbps: { type: Number, default: 20 },
-  hudResolutionLabel: { type: String, default: '' },
   currentStreamResolution: { type: Object, required: true },
   windowResolution: { type: Object, default: null },
   canResizeActiveDisplay: { type: Boolean, default: true },
