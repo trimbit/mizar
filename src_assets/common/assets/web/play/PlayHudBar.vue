@@ -96,6 +96,7 @@
         'play-hud-pill-locked': hudConfig.lockPosition,
       }"
       @pointerdown.stop="onHudPointerDown($event, false)"
+      @click.capture="onPillClickCapture"
     >
       <span
         v-if="hudConfig.showGrip"
@@ -150,6 +151,7 @@
           v-for="action in barActions"
           :key="action.id"
           :action="action"
+          :dragging="hudDragging"
           @run="runHudAction"
           @menu="togglePopover"
         />
@@ -162,6 +164,7 @@
           v-for="action in actionLayout.pinned"
           :key="action.id"
           :action="action"
+          :dragging="hudDragging"
           @run="runHudAction"
           @menu="togglePopover"
         />
@@ -469,7 +472,7 @@ const visibleCustomProfiles = computed(() =>
 let popoverAnchor = null;
 let suppressStatusClick = false;
 let hudDragSession = null;
-let lastDragMovedAt = 0;
+let lastDragMovedAt = -Infinity;
 let hudLongPressTimer = null;
 let autoHideTimer = null;
 let edgeHideTimer = null;
@@ -1073,7 +1076,6 @@ function onStatsTriggerClick(e) {
     suppressStatusClick = false;
     return;
   }
-  if (performance.now() - lastDragMovedAt < 220) return;
   togglePopover('stream', e.currentTarget);
 }
 
@@ -1440,16 +1442,14 @@ function onHudPointerDown(e, isIconMode) {
 
   const targetEl = e.target instanceof Element ? e.target : null;
   suppressStatusClick = false;
-  // The status area doubles as the drag handle; every other control keeps its own gesture.
-  const onStatus = Boolean(targetEl?.closest('.play-hud-status'));
-  if (!isIconMode && !onStatus && targetEl?.closest('button, input, select, textarea, a')) {
-    return;
-  }
-
-  // While the track can scroll, swipes on it scroll instead of moving the toolbar.
-  if (!isIconMode && trackFade.scrollable && targetEl?.closest('.play-hud-track')) {
-    return;
-  }
+  // The whole toolbar is the drag handle: moving drags it, releasing in place still clicks the button.
+  const onAction = !isIconMode && Boolean(targetEl?.closest('button:not(.play-hud-status)'));
+  // While the track can scroll, sideways swipes on it scroll; vertical ones move the toolbar.
+  const sharesSwipe =
+    !isIconMode &&
+    e.pointerType !== 'mouse' &&
+    trackFade.scrollable &&
+    Boolean(targetEl?.closest('.play-hud-track'));
 
   const wrapperEl = hudRef.value;
   if (!wrapperEl) return;
@@ -1459,6 +1459,9 @@ function onHudPointerDown(e, isIconMode) {
   hudDragSession = {
     pointerId: e.pointerId,
     isIconMode,
+    onAction,
+    sharesSwipe,
+    popoverAtStart: activePopover.value,
     startX: e.clientX,
     startY: e.clientY,
     origX: rect.left,
@@ -1470,23 +1473,33 @@ function onHudPointerDown(e, isIconMode) {
   };
 
   // Touch-friendly long-press (~520ms without dragging) opens HUD customizer
+  // Action buttons have their own long-press.
   clearHudLongPress();
-  hudLongPressTimer = setTimeout(() => {
-    hudLongPressTimer = null;
-    if (hudDragSession && !hudDragSession.moved) {
-      hudDragSession.longPressed = true;
-      suppressStatusClick = true;
-      hudDragSession = null;
-      hudDragging.value = false;
-      detachHudDragListeners();
-      closePopover();
-      emit('open-hud-customizer');
-    }
-  }, 520);
+  if (!onAction) {
+    hudLongPressTimer = setTimeout(() => {
+      hudLongPressTimer = null;
+      if (hudDragSession && !hudDragSession.moved) {
+        hudDragSession.longPressed = true;
+        suppressStatusClick = true;
+        hudDragSession = null;
+        hudDragging.value = false;
+        detachHudDragListeners();
+        closePopover();
+        emit('open-hud-customizer');
+      }
+    }, 520);
+  }
 
   window.addEventListener('pointermove', onHudWindowPointerMove);
   window.addEventListener('pointerup', onHudWindowPointerUp);
   window.addEventListener('pointercancel', onHudWindowPointerUp);
+}
+
+/** Releasing a drag over a button must not press it. */
+function onPillClickCapture(e) {
+  if (performance.now() - lastDragMovedAt >= 220) return;
+  e.preventDefault();
+  e.stopPropagation();
 }
 
 function onHudWindowPointerMove(e) {
@@ -1497,6 +1510,13 @@ function onHudWindowPointerMove(e) {
   if (!hudDragSession.moved) {
     if (Math.hypot(dx, dy) < 6) return;
     clearHudLongPress();
+    const openedMenu =
+      hudDragSession.onAction && activePopover.value && activePopover.value !== hudDragSession.popoverAtStart;
+    if (openedMenu || (hudDragSession.sharesSwipe && Math.abs(dx) >= Math.abs(dy))) {
+      hudDragSession = null;
+      detachHudDragListeners();
+      return;
+    }
     closePopover();
     hudDragSession.moved = true;
     hudDragging.value = true;
@@ -2077,6 +2097,8 @@ watch(
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+  /* A scroll container does not take over the pill's touch-action, so repeat it here */
+  touch-action: none;
 }
 
 .play-hud-track.play-hud-track-scrollable {

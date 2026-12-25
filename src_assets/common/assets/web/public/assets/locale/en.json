@@ -810,7 +810,7 @@
     "hud_show_status_dot_hint": "Green, yellow and red show how smooth the stream is",
     "hud_show_status_label_hint": "Shows words such as “Smooth” or “Slow network”",
     "hud_show_bitrate_target_hint": "Shows the set value after the actual bitrate; tick “Bitrate” first",
-    "hud_show_grip_hint": "Without it, you can still drag an empty part of the toolbar",
+    "hud_show_grip_hint": "Without it, you can still drag the toolbar from anywhere on it",
     "hud_lock_position_hint": "Prevents dragging the toolbar by accident",
     "hud_reset_position_hint": "It has been moved; put it back at the top centre",
     "hud_reset_position_btn": "Put back",

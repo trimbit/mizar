@@ -91,7 +91,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import { HUD_ACTION_ICONS } from './hud_action_icons.js';
@@ -100,6 +100,8 @@ const LONG_PRESS_MS = 460;
 
 const props = defineProps({
   action: { type: Object, required: true },
+  /** The toolbar is being moved, so the press on this button no longer counts. */
+  dragging: { type: Boolean, default: false },
   variant: { type: String, default: 'bar', validator: (v) => ['bar', 'row'].includes(String(v)) },
 });
 
@@ -166,6 +168,8 @@ function onClick(e) {
   }
   emit('run', props.action.id, { anchor: rootRef.value, pointerType: lastPointerType });
 }
+
+watch(() => props.dragging, cancelLongPress);
 
 onBeforeUnmount(cancelLongPress);
 </script>
