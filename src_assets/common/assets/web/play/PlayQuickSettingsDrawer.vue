@@ -16,7 +16,7 @@
     <!-- 5-Tab Segmented Subheader -->
     <template #subheader>
       <div class="play-qs-tabs-wrap">
-        <div class="play-ui-segmented play-ui-segmented-5" role="tablist">
+        <div ref="tabListRef" class="play-ui-segmented play-ui-segmented-5" role="tablist">
           <button
             v-for="tab in TABS"
             :key="tab.id"
@@ -164,13 +164,12 @@
                 {{ $t('play.sharpness') }}
                 <strong class="play-ui-value-pill">{{ Math.round(form.sharpness * 100) }}%</strong>
               </span>
-              <input
-                type="range"
-                class="play-ui-range play-range-half"
+              <PlayRange
+                class="play-range-half"
                 min="0"
                 max="0.75"
                 step="0.05"
-                v-model.number="form.sharpness"
+                v-model="form.sharpness"
                 @input="emit('sharpness-change')"
               />
             </div>
@@ -380,7 +379,7 @@
             <span>{{ videoProfileFallbackNotice }}</span>
           </div>
           <div v-if="streaming && videoProfilePendingReconnect" class="play-qs-mt">
-            <button type="button" class="play-ui-chip active play-ui-chip-full" @click="emit('apply-video-profile')">
+            <button type="button" class="play-ui-chip play-ui-chip-primary play-ui-chip-full" @click="emit('apply-video-profile')">
               <RefreshCw :size="12" />{{ $t('play.apply_and_reconnect') }}
             </button>
           </div>
@@ -552,13 +551,11 @@
               </button>
             </div>
           </div>
-          <input
-            type="range"
-            class="play-ui-range"
+          <PlayRange
             min="0"
             max="100"
             step="2"
-            v-model.number="form.volume"
+            v-model="form.volume"
             @input="emit('volume-change')"
           />
 
@@ -744,7 +741,7 @@
           </div>
 
           <div v-if="streaming && audioProfilePendingReconnect" class="play-qs-mt">
-            <button type="button" class="play-ui-chip active play-ui-chip-full" @click="emit('apply-audio-profile')">
+            <button type="button" class="play-ui-chip play-ui-chip-primary play-ui-chip-full" @click="emit('apply-audio-profile')">
               <RefreshCw :size="12" />{{ $t('play.apply_audio_and_reconnect') }}
             </button>
           </div>
@@ -972,14 +969,12 @@
               <strong class="play-ui-value-pill">{{ Math.round(customButtonsState.globalOpacity * 100) }}%</strong>
             </span>
           </div>
-          <input
-            type="range"
-            class="play-ui-range"
+          <PlayRange
             min="0.25"
             max="1"
             step="0.05"
             :disabled="!customButtonsState.enabled"
-            v-model.number="customButtonsState.globalOpacity"
+            v-model="customButtonsState.globalOpacity"
           />
         </section>
 
@@ -1074,6 +1069,7 @@ import {
   getVideoProfileFallbacks,
   resolveHostStreamLimits,
 } from './play_settings.js';
+import PlayRange from './PlayRange.vue';
 
 
 const SHORTCUT_HINTS = [
@@ -1325,8 +1321,16 @@ function containsNode(node) {
   return Boolean(drawerRef.value?.containsNode?.(node));
 }
 
+const tabListRef = ref(null);
+
+/** Entry point when the panel is opened from the keyboard. */
+function focusActiveTab() {
+  tabListRef.value?.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+}
+
 defineExpose({
   containsNode,
+  focusActiveTab,
   setActiveTab,
 });
 </script>

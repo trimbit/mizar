@@ -6,7 +6,7 @@
     type="button"
     class="play-hud-row"
     :class="{ active: action.active, 'play-hud-row-danger': action.tone === 'danger', armed: action.armed }"
-    :title="title"
+    :title="action.shortcut || undefined"
     @pointerdown="onPointerDown"
     @click="onClick"
   >
@@ -24,7 +24,6 @@
     v-else-if="action.split"
     ref="rootRef"
     class="play-hud-split"
-    :class="{ active: action.active, 'popover-open': action.popoverOpen }"
     :data-play-dock-toggle="action.dockToggle ? '' : undefined"
     @contextmenu.prevent.stop="openMenu"
   >
@@ -32,7 +31,10 @@
       type="button"
       class="play-hud-split-main"
       :class="{ active: action.active }"
-      :title="title"
+      :aria-label="label"
+      :aria-pressed="action.active"
+      :data-hud-tip="label"
+      :data-hud-tip-keys="action.shortcut || undefined"
       @pointerdown="onPointerDown"
       @pointerup="cancelLongPress"
       @pointercancel="cancelLongPress"
@@ -44,9 +46,10 @@
     <button
       type="button"
       class="play-hud-split-caret"
-      :class="{ active: action.popoverOpen }"
+      :class="{ 'menu-open': action.popoverOpen }"
       :aria-expanded="action.popoverOpen"
-      :title="$t(action.popoverTitleKey)"
+      :aria-label="$t(action.popoverTitleKey)"
+      :data-hud-tip="$t(action.popoverTitleKey)"
       @click.stop="openMenu"
     >
       <ChevronDown />
@@ -60,6 +63,7 @@
     class="play-hud-btn"
     :class="{
       active: action.active,
+      'menu-open': action.popoverOpen,
       'play-hud-btn-text': Boolean(action.text),
       'play-hud-btn-caret': action.caret,
       'play-hud-btn-danger': action.tone === 'danger',
@@ -67,8 +71,11 @@
       'play-hud-btn-danger-armed': action.armed,
     }"
     :data-play-dock-toggle="action.dockToggle ? '' : undefined"
-    :aria-expanded="action.popover ? action.popoverOpen : undefined"
-    :title="title"
+    :aria-label="label"
+    :aria-expanded="action.menuOnly ? action.popoverOpen : undefined"
+    :aria-pressed="action.toggle ? action.active : undefined"
+    :data-hud-tip="label"
+    :data-hud-tip-keys="action.shortcut || undefined"
     @contextmenu="onContextMenu"
     @pointerdown="onPointerDown"
     @pointerup="cancelLongPress"
@@ -111,10 +118,10 @@ let lastPointerType = 'mouse';
 
 const icon = computed(() => HUD_ACTION_ICONS[props.action.icon]);
 
-const title = computed(() => {
-  const { titleKey, detail, detailKey, shortcut } = props.action;
+const label = computed(() => {
+  const { titleKey, detail, detailKey } = props.action;
   const extra = detailKey ? t(detailKey) : detail;
-  return `${t(titleKey)}${extra ? `: ${extra}` : ''}${shortcut ? ` (${shortcut})` : ''}`;
+  return extra ? `${t(titleKey)}: ${extra}` : t(titleKey);
 });
 
 function openMenu() {
@@ -164,215 +171,172 @@ onBeforeUnmount(cancelLongPress);
 </script>
 
 <style scoped>
-/* ---------- Buttons & Split Controls ---------- */
+/* ---------- Bar buttons: icon only, quiet until hovered or on ---------- */
 
-.play-hud-btn {
+.play-hud-btn,
+.play-hud-split-main,
+.play-hud-split-caret {
+  --size: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
-  height: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
+  flex-shrink: 0;
+  height: var(--size);
   margin: 0;
   padding: 0;
+  border: 0 solid transparent;
   border-radius: var(--play-radius-pill);
-  border: none;
-  background: var(--play-surface-control);
+  background: transparent;
+  background-clip: padding-box;
   color: var(--play-text);
   cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.play-hud-btn :deep(svg) {
+.play-hud-btn,
+.play-hud-split-main {
+  width: var(--size);
+}
+
+.play-hud-btn :deep(svg),
+.play-hud-split-main :deep(svg) {
   width: calc(var(--play-hud-icon-size) * var(--hud-scale, 1));
   height: calc(var(--play-hud-icon-size) * var(--hud-scale, 1));
 }
 
-@media (hover: hover) {
-  .play-hud-btn:hover:not(.active) {
-    background: var(--play-surface-control-hover);
-  }
-}
-
-.play-hud-btn.active {
-  background: var(--play-accent-bg);
-  color: var(--play-accent-fg);
-}
-
 .play-hud-btn-text {
   width: auto;
+  min-width: var(--size);
   padding: 0 calc(8px * var(--hud-scale, 1));
   font-size: calc(var(--play-hud-btn-text-font) * var(--hud-scale, 1));
   font-weight: 700;
-  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .play-hud-btn-caret {
   width: auto;
   gap: 2px;
-  padding: 0 calc(6px * var(--hud-scale, 1)) 0 calc(7px * var(--hud-scale, 1));
+  padding: 0 calc(6px * var(--hud-scale, 1)) 0 calc(8px * var(--hud-scale, 1));
 }
 
-.play-hud-inline-caret {
-  opacity: 0.72;
-  width: calc(9.5px * var(--hud-scale, 1)) !important;
-  height: calc(9.5px * var(--hud-scale, 1)) !important;
+.play-hud-btn .play-hud-inline-caret,
+.play-hud-split-caret :deep(svg) {
+  width: calc(12px * var(--hud-scale, 1));
+  height: calc(12px * var(--hud-scale, 1));
+  color: var(--play-text-secondary);
 }
 
 .play-hud-split {
   display: inline-flex;
   align-items: center;
-  height: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
-  border-radius: var(--play-radius-pill);
-  background: var(--play-surface-control);
-  overflow: hidden;
   flex-shrink: 0;
-  transition: background-color 140ms ease, box-shadow 140ms ease;
-}
-
-.play-hud-split.popover-open {
-  box-shadow: 0 0 0 1px var(--play-accent-border);
-}
-
-.play-hud-split-main,
-.play-hud-split-caret {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  margin: 0;
-  border: none;
-  background: transparent;
-  color: var(--play-text);
-  cursor: pointer;
-  padding: 0;
-  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .play-hud-split-main {
-  width: calc(var(--play-hud-split-main-width) * var(--hud-scale, 1));
-  padding-left: 2px;
-}
-
-.play-hud-split-main :deep(svg) {
-  width: calc(var(--play-hud-split-icon-size) * var(--hud-scale, 1));
-  height: calc(var(--play-hud-split-icon-size) * var(--hud-scale, 1));
+  border-radius: var(--play-radius-pill) 0 0 var(--play-radius-pill);
 }
 
 .play-hud-split-caret {
-  width: calc(var(--play-hud-split-caret-width) * var(--hud-scale, 1));
-  padding-right: 2px;
-  border-left: 1px solid var(--play-border);
-  color: var(--play-text-secondary);
-}
-
-.play-hud-split-caret :deep(svg) {
-  width: calc(10.5px * var(--hud-scale, 1));
-  height: calc(10.5px * var(--hud-scale, 1));
+  width: calc(18px * var(--hud-scale, 1));
+  padding-right: 3px;
+  border-radius: 0 var(--play-radius-pill) var(--play-radius-pill) 0;
 }
 
 @media (hover: hover) {
-  .play-hud-split-main:hover:not(.active),
-  .play-hud-split-caret:hover:not(.active) {
-    background: rgba(255, 255, 255, 0.16);
+  .play-hud-btn:hover,
+  .play-hud-split:hover .play-hud-split-main,
+  .play-hud-split:hover .play-hud-split-caret {
+    background-color: var(--play-surface-control);
+  }
+
+  .play-hud-split .play-hud-split-main:hover,
+  .play-hud-split .play-hud-split-caret:hover {
+    background-color: var(--play-surface-control-hover);
   }
 }
 
-.play-hud-split-main.active,
-.play-hud-split-caret.active {
-  background: var(--play-accent-bg);
-  color: var(--play-accent-fg);
+.play-hud-btn.menu-open,
+.play-hud-split-caret.menu-open {
+  background-color: var(--play-surface-control-hover);
+}
+
+.play-hud-btn.active,
+.play-hud-split-main.active {
+  background-color: var(--play-accent-soft);
+  color: var(--play-accent-text);
+}
+
+@media (hover: hover) {
+  .play-hud-btn.active:hover,
+  .play-hud-split .play-hud-split-main.active:hover {
+    background-color: var(--play-accent-border);
+    color: var(--play-text);
+  }
 }
 
 .play-hud-btn-danger {
-  background: rgba(220, 38, 38, 0.85);
+  color: var(--play-danger-text);
+}
+
+@media (hover: hover) {
+  .play-hud-btn-danger:hover {
+    background-color: var(--play-danger-bg);
+    color: #ffffff;
+  }
+}
+
+.play-hud-btn-danger.play-hud-btn-danger-armed {
+  background-color: var(--play-err);
   color: #ffffff;
-}
-
-.play-hud-btn-danger-spaced {
-  margin-left: 6px;
-}
-
-.play-hud-btn-danger-armed {
-  background: #ef4444;
-  box-shadow: 0 0 0 2px rgba(254, 202, 202, 0.9), 0 0 12px rgba(239, 68, 68, 0.75);
   animation: play-danger-pulse 0.85s ease-in-out infinite alternate;
 }
 
 @keyframes play-danger-pulse {
   from {
-    transform: scale(1);
+    opacity: 1;
   }
   to {
-    transform: scale(1.07);
+    opacity: 0.72;
   }
-}
-
-@media (hover: hover) {
-  .play-hud-btn-danger:hover {
-    background: rgba(239, 68, 68, 0.95);
-  }
-}
-
-.play-hud-btn {
-  position: relative;
 }
 
 .play-hud-badge {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: 1px;
+  right: 1px;
   min-width: 15px;
   height: 15px;
   padding: 0 3px;
   border-radius: var(--play-radius-pill);
   background: var(--play-accent);
   color: var(--play-accent-fg);
-  font-size: 10px;
+  font-size: var(--play-font-xs);
   font-weight: 700;
   line-height: 15px;
   text-align: center;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
+/* Touch: a 44px target around a 36px visual, so neighbours are easy to hit but not bulky. */
 @media (max-width: 768px), (pointer: coarse) {
-  .play-hud-btn {
-    min-width: 30px;
-    min-height: 30px;
-    width: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
-    height: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
-  }
-
-  .play-hud-btn :deep(svg) {
-    width: calc(var(--play-hud-icon-size) * var(--hud-scale, 1));
-    height: calc(var(--play-hud-icon-size) * var(--hud-scale, 1));
-  }
-
-  .play-hud-btn-text {
-    width: auto;
-    min-width: 34px;
-    padding: 0 calc(9px * var(--hud-scale, 1));
-  }
-
-  .play-hud-btn-caret {
-    width: auto;
-    min-width: 38px;
-    padding: 0 7px 0 9px;
-  }
-
-  .play-hud-split {
-    min-height: 30px;
-    height: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
+  .play-hud-btn,
+  .play-hud-split-main,
+  .play-hud-split-caret {
+    --size: max(40px, calc(var(--play-hud-btn-size) * var(--hud-scale, 1)));
+    border-width: 4px;
   }
 
   .play-hud-split-main {
-    min-width: 32px;
-    width: calc(32px * var(--hud-scale, 1));
+    border-right-width: 0;
   }
 
   .play-hud-split-caret {
-    min-width: 22px;
-    width: calc(22px * var(--hud-scale, 1));
+    width: 28px;
+    border-left-width: 0;
+  }
+
+  .play-hud-btn-danger-spaced {
+    margin-left: 4px;
   }
 }
 

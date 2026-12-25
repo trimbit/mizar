@@ -39,23 +39,20 @@
 
   /* Typography Scale */
   --play-font-xs: 11px;
-  --play-font-sm: 11.5px;
+  --play-font-sm: 12px;
   --play-font-md: 12px;
   --play-font-base: 13px;
-  --play-font-lg: 14px;
+  --play-font-lg: 13px;
   --play-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* HUD Floating Bar Proportions (responsive overridden below) */
   --play-hud-font: 13px;
   --play-hud-badge-font: 11px;
-  --play-hud-btn-text-font: 11.5px;
-  --play-hud-btn-size: 25px;
-  --play-hud-icon-size: 13.5px;
-  --play-hud-split-main-width: 24px;
-  --play-hud-split-icon-size: 13px;
-  --play-hud-split-caret-width: 15px;
-  --play-hud-fab-size: 32px;
-  --play-hud-fab-icon-size: 15px;
+  --play-hud-btn-text-font: 12px;
+  --play-hud-btn-size: 32px;
+  --play-hud-icon-size: 17px;
+  --play-hud-fab-size: 36px;
+  --play-hud-fab-icon-size: 17px;
 
   /* Blur & Elevation (blur disabled by default for zero GPU overlay penalty; enabled dynamically when backdropBlur=true) */
   --play-blur-drawer: none;
@@ -79,6 +76,7 @@
   --play-accent-border: rgba(124, 92, 255, 0.58);
   --play-accent-glow: rgba(124, 92, 255, 0.45);
   --play-accent-text: #c2b3ff;
+  --play-focus: #ffffff;
   --play-ok: #22c55e;
   --play-warn: #f59e0b;
   --play-warn-bg: rgba(245, 158, 11, 0.14);
@@ -155,7 +153,7 @@ body.play-streaming-active {
   vertical-align: middle;
 }
 
-/* Harmonize range sliders inside Web Play drawers/panels with chosen accent */
+/* Native fallback for sliders that are not PlayRange */
 .play-ui-range {
   width: 100%;
   height: 18px;
@@ -163,32 +161,24 @@ body.play-streaming-active {
   cursor: pointer;
 }
 
-.play-shell-drawer input[type='range'],
-.play-shell-drawer .play-ui-range,
-.play-hud-popover input[type='range'],
-.play-hud-popover .play-ui-range,
 .cb-layer input[type='range'] {
   accent-color: var(--play-accent);
 }
 
-.play-shell-drawer .play-ui-range::-webkit-slider-thumb,
-.play-hud-popover .play-ui-range::-webkit-slider-thumb {
-  background-color: var(--play-accent);
+/* One visible keyboard focus ring for every Web Play control */
+:where(.play-hud-wrapper, .play-shell-drawer, .play-perf-overlay, .cb-layer, .cb-modal)
+  :is(button, input, select, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--play-focus);
+  outline-offset: 1px;
 }
 
-.play-shell-drawer .play-ui-range::-webkit-slider-runnable-track,
-.play-hud-popover .play-ui-range::-webkit-slider-runnable-track {
-  background-color: rgba(255, 255, 255, 0.16);
-}
-
-.play-shell-drawer .play-ui-range::-moz-range-thumb,
-.play-hud-popover .play-ui-range::-moz-range-thumb {
-  background-color: var(--play-accent);
-}
-
-.play-shell-drawer .play-ui-range::-moz-range-track,
-.play-hud-popover .play-ui-range::-moz-range-track {
-  background-color: rgba(255, 255, 255, 0.16);
+@media (prefers-reduced-motion: reduce) {
+  :is(.play-hud-wrapper, .play-shell-drawer, .play-perf-overlay, .cb-layer, .cb-modal),
+  :is(.play-hud-wrapper, .play-shell-drawer, .play-perf-overlay, .cb-layer, .cb-modal) *:not(.play-ui-spin) {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
 
 /* Shared circular icon button used in drawer headers & toolbars */
@@ -404,9 +394,8 @@ body.play-streaming-active {
 }
 
 .play-ui-segmented-btn.active {
-  background: var(--play-accent-bg);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-fg);
+  background: rgba(255, 255, 255, 0.17);
+  color: var(--play-text);
   font-weight: 600;
 }
 
@@ -446,9 +435,8 @@ body.play-streaming-active {
 }
 
 .play-ui-mini-chip.active {
-  background: var(--play-accent-bg);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-fg);
+  background: rgba(255, 255, 255, 0.17);
+  color: var(--play-text);
   font-weight: 600;
 }
 
@@ -571,9 +559,22 @@ body.play-streaming-active {
 }
 
 .play-ui-chip.active {
-  background: var(--play-accent-bg);
+  background: var(--play-accent-soft);
   border-color: var(--play-accent-border);
+  color: var(--play-accent-text);
+}
+
+.play-ui-chip-primary {
+  background: var(--play-accent-bg);
+  border-color: transparent;
   color: var(--play-accent-fg);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .play-ui-chip-primary.play-ui-chip:hover:not(:disabled) {
+    background: var(--play-accent-hover);
+  }
 }
 
 .play-ui-chip-danger {
@@ -668,11 +669,9 @@ body.play-streaming-active {
 
 @media (max-width: 768px), (pointer: coarse) {
   :root {
-    --play-hud-font: 12px;
-    --play-hud-badge-font: 10.5px;
-    --play-hud-btn-size: 31px;
-    --play-hud-icon-size: 14.5px;
-    --play-hud-fab-size: 36px;
+    --play-hud-btn-size: 44px;
+    --play-hud-icon-size: 19px;
+    --play-hud-fab-size: 44px;
   }
 }
 
@@ -684,23 +683,23 @@ body.play-streaming-active {
 
 @media (pointer: coarse) {
   .play-ui-icon-btn {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
   }
 
   .play-ui-segmented-btn {
-    min-height: 34px;
+    min-height: 40px;
     font-size: var(--play-font-md);
   }
 
   .play-ui-mini-chip {
-    min-height: 28px;
+    min-height: 36px;
     padding: 4px 8px;
     font-size: var(--play-font-sm);
   }
 
   .play-ui-chip {
-    min-height: 32px;
+    min-height: 40px;
     padding: 5px 11px;
     font-size: var(--play-font-md);
   }

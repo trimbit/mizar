@@ -73,7 +73,6 @@ const DESCRIBERS = {
       icon: meta.icon,
       titleKey: 'play.touch_mode',
       detailKey: meta.labelKey,
-      active: s.form?.touchMode === 'native' || s.form?.touchMode === 'trackpad',
       popover: 'touchMode',
       menuOnly: true,
     };
@@ -135,8 +134,7 @@ export function describeHudAction(id, state = {}) {
   if (!describe) return null;
   const raw = describe(state);
   const popover = raw.popover || '';
-  const popoverOpen = Boolean(popover && state.activePopover === popover);
-  const split = Boolean(raw.split);
+  const popoverOpen = Boolean(popover && state.activePopover === popover && id !== 'customButtonsDock');
   return {
     id,
     icon: raw.icon || id,
@@ -147,14 +145,14 @@ export function describeHudAction(id, state = {}) {
     detailKey: raw.detailKey || '',
     shortcut: HUD_SHORTCUTS[id] || '',
     badge: raw.badge || '',
-    // The dock toggle shares the custom-buttons popover but never lights up for it.
-    active: Boolean(raw.active) || Boolean(popoverOpen && !split && id !== 'customButtonsDock'),
+    active: Boolean(raw.active),
     popover,
     popoverOpen,
     popoverTitleKey: raw.popoverTitleKey || raw.titleKey,
     menuOnly: Boolean(raw.menuOnly),
     caret: Boolean(raw.menuOnly && raw.caret !== false),
-    split,
+    split: Boolean(raw.split),
+    toggle: Object.hasOwn(raw, 'active') && !raw.menuOnly,
     dockToggle: Boolean(raw.dockToggle),
     tone: raw.tone || '',
     armed: Boolean(raw.armed),

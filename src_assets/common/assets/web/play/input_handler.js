@@ -114,6 +114,7 @@ export class StreamInputHandler {
    *   videoEl: any,
    *   session: any,
    *   isHudElement?: (el: any) => boolean,
+   *   ownsKeyboard?: (el: any) => boolean,
    *   onPointerLockChange?: (locked: boolean) => void,
    *   onRequestPointerLock?: (() => void) | null,
    *   onShortcut?: ((shortcut: any, payload?: any) => void) | null,
@@ -132,6 +133,7 @@ export class StreamInputHandler {
     videoEl,
     session,
     isHudElement,
+    ownsKeyboard,
     onPointerLockChange,
     onRequestPointerLock,
     onShortcut,
@@ -148,6 +150,8 @@ export class StreamInputHandler {
     this.videoEl = videoEl;
     this.session = session;
     this.isHudElement = isHudElement || (() => false);
+    /** Keys on these elements drive the interface instead of the host. */
+    this.ownsKeyboard = ownsKeyboard || (() => false);
     this.onPointerLockChange = onPointerLockChange || (() => {});
     this.onRequestPointerLock = onRequestPointerLock || null;
     this.onShortcut = onShortcut || null;
@@ -617,7 +621,7 @@ export class StreamInputHandler {
       }
     }
 
-    if (isEditableElement(e.target)) return;
+    if (isEditableElement(e.target) || this.ownsKeyboard(e.target)) return;
     if (e.isComposing || e.keyCode === 229) return;
 
     const isCtrlOrMetaPaste =
@@ -662,7 +666,7 @@ export class StreamInputHandler {
   }
 
   _handleKeyUp(e) {
-    if (isEditableElement(e.target) && !this.pressedVks.size) return;
+    if ((isEditableElement(e.target) || this.ownsKeyboard(e.target)) && !this.pressedVks.size) return;
 
     if (this.releasedForPaste && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
       this.releasedForPaste = false;

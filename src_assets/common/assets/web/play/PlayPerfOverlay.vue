@@ -48,7 +48,7 @@
     <div v-if="effectiveMode !== 'compact'" class="play-perf-sparks">
       <div class="play-perf-spark-item" :title="$t('play.perf_metric_fps_title')">
         <div class="play-perf-spark-meta">
-          <span class="play-perf-k">FPS</span>
+          <span class="play-perf-k">{{ $t('play.hud_stat_fps') }}</span>
           <strong class="play-perf-v">{{ Math.round(stats.fps || 0) }}</strong>
         </div>
         <svg class="play-perf-svg" viewBox="0 0 96 22" preserveAspectRatio="none" aria-hidden="true">
@@ -58,7 +58,7 @@
 
       <div class="play-perf-spark-item" :title="$t('play.perf_metric_rtt_title')">
         <div class="play-perf-spark-meta">
-          <span class="play-perf-k">RTT</span>
+          <span class="play-perf-k">{{ $t('play.hud_stat_rtt') }}</span>
           <strong class="play-perf-v" :class="rttToneClass">{{ (stats.rttMs || 0).toFixed(1) }} ms</strong>
         </div>
         <svg class="play-perf-svg" viewBox="0 0 96 22" preserveAspectRatio="none" aria-hidden="true">
@@ -68,7 +68,7 @@
 
       <div class="play-perf-spark-item" :title="$t('play.perf_metric_dec_title')">
         <div class="play-perf-spark-meta">
-          <span class="play-perf-k">DEC</span>
+          <span class="play-perf-k">{{ $t('play.hud_stat_decode') }}</span>
           <strong class="play-perf-v" :class="decToneClass">{{ (stats.decodeMs || 0).toFixed(1) }} ms</strong>
         </div>
         <svg class="play-perf-svg" viewBox="0 0 96 22" preserveAspectRatio="none" aria-hidden="true">
@@ -81,7 +81,7 @@
     <div v-if="effectiveMode === 'graph'" class="play-perf-summary">
       <span class="play-perf-summary-item">
         {{ (stats.bitrateMbps || 0).toFixed(1) }}/{{ liveBitrateMbps }} Mbps
-        <span v-if="enableAbr" class="play-perf-pill is-muted">ABR</span>
+        <span v-if="enableAbr" class="play-perf-pill is-muted">{{ $t('play.auto_bitrate') }}</span>
       </span>
       <span>{{ $t('play.perf_metric_jb') }} {{ (stats.jitterBufferMs || 0).toFixed(1) }} ms</span>
       <span :class="lossToneClass">{{ $t('play.perf_metric_loss') }} {{ (stats.lossPct || 0).toFixed(1) }}%</span>
@@ -125,7 +125,7 @@
       <div class="play-perf-value">
         <div class="play-perf-value-main">
           <span>{{ (stats.bitrateMbps || 0).toFixed(1) }} / {{ liveBitrateMbps }} Mbps</span>
-          <span v-if="enableAbr" class="play-perf-pill is-muted">ABR</span>
+          <span v-if="enableAbr" class="play-perf-pill is-muted">{{ $t('play.auto_bitrate') }}</span>
         </div>
       </div>
 
@@ -570,8 +570,8 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 }
 
 .play-perf-tab.active {
-  background: var(--play-accent-bg);
-  color: var(--play-accent-fg);
+  background: rgba(255, 255, 255, 0.17);
+  color: var(--play-text);
   font-weight: 600;
 }
 

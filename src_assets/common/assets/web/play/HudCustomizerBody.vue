@@ -87,7 +87,7 @@
         />
         <button
           type="button"
-          class="play-ui-chip play-ui-chip-compact active"
+          class="play-ui-chip play-ui-chip-compact play-ui-chip-primary"
           :disabled="!presetNameDraft.trim()"
           @click="confirmSavePreset"
         >
@@ -196,7 +196,7 @@
           <button type="button" class="play-ui-link-btn" @click="emit('restore-presets')">
             <RotateCcw :size="11" class="hc-icon-lead" />{{ $t('play.preset_restore_defaults') }}
           </button>
-          <button type="button" class="play-ui-chip play-ui-chip-compact active" @click="toggleManagePresets">
+          <button type="button" class="play-ui-chip play-ui-chip-compact play-ui-chip-primary" @click="toggleManagePresets">
             {{ $t('play.preset_done') }}
           </button>
         </div>
@@ -452,26 +452,22 @@
       <div class="play-ui-row-list">
         <label class="play-ui-setting-row hc-slider-row">
           <span class="play-ui-setting-label">{{ $t('play.hud_size') }}</span>
-          <input
-            type="range"
-            class="play-ui-range"
+          <PlayRange
             :min="HUD_SCALE_MIN"
             :max="HUD_SCALE_MAX"
             :step="HUD_SCALE_STEP"
-            v-model.number="config.scale"
+            v-model="config.scale"
           />
           <strong class="play-ui-value-pill">{{ Math.round(config.scale * 100) }}%</strong>
         </label>
 
         <label class="play-ui-setting-row hc-slider-row">
           <span class="play-ui-setting-label">{{ $t('play.hud_opacity') }}</span>
-          <input
-            type="range"
-            class="play-ui-range"
+          <PlayRange
             :min="HUD_OPACITY_MIN"
             :max="HUD_OPACITY_MAX"
             :step="HUD_OPACITY_STEP"
-            v-model.number="config.opacity"
+            v-model="config.opacity"
           />
           <strong class="play-ui-value-pill">{{ Math.round(config.opacity * 100) }}%</strong>
         </label>
@@ -541,13 +537,11 @@
 
         <label class="play-ui-setting-row hc-slider-row">
           <span class="play-ui-setting-label">{{ $t('play.panel_blur') }}</span>
-          <input
-            type="range"
-            class="play-ui-range"
+          <PlayRange
             :min="PANEL_BLUR_MIN"
             :max="PANEL_BLUR_MAX"
             :step="PANEL_BLUR_STEP"
-            :value="effectivePanelBlur"
+            :model-value="effectivePanelBlur"
             @input="onPanelBlurInput"
           />
           <strong class="play-ui-value-pill" :class="{ 'play-ui-value-pill-warn': effectivePanelBlur > 0 }">
@@ -611,6 +605,7 @@ import {
   setHudPanelBlur,
 } from './hud_config.js';
 import { HUD_ACTION_ICONS } from './hud_action_icons.js';
+import PlayRange from './PlayRange.vue';
 
 const { t } = useI18n();
 
@@ -1156,7 +1151,7 @@ onBeforeUnmount(() => {
   min-width: 72px;
 }
 
-.hc-slider-row .play-ui-range {
+.hc-slider-row .play-range {
   flex: 1 1 auto;
   min-width: 0;
 }

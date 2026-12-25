@@ -165,7 +165,6 @@
         :connection-state="connectionState"
         :connection-lost="connectionLost"
         :negotiated="negotiated"
-        :negotiated-summary="negotiatedSummary"
         :stats="stats"
         :stream-quality="streamQuality"
         :adaptive-res-state="adaptiveResState"
@@ -422,6 +421,7 @@ import {
   saveHudPresets,
   updateHudPreset,
 } from './hud_config.js';
+import { createUiKeyboardNav } from './ui_keyboard_nav.js';
 import { PlayClipboardController, isEditableElement } from './play_clipboard.js';
 import {
   STICKY_MOD_VKS,
@@ -624,6 +624,8 @@ function isHudElement(el) {
   );
 }
 
+const uiKeyboardNav = createUiKeyboardNav({ isUiElement: isHudElement });
+
 function resetStickyMods() {
   stickyMods.cmd = false;
   stickyMods.ctrl = false;
@@ -775,6 +777,7 @@ function setActiveDrawer(next, { restoreFocus = true } = {}) {
   if (next === 'settings' && isStreaming.value) {
     displaysCtx.refreshHostDisplays();
   }
+  if (next === null) uiKeyboardNav.leave();
   if (next === null && restoreFocus) {
     restoreStageFocusAfterDrawerClose();
   }
@@ -831,6 +834,10 @@ function handleShortcut(action, payload = null) {
     );
   } else if (action === 'drawer') {
     toggleDrawer();
+    if (activeDrawer.value === 'settings') {
+      uiKeyboardNav.enter();
+      nextTick(() => quickDrawerRef.value?.focusActiveTab?.());
+    }
   } else if (action === 'soft_keyboard') {
     viewportCtx.toggleSoftKeyboard(payload);
   }
@@ -928,6 +935,7 @@ streamCtx = useStreamSession({
   canvasRef,
   customOverlayRef,
   isHudElement,
+  ownsKeyboard: (el) => uiKeyboardNav.owns(el),
   hudState,
   hudKeysOpen,
   activeDrawer,
@@ -1026,7 +1034,6 @@ const {
   logicalPreview,
   liveLogicalPreview,
   isExactOneToOne,
-  negotiatedSummary,
   startStream,
   reconnectStream,
   applyVideoProfileInStream,
@@ -1150,7 +1157,7 @@ watch(hudKeysOpen, () => {
 });
 
 function resetHudConfig() {
-  applyHudPreset(hudConfig, isCoarsePointer ? 'mobile' : 'full', { includeTheme: true });
+  applyHudPreset(hudConfig, isCoarsePointer ? 'mobile' : 'standard', { includeTheme: true });
 }
 
 function releaseStickyModsOnly() {
@@ -1565,6 +1572,7 @@ const onWindowPointerDown = () => clipboardController.onWindowPointerDown();
 let mountListenersAbort = null;
 
 onMounted(() => {
+  uiKeyboardNav.attach();
   const initialOri = getViewportOrientation(windowSize.width, windowSize.height);
   const loadedHudPos = loadHudPosition({ orientation: initialOri });
   hudPos.custom = Boolean(loadedHudPos.custom);
@@ -1603,6 +1611,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  uiKeyboardNav.detach();
   isUnmounted = true;
   emit('streaming-change', false);
   flushPendingUiSaves();

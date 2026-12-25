@@ -23,13 +23,12 @@
           <span class="play-touch-subtitle">{{ $t('play.trackpad_sensitivity') }}</span>
           <span class="play-ui-value-pill">{{ formattedSensitivity }}×</span>
         </div>
-        <input
-          type="range"
-          class="play-ui-range play-touch-range"
+        <PlayRange
+          class="play-touch-range"
           min="0.6"
           max="3.0"
           step="0.1"
-          :value="sensitivity"
+          :model-value="sensitivity"
           @input="onSensitivityInput"
         />
       </div>
@@ -54,13 +53,12 @@
           {{ $t('play.trackpad_sensitivity') }}
           <strong class="play-ui-value-pill">{{ formattedSensitivity }}×</strong>
         </span>
-        <input
-          type="range"
-          class="play-ui-range play-touch-range-half"
+        <PlayRange
+          class="play-touch-range-half"
           min="0.6"
           max="3.0"
           step="0.1"
-          :value="sensitivity"
+          :model-value="sensitivity"
           @input="onSensitivityInput"
         />
       </div>
@@ -70,6 +68,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import PlayRange from './PlayRange.vue';
 import { Check, Hand, Mouse, Smartphone } from 'lucide-vue-next';
 
 const TOUCH_OPTIONS = [

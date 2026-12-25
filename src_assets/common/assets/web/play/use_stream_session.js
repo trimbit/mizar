@@ -12,8 +12,6 @@ import {
 } from './cursor_controller.js';
 import { StreamInputHandler, getVideoContentRect } from './input_handler.js';
 import {
-  BITRATE_MAX_MBPS,
-  BITRATE_MIN_MBPS,
   resolveHostStreamLimits,
   RESOLUTION_PRESETS,
   SCALE_MAX,
@@ -23,10 +21,8 @@ import {
   computeEffectiveBackgroundFpsCap,
   computeLogicalResolution,
   createInitialStats,
-  formatDprValue,
   formatResolution,
   formatScaleLabel,
-  formatVideoProfileSummary,
   getVideoProfileFallbacks,
   mapHudModeToHudState,
   resetStats,
@@ -69,6 +65,7 @@ export function useStreamSession({
   canvasRef,
   customOverlayRef,
   isHudElement,
+  ownsKeyboard,
   hudState,
   hudKeysOpen,
   activeDrawer,
@@ -234,20 +231,6 @@ export function useStreamSession({
   const isExactOneToOne = computed(() => {
     if (!stats.videoWidth || !stats.renderWidth) return false;
     return Math.abs(stats.videoWidth - stats.renderWidth) <= 1 && Math.abs(stats.videoHeight - stats.renderHeight) <= 1;
-  });
-
-  const negotiatedSummary = computed(() => {
-    if (!negotiated.value) return '';
-    const n = negotiated.value;
-    const ren =
-      stats.renderWidth > 0
-        ? ` | render ${formatResolution(stats.renderWidth, stats.renderHeight)} (${formatDprValue(viewportCtx.windowSize.dpr)}× DPR)`
-        : '';
-    const hidpi = liveScale.value > 1.005 ? ` · ${formatScaleLabel(liveScale.value)} HiDPI` : '';
-    const profileStr = formatVideoProfileSummary(n, { includeCodec: true, includeChroma: true });
-    const dimStr = formatResolution(stats.videoWidth || n.width, stats.videoHeight || n.height);
-    const mode = webglActive.value ? 'WebGL2' : 'Native';
-    return `${profileStr} ${dimStr} @ ${n.fps} FPS${hidpi} (${mode}${ren})`;
   });
 
   function resolveDimensions() {
@@ -837,6 +820,7 @@ export function useStreamSession({
         onRequestPointerLock: () => {
           togglePointerLock();
         },
+        ownsKeyboard,
         onShortcut: handleShortcut,
         onPasteShortcut: (e, combo) => clipboardController.handlePasteShortcut(e, combo),
         onCancelPaste: () => clipboardController.cancelPendingPaste(),
@@ -1527,7 +1511,6 @@ export function useStreamSession({
     logicalPreview,
     liveLogicalPreview,
     isExactOneToOne,
-    negotiatedSummary,
     startStream,
     restartStream,
     reconnectStream,

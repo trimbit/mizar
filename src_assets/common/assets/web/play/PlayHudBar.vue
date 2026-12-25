@@ -21,6 +21,7 @@
     @pointerenter="onHudPointerEnter"
     @pointerleave="onHudPointerLeave"
     @contextmenu.prevent="emit('open-hud-customizer')"
+    v-on="tipListeners"
   >
     <!-- Edge Auto-Hide Peek Handle (keeps edge hover continuous when revealed) -->
     <button
@@ -35,7 +36,6 @@
         },
       ]"
       :aria-label="$t('play.hud_edge_reveal_hint')"
-      :title="$t('play.hud_edge_reveal_hint')"
       @pointerenter="onEdgeHandlePointerEnter"
       @pointerdown.stop.prevent="onEdgeHandlePointerDown"
       @click.stop="onEdgeHandleClick"
@@ -63,7 +63,8 @@
         },
         effectiveIconDock !== 'none' ? `play-hud-edge-dock-${effectiveIconDock}` : '',
       ]"
-      :title="$t('play.expand_hud_icon_hint')"
+      :aria-label="$t('play.hud_act_expand')"
+      :data-hud-tip="$t('play.expand_hud_icon_hint')"
       @pointerdown.stop="onHudPointerDown($event, true)"
     >
       <template v-if="effectiveIconDock === 'left'">
@@ -100,7 +101,7 @@
         v-if="hudConfig.showGrip"
         class="play-hud-grip"
         :class="{ 'play-hud-grip-locked': hudConfig.lockPosition }"
-        :title="hudConfig.lockPosition ? $t('play.hud_lock_position') : $t('play.drag_hud_hint')"
+        :data-hud-tip="hudConfig.lockPosition ? $t('play.hud_lock_position') : $t('play.drag_hud_hint')"
         @dblclick.stop="!hudConfig.lockPosition && emit('reset-hud-position')"
       >
         <Lock v-if="hudConfig.lockPosition" :size="11" />
@@ -114,7 +115,8 @@
         class="play-hud-status"
         :class="{ active: activePopover === 'stream' }"
         :aria-expanded="activePopover === 'stream'"
-        :title="statsTriggerTitle"
+        :aria-label="`${$t('play.status_details')}: ${$t(streamStatus.labelKey)}`"
+        :data-hud-tip="$t(hudConfig.lockPosition ? 'play.status_tip_locked' : 'play.status_tip')"
         @click.stop="onStatsTriggerClick"
       >
         <span v-if="hudConfig.showStatusDot" class="play-status-dot" :class="statusDotClass"></span>
@@ -138,7 +140,7 @@
           v-if="hudHasVisibleStats && statsScroll"
           type="button"
           class="play-hud-status"
-          :title="statsTriggerTitle"
+          :aria-label="$t('play.status_details')"
           @click.stop="onStatsTriggerClick"
         >
           <PlayHudStats v-bind="statsProps" />
@@ -182,6 +184,7 @@
         :status="streamStatus"
         :quality-level="streamQuality.level"
         :stat-values="formattedStats"
+        :notice="videoProfileFallbackNotice"
         :codec-label="codecBadgeLabel"
         :hud-state="hudState"
         :flip-up="popoverFlipUp"
@@ -273,6 +276,16 @@
         {{ $t('play.reconnecting_banner') }}
       </div>
       <div
+        v-if="tip.visible"
+        ref="tipRef"
+        class="play-hud-tip"
+        :style="tipStyle"
+        role="tooltip"
+      >
+        <span>{{ tip.text }}</span>
+        <kbd v-if="tip.keys">{{ tip.keys }}</kbd>
+      </div>
+      <div
         v-if="effectiveToast"
         ref="toastRef"
         class="play-hud-toast"
@@ -326,7 +339,9 @@ import {
   resolveHudPixelPosition,
   snapHudPositionToNearestEdge,
 } from './play_settings.js';
+import { focusFirstControl } from './ui_keyboard_nav.js';
 import { useEscapeKey } from './use_escape_stack.js';
+import { useHudTooltip } from './use_hud_tooltip.js';
 import PlayHudAction from './PlayHudAction.vue';
 import PlayHudStats from './PlayHudStats.vue';
 import PlayHudPopovers from './PlayHudPopovers.vue';
@@ -346,7 +361,6 @@ const props = defineProps({
   connectionState: { type: String, default: 'new' },
   connectionLost: { type: Boolean, default: false },
   negotiated: { type: Object, default: null },
-  negotiatedSummary: { type: String, default: '' },
   stats: { type: Object, required: true },
   streamQuality: { type: Object, default: () => ({ level: 'good', reason: '', value: 0 }) },
   adaptiveResState: { type: Object, required: true },
@@ -425,6 +439,8 @@ const popoversRef = ref(null);
 const vkeysBarRef = ref(null);
 const warnRef = ref(null);
 const toastRef = ref(null);
+const tipRef = ref(null);
+const tipShiftX = ref(0);
 const hudDragging = ref(false);
 const hudHovering = ref(false);
 const hudIdle = ref(false);
@@ -461,6 +477,28 @@ let localToastTimer = null;
 const detectedCoarsePointer = ref(false);
 const resolvedCoarsePointer = computed(() =>
   typeof props.isCoarsePointer === 'boolean' ? props.isCoarsePointer : detectedCoarsePointer.value
+);
+
+const { tip, hideTip, tipListeners } = useHudTooltip({
+  getRoot: () => hudRef.value,
+  isBlocked: () => Boolean(activePopover.value) || hudDragging.value || props.hudKeysOpen,
+});
+
+const tipStyle = computed(() => ({ left: `${Math.round(tip.x + tipShiftX.value)}px` }));
+
+// Keep the tooltip inside the viewport once its real width is known.
+watch(
+  () => [tip.visible, tip.text, tip.x],
+  () => {
+    tipShiftX.value = 0;
+    if (!tip.visible) return;
+    nextTick(() => {
+      const rect = tipRef.value?.getBoundingClientRect();
+      if (!rect) return;
+      if (rect.left < 8) tipShiftX.value = 8 - rect.left;
+      else if (rect.right > window.innerWidth - 8) tipShiftX.value = window.innerWidth - 8 - rect.right;
+    });
+  }
 );
 
 const effectiveToast = computed(() => localToast.value || props.hudToast);
@@ -519,11 +557,6 @@ const videoProfileFallbackNotice = computed(() =>
       })
     : ''
 );
-
-const statsTriggerTitle = computed(() => {
-  const base = props.negotiatedSummary || t('play.hud_popover_stream_hint');
-  return videoProfileFallbackNotice.value ? `${base}\n${videoProfileFallbackNotice.value}` : base;
-});
 
 const activeStatsConfig = computed(() =>
   props.hudState === 'compact' ? props.hudConfig.compactStats || props.hudConfig.stats : props.hudConfig.stats
@@ -999,16 +1032,36 @@ function togglePopover(kind, anchorEl) {
   }
   parentPopover.value = '';
   popoverAnchor = anchorEl;
+  hideTip();
+  const viaKeyboard = Boolean(hudRef.value?.contains(document.activeElement));
   activePopover.value = kind;
-  nextTick(() => computePopoverOffset(anchorEl));
+  nextTick(() => {
+    computePopoverOffset(anchorEl);
+    if (viaKeyboard) focusFirstControl(popoversRef.value?.getEl?.());
+  });
+}
+
+/** Close from the keyboard and put focus back where the popover was opened. */
+function dismissPopover() {
+  const el = popoversRef.value?.getEl?.();
+  const returnFocus = Boolean(el?.contains(document.activeElement));
+  const anchor = popoverAnchor;
+  closePopover();
+  if (!returnFocus || !anchor) return;
+  if (anchor.matches?.('button')) anchor.focus({ preventScroll: true });
+  else focusFirstControl(anchor);
 }
 
 /** Move between popovers in place, remembering where Back should lead. */
 function switchPopover(kind) {
   wakeHudActivity();
+  const viaKeyboard = Boolean(popoversRef.value?.getEl?.()?.contains(document.activeElement));
   parentPopover.value = kind === parentPopover.value ? '' : activePopover.value || '';
   activePopover.value = kind;
-  nextTick(() => computePopoverOffset(popoverAnchor));
+  nextTick(() => {
+    computePopoverOffset(popoverAnchor);
+    if (viaKeyboard) focusFirstControl(popoversRef.value?.getEl?.());
+  });
 }
 
 function onStatsTriggerClick(e) {
@@ -1177,9 +1230,7 @@ function onWindowPopoverPointerDown(e) {
 
 useEscapeKey(
   () => Boolean(activePopover.value),
-  () => {
-    closePopover();
-  }
+  dismissPopover
 );
 
 watch(
@@ -1959,8 +2010,7 @@ watch(
   align-items: center;
   justify-content: center;
   color: rgba(203, 213, 225, 0.58);
-  padding: 2px 1px;
-  margin-left: -2px;
+  padding: 2px 2px 2px 4px;
   cursor: grab;
   touch-action: none;
   flex-shrink: 0;
@@ -1992,8 +2042,8 @@ watch(
   justify-content: flex-start;
   flex-wrap: nowrap;
   overflow: hidden;
-  gap: calc(5px * var(--hud-scale, 1));
-  padding: calc(4px * var(--hud-scale, 1)) calc(10px * var(--hud-scale, 1));
+  gap: calc(2px * var(--hud-scale, 1));
+  padding: calc(3px * var(--hud-scale, 1)) calc(5px * var(--hud-scale, 1));
   border-radius: var(--play-radius-pill);
   background: var(--play-surface-bar);
   backdrop-filter: var(--play-blur-bar);
@@ -2118,9 +2168,9 @@ watch(
 
 .play-hud-sep {
   width: 1px;
-  height: calc(15px * var(--hud-scale, 1));
+  height: calc(16px * var(--hud-scale, 1));
   background: var(--play-border-strong);
-  margin: 0 2px;
+  margin: 0 calc(5px * var(--hud-scale, 1));
   flex-shrink: 0;
 }
 
@@ -2142,6 +2192,42 @@ watch(
 
 .dot-err {
   background: var(--play-err);
+}
+
+/* ---------- Tooltip ---------- */
+
+.play-hud-tip {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 5px 9px;
+  transform: translateX(-50%);
+  border: 1px solid var(--play-border);
+  border-radius: var(--play-radius-control);
+  background: var(--play-surface-bar-solid);
+  box-shadow: var(--play-shadow-bar);
+  color: var(--play-text);
+  font-size: var(--play-font-md);
+  pointer-events: none;
+}
+
+.play-hud-attachments-up .play-hud-tip {
+  top: auto;
+  bottom: 0;
+}
+
+.play-hud-tip kbd {
+  padding: 0;
+  background: none;
+  color: var(--play-text-muted);
+  font: inherit;
+  font-size: var(--play-font-xs);
+  white-space: nowrap;
 }
 
 /* ---------- Toast, Warn, VKeys ---------- */
@@ -2217,7 +2303,7 @@ watch(
   border: 1px solid var(--play-border);
   background: var(--play-surface-control);
   color: var(--play-text);
-  font-size: 11px;
+  font-size: var(--play-font-md);
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
@@ -2242,8 +2328,8 @@ watch(
   }
 
   .play-hud-pill {
-    gap: calc(5px * var(--hud-scale, 1));
-    padding: calc(4px * var(--hud-scale, 1)) calc(8px * var(--hud-scale, 1));
+    gap: 0;
+    padding: 0 calc(4px * var(--hud-scale, 1));
     max-width: 100%;
     border-radius: var(--play-radius-pill);
     font-size: calc(var(--play-hud-font) * var(--hud-scale, 1));
@@ -2262,16 +2348,11 @@ watch(
     width: 24px;
   }
 
-  .play-hud-icon-btn:not(.play-hud-edge-dock) {
-    min-width: var(--play-hud-fab-size);
-    min-height: var(--play-hud-fab-size);
-  }
-
   .play-mbtn {
-    min-width: 34px;
-    height: 34px;
-    padding: 0 9px;
-    font-size: 12px;
+    min-width: 40px;
+    height: 40px;
+    padding: 0 10px;
+    font-size: var(--play-font-base);
   }
 }
 </style>

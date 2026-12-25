@@ -249,7 +249,11 @@ const MOBILE_DEFAULT_VISIBLE_BUTTONS = new Set([
   'disconnect',
 ]);
 
-export function createDefaultHudConfig({ isTouch = false } = {}) {
+/**
+ * The original "show everything" toolbar. It stays available as the Full preset and is the
+ * baseline for filling gaps in saved configs, so existing layouts never change on upgrade.
+ */
+function createFullHudConfig({ isTouch = false } = {}) {
   /** @type {Record<string, boolean>} */
   const stats = {};
   /** @type {Record<string, boolean>} */
@@ -294,11 +298,47 @@ export function createDefaultHudConfig({ isTouch = false } = {}) {
   };
 }
 
+const STANDARD_STATS = ['rtt'];
+const STANDARD_LAYOUT = {
+  first: ['fullscreen', 'muteAudio', 'pointerLock', 'fileTransfer'],
+  expanded: ['fullscreen', 'muteAudio', 'pointerLock', 'fileTransfer', 'disconnect'],
+  compact: ['muteAudio', 'disconnect'],
+};
+const STANDARD_TOUCH_LAYOUT = {
+  first: ['softKeyboard', 'muteAudio'],
+  expanded: ['softKeyboard', 'muteAudio', 'disconnect'],
+  compact: ['softKeyboard', 'muteAudio', 'disconnect'],
+};
+
+function pickVisible(allIds, visibleIds) {
+  return Object.fromEntries(allIds.map((id) => [id, visibleIds.includes(id)]));
+}
+
+/** Quiet default: how the stream is doing plus the few actions used mid-session. */
+export function createDefaultHudConfig({ isTouch = false } = {}) {
+  const layout = isTouch ? STANDARD_TOUCH_LAYOUT : STANDARD_LAYOUT;
+  return {
+    ...createFullHudConfig({ isTouch }),
+    showGrip: false,
+    showStatusLabel: true,
+    stats: pickVisible(ALL_STAT_IDS, STANDARD_STATS),
+    compactStats: pickVisible(ALL_STAT_IDS, STANDARD_STATS),
+    buttonOrder: [...layout.first, ...ALL_BUTTON_IDS.filter((id) => !layout.first.includes(id))],
+    visibleButtons: pickVisible(ALL_BUTTON_IDS, layout.expanded),
+    compactButtons: pickVisible(ALL_BUTTON_IDS, layout.compact),
+  };
+}
+
 export const HUD_PRESETS = [
+  {
+    id: 'standard',
+    i18nKey: 'play.hud_preset_standard',
+    build: () => createDefaultHudConfig({ isTouch: false }),
+  },
   {
     id: 'full',
     i18nKey: 'play.hud_preset_full',
-    build: () => createDefaultHudConfig({ isTouch: false }),
+    build: () => createFullHudConfig({ isTouch: false }),
   },
   {
     id: 'mobile',
@@ -309,7 +349,7 @@ export const HUD_PRESETS = [
     id: 'office',
     i18nKey: 'play.hud_preset_office',
     build: () => {
-      const base = createDefaultHudConfig();
+      const base = createFullHudConfig();
       return {
         ...base,
         scale: 0.95,
@@ -351,7 +391,7 @@ export const HUD_PRESETS = [
     id: 'gaming',
     i18nKey: 'play.hud_preset_gaming',
     build: () => {
-      const base = createDefaultHudConfig();
+      const base = createFullHudConfig();
       return {
         ...base,
         scale: 0.85,
@@ -395,7 +435,7 @@ export const HUD_PRESETS = [
     id: 'minimal',
     i18nKey: 'play.hud_preset_minimal',
     build: () => {
-      const base = createDefaultHudConfig();
+      const base = createFullHudConfig();
       return {
         ...base,
         scale: 0.85,
@@ -435,7 +475,7 @@ export const HUD_PRESETS = [
     id: 'buttons_only',
     i18nKey: 'play.hud_preset_buttons_only',
     build: () => {
-      const base = createDefaultHudConfig();
+      const base = createFullHudConfig();
       return {
         ...base,
         scale: 0.95,
@@ -466,10 +506,10 @@ export const HUD_PRESETS = [
 ];
 
 export function normalizeHudConfig(raw, { isTouch = false } = {}) {
-  const defaults = createDefaultHudConfig({ isTouch });
   if (!raw || typeof raw !== 'object') {
-    return defaults;
+    return createDefaultHudConfig({ isTouch });
   }
+  const defaults = createFullHudConfig({ isTouch });
 
   const edgeMode =
     typeof raw.edgeMode === 'string' && VALID_EDGE_MODES.has(raw.edgeMode)
@@ -514,7 +554,7 @@ export function normalizeHudConfig(raw, { isTouch = false } = {}) {
     hoverOpaque: typeof raw.hoverOpaque === 'boolean' ? raw.hoverOpaque : defaults.hoverOpaque,
     showGrip: typeof raw.showGrip === 'boolean' ? raw.showGrip : defaults.showGrip,
     showStatusDot: typeof raw.showStatusDot === 'boolean' ? raw.showStatusDot : defaults.showStatusDot,
-    showStatusLabel: typeof raw.showStatusLabel === 'boolean' ? raw.showStatusLabel : false,
+    showStatusLabel: typeof raw.showStatusLabel === 'boolean' ? raw.showStatusLabel : defaults.showStatusLabel,
     showBitrateTarget: typeof raw.showBitrateTarget === 'boolean' ? raw.showBitrateTarget : defaults.showBitrateTarget,
     autoHideSec:
       typeof raw.autoHideSec === 'number' && HUD_AUTO_HIDE_OPTIONS.includes(raw.autoHideSec)

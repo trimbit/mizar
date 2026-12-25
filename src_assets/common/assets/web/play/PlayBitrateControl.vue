@@ -44,14 +44,13 @@
       </button>
     </div>
 
-    <input
+    <PlayRange
       :id="inputId || undefined"
-      type="range"
-      class="play-ui-range play-bitrate-range"
+      class="play-bitrate-range"
       :min="effectiveMin"
       :max="effectiveMax"
       step="1"
-      :value="modelValue"
+      :model-value="modelValue"
       :disabled="disabled"
       @input="onRangeInput"
       @change="onCommitInput"
@@ -66,6 +65,7 @@
 <script setup>
 import { computed } from 'vue';
 import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS } from './play_settings.js';
+import PlayRange from './PlayRange.vue';
 
 const props = defineProps({
   modelValue: { type: Number, required: true },
@@ -233,6 +233,7 @@ function selectPreset(mbps) {
 }
 
 .play-bitrate-ctl-form .play-bitrate-range {
-  accent-color: var(--mz-accent);
+  --range-accent: var(--mz-accent);
+  --range-track: var(--mz-border-strong);
 }
 </style>

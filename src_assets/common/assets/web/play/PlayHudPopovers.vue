@@ -47,13 +47,12 @@
           <span class="play-pop-title">{{ $t('play.hud_popover_audio') }}</span>
           <span class="play-ui-value-pill">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</span>
         </div>
-        <input
-          type="range"
-          class="play-ui-range play-pop-range"
+        <PlayRange
+          class="play-pop-range"
           min="0"
           max="100"
           step="2"
-          :value="form.volume"
+          :model-value="form.volume"
           @input="onVolumeInput"
         />
         <div class="play-pop-chips">
@@ -90,6 +89,7 @@
           </span>
         </div>
         <p v-if="status.hintKey" class="play-pop-hint">{{ $t(status.hintKey) }}</p>
+        <p v-if="notice" class="play-pop-hint">{{ notice }}</p>
         <dl class="play-pop-stats">
           <div v-for="item in statDetails" :key="item.key">
             <dt>{{ $t(item.key) }}</dt>
@@ -212,13 +212,12 @@
             <span class="play-pop-subtitle">{{ $t('play.custom_global_opacity') }}</span>
             <span class="play-ui-value-pill">{{ Math.round((customButtonsState.globalOpacity ?? 0.88) * 100) }}%</span>
           </div>
-          <input
-            type="range"
-            class="play-ui-range play-pop-range"
+          <PlayRange
+            class="play-pop-range"
             min="0.25"
             max="1"
             step="0.05"
-            v-model.number="customButtonsState.globalOpacity"
+            v-model="customButtonsState.globalOpacity"
           />
         </div>
         <div class="play-pop-chips play-pop-footer">
@@ -295,6 +294,7 @@ import PlayHudAction from './PlayHudAction.vue';
 import PlayResolutionPicker from './PlayResolutionPicker.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
 import { BITRATE_QUICK_PRESETS, resolveHostStreamLimits } from './play_settings.js';
+import PlayRange from './PlayRange.vue';
 
 const { t } = useI18n();
 
@@ -313,6 +313,7 @@ const props = defineProps({
   qualityLevel: { type: String, default: 'good' },
   statValues: { type: Object, required: true },
   codecLabel: { type: String, default: '' },
+  notice: { type: String, default: '' },
   hudState: { type: String, required: true },
   flipUp: { type: Boolean, default: false },
   anchorStyle: { type: Object, default: null },

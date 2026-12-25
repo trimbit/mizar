@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The default `/play` toolbar shows stream status, latency and a few everyday buttons instead of every control. Saved layouts are untouched; use Reset to defaults or the Recommended preset to switch. The old layout remains as the Full preset.
+- Redesign the `/play` toolbar with larger, quieter icon buttons, tooltips that include shortcuts, 44 px touch targets, hand-drawn sliders, a visible keyboard focus ring and reduced-motion support. Accent color is reserved for active and primary controls.
+- Opening quick settings with Ctrl+Alt+Shift+P lets you operate the panel from the keyboard. Clicking anywhere or closing the panel returns the keyboard to the host.
 - The `/play` toolbar now judges stream quality instead of only showing "connected". When packet loss, latency, decoding or freezes persist it says which one, and the status popover suggests what to do. Low FPS on a static picture is not treated as a fault.
 - Add a More panel to the `/play` toolbar holding every action that is not on the bar. More and Disconnect stay on screen at any width, so phones no longer need to scroll sideways to reach them.
 - Reorganize the `/play` toolbar customizer into content, behavior, toolbar appearance and a collapsed global appearance section. The performance overlay view is switched only on the overlay itself.

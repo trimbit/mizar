@@ -18,6 +18,7 @@ after(async () => {
 
 function configShowing(ids, mode = 'expanded') {
   const cfg = createDefaultHudConfig();
+  cfg.showStatusLabel = false;
   const map = mode === 'compact' ? cfg.compactButtons : cfg.visibleButtons;
   for (const item of HUD_BUTTON_ITEMS) map[item.id] = ids.includes(item.id);
   return cfg;
@@ -111,7 +112,7 @@ test('More and Disconnect are pinned last regardless of the saved button order',
 });
 
 test('status explains a degraded stream and stays quiet when it is healthy', async () => {
-  const healthy = await renderBar();
+  const healthy = await renderBar({ hudConfig: configShowing([]) });
   assert.match(healthy, /dot-ok/);
   assert.doesNotMatch(healthy, /play-hud-status-text/);
 
@@ -121,7 +122,6 @@ test('status explains a degraded stream and stays quiet when it is healthy', asy
 
   assert.match(await renderBar({ connectionState: 'disconnected' }), /重连中/);
   const labelled = createDefaultHudConfig();
-  labelled.showStatusLabel = true;
   assert.match(await renderBar({ hudConfig: labelled }), /流畅/);
   assert.match(await renderer.render('PlayHudBar.vue', createHudBarProps({ hudConfig: labelled, form: createDefaultPlayForm({}), stats: createInitialStats() }), { locale: 'en' }), /Smooth/);
 

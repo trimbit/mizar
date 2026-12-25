@@ -61,7 +61,7 @@
       >
         <ArrowLeftRight :size="12" />
       </button>
-      <button type="submit" class="play-ui-chip play-ui-chip-compact active" :disabled="disabled">
+      <button type="submit" class="play-ui-chip play-ui-chip-compact play-ui-chip-primary" :disabled="disabled">
         {{ $t('play.custom_apply_btn') }}
       </button>
     </form>

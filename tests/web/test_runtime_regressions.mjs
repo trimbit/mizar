@@ -1881,7 +1881,7 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   assert.ok(hudBarSrc.includes('ResizeObserver'), 'PlayHudBar should observe pill resize to keep scroll fade & scrollable state synced');
   assert.match(
     fs.readFileSync(path.join(PLAY_DIR, 'PlayHudAction.vue'), 'utf8'),
-    /\.play-hud-btn\s*\{[\s\S]*?margin:\s*0;[\s\S]*?padding:\s*0;/,
+    /\.play-hud-btn,[^{]*\{[^}]*margin:\s*0;[^}]*padding:\s*0;/,
     '.play-hud-btn must explicitly zero margin/padding so HUD renders identically without Bootstrap Reboot'
   );
   const playUiCssSrc = fs.readFileSync(path.join(PLAY_DIR, 'play_ui.css'), 'utf8');

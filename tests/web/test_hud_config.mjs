@@ -50,6 +50,8 @@ function createMemoryStorage() {
   };
 }
 
+const fullConfig = () => HUD_PRESETS.find((p) => p.id === 'full').build();
+
 test('default config includes all stats, buttons, and theme defaults', () => {
   assert.equal(HUD_CONFIG_STORAGE_KEY, 'mizar.play.hudConfig.v1');
   const cfg = createDefaultHudConfig();
@@ -62,8 +64,11 @@ test('default config includes all stats, buttons, and theme defaults', () => {
   assert.equal(cfg.hoverOpaque, true);
   assert.equal('backdropBlur' in cfg, false);
   assert.equal(cfg.edgeMode, 'icon');
-  assert.equal(cfg.showGrip, true);
+  assert.equal(cfg.showGrip, false);
   assert.equal(cfg.showStatusDot, true);
+  assert.equal(cfg.showStatusLabel, true);
+  assert.deepEqual(getVisibleHudButtons(cfg), ['fullscreen', 'muteAudio', 'pointerLock', 'fileTransfer', 'disconnect']);
+  assert.deepEqual(getVisibleHudButtons(cfg, 'compact'), ['muteAudio', 'disconnect']);
   assert.equal(cfg.showBitrateTarget, true);
   assert.equal(cfg.buttonOrder.length, HUD_BUTTON_ITEMS.length);
   assert.equal(Object.keys(cfg.stats).length, HUD_STAT_ITEMS.length);
@@ -283,18 +288,13 @@ test('autoHideSec, edgeDockIcon, edgeAutoHide, touch defaults, mobile preset, an
   assert.equal(desktop.edgeDockIcon, true);
   assert.equal(desktop.edgeAutoHide, false);
   assert.equal(desktop.visibleButtons.pointerLock, true);
-  assert.equal(desktop.visibleButtons.renderer, true);
+  assert.equal(desktop.visibleButtons.renderer, false);
   assert.deepEqual(HUD_AUTO_HIDE_OPTIONS, [0, 5, 10, 15]);
 
   const touch = createDefaultHudConfig({ isTouch: true });
-  assert.equal(touch.visibleButtons.pointerLock, false);
-  assert.equal(touch.visibleButtons.renderer, false);
-  assert.equal(touch.visibleButtons.fullscreen, true);
-  assert.equal(touch.visibleButtons.muteAudio, true);
-  assert.equal(touch.visibleButtons.touchMode, true);
-  assert.equal(touch.visibleButtons.softKeyboard, true);
-  assert.equal(touch.visibleButtons.customButtons, true);
-  assert.equal(touch.visibleButtons.disconnect, true);
+  for (const mode of ['expanded', 'compact']) {
+    assert.deepEqual(getVisibleHudButtons(touch, mode), ['softKeyboard', 'muteAudio', 'disconnect']);
+  }
   assert.equal(touch.edgeDockIcon, true);
   assert.equal(touch.edgeAutoHide, false);
   assert.equal(touch.autoHideSec, 0);
@@ -347,7 +347,7 @@ test('autoHideSec, edgeDockIcon, edgeAutoHide, touch defaults, mobile preset, an
   setHudEdgeMode(target, 'autohide');
   assert.equal(applyHudPreset(target, 'mobile'), true);
   assert.equal(target.visibleButtons.pointerLock, false);
-  assert.equal(target.visibleButtons.touchMode, true);
+  assert.equal(target.visibleButtons.softKeyboard, true);
   assert.equal(target.autoHideSec, 15); // includeTheme=false preserves user's autoHideSec
   assert.equal(target.edgeDockIcon, false); // includeTheme=false preserves mutual exclusivity
   assert.equal(target.edgeAutoHide, true); // includeTheme=false preserves user's edgeAutoHide
@@ -394,21 +394,12 @@ test('compactStats, compactButtons, presets, migration, reactivity, and visibili
     assert.equal(typeof item.compactDefaultVisible, 'boolean');
   }
 
-  // Defaults for desktop & touch
+  // Defaults for desktop & touch stay quiet: one live number, details one tap away
   for (const isTouch of [false, true]) {
     const cfg = createDefaultHudConfig({ isTouch });
-    assert.deepEqual(cfg.compactStats, {
-      codec: false,
-      resolution: false,
-      fps: true,
-      bitrate: true,
-      rtt: true,
-      decode: false,
-      loss: false,
-    });
-    assert.deepEqual(getVisibleHudButtons(cfg, 'compact'), ['softKeyboard', 'customButtons', 'customButtonsDock', 'disconnect']);
-    assert.equal(hasAnyVisibleStat(cfg, 'compact'), true);
-    assert.equal(hasAnyVisibleStat(cfg, 'expanded'), true);
+    for (const map of [cfg.stats, cfg.compactStats]) {
+      assert.deepEqual(HUD_STAT_ITEMS.filter((s) => map[s.id]).map((s) => s.id), ['rtt']);
+    }
   }
 
   // Every preset defines valid compactStats & compactButtons with disconnect=true
@@ -487,7 +478,7 @@ test('compactStats, compactButtons, presets, migration, reactivity, and visibili
   assert.equal(findActiveHudPresetId(reactive), '');
 
   // Legacy target without compactStats/compactButtons gets them created by applyHudPreset
-  const legacyTarget = createDefaultHudConfig();
+  const legacyTarget = fullConfig();
   delete legacyTarget.compactStats;
   delete legacyTarget.compactButtons;
   assert.equal(findActiveHudPresetId(legacyTarget), 'full');
@@ -498,7 +489,7 @@ test('compactStats, compactButtons, presets, migration, reactivity, and visibili
   assert.equal(legacyTarget.compactButtons.disconnect, true);
 
   // hasAnyVisibleStat(cfg, 'compact') checks compactStats and falls back to stats if absent
-  const splitCfg = createDefaultHudConfig();
+  const splitCfg = fullConfig();
   for (const item of HUD_STAT_ITEMS) {
     splitCfg.compactStats[item.id] = false;
   }
@@ -509,7 +500,7 @@ test('compactStats, compactButtons, presets, migration, reactivity, and visibili
   assert.equal(hasAnyVisibleStat(splitCfg, 'compact'), true);
 
   // getVisibleHudButtons respects buttonOrder and mode
-  const orderCfg = createDefaultHudConfig();
+  const orderCfg = fullConfig();
   moveHudButtonToIndex(orderCfg, 'disconnect', 0);
   const expandedBtns = getVisibleHudButtons(orderCfg);
   const compactBtns = getVisibleHudButtons(orderCfg, 'compact');
@@ -534,8 +525,8 @@ test('editable HUD presets support create, rename, overwrite, delete, empty pers
   const storage = createMemoryStorage();
   let list = loadHudPresets(storage);
   assert.equal(list.length, HUD_PRESETS.length);
-  assert.equal(list[0].id, 'full');
-  assert.equal(list[0].i18nKey, 'play.hud_preset_full');
+  assert.equal(list[0].id, 'standard');
+  assert.equal(list[0].i18nKey, 'play.hud_preset_standard');
 
   // Create custom HUD preset from current config
   const customCfg = createDefaultHudConfig();
@@ -614,4 +605,24 @@ test('user-saved HUD presets restore toolbar behavior while factory presets and 
   applyHudPreset(fresh, 'office', { presets: overwritten });
   assert.equal(fresh.autoHideSec, 10);
   assert.equal(updateHudPreset(factory, 'office', { name: 'Renamed' }).find((p) => p.id === 'office').builtin, true);
+});
+
+test('layouts saved before the quiet default load exactly as they were', () => {
+  const { showStatusLabel, ...legacy } = fullConfig();
+  assert.equal(showStatusLabel, false);
+  legacy.buttonOrder.reverse();
+  legacy.scale = 0.9;
+  legacy.panelOpacity = 0.8;
+
+  const storage = createMemoryStorage();
+  storage.setItem(HUD_CONFIG_STORAGE_KEY, JSON.stringify(legacy));
+  for (const isTouch of [false, true]) {
+    assert.deepEqual(loadHudConfig(storage, { isTouch }), { ...legacy, showStatusLabel: false });
+  }
+
+  // Fields missing from even older configs are filled from the original defaults, not the new ones.
+  const older = normalizeHudConfig({ scale: 1.1 });
+  assert.equal(older.showGrip, true);
+  assert.equal(getVisibleHudButtons(older).length, getVisibleHudButtons(fullConfig()).length);
+  assert.equal(older.stats.fps, true);
 });
