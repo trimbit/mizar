@@ -2062,7 +2062,8 @@ watch(
 .play-hud-track {
   display: flex;
   align-items: center;
-  flex: 0 999 auto;
+  /* Huge factor on purpose: even a 0.02px share would put an ellipsis on the status text */
+  flex: 0 99999 auto;
   gap: inherit;
   min-width: 44px;
   max-width: 100%;

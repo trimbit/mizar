@@ -330,8 +330,11 @@ onBeforeUnmount(cancelLongPress);
     border-right-width: 0;
   }
 
+  /* The chevron stays next to its icon while the empty space on its right is tappable too */
   .play-hud-split-caret {
-    width: 28px;
+    justify-content: flex-start;
+    width: var(--play-hud-caret-touch, 44px);
+    padding-left: 8px;
     border-left-width: 0;
   }
 

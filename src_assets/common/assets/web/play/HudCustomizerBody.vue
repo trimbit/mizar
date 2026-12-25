@@ -1027,7 +1027,7 @@ onBeforeUnmount(() => {
 }
 
 .hc-col-head {
-  width: 44px;
+  width: 60px;
   min-height: 26px;
   border: none;
   border-radius: var(--play-radius-sm);
@@ -1132,7 +1132,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   align-self: stretch;
-  width: 44px;
+  width: 60px;
   flex-shrink: 0;
   border: none;
   background: transparent;

@@ -91,6 +91,7 @@ const pillStyle = computed(() => ({
   --play-hud-btn-size: 25px;
   --play-hud-icon-size: 14px;
   --play-hud-touch-min: 28px;
+  --play-hud-caret-touch: 24px;
   display: flex;
   align-items: center;
   gap: 1px;
