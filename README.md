@@ -40,6 +40,8 @@ Connect from [Moonlight](https://moonlight-stream.org/) clients (including VoidL
 
 Remote browser access requires configured credentials, a policy permitting remote connections and an HTTPS listener on a non-loopback address. The indicator reports host readiness. Check connectivity separately from the client.
 
+The administrator password needs at least 8 characters and is stored with scrypt. After ten failed logins an address waits one minute, doubling up to 15 minutes. Saved browser logins keep working meanwhile. Mizar 0.2 and earlier cannot read a password saved by a newer version; after a downgrade, set it again with `/Applications/Mizar.app/Contents/MacOS/mizar-core --creds <username> <password>` and restart the engine.
+
 Save the clipboard and Web file transfer switches to apply them immediately. If a session started without clipboard support, reconnect to negotiate it. Only administrators can change the default upload directory. Changes to the listening address or network access policy require a core restart.
 
 ### Option 2: Build from Source
@@ -92,7 +94,7 @@ Backup & restore keeps up to five snapshots in the current browser. JSON exports
 
 **Apps** supports grid and list layouts. Drag the grip or use the arrows to reorder entries. In the native console, choose a Mac application to fill in its executable, name and icon. Review the command before saving. Test launch runs saved commands on this Mac without starting capture. Test launch and restart are blocked while a client is starting or streaming. Stopping the running app ends all hosted streams.
 
-**Permissions & diagnostics** prioritizes failed checks and links to the corresponding settings. Its TCP and UDP table inspects only the current engine's sockets. UDP ports can be idle until a stream starts. ICE counts describe configuration, without testing servers or exposing credentials. Test reachability from the client.
+**Permissions & diagnostics** prioritizes failed checks and links to the corresponding settings. Its TCP and UDP table inspects only the current engine's sockets. UDP ports can be idle until a stream starts. ICE counts describe configuration, without testing servers or exposing credentials. Test reachability from the client. Exported diagnostics include the end of the log from before the last restart and, for recent crashes of Mizar's own processes, the exception and the functions that were running.
 
 **Logs & maintenance** filters the selected tail by level, text, module, session ID and time on the host. Session matches require an explicit identifier. Scrolling up or jumping to an issue pauses following. Export saves only the filtered, server-redacted lines. Review logs before sharing them.
 
@@ -103,7 +105,7 @@ Backup & restore keeps up to five snapshots in the current browser. JSON exports
 All runtime files live in `~/Library/Application Support/Mizar/`:
 - `mizar.conf` — Host configuration
 - `mizar_state.json` — Paired Moonlight clients and TLS state
-- `mizar.log` — Engine log file
+- `mizar.log` — Engine log file; `mizar.log.1` to `mizar.log.3` are the logs from before the last restarts, or before the file reached 10 MiB
 - `session-history.json` — Local stream history and retention preferences (owner only)
 - `mizar.lock` — Single-instance lock
 - `local-auth.token` — Owner-only (`0600`) loopback token for the native console
