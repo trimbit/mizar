@@ -1768,7 +1768,7 @@ onBeforeUnmount(() => {
   width: 1px;
   height: 1px;
   opacity: 0;
-  font-size: 16px;
+  font-size: var(--play-font-display);
   pointer-events: none;
 }
 

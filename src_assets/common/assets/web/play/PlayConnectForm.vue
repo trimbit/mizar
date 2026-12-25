@@ -81,18 +81,17 @@
               </div>
 
               <div class="play-hero-status-actions">
-                <button
+                <PlayConfirmButton
                   v-if="hasActiveSessions"
-                  type="button"
-                  class="mz-btn mz-btn-danger mz-btn-sm"
+                  danger
+                  :action="disconnectingAll ? $t('play.disconnecting_all') : $t('play.disconnect_all_btn')"
+                  :hint="$t('play.disconnect_all_note')"
                   :disabled="disconnectingAll || connecting"
-                  @click="emit('disconnect-all')"
-                  :title="$t('play.disconnect_all_hint')"
+                  @confirm="emit('disconnect-all')"
                 >
                   <Loader2 v-if="disconnectingAll" :size="14" class="play-ui-spin" />
                   <Power v-else :size="14" />
-                  <span>{{ disconnectingAll ? $t('play.disconnecting_all') : $t('play.disconnect_all') }}</span>
-                </button>
+                </PlayConfirmButton>
               </div>
             </div>
 
@@ -289,20 +288,20 @@
                   <div class="play-preset-row-actions">
                     <button
                       type="button"
-                      class="mz-btn mz-btn-primary mz-btn-sm"
+                      class="mz-btn mz-btn-primary mz-btn-sm mz-btn-icon"
                       :disabled="!renamePresetDraft.trim()"
                       :title="$t('play.custom_apply_btn')"
                       @click="confirmRenameScenePreset(preset.id)"
                     >
-                      <Check :size="12" />
+                      <Check :size="14" />
                     </button>
                     <button
                       type="button"
-                      class="mz-btn mz-btn-sm"
+                      class="mz-btn mz-btn-sm mz-btn-icon"
                       :title="$t('play.cancel')"
                       @click="cancelRenameScenePreset"
                     >
-                      <X :size="12" />
+                      <X :size="14" />
                     </button>
                   </div>
                 </template>
@@ -319,34 +318,33 @@
                   <div class="play-preset-row-actions">
                     <button
                       type="button"
-                      class="mz-btn mz-btn-sm"
+                      class="mz-btn mz-btn-sm mz-btn-icon"
                       :disabled="connecting"
                       :title="$t('play.preset_rename')"
                       :aria-label="$t('play.preset_rename')"
                       @click="startRenameScenePreset(preset)"
                     >
-                      <Pencil :size="12" />
+                      <Pencil :size="14" />
                     </button>
                     <button
                       type="button"
-                      class="mz-btn mz-btn-sm"
+                      class="mz-btn mz-btn-sm mz-btn-icon"
                       :disabled="connecting"
                       :title="$t('play.preset_update_current')"
                       :aria-label="$t('play.preset_update_current')"
                       @click="emit('update-scene-preset', { id: preset.id, fromCurrent: true })"
                     >
-                      <RefreshCw :size="12" />
+                      <RefreshCw :size="14" />
                     </button>
-                    <button
-                      type="button"
-                      class="mz-btn mz-btn-sm play-preset-row-danger"
+                    <PlayConfirmButton
+                      icon-only
+                      :action="$t('play.preset_delete_btn')"
+                      :hint="$t('play.preset_delete')"
                       :disabled="connecting"
-                      :title="$t('play.preset_delete')"
-                      :aria-label="$t('play.preset_delete')"
-                      @click="emit('delete-scene-preset', preset.id)"
+                      @confirm="emit('delete-scene-preset', preset.id)"
                     >
-                      <Trash2 :size="12" />
-                    </button>
+                      <Trash2 :size="14" />
+                    </PlayConfirmButton>
                   </div>
                 </template>
               </div>
@@ -380,9 +378,6 @@
                   </option>
                   <option value="custom">{{ $t('play.resolution_custom') }}</option>
                 </select>
-                <div v-if="hasActiveSessions && activeResolutionLabel" class="mz-hint play-hint-info">
-                  {{ $t('play.active_resolution_field_hint', { res: activeResolutionLabel }) }}
-                </div>
               </div>
 
               <!-- FPS -->
@@ -475,23 +470,22 @@
             </div>
 
             <div class="play-switches-row">
-              <label class="play-switch" for="play-enable-abr">
-                <input id="play-enable-abr" class="play-switch-input" type="checkbox" v-model="form.enableAbr" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.enable_abr') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-enable-abr"
+                :label="$t('play.auto_bitrate')"
+                :hint="$t('play.auto_bitrate_hint')"
+                v-model="form.enableAbr"
+                :disabled="connecting"
+              />
 
-              <label v-if="serverConfig.capabilities.adaptiveResolution" class="play-switch" for="play-enable-adaptive-res">
-                <input
-                  id="play-enable-adaptive-res"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.enableAdaptiveResolution"
-                  :disabled="connecting"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.enable_adaptive_resolution') }}</span>
-              </label>
+              <PlayFormSwitch
+                v-if="serverConfig.capabilities.adaptiveResolution"
+                id="play-enable-adaptive-res"
+                :label="$t('play.adaptive_resolution_chip')"
+                :hint="$t('play.adaptive_resolution_hint')"
+                v-model="form.enableAdaptiveResolution"
+                :disabled="connecting"
+              />
             </div>
           </div>
 
@@ -531,13 +525,13 @@
               </div>
 
               <!-- Chroma Subsampling -->
-              <div class="mz-field">
-                <label for="play-chroma" class="mz-label">{{ $t('play.chroma_subsampling') }}</label>
-                <select id="play-chroma" class="mz-select" v-model="form.chromaSubsampling" :disabled="connecting">
-                  <option value="420">{{ $t('play.chroma_420') }}</option>
-                  <option value="444">{{ $t('play.chroma_444') }}</option>
-                </select>
-              </div>
+              <PlayFormSelect
+                id="play-chroma"
+                :label="$t('play.chroma_subsampling')"
+                :options="chromaChoices"
+                v-model="form.chromaSubsampling"
+                :disabled="connecting"
+              />
 
               <!-- HDR Dynamic Range -->
               <div class="mz-field">
@@ -550,13 +544,13 @@
               </div>
 
               <!-- Color Range -->
-              <div class="mz-field">
-                <label for="play-color-range" class="mz-label">{{ $t('play.color_range') }}</label>
-                <select id="play-color-range" class="mz-select" v-model="form.fullRange" :disabled="connecting">
-                  <option :value="false">{{ $t('play.color_limited') }}</option>
-                  <option :value="true">{{ $t('play.color_full') }}</option>
-                </select>
-              </div>
+              <PlayFormSelect
+                id="play-color-range"
+                :label="$t('play.color_range')"
+                :options="playOptions($t, 'colorRange')"
+                v-model="form.fullRange"
+                :disabled="connecting"
+              />
             </div>
 
             <div
@@ -599,15 +593,15 @@
               </div>
             </div>
 
-            <div class="play-grid play-grid-4">
-              <!-- Video Renderer -->
-              <div class="mz-field">
-                <label for="play-renderer" class="mz-label">{{ $t('play.renderer_mode') }}</label>
-                <select id="play-renderer" class="mz-select" v-model="form.rendererMode" :disabled="connecting">
-                  <option value="webgl">{{ $t('play.renderer_webgl') }}</option>
-                  <option value="native">{{ $t('play.renderer_native') }}</option>
-                </select>
-              </div>
+            <div class="play-grid play-grid-2">
+              <!-- Video Fit Mode -->
+              <PlayFormSelect
+                id="play-video-fit"
+                :label="$t('play.video_fit_mode')"
+                :options="playOptions($t, 'fit')"
+                v-model="fitMode"
+                :disabled="connecting"
+              />
 
               <!-- CAS Sharpening -->
               <div class="mz-field">
@@ -626,39 +620,27 @@
                     {{ Math.round(form.sharpness * 100) }}%
                   </option>
                 </select>
-              </div>
-
-              <!-- Scaling Mode -->
-              <div class="mz-field">
-                <label for="play-scale-mode" class="mz-label">{{ $t('play.scale_mode') }}</label>
-                <select id="play-scale-mode" class="mz-select" v-model="form.scaleMode" :disabled="connecting">
-                  <option value="fit">{{ $t('play.scale_fit') }}</option>
-                  <option value="native">{{ $t('play.scale_native') }}</option>
-                </select>
-              </div>
-
-              <!-- Video Fit Mode -->
-              <div class="mz-field">
-                <label for="play-video-fit" class="mz-label">{{ $t('play.video_fit_mode') }}</label>
-                <select
-                  id="play-video-fit"
-                  class="mz-select"
-                  v-model="form.videoFitMode"
-                  :disabled="connecting || form.scaleMode === 'native'"
-                >
-                  <option value="contain">{{ $t('play.video_fit_contain') }}</option>
-                  <option value="cover">{{ $t('play.video_fit_cover') }}</option>
-                  <option value="fill">{{ $t('play.video_fit_fill') }}</option>
-                </select>
+                <div v-if="form.rendererMode !== 'webgl'" class="mz-hint">{{ $t('play.sharpness_needs_webgl') }}</div>
               </div>
             </div>
 
             <div class="play-switches-row">
-              <label class="play-switch" for="play-dynamic-resize">
-                <input id="play-dynamic-resize" class="play-switch-input" type="checkbox" v-model="form.dynamicResize" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.dynamic_resize') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-renderer"
+                :label="$t('play.hud_act_renderer')"
+                :hint="$t('play.renderer_webgl_hint')"
+                :model-value="form.rendererMode === 'webgl'"
+                @update:model-value="form.rendererMode = $event ? 'webgl' : 'native'"
+                :disabled="connecting"
+              />
+
+              <PlayFormSwitch
+                id="play-dynamic-resize"
+                :label="$t('play.dynamic_resize')"
+                :hint="$t('play.dynamic_resize_hint')"
+                v-model="form.dynamicResize"
+                :disabled="connecting"
+              />
             </div>
           </div>
 
@@ -685,15 +667,13 @@
                     <VolumeX v-if="form.muteAudio" :size="16" />
                     <Volume2 v-else :size="16" />
                   </button>
-                  <input
+                  <PlayRange
                     id="play-volume"
-                    type="range"
-                    class="play-ui-range play-form-range"
-                    min="0"
-                    max="100"
-                    step="2"
-                    v-model.number="form.volume"
+                    class="play-form-range"
+                    step="1"
+                    v-model="form.volume"
                     :disabled="connecting"
+                    :aria-valuetext="`${form.volume}%`"
                     @input="form.muteAudio = false"
                   />
                 </div>
@@ -708,162 +688,134 @@
                 </select>
               </div>
 
-              <div class="mz-field">
-                <label for="play-audio-ptime" class="mz-label">{{ $t('play.audio_packet_duration') }}</label>
-                <select id="play-audio-ptime" class="mz-select" v-model.number="form.audioPacketDurationMs" :disabled="connecting">
-                  <option v-for="opt in AUDIO_PTIME_PRESETS" :key="opt.value" :value="opt.value">
-                    {{ opt.value }} ms ({{ $t(opt.i18nKey) }})
-                  </option>
-                </select>
-              </div>
+              <PlayFormSelect
+                id="play-audio-ptime"
+                :label="$t('play.audio_packet_duration')"
+                :options="playOptions($t, 'audioPacket')"
+                v-model="form.audioPacketDurationMs"
+                :disabled="connecting"
+              />
             </div>
 
             <div class="play-switches-row">
-              <label class="play-switch" for="play-mute-focus">
-                <input id="play-mute-focus" class="play-switch-input" type="checkbox" v-model="form.muteOnFocusLoss" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.mute_on_focus_loss') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-mute-focus"
+                :label="$t('play.mute_on_focus_loss')"
+                :hint="$t('play.mute_on_focus_loss_hint')"
+                v-model="form.muteOnFocusLoss"
+                :disabled="connecting"
+              />
 
-              <label class="play-switch" for="play-host-audio">
-                <input id="play-host-audio" class="play-switch-input" type="checkbox" v-model="form.hostAudio" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.host_audio') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-host-audio"
+                :label="$t('play.host_audio')"
+                :hint="$t('play.host_audio_form_hint')"
+                v-model="form.hostAudio"
+                :disabled="connecting"
+              />
 
-              <label class="play-switch" for="play-mic">
-                <input
-                  id="play-mic"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.enableMic"
-                  :disabled="connecting || !serverConfig.micEnabled"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.enable_mic') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-mic"
+                :label="$t('play.enable_mic')"
+                :hint="$t(serverConfig.micEnabled ? 'play.enable_mic_form_hint' : 'play.audio_mic_disabled_hint')"
+                v-model="form.enableMic"
+                :disabled="connecting || !serverConfig.micEnabled"
+              />
 
-              <label class="play-switch" for="play-audio-vbr">
-                <input id="play-audio-vbr" class="play-switch-input" type="checkbox" v-model="form.audioVbr" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.audio_vbr') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-audio-vbr"
+                :label="$t('play.audio_vbr')"
+                :hint="$t('play.audio_vbr_hint')"
+                v-model="form.audioVbr"
+                :disabled="connecting"
+              />
 
-              <label class="play-switch" for="play-audio-silence">
-                <input
-                  id="play-audio-silence"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.audioSilenceSuppression"
-                  :disabled="connecting"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.audio_silence_suppression') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-audio-silence"
+                :label="$t('play.audio_silence_suppression')"
+                :hint="$t('play.audio_silence_hint')"
+                v-model="form.audioSilenceSuppression"
+                :disabled="connecting"
+              />
             </div>
           </div>
 
           <!-- Section 3: Input Settings -->
           <div class="play-section-block">
             <div class="play-section-title">{{ $t('play.section_input') }}</div>
-            <div class="play-grid play-grid-4">
-              <div class="mz-field">
-                <label for="play-mouse-mode" class="mz-label">{{ $t('play.mouse_mode') }}</label>
-                <select id="play-mouse-mode" class="mz-select" v-model="form.mouseMode" :disabled="connecting">
-                  <option value="desktop">{{ $t('play.mouse_desktop') }}</option>
-                  <option value="gaming">{{ $t('play.mouse_gaming') }}</option>
-                </select>
-              </div>
+            <div class="play-grid play-grid-2">
+              <PlayFormSelect
+                id="play-mouse-mode"
+                :label="$t('play.mouse_mode')"
+                :options="playOptions($t, 'mouse')"
+                v-model="form.mouseMode"
+                :disabled="connecting"
+              />
 
-              <div class="mz-field">
-                <label for="play-cursor-mode" class="mz-label">{{ $t('play.cursor_mode') }}</label>
-                <select
-                  id="play-cursor-mode"
-                  class="mz-select"
-                  v-model="form.cursorMode"
-                  :disabled="connecting || form.mouseMode === 'gaming'"
-                  :title="
-                    localCursorSupported || form.touchMode === 'trackpad'
-                      ? serverConfig.capabilities.localCursor
-                        ? ''
-                        : $t('play.cursor_local_basic_hint')
-                      : $t('play.cursor_local_touch_hint')
-                  "
-                >
-                  <option value="remote">{{ $t('play.cursor_remote') }}</option>
-                  <option value="local">
-                    {{
-                      localCursorSupported || form.touchMode === 'trackpad'
-                        ? serverConfig.capabilities.localCursor
-                          ? $t('play.cursor_local')
-                          : $t('play.cursor_local_basic')
-                        : $t('play.cursor_local_touch')
-                    }}
-                  </option>
-                </select>
-              </div>
+              <PlayFormSelect
+                id="play-cursor-mode"
+                :label="$t('play.cursor_mode_label')"
+                :options="cursorChoices"
+                v-model="cursorMode"
+                :hint="form.mouseMode === 'gaming' ? $t('play.cursor_local_gaming_hint') : ''"
+                :disabled="connecting || form.mouseMode === 'gaming'"
+              />
 
-              <div class="mz-field">
-                <label for="play-shortcuts" class="mz-label">{{ $t('play.capture_shortcuts') }}</label>
-                <select id="play-shortcuts" class="mz-select" v-model="form.captureShortcuts" :disabled="connecting">
-                  <option value="fullscreen">{{ $t('play.shortcuts_fullscreen') }}</option>
-                  <option value="always">{{ $t('play.shortcuts_always') }}</option>
-                  <option value="never">{{ $t('play.shortcuts_never') }}</option>
-                </select>
-              </div>
+              <PlayFormSelect
+                id="play-shortcuts"
+                :label="$t('play.capture_shortcuts')"
+                :options="playOptions($t, 'shortcuts')"
+                v-model="form.captureShortcuts"
+                :disabled="connecting"
+              />
 
-              <div class="mz-field">
-                <label for="play-touch-mode" class="mz-label">{{ $t('play.touch_mode') }}</label>
-                <select id="play-touch-mode" class="mz-select" v-model="form.touchMode" :disabled="connecting">
-                  <option value="native">{{ $t('play.touch_native') }}</option>
-                  <option value="direct">{{ $t('play.touch_direct') }}</option>
-                  <option value="trackpad">{{ $t('play.touch_trackpad') }}</option>
-                </select>
-              </div>
+              <PlayFormSelect
+                id="play-touch-mode"
+                :label="$t('play.touch_mode')"
+                :options="playOptions($t, 'touch')"
+                v-model="form.touchMode"
+                :disabled="connecting"
+              />
             </div>
 
             <div class="play-switches-row">
-              <label class="play-switch" for="play-swap-ctrl-meta">
-                <input id="play-swap-ctrl-meta" class="play-switch-input" type="checkbox" v-model="form.swapCtrlMeta" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.swap_ctrl_meta') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-swap-ctrl-meta"
+                :label="$t('play.swap_ctrl_meta_named', { key: serverConfig.platform === 'macos' ? 'Cmd' : 'Win' })"
+                :hint="$t('play.swap_ctrl_meta_hint')"
+                v-model="form.swapCtrlMeta"
+                :disabled="connecting"
+              />
 
-              <label class="play-switch" for="play-swap-mouse-buttons">
-                <input
-                  id="play-swap-mouse-buttons"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.swapMouseButtons"
-                  :disabled="connecting"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.swap_mouse_buttons') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-swap-mouse-buttons"
+                :label="$t('play.swap_mouse_buttons')"
+                v-model="form.swapMouseButtons"
+                :disabled="connecting"
+              />
 
-              <label class="play-switch" for="play-reverse-scroll">
-                <input id="play-reverse-scroll" class="play-switch-input" type="checkbox" v-model="form.reverseScroll" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.reverse_scroll') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-reverse-scroll"
+                :label="$t('play.reverse_scroll')"
+                v-model="form.reverseScroll"
+                :disabled="connecting"
+              />
 
-              <label class="play-switch" for="play-enable-gamepad">
-                <input id="play-enable-gamepad" class="play-switch-input" type="checkbox" v-model="form.enableGamepad" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.enable_gamepad') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-enable-gamepad"
+                :label="$t('play.enable_gamepad')"
+                :hint="$t('play.enable_gamepad_hint')"
+                v-model="form.enableGamepad"
+                :disabled="connecting"
+              />
 
-              <label class="play-switch" for="play-swap-gamepad">
-                <input
-                  id="play-swap-gamepad"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.swapGamepadButtons"
-                  :disabled="connecting || !form.enableGamepad"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.swap_gamepad_buttons') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-swap-gamepad"
+                :label="$t('play.swap_gamepad_buttons')"
+                :hint="$t('play.swap_gamepad_hint')"
+                v-model="form.swapGamepadButtons"
+                :disabled="connecting || !form.enableGamepad"
+              />
             </div>
           </div>
 
@@ -872,14 +824,13 @@
             <div class="play-section-title">{{ $t('play.section_host') }}</div>
             <div class="play-grid play-grid-2">
               <!-- Jitter Buffer Mode -->
-              <div class="mz-field">
-                <label for="play-jitter-mode" class="mz-label">{{ $t('play.jitter_mode') }}</label>
-                <select id="play-jitter-mode" class="mz-select" v-model="form.jitterMode" :disabled="connecting">
-                  <option value="ultra">{{ $t('play.jitter_ultra') }}</option>
-                  <option value="balanced">{{ $t('play.jitter_balanced') }}</option>
-                  <option value="smooth">{{ $t('play.jitter_smooth') }}</option>
-                </select>
-              </div>
+              <PlayFormSelect
+                id="play-jitter-mode"
+                :label="$t('play.jitter_mode')"
+                :options="playOptions($t, 'jitter')"
+                v-model="form.jitterMode"
+                :disabled="connecting"
+              />
 
               <!-- Packet Size / MTU -->
               <div class="mz-field">
@@ -890,14 +841,15 @@
                     {{ opt.value }} B ({{ $t(opt.i18nKey) }})
                   </option>
                 </select>
+                <div class="mz-hint">{{ $t('play.packetsize_hint') }}</div>
               </div>
 
               <div class="mz-field">
                 <label for="play-hud-mode" class="mz-label">{{ $t('play.hud_mode') }}</label>
                 <div class="play-inline-pair">
                   <select id="play-hud-mode" class="mz-select" v-model="form.hudMode" :disabled="connecting">
-                    <option value="expanded">{{ $t('play.hud_expanded') }}</option>
-                    <option value="collapsed">{{ $t('play.hud_collapsed') }}</option>
+                    <option value="expanded">{{ $t('play.hud_state_expanded') }}</option>
+                    <option value="collapsed">{{ $t('play.hud_state_compact') }}</option>
                     <option value="icon">{{ $t('play.hud_icon') }}</option>
                   </select>
                   <button
@@ -918,8 +870,8 @@
                 <div class="play-inline-pair">
                   <select id="play-bg-fps-mode" class="mz-select" v-model="form.backgroundFpsMode" :disabled="connecting">
                     <option value="off">{{ $t('play.background_fps_off') }}</option>
-                    <option value="hidden">{{ $t('play.background_fps_hidden') }}</option>
-                    <option value="blur">{{ $t('play.background_fps_blur') }}</option>
+                    <option value="hidden">{{ $t('play.background_fps_hidden_short') }}</option>
+                    <option value="blur">{{ $t('play.background_fps_blur_short') }}</option>
                   </select>
                   <select
                     v-if="form.backgroundFpsMode !== 'off'"
@@ -934,62 +886,51 @@
                     </option>
                   </select>
                 </div>
+                <div v-if="backgroundFpsHint" class="mz-hint">{{ backgroundFpsHint }}</div>
               </div>
             </div>
 
             <div class="play-switches-row">
-              <label
-                class="play-switch"
-                for="play-force-relay"
-                :title="serverConfig.hasTurnRelay ? '' : $t('play.force_relay_no_turn')"
-              >
-                <input
-                  id="play-force-relay"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.forceRelay"
-                  :disabled="connecting || !serverConfig.hasTurnRelay"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.force_relay') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-force-relay"
+                :label="$t('play.force_relay')"
+                :hint="$t(serverConfig.hasTurnRelay ? 'play.force_relay_hint' : 'play.force_relay_no_turn')"
+                v-model="form.forceRelay"
+                :disabled="connecting || !serverConfig.hasTurnRelay"
+              />
 
-              <label class="play-switch" for="play-auto-reconnect">
-                <input id="play-auto-reconnect" class="play-switch-input" type="checkbox" v-model="form.autoReconnect" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.auto_reconnect') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-auto-reconnect"
+                :label="$t('play.auto_reconnect')"
+                v-model="form.autoReconnect"
+                :disabled="connecting"
+              />
 
-              <label class="play-switch" for="play-clipboard">
-                <input
-                  id="play-clipboard"
-                  class="play-switch-input"
-                  type="checkbox"
-                  v-model="form.enableClipboard"
-                  :disabled="connecting || !serverConfig.clipboardEnabled"
-                />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.enable_clipboard') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-clipboard"
+                :label="$t('play.enable_clipboard')"
+                :hint="$t(serverConfig.clipboardEnabled ? 'play.enable_clipboard_hint' : 'play.clipboard_disabled_hint')"
+                v-model="form.enableClipboard"
+                :disabled="connecting || !serverConfig.clipboardEnabled"
+              />
 
-              <label class="play-switch" for="play-keep-awake">
-                <input id="play-keep-awake" class="play-switch-input" type="checkbox" v-model="form.keepAwake" :disabled="connecting" />
-                <span class="play-switch-track" aria-hidden="true"></span>
-                <span class="play-switch-label">{{ $t('play.keep_awake') }}</span>
-              </label>
+              <PlayFormSwitch
+                id="play-keep-awake"
+                :label="$t('play.keep_awake')"
+                :hint="$t('play.keep_awake_hint')"
+                v-model="form.keepAwake"
+                :disabled="connecting"
+              />
             </div>
           </div>
 
           <div class="play-form-footer">
-            <button
-              type="button"
-              class="mz-btn"
+            <PlayConfirmButton
+              :action="$t('play.reset_defaults')"
+              :hint="$t('play.reset_defaults_hint')"
               :disabled="connecting || disconnectingAll"
-              @click="handleResetDefaults"
-              :title="$t('play.reset_defaults')"
-            >
-              {{ $t('play.reset_defaults') }}
-            </button>
+              @confirm="handleResetDefaults"
+            />
             <button
               type="submit"
               class="mz-btn mz-btn-primary play-submit-btn"
@@ -1026,9 +967,13 @@ import {
   X,
 } from 'lucide-vue-next';
 import PlayBitrateControl from './PlayBitrateControl.vue';
+import PlayConfirmButton from './PlayConfirmButton.vue';
+import PlayFormSelect from './PlayFormSelect.vue';
+import PlayFormSwitch from './PlayFormSwitch.vue';
+import PlayRange from './PlayRange.vue';
+import { chromaOptions, cursorOptions, playOptions } from './play_options.js';
 import {
   AUDIO_BITRATE_PRESETS,
-  AUDIO_PTIME_PRESETS,
   BACKGROUND_FPS_OPTIONS,
   FPS_MIN,
   FPS_OPTIONS,
@@ -1086,6 +1031,32 @@ const emit = defineEmits([
   'clear-error',
   'clear-warning',
 ]);
+
+const chromaChoices = computed(() => chromaOptions(t));
+const cursorChoices = computed(() =>
+  cursorOptions(t, {
+    mouseMode: props.form.mouseMode,
+    touchMode: props.form.touchMode,
+    localCursorSupported: props.localCursorSupported,
+    hostSyncsCursor: Boolean(props.serverConfig.capabilities.localCursor),
+  })
+);
+/** Gaming mode always uses the host cursor; the saved choice returns with the desktop mode. */
+const cursorMode = computed({
+  get: () => (props.form.mouseMode === 'gaming' ? 'remote' : props.form.cursorMode),
+  set: (mode) => (props.form.cursorMode = mode),
+});
+/** One list for how the picture fills the window, stored as scale mode plus fit mode. */
+const fitMode = computed({
+  get: () => (props.form.scaleMode === 'native' ? 'native' : props.form.videoFitMode),
+  set: (mode) => {
+    props.form.scaleMode = mode === 'native' ? 'native' : 'fit';
+    if (mode !== 'native') props.form.videoFitMode = mode;
+  },
+});
+const backgroundFpsHint = computed(
+  () => playOptions(t, 'backgroundFps').find((opt) => opt.value === props.form.backgroundFpsMode)?.hint
+);
 
 const backupFileInputRef = ref(null);
 const effectiveSelectedAppId = computed(() => selectedAppId(props.apps, props.form.appid));
@@ -1317,6 +1288,31 @@ const activeSessionBadges = computed(() => {
 </script>
 
 <style scoped>
+/* The shared mz-* controls use in-between sizes; keep this page on the player scale. */
+.play-setup-wrap :deep(.mz-btn) {
+  font-size: var(--play-font-body);
+  font-weight: 500;
+}
+
+.play-setup-wrap :deep(.mz-btn-sm) {
+  min-height: 30px;
+  font-size: var(--play-font-note);
+}
+
+.play-setup-wrap :deep(.mz-label) {
+  font-size: var(--play-font-body);
+  font-weight: 500;
+}
+
+.play-setup-wrap :deep(.mz-pill) {
+  font-size: var(--play-font-note);
+  font-weight: 500;
+}
+
+.play-setup-wrap :deep(:is(.mz-input, .mz-select)) {
+  font-size: var(--play-font-field);
+}
+
 .play-setup-wrap {
   max-width: 960px;
   margin: 0 auto;
@@ -1349,8 +1345,8 @@ const activeSessionBadges = computed(() => {
 
 .play-setup-title {
   margin: 0;
-  font-size: 15.5px;
-  font-weight: 630;
+  font-size: var(--play-font-display);
+  font-weight: 600;
   letter-spacing: -0.015em;
 }
 
@@ -1452,8 +1448,8 @@ const activeSessionBadges = computed(() => {
 }
 
 .play-hero-host-name {
-  font-size: 14.5px;
-  font-weight: 640;
+  font-size: var(--play-font-title);
+  font-weight: 600;
   color: var(--mz-text);
   line-height: 1.3;
 }
@@ -1465,7 +1461,7 @@ const activeSessionBadges = computed(() => {
 }
 
 .play-hero-session-chip {
-  font-size: 11.75px;
+  font-size: var(--play-font-note);
   padding: 2px 8px;
   border-radius: 7px;
   background: var(--mz-surface);
@@ -1487,7 +1483,7 @@ const activeSessionBadges = computed(() => {
 }
 
 .play-hero-res-notice {
-  font-size: 12.5px;
+  font-size: var(--play-font-body);
   padding: 8px 11px;
   border-radius: var(--mz-radius-sm);
   background: var(--mz-accent-soft);
@@ -1504,9 +1500,9 @@ const activeSessionBadges = computed(() => {
 
 .play-launch-btn {
   width: 100%;
-  min-height: 38px;
-  font-size: 14px;
-  font-weight: 620;
+  min-height: 36px;
+  font-size: var(--play-font-title);
+  font-weight: 600;
 }
 
 .play-presets-bar {
@@ -1536,7 +1532,7 @@ const activeSessionBadges = computed(() => {
 }
 
 .play-presets-label {
-  font-size: 12px;
+  font-size: var(--play-font-note);
   font-weight: 600;
   color: var(--mz-text-muted);
   margin-right: 2px;
@@ -1544,13 +1540,13 @@ const activeSessionBadges = computed(() => {
 
 .play-presets-empty,
 .play-presets-manage-hint {
-  font-size: 12px;
+  font-size: var(--play-font-note);
   color: var(--mz-text-muted);
 }
 
 .play-preset-chip {
   padding: 4px 9px;
-  font-size: 12px;
+  font-size: var(--play-font-note);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1602,7 +1598,7 @@ const activeSessionBadges = computed(() => {
 }
 
 .play-preset-row-name {
-  font-size: 12.5px;
+  font-size: var(--play-font-body);
   font-weight: 600;
   color: var(--mz-text);
   max-width: 100%;
@@ -1612,7 +1608,7 @@ const activeSessionBadges = computed(() => {
 }
 
 .play-preset-row-meta {
-  font-size: 11px;
+  font-size: var(--play-font-note);
   color: var(--mz-text-muted);
   font-variant-numeric: tabular-nums;
   max-width: 100%;
@@ -1626,15 +1622,6 @@ const activeSessionBadges = computed(() => {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-}
-
-.play-preset-row-actions .mz-btn {
-  padding: 4px 6px;
-}
-
-.play-preset-row-danger:hover {
-  color: var(--mz-danger, #ef4444);
-  border-color: var(--mz-danger-border, rgba(239, 68, 68, 0.45));
 }
 
 .play-preset-rename-input {
@@ -1651,7 +1638,7 @@ const activeSessionBadges = computed(() => {
 
 .play-input-sm {
   padding: 5px 8px;
-  font-size: 12.5px;
+  font-size: var(--play-font-body);
 }
 
 .play-hidden-input {
@@ -1669,8 +1656,8 @@ const activeSessionBadges = computed(() => {
 }
 
 .play-section-title {
-  font-size: 12.5px;
-  font-weight: 680;
+  font-size: var(--play-font-body);
+  font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--mz-text);
   border-bottom: 1px solid var(--mz-divider);
@@ -1686,12 +1673,11 @@ const activeSessionBadges = computed(() => {
 .play-form-volume .play-form-range {
   flex: 1;
   min-width: 0;
-  margin-top: 0;
 }
 
 .play-form-range {
-  margin-top: 8px;
-  accent-color: var(--mz-accent);
+  --range-accent: var(--mz-accent);
+  --range-track: var(--mz-border-strong);
 }
 
 .play-grid {
@@ -1719,15 +1705,6 @@ const activeSessionBadges = computed(() => {
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 
-.play-grid-bitrate {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  align-items: end;
-}
-
-.play-grid-align-center {
-  align-items: center;
-}
-
 .play-label-between {
   display: flex;
   align-items: center;
@@ -1737,11 +1714,7 @@ const activeSessionBadges = computed(() => {
 
 .play-badge-compact {
   padding: 1px 7px;
-  font-size: 11px;
-}
-
-.play-hint-info {
-  color: var(--mz-info);
+  font-size: var(--play-font-note);
 }
 
 .play-sub-field {
@@ -1765,8 +1738,8 @@ const activeSessionBadges = computed(() => {
   display: inline-flex;
   align-items: center;
   padding: 0 9px;
-  font-size: 12px;
-  font-weight: 560;
+  font-size: var(--play-font-note);
+  font-weight: 500;
   color: var(--mz-text-muted);
   background: var(--mz-surface-subtle);
   border: 1px solid var(--mz-border-strong);
@@ -1793,74 +1766,9 @@ const activeSessionBadges = computed(() => {
 }
 
 .play-switches-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 20px;
-  padding-top: 2px;
-}
-
-.play-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  user-select: none;
-  font-size: 13px;
-  color: var(--mz-text-secondary);
-}
-
-.play-switch-input {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-.play-switch-track {
-  position: relative;
-  width: 34px;
-  height: 20px;
-  border-radius: 999px;
-  background: var(--mz-border-strong);
-  flex-shrink: 0;
-  transition: background-color 150ms var(--mz-ease);
-}
-
-.play-switch-track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
-  transition: transform 150ms var(--mz-ease);
-}
-
-.play-switch-input:checked + .play-switch-track {
-  background: var(--mz-accent);
-}
-
-.play-switch-input:checked + .play-switch-track::after {
-  transform: translateX(14px);
-}
-
-.play-switch-input:focus-visible + .play-switch-track {
-  outline: 2px solid var(--mz-accent);
-  outline-offset: 2px;
-}
-
-.play-switch-input:disabled + .play-switch-track,
-.play-switch-input:disabled ~ .play-switch-label {
-  opacity: 0.48;
-  cursor: not-allowed;
-}
-
-.play-switch-label {
-  line-height: 1.3;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .play-form-footer {
@@ -1886,9 +1794,9 @@ const activeSessionBadges = computed(() => {
   .play-hero-launch-row,
   .play-grid-video-3,
   .play-grid-video-2,
-  .play-grid-bitrate,
   .play-grid-3,
-  .play-grid-2 {
+  .play-grid-2,
+  .play-switches-row {
     grid-template-columns: 1fr;
   }
 

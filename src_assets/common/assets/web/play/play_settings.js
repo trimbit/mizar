@@ -26,7 +26,7 @@ export const BUILTIN_SCENE_PRESETS = [
   {
     id: '720p_60',
     builtin: true,
-    label: '720p*60Hz',
+    label: '720p 60Hz',
     patch: {
       resolution: '1280x720',
       fps: 60,
@@ -40,7 +40,7 @@ export const BUILTIN_SCENE_PRESETS = [
   {
     id: '1080p_60',
     builtin: true,
-    label: '1080p*60Hz',
+    label: '1080p 60Hz',
     patch: {
       resolution: '1920x1080',
       fps: 60,
@@ -54,7 +54,7 @@ export const BUILTIN_SCENE_PRESETS = [
   {
     id: '1080p_120',
     builtin: true,
-    label: '1080p*120Hz',
+    label: '1080p 120Hz',
     patch: {
       resolution: '1920x1080',
       fps: 120,
@@ -68,7 +68,7 @@ export const BUILTIN_SCENE_PRESETS = [
   {
     id: '1440p_60',
     builtin: true,
-    label: '1440p*60Hz',
+    label: '1440p 60Hz',
     patch: {
       resolution: '2560x1440',
       fps: 60,
@@ -82,7 +82,7 @@ export const BUILTIN_SCENE_PRESETS = [
   {
     id: '1440p_144',
     builtin: true,
-    label: '1440p*144Hz',
+    label: '1440p 144Hz',
     patch: {
       resolution: '2560x1440',
       fps: 144,
@@ -96,7 +96,7 @@ export const BUILTIN_SCENE_PRESETS = [
   {
     id: '2160p_60',
     builtin: true,
-    label: '2160p*60Hz',
+    label: '2160p 60Hz',
     patch: {
       resolution: '3840x2160',
       fps: 60,
@@ -1637,7 +1637,9 @@ export function normalizeScenePresets(raw) {
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
     const id = String(item.id || '').trim();
-    const name = String(item.name || item.label || '').trim().slice(0, 32);
+    const savedName = String(item.name || item.label || '').trim().slice(0, 32);
+    // Built-in names used to be saved as "1080p*60Hz"
+    const name = item.builtin ? savedName.replace(/^(\d+p)\*(\d+Hz)$/, '$1 $2') : savedName;
     if (!id || !name || seen.has(id)) continue;
     seen.add(id);
     const normalized = normalizePlaySettings(item.patch || {}, defaults);

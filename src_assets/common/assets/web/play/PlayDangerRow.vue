@@ -18,16 +18,9 @@
   </PlayRow>
 </template>
 
-<script>
-import { shallowRef } from 'vue';
-
-/** Only one dangerous action can be waiting for its confirmation at a time. */
-const armedRow = shallowRef(/** @type {symbol | null} */ (null));
-</script>
-
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import PlayRow from './PlayRow.vue';
+import { useConfirmStep } from './use_confirm_step.js';
 
 /** Red action that states its consequence and asks once more before running. */
 const props = defineProps({
@@ -41,59 +34,20 @@ const props = defineProps({
 
 const emit = defineEmits(['confirm']);
 
-const ARM_TIMEOUT_MS = 8000;
-/** The confirm button appears where the first one was, so ignore the tail of a double-click */
-const DOUBLE_CLICK_GUARD_MS = 400;
+const {
+  armed,
+  cancelRef,
+  triggerRef,
+  arm,
+  disarm,
+  confirm: onConfirm,
+  onEscape,
+} = useConfirmStep(() => emit('confirm'));
 
-const id = Symbol('danger-row');
-const armed = computed(() => armedRow.value === id);
-const cancelRef = ref(/** @type {HTMLButtonElement | null} */ (null));
-const triggerRef = ref(/** @type {HTMLButtonElement | null} */ (null));
-let armedAt = 0;
-/** @type {ReturnType<typeof setTimeout> | undefined} */
-let timer;
-
-function release() {
-  clearTimeout(timer);
-  if (armed.value) armedRow.value = null;
+function onTrigger() {
+  if (props.confirm) arm();
+  else emit('confirm');
 }
-
-async function onTrigger() {
-  if (!props.confirm) {
-    emit('confirm');
-    return;
-  }
-  armedAt = Date.now();
-  armedRow.value = id;
-  clearTimeout(timer);
-  timer = setTimeout(release, ARM_TIMEOUT_MS);
-  await nextTick();
-  // Keep the keyboard inside the panel, and make Enter cancel rather than confirm
-  cancelRef.value?.focus({ preventScroll: true });
-}
-
-async function disarm() {
-  if (!armed.value) return;
-  release();
-  await nextTick();
-  triggerRef.value?.focus({ preventScroll: true });
-}
-
-/** @param {KeyboardEvent} event */
-function onEscape(event) {
-  if (!armed.value) return;
-  event.stopPropagation();
-  event.preventDefault();
-  disarm();
-}
-
-function onConfirm() {
-  if (Date.now() - armedAt < DOUBLE_CLICK_GUARD_MS) return;
-  release();
-  emit('confirm');
-}
-
-onBeforeUnmount(release);
 </script>
 
 <style scoped>

@@ -889,9 +889,9 @@ test('AV1 codec, 500Mbps cap, videoFitMode coordinate math, scene presets, and f
   const preset720 = BUILTIN_SCENE_PRESETS.find((p) => p.id === '720p_60');
   const preset1080 = BUILTIN_SCENE_PRESETS.find((p) => p.id === '1080p_60');
   const preset1440High = BUILTIN_SCENE_PRESETS.find((p) => p.id === '1440p_144');
-  assert.equal(preset720?.label, '720p*60Hz');
-  assert.equal(preset1080?.label, '1080p*60Hz');
-  assert.equal(preset1440High?.label, '1440p*144Hz');
+  assert.equal(preset720?.label, '720p 60Hz');
+  assert.equal(preset1080?.label, '1080p 60Hz');
+  assert.equal(preset1440High?.label, '1440p 144Hz');
   applyScenePresetToForm(form, preset1440High, ['hevc', 'h264']);
   assert.equal(form.fps, 144);
   assert.equal(form.bitrateMbps, 100);
@@ -1330,7 +1330,7 @@ test('unified scene presets support v1 migration, editing/deleting built-ins, em
   // Restoring defaults resets built-ins back to factory values while preserving custom presets
   const restored = restoreDefaultScenePresets(reloaded);
   assert.equal(restored.some((p) => p.id === '720p_60'), true);
-  assert.equal(restored.find((p) => p.id === '1080p_60')?.name, '1080p*60Hz');
+  assert.equal(restored.find((p) => p.id === '1080p_60')?.name, '1080p 60Hz');
   assert.equal(restored.find((p) => p.id === '1080p_60')?.patch.resolution, '1920x1080');
   assert.equal(restored.some((p) => p.id === legacyCustom.id && p.name === 'Desk Pro'), true);
 

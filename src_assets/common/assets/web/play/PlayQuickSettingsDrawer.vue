@@ -156,7 +156,7 @@
           <PlayChoice
             inline
             :label="$t('play.chroma_subsampling')"
-            :options="chromaOptions"
+            :options="chromaChoices"
             v-model="form.chromaSubsampling"
           />
           <PlayChoice inline :label="$t('play.hdr_mode')" :options="HDR_OPTIONS" v-model="form.hdrMode" />
@@ -301,7 +301,7 @@
           </div>
           <PlayOptionList
             :label="$t('play.cursor_mode_label')"
-            :options="cursorOptions"
+            :options="cursorChoices"
             :model-value="effectiveCursorMode"
             @select="emit('select-cursor-mode', $event)"
           />
@@ -570,6 +570,7 @@ import PlaySoundRow from './PlaySoundRow.vue';
 import PlaySwitchRow from './PlaySwitchRow.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
 import { getVisibleProfilesForPlatform } from './custom_buttons.js';
+import { chromaOptions, cursorOptions, playOptions } from './play_options.js';
 import {
   AUDIO_BITRATE_PRESETS,
   BACKGROUND_FPS_OPTIONS,
@@ -789,70 +790,21 @@ function discardReconnectSettings() {
   Object.assign(props.form, props.negotiated?.requested);
 }
 
-const labelled = (rows) =>
-  rows.map(([value, key, hintKey]) => ({ value, label: t(key), hint: hintKey ? t(hintKey) : '' }));
-
-const fitOptions = computed(() =>
-  labelled([
-    ['contain', 'play.video_fit_contain', 'play.video_fit_contain_hint'],
-    ['cover', 'play.video_fit_cover', 'play.video_fit_cover_hint'],
-    ['fill', 'play.video_fit_fill', 'play.video_fit_fill_hint'],
-    ['native', 'play.hud_act_scale', 'play.video_fit_native_hint'],
-  ])
+const fitOptions = computed(() => playOptions(t, 'fit'));
+const jitterOptions = computed(() => playOptions(t, 'jitter'));
+const backgroundFpsOptions = computed(() => playOptions(t, 'backgroundFps'));
+const rangeOptions = computed(() => playOptions(t, 'colorRange'));
+const packetOptions = computed(() => playOptions(t, 'audioPacket'));
+const mouseOptions = computed(() => playOptions(t, 'mouse'));
+const chromaChoices = computed(() => chromaOptions(t));
+const cursorChoices = computed(() =>
+  cursorOptions(t, {
+    mouseMode: props.form.mouseMode,
+    touchMode: props.form.touchMode,
+    localCursorSupported: props.localCursorSupported,
+    hostSyncsCursor: Boolean(props.serverConfig?.capabilities?.localCursor),
+  })
 );
-const jitterOptions = computed(() =>
-  labelled([
-    ['ultra', 'play.jitter_ultra_short', 'play.jitter_ultra_hint'],
-    ['balanced', 'play.jitter_balanced_short', 'play.jitter_balanced_hint'],
-    ['smooth', 'play.jitter_smooth_short', 'play.jitter_smooth_hint'],
-  ])
-);
-const backgroundFpsOptions = computed(() =>
-  labelled([
-    ['off', 'play.background_fps_off'],
-    ['hidden', 'play.background_fps_hidden_short', 'play.background_fps_hidden_hint'],
-    ['blur', 'play.background_fps_blur_short', 'play.background_fps_blur_hint'],
-  ])
-);
-const rangeOptions = computed(() =>
-  labelled([
-    [false, 'play.color_range_limited_short', 'play.color_range_limited_hint'],
-    [true, 'play.color_range_full_short', 'play.color_range_full_hint'],
-  ])
-);
-const packetOptions = computed(() =>
-  labelled([
-    [10, 'play.audio_ptime_10_short', 'play.audio_ptime_10_hint'],
-    [20, 'play.audio_ptime_20_short', 'play.audio_ptime_20_hint'],
-    [40, 'play.audio_ptime_40_short', 'play.audio_ptime_40_hint'],
-  ])
-);
-const mouseOptions = computed(() =>
-  labelled([
-    ['desktop', 'play.mouse_desktop_short', 'play.mouse_desktop_hint'],
-    ['gaming', 'play.mouse_gaming_short', 'play.mouse_gaming_hint'],
-  ])
-);
-const cursorOptions = computed(() => {
-  // Gaming mode locks the pointer, which leaves no local cursor to show
-  const locked = props.form.mouseMode === 'gaming';
-  const usable = props.localCursorSupported || props.form.touchMode === 'trackpad';
-  const localHint = locked
-    ? 'play.cursor_local_gaming_hint'
-    : !usable
-      ? 'play.cursor_local_touch_hint'
-      : props.serverConfig?.capabilities?.localCursor
-        ? 'play.cursor_local_hint'
-        : 'play.cursor_local_basic_hint';
-  return [
-    { value: 'local', label: t('play.cursor_local_short'), hint: t(localHint), disabled: locked },
-    { value: 'remote', label: t('play.cursor_remote'), hint: t('play.cursor_remote_hint') },
-  ];
-});
-const chromaOptions = computed(() => [
-  { value: '420', label: '4:2:0', hint: t('play.chroma_420_hint') },
-  { value: '444', label: '4:4:4', hint: t('play.chroma_444_hint') },
-]);
 const audioBitrateOptions = computed(() =>
   AUDIO_BITRATE_PRESETS.map((opt) => ({ value: opt.value, label: String(opt.value), hint: t(opt.i18nKey) }))
 );

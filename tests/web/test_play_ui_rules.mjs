@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { WEB_DIR, createComponentRenderer } from './helpers/render.mjs';
+import { createDefaultHudConfig } from '../../src_assets/common/assets/web/play/hud_config.js';
+import {
+  buildBitrateStops,
+  createDefaultPlayForm,
+  nearestBitrateStop,
+  normalizeScenePresets,
+  pickReconnectSettings,
+} from '../../src_assets/common/assets/web/play/play_settings.js';
+
+const PLAY_DIR = path.join(WEB_DIR, 'play');
+const count = (html, needle) => html.split(needle).length - 1;
+const readLocale = (locale) =>
+  JSON.parse(fs.readFileSync(path.join(WEB_DIR, `public/assets/locale/${locale}.json`), 'utf8')).play;
+
+let renderer;
+before(async () => {
+  renderer = await createComponentRenderer();
+});
+after(() => renderer.close());
+
+function renderSettings(tab, overrides = {}) {
+  const form = { ...createDefaultPlayForm({}), ...overrides.form };
+  return renderer.render('PlayQuickSettingsDrawer.vue', {
+    open: true,
+    initialTab: tab,
+    hudState: 'expanded',
+    hudConfig: createDefaultHudConfig(),
+    customButtonsState: { enabled: false, globalOpacity: 0.9, profiles: [], activeProfileId: '' },
+    serverConfig: { platform: 'macos', micEnabled: true, displays: [], capabilities: { virtualDisplay: true } },
+    negotiated: { requested: pickReconnectSettings(form) },
+    streaming: true,
+    hasVirtualDisplay: true,
+    ...overrides,
+    form,
+  });
+}
+
+test('player text uses only the shared sizes and three weights', () => {
+  const offenders = [];
+  for (const file of fs.readdirSync(PLAY_DIR).filter((name) => /\.(vue|css)$/.test(name))) {
+    const src = fs.readFileSync(path.join(PLAY_DIR, file), 'utf8');
+    for (const [decl, value] of src.matchAll(/font-size:\s*([^;]+);/g)) {
+      if (!/^(calc\()?var\(--play-(font|hud)[\w-]*\)( \* var\(--hud-scale, 1\)\))?$|^inherit$/.test(value)) offenders.push(`${file}: ${decl}`);
+    }
+    for (const [decl, value] of src.matchAll(/font-weight:\s*([^;]+);/g)) {
+      if (!/^(400|500|600|inherit)$/.test(value)) offenders.push(`${file}: ${decl}`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('Chinese and English texts cover the same keys', () => {
+  const [zh, en] = [readLocale('zh'), readLocale('en')];
+  assert.deepEqual(Object.keys(zh).filter((key) => !(key in en)), []);
+  assert.deepEqual(Object.keys(en).filter((key) => !(key in zh)), []);
+});
+
+test('host actions that interrupt someone are red and state their consequence', async () => {
+  const html = await renderSettings('host');
+  const zh = readLocale('zh');
+  for (const [action, hint] of [
+    ['destroy_virtual_btn', 'destroy_virtual_hint'],
+    ['action_lock_screen', 'lock_screen_hint'],
+    ['action_sleep_display', 'sleep_display_hint'],
+    ['sleep_host_btn', 'sleep_host_hint'],
+    ['disconnect_btn', 'disconnect_hint'],
+    ['disconnect_all_btn', 'disconnect_all_note'],
+  ]) {
+    assert.match(html, new RegExp(`play-ui-btn-danger"[^>]*>\\s*${zh[action]}\\s*<`), action);
+    assert.ok(html.includes(zh[hint]), hint);
+  }
+});
+
+test('only leaving the stream with a mouse skips the confirmation', () => {
+  const src = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
+  const rows = [...src.matchAll(/<PlayDangerRow[\s\S]*?\/>/g)].map(([row]) => row);
+  const optional = rows.filter((row) => row.includes(':confirm='));
+  assert.equal(rows.length, 6);
+  assert.equal(optional.length, 1);
+  assert.match(optional[0], /:confirm="isCoarsePointer"[\s\S]*emit\('disconnect'\)/);
+});
+
+test('mouse modes explain themselves and gaming mode rules out the local cursor', async () => {
+  const zh = readLocale('zh');
+  const desktop = await renderSettings('input');
+  assert.ok(desktop.includes(zh.mouse_desktop_hint) && desktop.includes(zh.mouse_gaming_hint));
+  assert.ok(!desktop.includes(zh.cursor_local_gaming_hint));
+  const gaming = await renderSettings('input', { form: { mouseMode: 'gaming' } });
+  assert.ok(gaming.includes(zh.cursor_local_gaming_hint));
+});
+
+test('bitrate is one slider plus an exact value, without presets', async () => {
+  const html = await renderer.render('PlayBitrateControl.vue', { modelValue: 33, minMbps: 1, maxMbps: 500 });
+  assert.equal(count(html, '<input'), 2);
+  assert.equal(count(html, '<button'), 0);
+  assert.match(html, /value="33"/);
+
+  const stops = buildBitrateStops(1, 500);
+  assert.deepEqual([stops[0], stops.at(-1)], [1, 500]);
+  assert.deepEqual(stops, [...new Set(stops)].sort((a, b) => a - b));
+  assert.equal(stops[nearestBitrateStop(stops, 33)], 35);
+  assert.deepEqual(buildBitrateStops(5, 5), [5]);
+});
+
+test('fitting once stays available next to following the window', async () => {
+  const zh = readLocale('zh');
+  for (const followWindow of [false, true]) {
+    const html = await renderer.render('PlayResolutionPicker.vue', {
+      currentResolution: { width: 1920, height: 1080 },
+      windowResolution: { width: 1440, height: 900 },
+      followWindow,
+    });
+    assert.ok(html.includes(zh.fit_window_now), `fit button, follow=${followWindow}`);
+    assert.match(html, new RegExp(`role="switch"[^>]*aria-checked="${followWindow}"`));
+  }
+});
+
+test('built-in presets saved under their old names are renamed, personal ones are left alone', () => {
+  const patch = { resolution: '1920x1080' };
+  const [builtin, personal] = normalizeScenePresets([
+    { id: '1080p_60', name: '1080p*60Hz', builtin: true, patch },
+    { id: 'mine', name: '720p*30Hz', builtin: false, patch },
+  ]);
+  assert.equal(builtin.name, '1080p 60Hz');
+  assert.equal(personal.name, '720p*30Hz');
+});
