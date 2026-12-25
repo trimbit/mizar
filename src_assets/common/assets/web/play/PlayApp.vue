@@ -1200,7 +1200,7 @@ function resetDefaults() {
 
 function applyScenePreset(preset) {
   applyScenePresetToForm(form, preset, availableCodecs.value);
-  const label = preset?.builtin && preset?.i18nKey ? t(preset.i18nKey) : preset?.name || '';
+  const label = preset?.label || (preset?.builtin && preset?.i18nKey ? t(preset.i18nKey) : preset?.name || '');
   showHudToast(t('play.preset_applied_toast', { name: label }));
 }
 

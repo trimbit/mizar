@@ -876,7 +876,13 @@ test('AV1 codec, 500Mbps cap, videoFitMode coordinate math, scene presets, and f
   assert.equal(normalized.videoFitMode, 'cover');
 
   const form = createDefaultPlayForm();
-  applyScenePresetToForm(form, BUILTIN_SCENE_PRESETS[1], ['hevc', 'h264']); // esports_144
+  const preset720 = BUILTIN_SCENE_PRESETS.find((p) => p.id === '720p_60');
+  const preset1080 = BUILTIN_SCENE_PRESETS.find((p) => p.id === '1080p_60');
+  const preset1440High = BUILTIN_SCENE_PRESETS.find((p) => p.id === '1440p_144');
+  assert.equal(preset720?.label, '720p*60Hz');
+  assert.equal(preset1080?.label, '1080p*60Hz');
+  assert.equal(preset1440High?.label, '1440p*144Hz');
+  applyScenePresetToForm(form, preset1440High, ['hevc', 'h264']);
   assert.equal(form.fps, 144);
   assert.equal(form.bitrateMbps, 100);
   assert.equal(form.resolution, '2560x1440');

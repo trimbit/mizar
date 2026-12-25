@@ -160,10 +160,12 @@
                 :key="preset.id"
                 type="button"
                 class="mz-btn mz-btn-sm play-preset-chip"
+                :class="{ active: isBuiltinPresetActive(preset) }"
+                :title="formatBuiltinPresetTitle(preset)"
                 :disabled="connecting"
                 @click="emit('apply-scene-preset', preset)"
               >
-                {{ $t(preset.i18nKey) }}
+                {{ preset.label || (preset.i18nKey ? $t(preset.i18nKey) : preset.name) }}
               </button>
               <span v-for="preset in customScenePresets" :key="preset.id" class="play-preset-group">
                 <button
@@ -930,6 +932,19 @@ const savingPreset = ref(false);
 const presetNameDraft = ref('');
 const presetNameInputRef = ref(null);
 
+function isBuiltinPresetActive(preset) {
+  const patch = preset?.patch;
+  if (!patch) return false;
+  return props.form.resolution === patch.resolution && Number(props.form.fps) === Number(patch.fps);
+}
+
+function formatBuiltinPresetTitle(preset) {
+  const patch = preset?.patch;
+  if (!patch) return '';
+  const res = String(patch.resolution || '').replace('x', '×');
+  return `${res} · ${patch.fps} Hz · ${patch.bitrateMbps} Mbps`;
+}
+
 function startSaveScenePreset() {
   savingPreset.value = true;
   presetNameDraft.value = '';
@@ -1314,6 +1329,14 @@ const activeSessionBadges = computed(() => {
 .play-preset-chip {
   padding: 4px 9px;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.play-preset-chip.active {
+  border-color: var(--mz-accent-border);
+  background: var(--mz-accent-soft, rgba(124, 92, 255, 0.16));
+  color: var(--mz-accent);
+  font-weight: 600;
 }
 
 .play-preset-chip-custom {
