@@ -760,3 +760,107 @@ test('StreamInputHandler binds Ctrl+Alt+Shift+P to drawer even under IME keyCode
   assert.ok(controlPackets.length >= 1);
   handler.releaseAllInputs();
 });
+
+// Decode what the host needs from a packet: absolute position or button edge.
+function describePointerPacket(pkt) {
+  const view = new DataView(pkt.buffer, pkt.byteOffset, pkt.byteLength);
+  const magic = view.getUint32(4, true);
+  if (magic === 0x00000005) return `move ${view.getInt16(8, false)},${view.getInt16(10, false)}`;
+  if (magic === 0x00000008) return `down ${view.getUint8(8)}`;
+  if (magic === 0x00000009) return `up ${view.getUint8(8)}`;
+  return `other ${magic}`;
+}
+
+function createPointerHarness(options = {}) {
+  const control = [];
+  const targetEl = { addEventListener() {}, removeEventListener() {} };
+  const hud = {};
+  const handler = new StreamInputHandler({
+    targetEl,
+    isHudElement: (el) => el === hud,
+    videoEl: {
+      videoWidth: 1920,
+      videoHeight: 1080,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 960, height: 540 }),
+    },
+    session: {
+      sendMotionBinary: () => false, // congested: every motion packet is dropped
+      sendControlBinary: (pkt) => control.push(describePointerPacket(pkt)),
+    },
+    options,
+  });
+  const mouse = (clientX, clientY, target = {}) => ({ button: 0, clientX, clientY, target, preventDefault() {} });
+  const touch = (points, type = 'touchmove') => ({
+    type,
+    target: {},
+    preventDefault() {},
+    touches: points.map(([clientX, clientY], identifier) => ({ identifier, clientX, clientY, target: {} })),
+    changedTouches: [],
+  });
+  return { handler, control, hud, mouse, touch };
+}
+
+function withDocument(activeElement, run) {
+  const previous = globalThis.document;
+  globalThis.document = { activeElement };
+  try {
+    run();
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+}
+
+test('mouse press and release carry their positions while the motion channel drops packets', () => {
+  const { handler, control, mouse } = createPointerHarness();
+  withDocument(handler.targetEl, () => {
+    handler._handleMouseDown(mouse(480, 270));
+    handler._handleMouseMove(mouse(600, 300));
+    handler._handleMouseUp(mouse(700, 350));
+  });
+  assert.deepEqual(control, ['move 960,540', 'down 1', 'move 1400,700', 'up 1']);
+});
+
+test('releasing a drag over the toolbar drops at the last position inside the picture', () => {
+  const { handler, control, hud, mouse } = createPointerHarness();
+  withDocument(handler.targetEl, () => {
+    handler._handleMouseDown(mouse(100, 100));
+    handler._handleMouseMove(mouse(200, 150));
+    handler._handleMouseUp(mouse(900, 10, hud));
+  });
+  assert.deepEqual(control.slice(2), ['move 400,300', 'up 1']);
+});
+
+test('locked pointers never send absolute positions with buttons', () => {
+  const { handler, control, mouse } = createPointerHarness({ mouseMode: 'gaming' });
+  withDocument(handler.targetEl, () => {
+    handler._handleMouseMove(mouse(100, 100));
+    handler.pointerLocked = true;
+    handler._handleMouseMove({ ...mouse(0, 0), movementX: 5, movementY: 5 });
+    handler._handleMouseDown(mouse(480, 270));
+    handler._handleMouseUp(mouse(480, 270));
+    handler.sendMouseClick(3);
+  });
+  assert.deepEqual(control, ['down 1', 'up 1', 'down 3', 'up 3']);
+});
+
+test('direct touch drags release where the finger last was', () => {
+  const { handler, control, touch } = createPointerHarness({ touchMode: 'direct' });
+  handler._handleTouchStart(touch([[100, 100]], 'touchstart'));
+  handler._handleTouchMove(touch([[300, 200]]));
+  handler._handleTouchEnd(touch([], 'touchend'));
+  assert.deepEqual(control, ['move 200,200', 'down 1', 'move 600,400', 'up 1']);
+});
+
+test('trackpad clicks land on the drawn virtual cursor', () => {
+  const { handler, control, touch } = createPointerHarness({
+    touchMode: 'trackpad',
+    trackpadSensitivity: 1,
+    virtualTrackpadCursor: true,
+  });
+  handler._handleTouchStart(touch([[100, 100]], 'touchstart'));
+  handler._handleTouchMove(touch([[196, 154]]));
+  handler._handleTouchEnd(touch([], 'touchend'));
+  handler.sendMouseClick(1);
+  assert.deepEqual(control, ['move 1152,648', 'down 1', 'up 1']);
+});
