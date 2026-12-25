@@ -1,91 +1,71 @@
 <template>
-  <div class="play-bitrate-ctl" :class="`play-bitrate-ctl-${variant}`">
-    <div v-if="variant === 'form'" class="play-bitrate-form-head">
-      <label :for="inputId" class="mz-label">{{ $t('play.bitrate') }}</label>
-      <div class="play-bitrate-num-group">
+  <div class="play-bitrate" :class="`play-bitrate-${variant}`">
+    <div class="play-bitrate-head">
+      <label :for="numberId" :class="variant === 'form' ? 'mz-label' : 'play-ui-card-title'">
+        {{ $t('play.bitrate') }}
+      </label>
+      <span class="play-bitrate-field">
         <input
+          :id="numberId"
           type="number"
-          class="mz-input play-bitrate-num-input tabular"
+          inputmode="numeric"
+          class="play-ui-input play-bitrate-number"
           :min="effectiveMin"
           :max="effectiveMax"
           step="1"
           :value="modelValue"
           :disabled="disabled"
           @input="onNumericInput"
-          @change="onCommitInput"
+          @change="onNumericCommit"
         />
-        <span class="play-bitrate-num-unit">Mbps</span>
-      </div>
-    </div>
-
-    <div v-else-if="showHeader" class="play-bitrate-head">
-      <span class="play-ui-setting-label play-bitrate-label">
-        {{ $t('play.bitrate') }}
-        <strong v-if="variant === 'drawer'" class="play-ui-value-pill">{{ modelValue }} Mbps</strong>
+        <span class="play-bitrate-unit">Mbps</span>
       </span>
-      <slot name="header-end">
-        <span v-if="variant === 'popover'" class="play-ui-value-pill">
-          {{ modelValue }} Mbps
-        </span>
-      </slot>
-    </div>
-
-    <div v-if="visiblePresets.length" class="play-bitrate-presets">
-      <button
-        v-for="mbps in visiblePresets"
-        :key="mbps"
-        type="button"
-        class="play-ui-chip play-ui-chip-compact"
-        :class="{ active: Math.round(modelValue) === mbps }"
-        :disabled="disabled"
-        @click="selectPreset(mbps)"
-      >
-        {{ `${mbps} Mbps` }}
-      </button>
     </div>
 
     <PlayRange
-      :id="inputId || undefined"
       class="play-bitrate-range"
-      :min="effectiveMin"
-      :max="effectiveMax"
+      min="0"
+      :max="stops.length - 1"
       step="1"
-      :model-value="modelValue"
+      :model-value="stopIndex"
       :disabled="disabled"
-      @input="onRangeInput"
-      @change="onCommitInput"
+      :aria-label="$t('play.bitrate')"
+      :aria-valuetext="`${modelValue} Mbps`"
+      @input="onRange($event, false)"
+      @change="onRange($event, true)"
     />
 
-    <div v-if="variant === 'form'" class="play-bitrate-scale tabular">
-      <span v-for="tick in scaleTicks" :key="tick">{{ tick }} Mbps</span>
+    <div v-if="variant === 'form'" class="play-bitrate-scale" aria-hidden="true">
+      <span v-for="tick in ticks" :key="tick.mbps" :style="{ '--at': tick.ratio }">{{ tick.mbps }}</span>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue';
-import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS } from './play_settings.js';
+import { computed, useId } from 'vue';
+import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS, buildBitrateStops, nearestBitrateStop } from './play_settings.js';
 import PlayRange from './PlayRange.vue';
 
+/** Drag for a rough value, type for an exact one. */
 const props = defineProps({
   modelValue: { type: Number, required: true },
   variant: {
     type: String,
-    default: 'drawer',
-    validator: (v) => ['popover', 'drawer', 'form'].includes(String(v)),
-  },
-  presets: {
-    type: /** @type {import('vue').PropType<number[]>} */ (Array),
-    default: () => [],
+    default: 'panel',
+    validator: (v) => ['panel', 'form'].includes(String(v)),
   },
   minMbps: { type: Number, default: BITRATE_MIN_MBPS },
   maxMbps: { type: Number, default: BITRATE_MAX_MBPS },
-  showHeader: { type: Boolean, default: true },
   disabled: { type: Boolean, default: false },
   inputId: { type: String, default: '' },
 });
 
 const emit = defineEmits(['update:modelValue', 'commit']);
+
+const TICKS = [5, 10, 20, 50, 100, 200, 500];
+
+const fallbackId = useId();
+const numberId = computed(() => props.inputId || fallbackId);
 
 const effectiveMin = computed(() => {
   const n = Number(props.minMbps);
@@ -103,22 +83,18 @@ const effectiveMax = computed(() => {
   return Math.max(effectiveMin.value, maxVal);
 });
 
-const visiblePresets = computed(() =>
-  props.presets.filter((mbps) => mbps >= effectiveMin.value && mbps <= effectiveMax.value)
-);
+const stops = computed(() => buildBitrateStops(effectiveMin.value, effectiveMax.value));
+const stopIndex = computed(() => nearestBitrateStop(stops.value, props.modelValue));
 
-const scaleTicks = computed(() => {
-  const lo = effectiveMin.value;
-  const hi = effectiveMax.value;
-  if (lo === BITRATE_MIN_MBPS && hi === BITRATE_MAX_MBPS) {
-    return [1, 50, 150, 500];
-  }
-  if (hi - lo <= 3) {
-    return [lo, hi];
-  }
-  const t1 = Math.round(lo + (hi - lo) * 0.25);
-  const t2 = Math.round(lo + (hi - lo) * 0.6);
-  return Array.from(new Set([lo, t1, t2, hi]));
+const ticks = computed(() => {
+  const last = Math.max(1, stops.value.length - 1);
+  return Array.from(new Set([effectiveMin.value, ...TICKS, effectiveMax.value]))
+    .filter((mbps) => stops.value.includes(mbps))
+    .map((mbps) => ({ mbps, ratio: stops.value.indexOf(mbps) / last }))
+    .filter((tick, i, all) => {
+      const next = all[i + 1];
+      return i === 0 || !next || (tick.ratio - all[0].ratio > 0.06 && 1 - tick.ratio > 0.06);
+    });
 });
 
 function parseMbps(raw) {
@@ -127,81 +103,30 @@ function parseMbps(raw) {
   return Math.max(effectiveMin.value, Math.min(effectiveMax.value, Math.round(num)));
 }
 
-function onRangeInput(event) {
-  emit('update:modelValue', parseMbps(event.target.value));
+function onRange(event, commit) {
+  const value = stops.value[Number(event.target.value)] ?? props.modelValue;
+  emit('update:modelValue', value);
+  if (commit) emit('commit', value);
 }
 
 function onNumericInput(event) {
   const num = Number(event.target.value);
-  if (Number.isFinite(num)) {
-    emit('update:modelValue', num);
-  }
+  if (event.target.value !== '' && Number.isFinite(num)) emit('update:modelValue', num);
 }
 
-function onCommitInput(event) {
-  const value = parseMbps(event.target.value);
-  emit('update:modelValue', value);
-  emit('commit', value);
-}
-
-function selectPreset(mbps) {
-  const value = parseMbps(mbps);
+function onNumericCommit(event) {
+  const value = event.target.value === '' ? props.modelValue : parseMbps(event.target.value);
+  event.target.value = String(value);
   emit('update:modelValue', value);
   emit('commit', value);
 }
 </script>
 
 <style scoped>
-.play-bitrate-ctl {
+.play-bitrate {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.play-bitrate-ctl-form {
-  gap: 6px;
-}
-
-.play-bitrate-form-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.play-bitrate-num-group {
-  display: inline-flex;
-  align-items: stretch;
-  width: 122px;
-}
-
-.play-bitrate-num-input {
-  padding: 4px 8px;
-  font-size: 12.5px;
-  text-align: right;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-
-.play-bitrate-num-unit {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  font-size: 11.75px;
-  font-weight: 560;
-  color: var(--mz-text-muted);
-  background: var(--mz-surface-subtle);
-  border: 1px solid var(--mz-border-strong);
-  border-left: 0;
-  border-top-right-radius: var(--mz-radius-sm);
-  border-bottom-right-radius: var(--mz-radius-sm);
-}
-
-.play-bitrate-scale {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11.5px;
-  color: var(--mz-text-muted);
+  gap: var(--play-space-2);
 }
 
 .play-bitrate-head {
@@ -211,29 +136,53 @@ function selectPreset(mbps) {
   gap: var(--play-space-3);
 }
 
-.play-bitrate-ctl-popover .play-bitrate-label {
-  font-size: var(--play-font-md);
-  font-weight: 600;
-  color: var(--play-text);
+.play-bitrate-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
-.play-bitrate-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--play-space-2);
+.play-bitrate-number {
+  width: 104px;
+  padding-right: 48px;
+  text-align: right;
 }
 
-.play-bitrate-presets .play-ui-chip {
-  white-space: nowrap;
+.play-bitrate-unit {
+  position: absolute;
+  right: 10px;
+  color: var(--play-text-muted);
+  font-size: var(--play-font-note);
+  pointer-events: none;
 }
 
-.play-bitrate-range {
-  width: 100%;
-  margin: 0;
+/* The connect page follows the admin theme, which may be light */
+.play-bitrate-form .play-bitrate-number {
+  border-color: var(--mz-border-strong);
+  background: var(--mz-surface);
+  color: var(--mz-text);
 }
 
-.play-bitrate-ctl-form .play-bitrate-range {
+.play-bitrate-form .play-bitrate-unit {
+  color: var(--mz-text-muted);
+}
+
+.play-bitrate-form .play-bitrate-range {
   --range-accent: var(--mz-accent);
   --range-track: var(--mz-border-strong);
+}
+
+.play-bitrate-scale {
+  position: relative;
+  height: 16px;
+  color: var(--mz-text-muted);
+  font-size: var(--play-font-note);
+  font-variant-numeric: tabular-nums;
+}
+
+.play-bitrate-scale > span {
+  position: absolute;
+  left: calc(8px + (100% - 16px) * var(--at));
+  transform: translateX(-50%);
 }
 </style>

@@ -1,26 +1,24 @@
 <template>
-  <div class="play-ui-setting-row">
-    <div class="play-switch-row-text">
-      <span class="play-switch-row-label">{{ label }}</span>
-      <span v-if="hint" class="play-switch-row-hint">{{ hint }}</span>
-    </div>
-    <button
-      type="button"
-      role="switch"
-      class="play-ui-switch"
-      :class="{ active: modelValue }"
-      :aria-checked="modelValue"
-      :aria-label="label"
-      :disabled="disabled"
-      @click="emit('update:modelValue', !modelValue)"
-    >
-      <span class="play-ui-switch-thumb"></span>
-    </button>
-  </div>
+  <PlayRow
+    tag="button"
+    type="button"
+    role="switch"
+    class="play-switch-row"
+    :label="label"
+    :hint="hint"
+    :aria-checked="modelValue"
+    :aria-label="label"
+    :disabled="disabled"
+    @click="emit('update:modelValue', !modelValue)"
+  >
+    <span class="play-ui-switch" :class="{ active: modelValue }" aria-hidden="true"></span>
+  </PlayRow>
 </template>
 
 <script setup>
-/** On/off setting. One-shot actions are buttons and choices are segmented, never this. */
+import PlayRow from './PlayRow.vue';
+
+/** On/off setting; the whole row toggles. One-shot actions are buttons and choices are segmented. */
 defineProps({
   label: { type: String, required: true },
   hint: { type: String, default: '' },
@@ -32,22 +30,12 @@ const emit = defineEmits(['update:modelValue']);
 </script>
 
 <style scoped>
-.play-switch-row-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+.play-switch-row {
+  cursor: pointer;
 }
 
-.play-switch-row-label {
-  color: var(--play-text);
-  font-size: var(--play-font-base);
-  line-height: 1.35;
-}
-
-.play-switch-row-hint {
-  color: var(--play-text-muted);
-  font-size: var(--play-font-sm);
-  line-height: 1.4;
+.play-switch-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 </style>

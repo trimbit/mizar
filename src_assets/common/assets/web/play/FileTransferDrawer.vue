@@ -17,16 +17,16 @@
     @drop.prevent.stop="onDrop"
   >
     <template #icon>
-      <FolderUp :size="15" />
+      <FolderUp :size="16" />
     </template>
     <template #header-actions>
       <button
         type="button"
-        class="ft-btn ft-btn-primary"
+        class="play-ui-btn play-ui-btn-primary"
         @click="triggerFilePicker"
         :title="$t('play.ft_upload_hint')"
       >
-        <Upload :size="13" />
+        <Upload :size="14" />
         <span>{{ $t('play.ft_upload') }}</span>
       </button>
       <button
@@ -35,7 +35,7 @@
         class="play-ui-icon-btn"
         :class="{ active: dirConfigOpen }"
         @click="toggleDirConfig"
-        :title="$t('play.ft_default_dir_settings')"
+        :title="$t('play.ft_default_dir_settings')" :aria-label="$t('play.ft_default_dir_settings')"
       >
         <Settings :size="14" />
       </button>
@@ -44,7 +44,7 @@
         class="play-ui-icon-btn"
         :class="{ active: showHidden }"
         @click="toggleHidden"
-        :title="$t('play.ft_toggle_hidden')"
+        :title="$t('play.ft_toggle_hidden')" :aria-label="$t('play.ft_toggle_hidden')"
       >
         <Eye v-if="showHidden" :size="14" />
         <EyeOff v-else :size="14" />
@@ -54,9 +54,9 @@
         class="play-ui-icon-btn"
         :disabled="loading"
         @click="refresh"
-        :title="$t('play.ft_refresh')"
+        :title="$t('play.ft_refresh')" :aria-label="$t('play.ft_refresh')"
       >
-        <RefreshCw :size="14" :class="{ 'ft-spin': loading }" />
+        <RefreshCw :size="14" :class="{ 'play-ui-spin': loading }" />
       </button>
     </template>
 
@@ -75,7 +75,7 @@
         <button
           v-if="isCustomDefaultDir"
           type="button"
-          class="ft-link-btn"
+          class="play-ui-link-btn"
           :disabled="savingDefaultDir"
           @click="resetDefaultDir"
         >
@@ -86,7 +86,7 @@
         <input
           v-model="defaultDirDraft"
           type="text"
-          class="ft-dir-input"
+          class="play-ui-input ft-dir-input"
           :placeholder="defaultUploadDir"
           autocomplete="off"
           spellcheck="false"
@@ -94,7 +94,7 @@
         />
         <button
           type="button"
-          class="ft-btn ft-btn-primary"
+          class="play-ui-btn play-ui-btn-primary"
           :disabled="savingDefaultDir"
           @click="saveDefaultDir"
         >
@@ -102,21 +102,12 @@
         </button>
       </div>
       <div class="ft-dir-config-hint">{{ $t('play.ft_default_dir_hint') }}</div>
-      <div class="ft-speed-row">
-        <span class="ft-speed-label">{{ $t('play.ft_speed_limit_label') }}</span>
-        <div class="ft-speed-pills">
-          <button
-            v-for="opt in SPEED_LIMIT_OPTIONS"
-            :key="opt.mbps"
-            type="button"
-            class="ft-speed-pill"
-            :class="{ active: uploadSpeedLimitMbps === opt.mbps }"
-            @click="setUploadSpeedLimit(opt.mbps)"
-          >
-            {{ opt.mbps === 0 ? $t('play.ft_speed_limit_unlimited') : `${opt.mbps} MB/s` }}
-          </button>
-        </div>
-      </div>
+      <PlayChoice
+        :label="$t('play.ft_speed_limit_label')"
+        :options="speedOptions"
+        :model-value="uploadSpeedLimitMbps"
+        @update:model-value="setUploadSpeedLimit"
+      />
     </div>
 
     <!-- Upload Queue Strip -->
@@ -129,7 +120,7 @@
         <button
           v-if="hasFinishedItems"
           type="button"
-          class="ft-link-btn"
+          class="play-ui-link-btn"
           @click="clearFinished"
         >
           {{ $t('play.ft_clear_done') }}
@@ -143,30 +134,30 @@
               <template v-if="item.status === 'uploading'">{{ item.pct }}%</template>
               <template v-else-if="item.status === 'queued'">{{ $t('play.ft_queued') }}</template>
               <template v-else-if="item.status === 'done'">
-                <CheckCircle2 :size="13" class="ft-status-ok" />
+                <CheckCircle2 :size="14" class="ft-status-ok" />
               </template>
               <template v-else-if="item.status === 'cancelled'">{{ $t('play.ft_cancelled') }}</template>
               <template v-else>
-                <AlertCircle :size="13" class="ft-status-err" :title="item.error" />
+                <AlertCircle :size="14" class="ft-status-err" :title="item.error" />
               </template>
             </span>
             <button
               v-if="item.status === 'uploading' || item.status === 'queued'"
               type="button"
-              class="ft-mini-btn"
+              class="play-ui-icon-btn"
               @click="cancelItem(item)"
-              :title="$t('play.ft_cancel')"
+              :title="$t('play.ft_cancel')" :aria-label="$t('play.ft_cancel')"
             >
-              <X :size="12" />
+              <X :size="14" />
             </button>
             <button
               v-else-if="item.status === 'error' || item.status === 'cancelled'"
               type="button"
-              class="ft-mini-btn"
+              class="play-ui-icon-btn"
               @click="retryItem(item)"
-              :title="$t('play.ft_retry')"
+              :title="$t('play.ft_retry')" :aria-label="$t('play.ft_retry')"
             >
-              <RotateCcw :size="12" />
+              <RotateCcw :size="14" />
             </button>
           </div>
           <div v-if="item.status === 'uploading'" class="ft-progress-track">
@@ -179,17 +170,19 @@
 
     <!-- Quick Shortcuts -->
     <div v-if="shortcuts.length > 0" class="ft-shortcuts">
-      <button
-        v-for="sc in shortcuts"
-        :key="sc.key"
-        type="button"
-        class="ft-chip"
-        :class="{ active: currentPath === sc.path }"
-        :title="sc.key === 'default' ? defaultUploadDir : sc.path"
-        @click="navigateTo(sc.path)"
-      >
-        {{ shortcutLabel(sc.key) }}
-      </button>
+      <div class="play-ui-segmented" :style="{ '--cols': shortcuts.length }">
+        <button
+          v-for="sc in shortcuts"
+          :key="sc.key"
+          type="button"
+          class="play-ui-segmented-btn"
+          :class="{ active: currentPath === sc.path }"
+          :title="sc.key === 'default' ? defaultUploadDir : sc.path"
+          @click="navigateTo(sc.path)"
+        >
+          {{ shortcutLabel(sc.key) }}
+        </button>
+      </div>
     </div>
 
     <!-- Path Bar & Filter -->
@@ -200,7 +193,7 @@
           class="play-ui-icon-btn"
           :disabled="!parentPath || loading"
           @click="navigateTo(parentPath)"
-          :title="$t('play.ft_parent_dir')"
+          :title="$t('play.ft_parent_dir')" :aria-label="$t('play.ft_parent_dir')"
         >
           <ArrowUp :size="14" />
         </button>
@@ -221,17 +214,17 @@
         <button
           v-if="canConfigureUploadDir && currentPath && currentPath !== defaultUploadDir"
           type="button"
-          class="ft-pin-btn"
+          class="play-ui-btn"
           :disabled="savingDefaultDir"
           @click="pinCurrentAsDefault"
           :title="$t('play.ft_set_as_default')"
         >
-          <Pin :size="12" />
+          <Pin :size="14" />
           <span>{{ $t('play.ft_set_default_short') }}</span>
         </button>
       </div>
       <div class="ft-search-row">
-        <Search :size="13" class="ft-search-icon" />
+        <Search :size="14" class="ft-search-icon" />
         <input
           v-model="searchQuery"
           type="text"
@@ -243,10 +236,12 @@
         <button
           v-if="searchQuery"
           type="button"
-          class="ft-mini-btn"
+          class="play-ui-icon-btn"
+          :title="$t('play.clear')"
+          :aria-label="$t('play.clear')"
           @click="searchQuery = ''"
         >
-          <X :size="12" />
+          <X :size="14" />
         </button>
       </div>
     </div>
@@ -254,8 +249,8 @@
     <!-- Error Banner -->
     <div v-if="errorMsg" class="ft-error">
       <span>{{ errorMsg }}</span>
-      <button type="button" class="ft-mini-btn" @click="errorMsg = ''">
-        <X :size="12" />
+      <button type="button" class="play-ui-icon-btn" :aria-label="$t('play.close')" @click="errorMsg = ''">
+        <X :size="14" />
       </button>
     </div>
 
@@ -296,8 +291,8 @@
             v-if="!entry.isDir"
             :href="buildDownloadUrl(entry.path)"
             :download="entry.name"
-            class="ft-dl-btn"
-            :title="$t('play.ft_download')"
+            class="play-ui-icon-btn"
+            :title="$t('play.ft_download')" :aria-label="$t('play.ft_download')"
             @click.stop
           >
             <Download :size="14" />
@@ -328,6 +323,7 @@
 <script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import PlayChoice from './PlayChoice.vue';
 import PlayDrawer from './PlayDrawer.vue';
 import {
   AlertCircle,
@@ -400,6 +396,12 @@ const SPEED_LIMIT_OPTIONS = [
   { mbps: 10 },
   { mbps: 25 },
 ];
+const speedOptions = computed(() =>
+  SPEED_LIMIT_OPTIONS.map((opt) => ({
+    value: opt.mbps,
+    label: opt.mbps === 0 ? t('play.ft_speed_limit_unlimited') : `${opt.mbps} MB/s`,
+  }))
+);
 
 function loadUploadSpeedLimitMbps() {
   try {
@@ -829,67 +831,13 @@ defineExpose({
 
 :deep(.ft-body-shell) {
   overflow: hidden;
-  font-size: 13px;
-}
-
-.ft-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--play-border-strong);
-  border-radius: var(--play-radius-control);
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer !important;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.ft-btn-primary {
-  background: var(--play-accent-bg);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-fg);
-}
-
-.ft-btn-primary:hover {
-  background: var(--play-accent-hover);
-}
-
-.ft-mini-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: #9ca3af;
-  cursor: pointer;
-}
-
-.ft-mini-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-}
-
-.ft-link-btn {
-  border: none;
-  background: transparent;
-  color: var(--play-accent-text);
-  font-size: 11px;
-  cursor: pointer !important;
-  padding: 0;
-}
-
-.ft-link-btn:hover {
-  text-decoration: underline;
+  font-size: var(--play-font-body);
 }
 
 .ft-dir-config {
-  padding: 9px 12px;
+  padding: var(--play-space-5);
   border-bottom: 1px solid var(--play-border);
-  background: var(--play-accent-subtle);
+  background: var(--play-surface-subtle);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -899,9 +847,9 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--play-font-body);
   font-weight: 500;
-  color: #cbd5e1;
+  color: var(--play-text-secondary);
 }
 
 .ft-dir-config-row {
@@ -912,44 +860,11 @@ defineExpose({
 
 .ft-dir-input {
   flex: 1;
-  min-width: 0;
-  padding: 5px 8px;
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(0, 0, 0, 0.3);
-  color: #f9fafb;
-  font-size: 12px;
-  outline: none;
   user-select: text;
 }
 
-.ft-dir-input:focus {
-  border-color: var(--play-border-accent-strong);
-}
-
-.ft-dir-input::placeholder {
-  color: var(--play-text-muted, #9898a6);
-  opacity: 0.85;
-}
-
 .ft-dir-config-hint {
-  font-size: 11px;
-  color: var(--play-text-muted);
-}
-
-.ft-speed-row {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--play-border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.ft-speed-label {
-  font-size: 12px;
+  font-size: var(--play-font-note);
   color: var(--play-text-muted);
 }
 
@@ -958,63 +873,16 @@ defineExpose({
 }
 
 .ft-status-ok {
-  color: #34d399;
+  color: var(--play-ok);
 }
 
 .ft-status-err {
-  color: #f87171;
-}
-
-.ft-speed-pills {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-.ft-speed-pill {
-  border: 1px solid var(--play-border-subtle);
-  background: transparent;
-  color: var(--play-text-muted);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.ft-speed-pill.active {
-  border-color: var(--play-border-accent-strong);
-  background: var(--play-accent-soft);
-  color: var(--play-accent-text);
-}
-
-.ft-pin-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 7px;
-  border-radius: 7px;
-  border: 1px solid var(--play-border-accent);
-  background: var(--play-accent-soft);
-  color: var(--play-accent-text);
-  font-size: 11px;
-  cursor: pointer !important;
-}
-
-.ft-pin-btn:hover:not(:disabled) {
-  background: var(--play-accent-bg);
-  color: var(--play-accent-fg);
-}
-
-.ft-pin-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
+  color: var(--play-danger-text);
 }
 
 .ft-queue {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid var(--play-border);
+  background: var(--play-surface-subtle);
   padding: 8px 12px;
   max-height: 145px;
   overflow-y: auto;
@@ -1024,8 +892,8 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  color: #9ca3af;
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
   margin-bottom: 6px;
 }
 
@@ -1053,12 +921,12 @@ defineExpose({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--play-font-body);
 }
 
 .ft-queue-meta {
-  font-size: 11px;
-  color: #9ca3af;
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
   display: inline-flex;
   align-items: center;
 }
@@ -1072,40 +940,17 @@ defineExpose({
 
 .ft-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--play-accent), var(--play-accent-text));
+  background: var(--play-accent);
   transition: width 0.12s linear;
 }
 
 .ft-queue-err {
-  font-size: 11px;
-  color: #fca5a5;
+  font-size: var(--play-font-note);
+  color: var(--play-danger-text);
 }
 
 .ft-shortcuts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 12px 6px;
-}
-
-.ft-chip {
-  border: 1px solid var(--play-border);
-  background: var(--play-surface-control);
-  color: var(--play-text-secondary);
-  border-radius: var(--play-radius-pill);
-  padding: 3px 10px;
-  font-size: 12px;
-  cursor: pointer !important;
-}
-
-.ft-chip:hover {
-  background: var(--play-surface-control-hover);
-}
-
-.ft-chip.active {
-  background: var(--play-accent-soft);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-text);
+  padding: var(--play-space-3) var(--play-space-5) 0;
 }
 
 .ft-nav {
@@ -1113,7 +958,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--play-border);
 }
 
 .ft-path-row {
@@ -1131,8 +976,8 @@ defineExpose({
   overflow-x: auto;
   white-space: nowrap;
   scrollbar-width: none;
-  font-size: 12px;
-  color: #9ca3af;
+  font-size: var(--play-font-body);
+  color: var(--play-text-muted);
 }
 
 .ft-breadcrumb::-webkit-scrollbar {
@@ -1143,21 +988,21 @@ defineExpose({
 .ft-crumb-btn {
   border: none;
   background: transparent;
-  color: #cbd5e1;
+  color: var(--play-text-secondary);
   padding: 1px 3px;
   border-radius: 4px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--play-font-body);
 }
 
 .ft-crumb-root:hover,
 .ft-crumb-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: var(--play-surface-control);
+  color: var(--play-text);
 }
 
 .ft-crumb-btn.current {
-  color: #fff;
+  color: var(--play-text);
   font-weight: 500;
 }
 
@@ -1168,15 +1013,20 @@ defineExpose({
 .ft-search-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(0, 0, 0, 0.25);
+  gap: var(--play-space-3);
+  height: var(--play-control-h);
+  padding: 0 0 0 var(--play-space-4);
+  border-radius: var(--play-radius-control);
+  border: 1px solid var(--play-border);
+  background: var(--play-surface-input);
+}
+
+.ft-search-row:focus-within {
+  border-color: var(--play-border-accent-strong);
 }
 
 .ft-search-icon {
-  color: #9ca3af;
+  color: var(--play-text-muted);
   flex-shrink: 0;
 }
 
@@ -1186,13 +1036,13 @@ defineExpose({
   border: none;
   outline: none;
   background: transparent;
-  color: #f9fafb;
-  font-size: 12px;
+  color: var(--play-text);
+  font-size: var(--play-font-field);
   user-select: text;
 }
 
 .ft-search-input::placeholder {
-  color: #6b7280;
+  color: var(--play-text-muted);
 }
 
 .ft-error {
@@ -1201,10 +1051,10 @@ defineExpose({
   justify-content: space-between;
   gap: 8px;
   padding: 7px 12px;
-  background: rgba(220, 38, 38, 0.22);
-  border-bottom: 1px solid rgba(248, 113, 113, 0.35);
-  color: #fecaca;
-  font-size: 12px;
+  background: var(--play-danger-soft);
+  border-bottom: 1px solid var(--play-danger-soft-border);
+  color: var(--play-danger-text);
+  font-size: var(--play-font-body);
 }
 
 .ft-list {
@@ -1217,22 +1067,23 @@ defineExpose({
 .ft-empty {
   padding: 36px 16px;
   text-align: center;
-  color: #9ca3af;
-  font-size: 12px;
+  color: var(--play-text-muted);
+  font-size: var(--play-font-body);
 }
 
 .ft-entry {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
-  border-radius: 8px;
+  gap: var(--play-space-4);
+  min-height: 48px;
+  padding: var(--play-space-2) var(--play-space-3);
+  border-radius: var(--play-radius-control);
   cursor: pointer;
   transition: background 0.12s ease;
 }
 
 .ft-entry:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--play-surface-control);
 }
 
 .ft-entry-icon {
@@ -1263,7 +1114,7 @@ defineExpose({
 }
 
 .ft-icon-file {
-  color: #cbd5e1;
+  color: var(--play-text-secondary);
 }
 
 .ft-entry-info {
@@ -1272,16 +1123,16 @@ defineExpose({
 }
 
 .ft-entry-name {
-  font-size: 13px;
-  color: #f3f4f6;
+  font-size: var(--play-font-body);
+  color: var(--play-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ft-entry-sub {
-  font-size: 11px;
-  color: #9ca3af;
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1291,27 +1142,9 @@ defineExpose({
   opacity: 0.5;
 }
 
-.ft-dl-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  color: var(--play-accent-text);
-  background: var(--play-accent-soft);
-  text-decoration: none;
-}
-
-.ft-dl-btn:hover {
-  background: var(--play-accent-bg);
-  color: var(--play-accent-fg);
-}
-
 .ft-dir-chevron {
   flex-shrink: 0;
-  color: #6b7280;
+  color: var(--play-text-muted);
 }
 
 .ft-footer-text {
@@ -1330,27 +1163,18 @@ defineExpose({
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: #dbeafe;
+  color: var(--play-text);
   pointer-events: none;
 }
 
 .ft-drop-mask-text {
-  font-size: 14px;
+  font-size: var(--play-font-title);
   font-weight: 600;
 }
 
 .ft-drop-mask-sub {
-  font-size: 12px;
+  font-size: var(--play-font-note);
   color: var(--play-accent-text);
 }
 
-.ft-spin {
-  animation: ft-spin 0.85s linear infinite;
-}
-
-@keyframes ft-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 </style>

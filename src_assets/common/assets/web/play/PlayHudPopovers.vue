@@ -14,7 +14,7 @@
       @wheel.stop
     >
       <button v-if="parentPopover" type="button" class="play-pop-back" @click="emit('switch-popover', parentPopover)">
-        <ChevronLeft :size="14" />
+        <ChevronLeft :size="16" />
         <span>{{ $t('play.back') }}</span>
       </button>
 
@@ -55,7 +55,7 @@
       <!-- 2. Stream / Bitrate Mini-Popover -->
       <template v-else-if="activePopover === 'stream'">
         <div class="play-pop-head">
-          <span class="play-pop-title">{{ $t('play.status_details') }}</span>
+          <span class="play-ui-card-title">{{ $t('play.status_details') }}</span>
           <span class="play-pop-verdict" :class="`tone-${status.tone}`">
             <span class="play-pop-verdict-dot"></span>{{ verdictLabel }}
           </span>
@@ -69,64 +69,46 @@
           </div>
         </dl>
         <PlayBitrateControl
-          variant="popover"
           :model-value="liveBitrateMbps"
-          :presets="BITRATE_QUICK_PRESETS"
           :min-mbps="streamLimits.minBitrateMbps"
           :max-mbps="streamLimits.maxBitrateMbps"
           @update:model-value="emit('update:liveBitrateMbps', $event)"
           @commit="emit('commit-live-bitrate', $event)"
         />
-        <div class="play-pop-chips">
-          <button
-            type="button"
-            class="play-ui-chip"
-            :class="{ active: form.enableAbr }"
-            @click="emit('toggle-live-abr', !form.enableAbr)"
-          >
-            {{ $t('play.auto_bitrate') }}
-          </button>
-          <button
+        <div class="play-ui-rows play-pop-rows">
+          <PlaySwitchRow
+            :label="$t('play.auto_bitrate')"
+            :model-value="Boolean(form.enableAbr)"
+            @update:model-value="emit('toggle-live-abr', $event)"
+          />
+          <PlaySwitchRow
             v-if="serverConfig?.capabilities?.adaptiveResolution"
-            type="button"
-            class="play-ui-chip"
-            :class="{ active: form.enableAdaptiveResolution }"
-            @click="emit('toggle-live-adaptive-resolution', !form.enableAdaptiveResolution)"
-          >
-            {{ $t('play.adaptive_resolution_chip') }}
+            :label="$t('play.adaptive_resolution_chip')"
+            :model-value="Boolean(form.enableAdaptiveResolution)"
+            @update:model-value="emit('toggle-live-adaptive-resolution', $event)"
+          />
+          <PlaySwitchRow
+            :label="$t('play.perf_overlay')"
+            :model-value="showPerfOverlay"
+            @update:model-value="emit('toggle-perf-overlay')"
+          />
+        </div>
+        <div class="play-ui-grid" style="--cols: 2">
+          <button type="button" class="play-ui-btn" @click="emit('request-idr')">
+            <RefreshCw :size="14" />
+            <span class="play-ui-btn-text">{{ $t('play.hud_act_refresh') }}</span>
           </button>
-          <button
-            type="button"
-            class="play-ui-chip"
-            @click="emit('request-idr')"
-          >
-            <RefreshCw :size="12" />
-            <span>{{ $t('play.hud_act_refresh') }}</span>
-          </button>
-          <button
-            type="button"
-            class="play-ui-chip"
-            @click="emit('switch-popover', 'resolution')"
-          >
-            <Monitor :size="12" />
-            <span>{{ hudResolutionLabel || $t('play.resolution') }}</span>
-          </button>
-          <button
-            type="button"
-            class="play-ui-chip"
-            :class="{ active: showPerfOverlay }"
-            @click="emit('toggle-perf-overlay')"
-          >
-            <Activity :size="12" />
-            <span>{{ $t('play.hud_stat_perf_short') }}</span>
+          <button type="button" class="play-ui-btn" @click="emit('switch-popover', 'resolution')">
+            <Monitor :size="14" />
+            <span class="play-ui-btn-text">{{ $t('play.resolution') }}</span>
           </button>
         </div>
       </template>
 
       <!-- 3. Touch Mode Picker Popover -->
       <template v-else-if="activePopover === 'touchMode'">
+        <span class="play-ui-card-title">{{ $t('play.touch_mode') }}</span>
         <PlayTouchModePicker
-          variant="popover"
           :mode="form.touchMode"
           :sensitivity="form.trackpadSensitivity"
           @select="emit('select-touch-mode', $event)"
@@ -136,103 +118,65 @@
 
       <!-- 4. Custom Buttons Popover -->
       <template v-else-if="activePopover === 'customButtons'">
-        <div class="play-pop-head">
-          <span class="play-pop-title">{{ $t('play.custom_buttons') }}</span>
-          <button
-            type="button"
-            class="play-ui-chip play-ui-chip-compact"
-            :class="{ active: customButtonsEnabled }"
-            @click="emit('toggle-custom-buttons')"
-          >
-            {{ customButtonsEnabled ? $t('play.custom_enabled') : $t('play.custom_disabled') }}
-          </button>
-        </div>
-        <div v-if="visibleCustomProfiles.length" class="play-pop-sub">
-          <div class="play-pop-subtitle">{{ $t('play.custom_profile') }}</div>
-          <div class="play-pop-chips">
-            <button
-              v-for="p in visibleCustomProfiles"
-              :key="p.id"
-              type="button"
-              class="play-ui-chip"
-              :class="{ active: customButtonsState.activeProfileId === p.id }"
-              @click="emit('select-custom-profile', p.id)"
-            >
-              {{ p.name }}
-            </button>
-          </div>
-        </div>
-        <div v-if="customButtonsEnabled && activeProfileDocks.length > 0" class="play-pop-sub">
-          <div class="play-pop-subtitle">{{ $t('play.custom_docks_title') }}</div>
-          <div class="play-pop-chips">
-            <button
+        <span class="play-ui-card-title">{{ $t('play.custom_buttons') }}</span>
+        <div class="play-ui-rows play-pop-rows">
+          <PlaySwitchRow
+            :label="$t('play.custom_show_label')"
+            :model-value="customButtonsEnabled"
+            @update:model-value="emit('toggle-custom-buttons')"
+          />
+          <template v-if="customButtonsEnabled">
+            <PlaySwitchRow
               v-for="dock in activeProfileDocks"
               :key="dock.id"
-              type="button"
               data-play-dock-toggle
-              class="play-ui-chip play-ui-chip-compact"
-              :class="{ active: Boolean(openCustomDockIds?.has(dock.id)) }"
-              @click="toggleDock(dock)"
-            >
-              <PanelRight :size="12" />
-              <span>{{ dock.label || $t('play.custom_drawer_preview') }}</span>
-            </button>
-          </div>
-        </div>
-        <div v-if="customButtonsState" class="play-pop-sub">
-          <div class="play-pop-head">
-            <span class="play-pop-subtitle">{{ $t('play.custom_global_opacity') }}</span>
-            <span class="play-ui-value-pill">{{ Math.round((customButtonsState.globalOpacity ?? 0.88) * 100) }}%</span>
-          </div>
-          <PlayRange
-            class="play-pop-range"
-            min="0.25"
-            max="1"
-            step="0.05"
+              :label="$t('play.custom_dock_open', { name: dock.label || $t('play.custom_drawer_preview') })"
+              :model-value="Boolean(openCustomDockIds?.has(dock.id))"
+              @update:model-value="toggleDock(dock)"
+            />
+          </template>
+          <PlaySliderRow
+            v-if="customButtonsState"
+            :label="$t('play.custom_global_opacity')"
+            :value="`${Math.round((customButtonsState.globalOpacity ?? 0.88) * 100)}%`"
+            :min="0.25"
+            :disabled="!customButtonsEnabled"
             v-model="customButtonsState.globalOpacity"
           />
         </div>
-        <div class="play-pop-chips play-pop-footer">
-          <button
-            type="button"
-            class="play-ui-chip play-ui-chip-full"
-            :class="{ active: customButtonsEditing }"
-            @click="emit('enter-custom-buttons-edit')"
-          >
-            <Pencil :size="12" />
-            <span>{{ $t('play.custom_edit_layout') }}</span>
-          </button>
-        </div>
+        <template v-if="visibleCustomProfiles.length">
+          <span class="play-ui-card-title">{{ $t('play.custom_profile') }}</span>
+          <PlayOptionList
+            :label="$t('play.custom_profile')"
+            :options="profileOptions"
+            :model-value="customButtonsState?.activeProfileId"
+            @select="emit('select-custom-profile', $event)"
+          />
+        </template>
+        <button
+          type="button"
+          class="play-ui-btn"
+          :class="{ active: customButtonsEditing }"
+          @click="emit('enter-custom-buttons-edit')"
+        >
+          <Pencil :size="14" />
+          {{ $t('play.custom_edit_layout') }}
+        </button>
       </template>
 
-      <!-- 5. Resolution Picker & Custom WxH Mini-Popover -->
-      <template v-else-if="activePopover === 'resolution'">
-        <PlayResolutionPicker
-          variant="popover"
-          :active="activePopover === 'resolution'"
-          :current-resolution="currentStreamResolution"
-          :fallback-width="form.customWidth"
-          :fallback-height="form.customHeight"
-          :disabled="!canResizeActiveDisplay"
-          :disabled-hint="$t('play.resize_virtual_only_hint')"
-          @apply="emit('apply-live-resolution', $event)"
-        >
-          <template #footer>
-            <div class="play-pop-chips play-pop-footer">
-              <button
-                type="button"
-                class="play-ui-chip play-ui-chip-compact"
-                :class="{ active: form.dynamicResize && canResizeActiveDisplay }"
-                :disabled="!canResizeActiveDisplay"
-                :title="!canResizeActiveDisplay ? $t('play.resize_virtual_only_hint') : ''"
-                @click="form.dynamicResize ? (form.dynamicResize = false) : emit('fit-window-now')"
-              >
-                {{ $t('play.dynamic_resize') }}<template v-if="windowResolution"> ({{ windowResolution.width }}×{{ windowResolution.height }})</template>
-              </button>
-            </div>
-          </template>
-        </PlayResolutionPicker>
-      </template>
+      <!-- 5. Resolution -->
+      <PlayResolutionPicker
+        v-else-if="activePopover === 'resolution'"
+        :current-resolution="currentStreamResolution"
+        :window-resolution="windowResolution"
+        :fallback-width="form.customWidth"
+        :fallback-height="form.customHeight"
+        :follow-window="Boolean(form.dynamicResize)"
+        :disabled="!canResizeActiveDisplay"
+        @apply="emit('apply-live-resolution', $event)"
+        @fit="emit('fit-window-now')"
+        @update:follow-window="onToggleFollowWindow"
+      />
     </div>
   </Transition>
 </template>
@@ -240,21 +184,16 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import {
-  Activity,
-  ChevronLeft,
-  Monitor,
-  PanelRight,
-  Pencil,
-  RefreshCw,
-} from 'lucide-vue-next';
+import { ChevronLeft, Monitor, Pencil, RefreshCw } from 'lucide-vue-next';
 import PlayBitrateControl from './PlayBitrateControl.vue';
 import PlayHudAction from './PlayHudAction.vue';
+import PlayOptionList from './PlayOptionList.vue';
 import PlayResolutionPicker from './PlayResolutionPicker.vue';
+import PlaySliderRow from './PlaySliderRow.vue';
 import PlaySoundRow from './PlaySoundRow.vue';
+import PlaySwitchRow from './PlaySwitchRow.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
-import { BITRATE_QUICK_PRESETS, resolveHostStreamLimits } from './play_settings.js';
-import PlayRange from './PlayRange.vue';
+import { resolveHostStreamLimits } from './play_settings.js';
 
 const { t } = useI18n();
 
@@ -341,6 +280,13 @@ const emit = defineEmits([
 
 const popoverRef = ref(null);
 
+const profileOptions = computed(() => props.visibleCustomProfiles.map((p) => ({ value: p.id, label: p.name })));
+
+function onToggleFollowWindow(on) {
+  props.form.dynamicResize = on;
+  if (on) emit('fit-window-now');
+}
+
 const activeProfileDocks = computed(() => {
   const st = props.customButtonsState;
   if (!st || !Array.isArray(st.profiles)) return [];
@@ -366,10 +312,10 @@ defineExpose({ getEl });
 .play-hud-popover {
   pointer-events: auto;
   z-index: var(--play-z-popover);
-  width: min(296px, calc(100vw - 16px));
+  width: min(320px, calc(100vw - 16px));
   max-height: calc(100dvh - 80px);
   overflow-y: auto;
-  padding: var(--play-space-4) var(--play-space-5);
+  padding: var(--play-space-5);
   border-radius: var(--play-radius-panel);
   background: var(--play-surface-panel);
   backdrop-filter: var(--play-blur-panel);
@@ -377,7 +323,7 @@ defineExpose({ getEl });
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-panel);
   color: var(--play-text);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   display: flex;
   flex-direction: column;
   gap: var(--play-space-3);
@@ -407,14 +353,14 @@ defineExpose({ getEl });
   align-items: center;
   align-self: flex-start;
   gap: 2px;
-  min-height: 24px;
-  margin: -2px 0 0 -4px;
-  padding: 0 6px 0 2px;
+  min-height: var(--play-control-h);
+  margin: calc(var(--play-space-2) * -1) 0 calc(var(--play-space-2) * -1) calc(var(--play-space-2) * -1);
+  padding: 0 var(--play-space-3) 0 var(--play-space-1);
   border: none;
   border-radius: var(--play-radius-sm);
   background: transparent;
   color: var(--play-text-secondary);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   cursor: pointer;
 }
 
@@ -464,15 +410,15 @@ defineExpose({ getEl });
 .play-pop-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 10px;
+  gap: var(--play-space-3) var(--play-space-4);
   margin: 0;
-  padding-bottom: var(--play-space-3);
+  padding-bottom: var(--play-space-5);
   border-bottom: 1px solid var(--play-border-subtle);
 }
 
 .play-pop-stats dt {
   color: var(--play-text-muted);
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
   font-weight: 400;
 }
 
@@ -486,12 +432,6 @@ defineExpose({ getEl });
   white-space: nowrap;
 }
 
-@media (pointer: coarse) {
-  .play-pop-back {
-    min-height: 40px;
-  }
-}
-
 .play-pop-head {
   display: flex;
   align-items: center;
@@ -499,34 +439,9 @@ defineExpose({ getEl });
   gap: var(--play-space-3);
 }
 
-.play-pop-title {
-  font-size: var(--play-font-base);
-  font-weight: 600;
-  color: var(--play-text);
-}
-
-.play-pop-subtitle {
-  font-size: var(--play-font-sm);
-  color: var(--play-text-muted);
-}
-
-.play-pop-range {
-  width: 100%;
-  margin: 0;
-}
-
-.play-pop-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--play-space-2);
-}
-
-.play-pop-sub {
-  padding-top: var(--play-space-2);
-  border-top: 1px solid var(--play-border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: var(--play-space-2);
+/* The popover already has a gap between blocks, and rows bring their own padding */
+.play-pop-rows {
+  margin: calc(var(--play-space-3) * -1) 0;
 }
 
 .play-pop-footer {

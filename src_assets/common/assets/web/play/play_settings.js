@@ -163,7 +163,27 @@ export const PACKETSIZE_PRESETS = [
 ];
 export const PACKETSIZE_OPTIONS = [0, ...PACKETSIZE_PRESETS.map((p) => p.value)];
 /** One-tap video bitrates (Mbps), shared by the toolbar popover and the settings drawer. */
-export const BITRATE_QUICK_PRESETS = [5, 10, 20, 40, 80, 150, 300];
+/**
+ * Slider positions for the bitrate control. A linear 1-500 slider squeezes the range people
+ * actually use into its first tenth, so steps grow with the value.
+ */
+export function buildBitrateStops(minMbps, maxMbps) {
+  const stops = [minMbps];
+  for (let v = Math.floor(minMbps) + 1; v < maxMbps; v += 1) {
+    const step = v <= 20 ? 1 : v <= 100 ? 5 : v <= 200 ? 10 : 25;
+    if (v % step === 0) stops.push(v);
+  }
+  if (maxMbps > minMbps) stops.push(maxMbps);
+  return stops;
+}
+
+export function nearestBitrateStop(stops, mbps) {
+  let best = 0;
+  for (let i = 1; i < stops.length; i += 1) {
+    if (Math.abs(stops[i] - mbps) < Math.abs(stops[best] - mbps)) best = i;
+  }
+  return best;
+}
 
 export const AUDIO_BITRATE_PRESETS = [
   { value: 32, i18nKey: 'play.audio_bitrate_voice' },

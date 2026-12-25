@@ -10,19 +10,8 @@
     @close="emit('close')"
   >
     <template #icon>
-      <SlidersHorizontal :size="15" />
+      <SlidersHorizontal :size="16" />
     </template>
-    <template #header-actions>
-      <button
-        type="button"
-        class="play-ui-icon-btn"
-        @click="emit('reset-defaults')"
-        :title="$t('play.reset_defaults')"
-      >
-        <RotateCcw :size="14" />
-      </button>
-    </template>
-
     <HudCustomizerBody
       :config="config"
       :presets="presets"
@@ -44,7 +33,7 @@
 
 <script setup>
 import { ref } from 'vue';
-import { RotateCcw, SlidersHorizontal } from 'lucide-vue-next';
+import { SlidersHorizontal } from 'lucide-vue-next';
 import PlayDrawer from './PlayDrawer.vue';
 import HudCustomizerBody from './HudCustomizerBody.vue';
 import { createDefaultHudPresets } from './hud_config.js';

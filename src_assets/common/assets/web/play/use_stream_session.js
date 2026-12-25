@@ -1117,9 +1117,6 @@ export function useStreamSession({
     viewportCtx.syncWindowMetrics();
     const target = viewportCtx.windowResolution.value;
     form.resolution = 'window';
-    if (!form.dynamicResize) {
-      form.dynamicResize = true;
-    }
     viewportCtx.clearResizeTimers();
     manualResizePending = true;
     if (activeSession.value.requestResize(target.width, target.height)) {

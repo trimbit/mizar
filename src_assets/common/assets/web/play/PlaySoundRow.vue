@@ -89,7 +89,7 @@ function onVolumeInput(event) {
   display: flex;
   align-items: center;
   gap: var(--play-space-4);
-  min-height: 32px;
+  min-height: var(--play-control-h);
 }
 
 .play-sound-toggle {
@@ -97,8 +97,8 @@ function onVolumeInput(event) {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: var(--play-control-h);
+  height: var(--play-control-h);
   border: none;
   border-radius: var(--play-radius-control);
   background: var(--play-surface-control);
@@ -118,13 +118,6 @@ function onVolumeInput(event) {
   }
 }
 
-@media (pointer: coarse) {
-  .play-sound-toggle {
-    width: 44px;
-    height: 44px;
-  }
-}
-
 .play-sound-range {
   flex: 1;
 }
@@ -137,14 +130,14 @@ function onVolumeInput(event) {
   flex: 1;
   min-width: 0;
   color: var(--play-text);
-  font-size: var(--play-font-base);
+  font-size: var(--play-font-body);
 }
 
 .play-sound-value {
   flex-shrink: 0;
   min-width: 44px;
   color: var(--play-text-secondary);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -152,7 +145,7 @@ function onVolumeInput(event) {
 .play-sound-note {
   margin: var(--play-space-2) 0 0;
   color: var(--play-warn-strong);
-  font-size: var(--play-font-sm);
-  line-height: 1.45;
+  font-size: var(--play-font-note);
+  line-height: 17px;
 }
 </style>

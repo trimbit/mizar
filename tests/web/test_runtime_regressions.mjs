@@ -1129,23 +1129,21 @@ test('Custom buttons editor and streaming stage block accidental browser page zo
     '.cb-edit-backdrop must disable browser pinch/double-tap zoom via touch-action: none'
   );
 
-  const sharedCss = fs.readFileSync(path.join(PLAY_DIR, 'custom_buttons_ui.css'), 'utf8');
+  const tokensCss = fs.readFileSync(path.join(PLAY_DIR, 'play_ui.css'), 'utf8');
   assert.match(
-    sharedCss,
-    /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.cb-select,\s*\.cb-input\s*\{[\s\S]*?font-size:\s*16px;/,
-    'Touch-device .cb-input and .cb-select must use font-size >= 16px to prevent iOS focus auto-zoom'
+    tokensCss,
+    /@media \(pointer: coarse\) \{\s*:root \{[^}]*--play-font-field: 16px;/,
+    'Fields must be at least 16px on touch devices to prevent iOS focus auto-zoom'
   );
+  const sharedCss = fs.readFileSync(path.join(PLAY_DIR, 'custom_buttons_ui.css'), 'utf8');
+  assert.match(sharedCss, /font-size: var\(--play-font-field\)/);
 
   const modalSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsTransferModal.vue'), 'utf8');
   assert.ok(
     !modalSrc.includes('cb-modal-backdrop'),
     'CustomButtonsTransferModal must render inline inside the unified editor window without a separate backdrop modal'
   );
-  assert.match(
-    modalSrc,
-    /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.cb-textarea\s*\{[\s\S]*?font-size:\s*16px;/,
-    'Touch-device .cb-textarea must use font-size >= 16px to prevent iOS focus auto-zoom'
-  );
+  assert.match(modalSrc, /\.cb-textarea \{[^}]*font-size: var\(--play-font-field\)/);
 
   const viewportSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stage_viewport.js'), 'utf8');
   assert.ok(
@@ -1787,6 +1785,7 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
     path.resolve(here, '../../src_assets/common/assets/web/play/PlayQuickSettingsDrawer.vue'),
     'utf8'
   );
+  const resPickerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayResolutionPicker.vue'), 'utf8');
   assert.match(displaysSrc, /const activeDisplayIndex = ref\(-1\)/);
   assert.match(displaysSrc, /function refreshHostDisplays\(/);
   assert.match(displaysSrc, /DISPLAY_OP_TIMEOUT_MS/);
@@ -1797,9 +1796,9 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
   assert.match(streamSrc, /targetDisplayOverride:/);
   assert.match(streamSrc, /not_virtual_display/);
   assert.match(drawerSrc, /emit\('refresh-host-displays'\)/);
-  assert.match(drawerSrc, /@click="emit\('destroy-virtual-display'\)"/);
+  assert.match(drawerSrc, /@confirm="emit\('destroy-virtual-display'\)"/);
   assert.match(drawerSrc, /hidpi_virtual_only_hint/);
-  assert.match(drawerSrc, /resize_virtual_only_hint/);
+  assert.match(resPickerSrc, /resize_locked_note/);
   const playAppSrc = fs.readFileSync(
     path.resolve(here, '../../src_assets/common/assets/web/play/PlayApp.vue'),
     'utf8'

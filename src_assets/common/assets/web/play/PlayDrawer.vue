@@ -51,7 +51,7 @@
             :aria-label="closeTitle || $t('play.close')"
             @click="emit('close')"
           >
-            <X :size="15" />
+            <X :size="16" />
           </button>
         </div>
       </header>
@@ -454,7 +454,7 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 12px;
+  padding: var(--play-space-2) var(--play-space-3) var(--play-space-2) var(--play-space-5);
   border-bottom: 1px solid var(--play-border);
   flex-shrink: 0;
   cursor: grab;
@@ -473,9 +473,9 @@ defineExpose({
 .play-shell-drawer-title {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--play-space-3);
   min-width: 0;
-  font-size: var(--play-font-lg);
+  font-size: var(--play-font-title);
   font-weight: 600;
   color: var(--play-text);
 }
@@ -499,20 +499,20 @@ defineExpose({
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  font-size: var(--play-font-base);
+  font-size: var(--play-font-body);
 }
 
 .play-shell-drawer-body-padded {
   --play-drawer-pad-top: var(--play-space-4);
-  padding: var(--play-space-4) var(--play-space-5) 14px;
+  padding: var(--play-space-4) var(--play-space-4) var(--play-space-5);
   gap: var(--play-space-4);
 }
 
 .play-shell-drawer-footer {
   flex-shrink: 0;
-  padding: 7px var(--play-space-5);
+  padding: var(--play-space-3) var(--play-space-5);
   border-top: 1px solid var(--play-border-subtle);
-  font-size: var(--play-font-sm);
+  font-size: var(--play-font-note);
   color: var(--play-text-muted);
 }
 
@@ -563,10 +563,6 @@ defineExpose({
 
   .play-shell-drawer-header {
     padding: 6px 10px;
-  }
-
-  .play-shell-drawer-title {
-    font-size: 12px;
   }
 
   .play-shell-drawer-body-padded {

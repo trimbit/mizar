@@ -484,8 +484,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-panel);
   color: var(--play-text-secondary);
-  font-family: var(--play-font-mono);
-  font-size: var(--play-font-sm);
+  font-size: var(--play-font-note);
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
   user-select: none;
@@ -520,7 +519,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 
 .play-perf-codec {
   color: var(--play-text);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   letter-spacing: 0.02em;
   white-space: nowrap;
   min-width: 0;
@@ -555,13 +554,13 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 }
 
 .play-perf-tab {
-  padding: 2px var(--play-space-2);
+  min-height: 22px;
+  padding: 0 var(--play-space-3);
   border: none;
   border-radius: calc(var(--play-radius-sm) - 1px);
   background: transparent;
   color: var(--play-text-muted);
-  font-family: inherit;
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
   cursor: pointer;
 }
 
@@ -600,12 +599,12 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 }
 
 .play-perf-k {
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
   color: var(--play-text-muted);
 }
 
 .play-perf-v {
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   color: var(--play-text);
 }
 
@@ -642,7 +641,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   margin-top: var(--play-space-2);
   padding-top: 5px;
   border-top: 1px solid var(--play-border-subtle);
-  font-size: var(--play-font-sm);
+  font-size: var(--play-font-note);
   color: var(--play-text-secondary);
 }
 
@@ -665,7 +664,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 
 .play-perf-label {
   color: var(--play-text-muted);
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
   white-space: nowrap;
 }
 
@@ -690,7 +689,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   align-items: center;
   gap: 4px;
   color: var(--play-text-muted);
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
   line-height: 1.35;
 }
 
@@ -719,7 +718,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
   align-items: center;
   padding: 0 5px;
   border-radius: var(--play-radius-pill);
-  font-size: 10px;
+  font-size: var(--play-font-note);
   line-height: 16px;
   font-weight: 600;
   white-space: nowrap;
@@ -761,7 +760,7 @@ const decPoints = computed(() => buildPolyline(decHistory.value, { minFloor: 0, 
 .play-perf-fallback {
   margin-top: var(--play-space-1);
   color: var(--play-warn-text);
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
   line-height: 1.4;
 }
 </style>

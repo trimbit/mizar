@@ -37,18 +37,23 @@
   --play-radius-sm: 6px;
   --play-radius-pill: 999px;
 
-  /* Typography Scale */
-  --play-font-xs: 11px;
-  --play-font-sm: 12px;
-  --play-font-md: 12px;
-  --play-font-base: 13px;
-  --play-font-lg: 13px;
-  --play-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Type scale: one family, three sizes. Weight (400 text, 500 controls, 600 titles) carries the rest.
+   * --play-font-display is only for full-screen messages such as the reconnect notice. */
+  --play-font-display: 16px;
+  --play-font-title: 14px;
+  --play-font-body: 13px;
+  --play-font-note: 12px;
+  /* Safari on iPhone zooms the page when a focused field is smaller than 16px */
+  --play-font-field: var(--play-font-body);
+
+  /* One height for every button, field and segmented control; one minimum height for setting rows */
+  --play-control-h: 32px;
+  --play-row-h: 40px;
 
   /* HUD Floating Bar Proportions (responsive overridden below) */
   --play-hud-font: 13px;
-  --play-hud-badge-font: 11px;
-  --play-hud-btn-text-font: 12px;
+  --play-hud-badge-font: 12px;
+  --play-hud-btn-text-font: 13px;
   --play-hud-btn-size: 32px;
   --play-hud-icon-size: 17px;
   --play-hud-fab-size: 36px;
@@ -88,7 +93,7 @@
   --play-danger-bg: rgba(220, 38, 38, 0.82);
   --play-danger-hover: rgba(239, 68, 68, 0.94);
   --play-danger-border: rgba(248, 113, 113, 0.65);
-  --play-danger-text: #fca5a5;
+  --play-danger-text: #f87171;
   --play-danger-soft: rgba(244, 63, 94, 0.14);
   --play-danger-soft-border: rgba(244, 63, 94, 0.42);
   --play-danger-soft-text: #fda4af;
@@ -181,19 +186,19 @@ body.play-streaming-active {
   }
 }
 
-/* Shared circular icon button used in drawer headers & toolbars */
+/* Round icon button used in panel headers */
 .play-ui-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: var(--play-control-h);
+  height: var(--play-control-h);
   margin: 0;
   padding: 0;
   border-radius: var(--play-radius-pill);
   border: 1px solid transparent;
-  background: var(--play-surface-control);
-  color: var(--play-text);
+  background: transparent;
+  color: var(--play-text-secondary);
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -202,6 +207,7 @@ body.play-streaming-active {
 @media (hover: hover) {
   .play-ui-icon-btn:hover:not(.active):not(:disabled) {
     background: var(--play-surface-control-hover);
+    color: var(--play-text);
   }
 }
 
@@ -216,7 +222,7 @@ body.play-streaming-active {
   cursor: not-allowed;
 }
 
-/* Shared card & section layout primitives used across all HUD drawers */
+/* Cards: a title, then rows separated by hairlines */
 .play-ui-stack {
   display: flex;
   flex-direction: column;
@@ -224,7 +230,9 @@ body.play-streaming-active {
 }
 
 .play-ui-card {
-  padding: var(--play-space-4) 11px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--play-space-5);
   border-radius: var(--play-radius-card);
   background: var(--play-surface-subtle);
   border: 1px solid var(--play-border-subtle);
@@ -235,6 +243,7 @@ body.play-streaming-active {
   align-items: center;
   justify-content: space-between;
   gap: var(--play-space-3);
+  min-height: 20px;
   margin-bottom: var(--play-space-3);
 }
 
@@ -242,134 +251,143 @@ body.play-streaming-active {
   display: inline-flex;
   align-items: center;
   gap: var(--play-space-2);
-  font-size: var(--play-font-md);
+  margin: 0;
+  color: var(--play-text);
+  font-size: var(--play-font-body);
   font-weight: 600;
-  color: var(--play-text-secondary);
-  letter-spacing: 0.01em;
+  line-height: 20px;
 }
 
 .play-ui-divider {
   height: 1px;
-  margin: var(--play-space-4) 0;
+  margin: var(--play-space-5) 0;
   background: var(--play-border-subtle);
 }
 
-.play-ui-row-list {
+.play-ui-rows {
   display: flex;
   flex-direction: column;
 }
 
-.play-ui-setting-row {
+.play-ui-card > .play-ui-rows:last-child {
+  margin-bottom: calc(var(--play-space-3) * -1);
+}
+
+.play-ui-card > .play-ui-card-head + .play-ui-rows {
+  margin-top: calc(var(--play-space-3) * -1);
+}
+
+/* Label (and optional explanation) on the left, one control on the right */
+.play-ui-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--play-space-3);
-  min-height: 32px;
-  padding: 5px 0;
+  gap: var(--play-space-5);
+  width: 100%;
+  min-height: var(--play-row-h);
+  margin: 0;
+  padding: var(--play-space-3) 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.play-ui-rows > * + *,
+.play-ui-rows-after > :first-child {
   border-top: 1px solid var(--play-border-subtle);
 }
 
-.play-ui-setting-row:first-child {
-  border-top: none;
-  padding-top: 0;
+.play-ui-rows-after {
+  margin-top: var(--play-space-5);
 }
 
-.play-ui-setting-row:last-child {
-  padding-bottom: 0;
+.play-ui-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.play-ui-setting-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--play-space-2);
-  font-size: var(--play-font-base);
+/* Buttons stacked down the right edge share one width */
+.play-ui-row > .play-ui-btn {
+  min-width: 80px;
+}
+
+.play-ui-label {
   color: var(--play-text);
+  font-size: var(--play-font-body);
+  font-weight: 400;
+  line-height: 18px;
+}
+
+.play-ui-note {
+  margin: 0;
+  color: var(--play-text-muted);
+  font-size: var(--play-font-note);
+  font-weight: 400;
+  line-height: 17px;
+}
+
+/* Current value of a setting, always right-aligned next to its label */
+.play-ui-value {
+  flex-shrink: 0;
+  color: var(--play-text-secondary);
+  font-size: var(--play-font-body);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
   white-space: nowrap;
 }
 
-.play-ui-subblock {
+.play-ui-value-warn {
+  color: var(--play-warn-strong);
+}
+
+.play-ui-field {
   display: flex;
   flex-direction: column;
   gap: var(--play-space-2);
 }
 
-.play-ui-subhead {
+.play-ui-field-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--play-space-3);
-}
-
-.play-ui-sub-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--play-space-2);
-  font-size: var(--play-font-md);
-  font-weight: 500;
-  color: var(--play-text-secondary);
-}
-
-.play-ui-value-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: var(--play-radius-pill);
-  background: var(--play-surface-control);
-  color: var(--play-text);
-  font-size: var(--play-font-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.play-ui-value-pill-warn {
-  background: var(--play-warn-bg);
-  color: var(--play-warn-strong);
 }
 
 .play-ui-link-btn {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
   border: none;
   background: transparent;
   padding: 0;
   color: var(--play-accent-text);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
+  line-height: 20px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 @media (hover: hover) {
   .play-ui-link-btn:hover {
     color: var(--play-text);
-    text-decoration: underline;
   }
 }
 
-/* Shared segmented control (2-col / 3-col / 4-col) */
+/* Pick one of a few: equal columns, same height as every other control */
 .play-ui-segmented {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
+  grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
+  gap: 2px;
+  height: var(--play-control-h);
+  padding: 2px;
   border-radius: var(--play-radius-control);
   background: var(--play-surface-inset);
   border: 1px solid var(--play-border);
-}
-
-.play-ui-segmented-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.play-ui-segmented-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.play-ui-segmented-5 {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-
-.play-ui-segmented-6 {
-  /* Sized by label, so a longer one is not cut while short ones have room to spare */
-  grid-template-columns: repeat(6, auto);
 }
 
 .play-ui-segmented-btn {
@@ -379,124 +397,84 @@ body.play-streaming-active {
   gap: 5px;
   min-width: 0;
   overflow: hidden;
-  padding: 5px 8px;
+  padding: 0 4px;
   border-radius: calc(var(--play-radius-control) - 2px);
-  border: 1px solid transparent;
+  border: none;
   background: transparent;
   color: var(--play-text-secondary);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 @media (hover: hover) {
   .play-ui-segmented-btn:hover:not(.active):not(:disabled) {
-    background: var(--play-surface-control-hover);
+    background: var(--play-surface-control);
     color: var(--play-text);
   }
 }
 
 .play-ui-segmented-btn.active {
-  background: rgba(255, 255, 255, 0.17);
+  background: rgba(255, 255, 255, 0.18);
   color: var(--play-text);
-  font-weight: 600;
 }
 
 .play-ui-segmented-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.38;
   cursor: not-allowed;
 }
 
-/* Shared compact inline option group (e.g. Off | 5s | 10s | 15s) */
-.play-ui-mini-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px;
-  border-radius: var(--play-radius-sm);
-  background: var(--play-surface-inset);
-  border: 1px solid var(--play-border-subtle);
-}
-
-.play-ui-mini-chip {
-  padding: 3px 7px;
-  border-radius: calc(var(--play-radius-sm) - 1px);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--play-text-secondary);
-  font-size: var(--play-font-sm);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-@media (hover: hover) {
-  .play-ui-mini-chip:hover:not(.active):not(:disabled) {
-    background: var(--play-surface-control-hover);
-    color: var(--play-text);
-  }
-}
-
-.play-ui-mini-chip.active {
-  background: rgba(255, 255, 255, 0.17);
-  color: var(--play-text);
-  font-weight: 600;
-}
-
-/* Shared toggle switch */
+/* On/off. The whole row is the click target, so this is only the picture of it */
 .play-ui-switch {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  width: 34px;
-  height: 19px;
+  flex-shrink: 0;
+  width: 36px;
+  height: 20px;
   padding: 2px;
   border-radius: var(--play-radius-pill);
-  border: 1px solid var(--play-border-strong);
-  background: var(--play-surface-control);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  background: rgba(255, 255, 255, 0.2);
+  transition: background-color 140ms ease;
 }
 
-.play-ui-switch.active {
-  background: var(--play-accent-bg);
-  border-color: var(--play-accent-border);
-}
-
-.play-ui-switch:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.play-ui-switch-thumb {
-  width: 13px;
-  height: 13px;
+.play-ui-switch::after {
+  content: '';
+  width: 16px;
+  height: 16px;
   border-radius: var(--play-radius-pill);
-  background: var(--play-text);
+  background: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
-  transform: translateX(0);
   transition: transform 140ms ease;
 }
 
-.play-ui-switch.active .play-ui-switch-thumb {
-  transform: translateX(15px);
+.play-ui-switch.active {
+  background: var(--play-accent);
 }
 
-/* Shared info / warning callout banner */
+.play-ui-switch.active::after {
+  transform: translateX(16px);
+}
+
+/* Info / warning callout */
 .play-ui-notice {
   display: flex;
   align-items: flex-start;
-  gap: var(--play-space-2);
-  padding: var(--play-space-2) var(--play-space-3);
+  gap: var(--play-space-3);
+  padding: var(--play-space-3) var(--play-space-4);
   border-radius: var(--play-radius-control);
   background: var(--play-surface-subtle);
   border: 1px solid var(--play-border-subtle);
-  color: var(--play-text-muted);
-  font-size: var(--play-font-sm);
-  line-height: 1.45;
+  color: var(--play-text-secondary);
+  font-size: var(--play-font-note);
+  line-height: 17px;
+}
+
+.play-ui-notice > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .play-ui-notice-warn {
@@ -505,113 +483,145 @@ body.play-streaming-active {
   color: var(--play-warn-text);
 }
 
-.play-ui-notice-dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  margin-top: 1px;
-  border-radius: var(--play-radius-pill);
-  background: var(--play-surface-control);
-  color: var(--play-text-secondary);
-  font-size: var(--play-font-xs);
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.play-ui-notice-warn .play-ui-notice-dot {
-  background: var(--play-warn-dot-bg);
-  color: var(--play-warn-text);
-}
-
-/* Shared pill/chip control used across drawers & popovers */
-.play-ui-chips {
-  display: flex;
-  flex-wrap: wrap;
+/* Equal-width button grid */
+.play-ui-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr));
   gap: var(--play-space-2);
 }
 
-.play-ui-chip {
+/* Buttons do something once. Choices are segmented or a PlayOptionList, on/off is a switch */
+.play-ui-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 5px 9px;
+  gap: var(--play-space-2);
+  flex-shrink: 0;
+  min-width: 0;
+  height: var(--play-control-h);
+  padding: 0 var(--play-space-5);
   border-radius: var(--play-radius-control);
-  border: 1px solid var(--play-border-strong);
+  border: 1px solid var(--play-border);
   background: var(--play-surface-control);
   color: var(--play-text);
-  font-size: var(--play-font-md);
-  line-height: 1.25;
+  font-size: var(--play-font-body);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
 }
 
-.play-ui-chip-compact {
-  padding: 3px 8px;
-  font-size: var(--play-font-sm);
+.play-ui-btn > svg {
+  flex-shrink: 0;
 }
 
-.play-ui-chip-full {
-  width: 100%;
+.play-ui-btn-text {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+}
+
+.play-ui-grid > .play-ui-btn {
+  padding: 0 var(--play-space-3);
+}
+
+.play-ui-btn-icon {
+  width: var(--play-control-h);
+  padding: 0;
 }
 
 @media (hover: hover) {
-  .play-ui-chip:hover:not(.active):not(:disabled) {
+  .play-ui-btn:hover:not(.active):not(:disabled) {
     background: var(--play-surface-control-hover);
   }
 }
 
-.play-ui-chip.active {
+.play-ui-btn.active {
   background: var(--play-accent-soft);
   border-color: var(--play-accent-border);
   color: var(--play-accent-text);
 }
 
-.play-ui-chip-primary {
+.play-ui-btn-primary {
   background: var(--play-accent-bg);
   border-color: transparent;
   color: var(--play-accent-fg);
-  font-weight: 600;
 }
 
 @media (hover: hover) {
-  .play-ui-chip-primary.play-ui-chip:hover:not(:disabled) {
+  .play-ui-btn-primary.play-ui-btn:hover:not(:disabled) {
     background: var(--play-accent-hover);
   }
 }
 
-.play-ui-chip-danger {
-  background: var(--play-danger-bg);
-  border-color: var(--play-danger-border);
-  color: var(--play-accent-fg);
+.play-ui-btn-primary:disabled {
+  background: var(--play-surface-control);
+  color: var(--play-text);
+}
+
+/* Red outline: ends or interrupts something. Solid red: the confirming step */
+.play-ui-btn-danger {
+  background: var(--play-danger-soft);
+  border-color: var(--play-danger-soft-border);
+  color: var(--play-danger-text);
 }
 
 @media (hover: hover) {
-  .play-ui-chip-danger:hover:not(:disabled) {
-    background: var(--play-danger-hover);
+  .play-ui-btn-danger.play-ui-btn:hover:not(:disabled) {
+    background: rgba(239, 68, 68, 0.26);
   }
 }
 
-.play-ui-chip:disabled {
+.play-ui-btn-danger-solid {
+  background: #dc2626;
+  border-color: transparent;
+  color: #ffffff;
+}
+
+@media (hover: hover) {
+  .play-ui-btn-danger-solid.play-ui-btn:hover:not(:disabled) {
+    background: #ef4444;
+  }
+}
+
+.play-ui-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* Shared compact dark input for drawers & popovers */
 .play-ui-input {
-  padding: 5px 8px;
-  border-radius: var(--play-radius-sm);
-  border: 1px solid var(--play-border-strong);
+  min-width: 0;
+  height: var(--play-control-h);
+  padding: 0 var(--play-space-4);
+  border-radius: var(--play-radius-control);
+  border: 1px solid var(--play-border);
   background: var(--play-surface-input);
   color: var(--play-text);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-field);
+  font-variant-numeric: tabular-nums;
   outline: none;
 }
 
 .play-ui-input:focus {
   border-color: var(--play-border-accent-strong);
+}
+
+.play-ui-input:disabled {
+  opacity: 0.45;
+}
+
+/* Spinner buttons eat half the width of a short number field */
+.play-ui-input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.play-ui-input[type='number']::-webkit-inner-spin-button,
+.play-ui-input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 /* Shared loading spinner animation */
@@ -682,30 +692,14 @@ body.play-streaming-active {
 
 @media (max-height: 500px) {
   .play-ui-card {
-    padding: var(--play-space-3) 9px;
+    padding: var(--play-space-4);
   }
 }
 
 @media (pointer: coarse) {
-  .play-ui-icon-btn {
-    width: 40px;
-    height: 40px;
-  }
-
-  .play-ui-segmented-btn {
-    min-height: 40px;
-    font-size: var(--play-font-md);
-  }
-
-  .play-ui-mini-chip {
-    min-height: 36px;
-    padding: 4px 8px;
-    font-size: var(--play-font-sm);
-  }
-
-  .play-ui-chip {
-    min-height: 40px;
-    padding: 5px 11px;
-    font-size: var(--play-font-md);
+  :root {
+    --play-control-h: 44px;
+    --play-row-h: 48px;
+    --play-font-field: 16px;
   }
 }

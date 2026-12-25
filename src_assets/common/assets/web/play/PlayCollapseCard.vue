@@ -4,7 +4,7 @@
       <span class="play-ui-card-title">{{ title }}</span>
       <span class="play-collapse-meta">
         <slot name="summary" />
-        <ChevronDown :size="14" class="play-collapse-icon" :class="{ open }" />
+        <ChevronDown :size="16" class="play-collapse-icon" :class="{ open }" />
       </span>
     </button>
     <div v-if="open" class="play-collapse-body">
@@ -33,7 +33,7 @@ const open = ref(props.initiallyOpen);
   justify-content: space-between;
   gap: var(--play-space-3);
   width: 100%;
-  min-height: 22px;
+  min-height: 20px;
   padding: 0;
   border: none;
   background: transparent;
@@ -61,7 +61,7 @@ const open = ref(props.initiallyOpen);
 .play-collapse-body {
   display: flex;
   flex-direction: column;
-  gap: var(--play-space-4);
-  margin-top: var(--play-space-4);
+  gap: var(--play-space-5);
+  margin-top: var(--play-space-5);
 }
 </style>

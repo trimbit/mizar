@@ -3,7 +3,7 @@
   <div v-if="open" class="cb-transfer-inline">
     <div class="cb-transfer-head">
       <button type="button" class="cb-tbtn" @click="emit('close')">
-        <ChevronLeft :size="13" />
+        <ChevronLeft :size="14" />
         <span>{{ $t('play.custom_back_to_profiles') }}</span>
       </button>
       <span class="cb-transfer-title">{{ $t('play.custom_import_export') }}</span>
@@ -18,7 +18,7 @@
             :class="{ active: mode === 'export' }"
             @click="switchTransferMode('export')"
           >
-            <Download :size="12" />
+            <Download :size="14" />
             <span>{{ $t('play.custom_export_json') }}</span>
           </button>
           <button
@@ -27,7 +27,7 @@
             :class="{ active: mode === 'import' }"
             @click="switchTransferMode('import')"
           >
-            <Upload :size="12" />
+            <Upload :size="14" />
             <span>{{ $t('play.custom_import_json') }}</span>
           </button>
         </div>
@@ -121,17 +121,17 @@
       <div class="cb-modal-footer">
         <template v-if="mode === 'export'">
           <button type="button" class="cb-tbtn cb-tbtn-accent" @click="copyExportJson">
-            <Copy :size="13" />
+            <Copy :size="14" />
             <span>{{ $t('play.custom_copy_json') }}</span>
           </button>
           <button type="button" class="cb-tbtn cb-tbtn-done" @click="downloadExportJson">
-            <Download :size="13" />
+            <Download :size="14" />
             <span>{{ $t('play.custom_download_json') }}</span>
           </button>
         </template>
         <template v-else>
           <label class="cb-tbtn cb-file-label">
-            <Upload :size="13" />
+            <Upload :size="14" />
             <span>{{ $t('play.custom_load_file') }}</span>
             <input type="file" accept=".json,application/json" style="display: none" @change="onImportFileChange" />
           </label>
@@ -141,7 +141,7 @@
             :disabled="!importPreview.ok"
             @click="commitImportJson"
           >
-            <Check :size="13" />
+            <Check :size="14" />
             <span>{{ $t('play.custom_apply_import') }}</span>
           </button>
         </template>
@@ -393,12 +393,12 @@ function commitImportJson() {
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--play-border);
 }
 
 .cb-transfer-title {
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: var(--play-font-body);
+  font-weight: 600;
   color: var(--play-text);
 }
 
@@ -410,24 +410,22 @@ function commitImportJson() {
 
 .cb-modal-toolbar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--play-space-2);
 }
 
 .cb-modal-summary {
-  font-size: 11px;
-  color: #cbd5e1;
+  font-size: var(--play-font-note);
+  color: var(--play-text-secondary);
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--play-border);
   border-radius: 7px;
   padding: 6px 8px;
 }
 
 .cb-dropzone {
   border-radius: 9px;
-  border: 1px dashed rgba(255, 255, 255, 0.18);
+  border: 1px dashed var(--play-border);
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
@@ -442,11 +440,11 @@ function commitImportJson() {
   border-radius: 8px;
   border: none;
   background: rgba(2, 6, 23, 0.55);
-  color: #e2e8f0;
+  color: var(--play-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: var(--play-font-field);
   line-height: 1.45;
-  padding: 8px;
+  padding: var(--play-space-4);
   resize: vertical;
   outline: none;
   user-select: text;
@@ -454,7 +452,7 @@ function commitImportJson() {
 }
 
 .cb-modal-preview {
-  font-size: 11px;
+  font-size: var(--play-font-note);
   color: #86efac;
   background: rgba(22, 163, 74, 0.14);
   border: 1px solid rgba(134, 239, 172, 0.35);
@@ -468,13 +466,13 @@ function commitImportJson() {
   gap: 8px;
   padding: 8px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--play-border);
   background: rgba(255, 255, 255, 0.03);
 }
 
 .cb-modal-error {
-  color: #fca5a5;
-  font-size: 11px;
+  color: var(--play-danger-text);
+  font-size: var(--play-font-note);
   background: rgba(220, 38, 38, 0.14);
   border: 1px solid rgba(252, 165, 165, 0.35);
   border-radius: 7px;
@@ -493,9 +491,4 @@ function commitImportJson() {
   margin-right: auto;
 }
 
-@media (max-width: 768px), (pointer: coarse) {
-  .cb-textarea {
-    font-size: 16px;
-  }
-}
 </style>

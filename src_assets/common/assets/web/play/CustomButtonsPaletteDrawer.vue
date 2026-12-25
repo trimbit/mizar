@@ -2,7 +2,7 @@
   <!-- Docked Quick Widget Palette Panel -->
   <div class="cb-palette-docked">
     <div class="cb-palette-bar">
-      <div class="cb-palette-tabs">
+      <div class="cb-seg cb-seg-wrap cb-palette-tabs">
         <button
           v-for="g in paletteGroups"
           :key="g.id"
@@ -15,7 +15,7 @@
         </button>
       </div>
       <button type="button" class="cb-tbtn cb-tbtn-accent" @click="emit('add-blank')">
-        <Plus :size="12" />
+        <Plus :size="14" />
         <span>{{ $t('play.custom_blank_btn') }}</span>
       </button>
     </div>
@@ -31,10 +31,7 @@
       >
         <span>{{ tpl.label }}</span>
         <span v-if="tpl.hint" class="cb-pal-hint">{{ tpl.hint }}</span>
-        <span v-if="tpl.trigger === 'toggle'" class="cb-pal-tag">锁</span>
-        <span v-else-if="tpl.trigger === 'hold'" class="cb-pal-tag">按</span>
-        <span v-else-if="tpl.trigger === 'switcher'" class="cb-pal-tag">切</span>
-        <span v-else-if="tpl.type === 'macro'" class="cb-pal-tag">宏</span>
+        <span v-if="tagKey(tpl)" class="cb-pal-hint">{{ $t(tagKey(tpl)) }}</span>
       </button>
     </div>
   </div>
@@ -50,6 +47,17 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['add-blank', 'add-template']);
+
+const TRIGGER_TAGS = {
+  toggle: 'play.custom_trigger_toggle',
+  hold: 'play.custom_trigger_hold',
+  switcher: 'play.custom_trigger_switcher',
+};
+
+/** How a template behaves when it is not a plain tap. */
+function tagKey(tpl) {
+  return TRIGGER_TAGS[tpl.trigger] || (tpl.type === 'macro' ? 'play.custom_type_macro' : '');
+}
 
 const paletteGroups = computed(() => getWidgetPaletteGroupsForPlatform(props.hostPlatform));
 const activePaletteGroup = ref(paletteGroups.value[0]?.id || '');
@@ -71,64 +79,57 @@ const currentPaletteItems = computed(() => {
 </script>
 
 <style scoped>
-.cb-palette-docked {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
+.cb-palette-docked,
 .cb-palette-bar {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--play-space-3);
 }
 
 .cb-palette-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  flex: 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .cb-palette-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--play-space-2);
 }
 
 .cb-pal-chip {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: #f8fafc;
-  font-size: 12px;
-  font-weight: 600;
+  justify-content: space-between;
+  gap: var(--play-space-2);
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 var(--play-space-4);
+  border-radius: var(--play-radius-control);
+  border: 1px solid var(--play-border);
+  background: var(--play-surface-control);
+  color: var(--play-text);
+  font-size: var(--play-font-body);
+  font-weight: 500;
+  text-align: left;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
-.cb-pal-chip:hover {
-  background: var(--play-accent-soft);
-  border-color: var(--play-accent-border);
+.cb-pal-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .cb-pal-chip:hover {
+    background: var(--play-surface-control-hover);
+  }
 }
 
 .cb-pal-hint {
-  font-size: 10.5px;
-  font-weight: 400;
   color: var(--play-text-muted);
-}
-
-.cb-pal-tag {
-  font-size: 9px;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--play-accent-soft);
-  color: var(--play-accent-text);
+  font-size: var(--play-font-note);
+  font-weight: 400;
 }
 </style>

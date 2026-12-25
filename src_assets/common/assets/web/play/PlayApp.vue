@@ -1754,7 +1754,7 @@ onBeforeUnmount(() => {
   border-radius: var(--play-radius-pill);
   background: var(--play-surface-bar-solid);
   color: var(--play-text);
-  font-size: 12px;
+  font-size: var(--play-font-note);
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-bar);
   max-width: calc(100vw - 24px);

@@ -31,11 +31,11 @@
       </p>
       <p v-if="reconnectState.lastError" class="play-reconnect-warn">{{ reconnectState.lastError }}</p>
       <div class="play-reconnect-actions">
-        <button type="button" class="play-overlay-btn play-overlay-btn-primary" :disabled="reconnecting" @click="emit('reconnect')">
-          <RotateCcw :size="14" :class="{ 'spin-icon': reconnecting }" />
+        <button type="button" class="play-ui-btn play-ui-btn-primary" :disabled="reconnecting" @click="emit('reconnect')">
+          <RotateCcw :size="14" :class="{ 'play-ui-spin': reconnecting }" />
           <span>{{ reconnecting ? $t('play.reconnecting_now') : $t('play.reconnect') }}</span>
         </button>
-        <button type="button" class="play-overlay-btn" @click="emit('disconnect')">
+        <button type="button" class="play-ui-btn" @click="emit('disconnect')">
           {{ $t('play.back_to_setup') }}
         </button>
       </div>
@@ -75,15 +75,15 @@
     <div class="play-file-offer-actions">
       <button
         type="button"
-        class="play-overlay-btn play-overlay-btn-primary play-file-offer-btn"
+        class="play-ui-btn play-ui-btn-primary play-file-offer-btn"
         @click="emit('download-file-offer')"
       >
-        <Download :size="13" />
+        <Download :size="14" />
         <span>{{ $t('play.cb_file_offer_download') }}</span>
       </button>
       <button
         type="button"
-        class="play-overlay-btn play-file-offer-btn"
+        class="play-ui-btn play-file-offer-btn"
         @click="emit('dismiss-file-offer')"
       >
         {{ $t('play.cb_file_offer_dismiss') }}
@@ -174,19 +174,19 @@ defineExpose({
 
 .play-reconnect-title {
   margin: 0 0 8px;
-  font-size: 16px;
-  font-weight: 620;
+  font-size: var(--play-font-display);
+  font-weight: 600;
 }
 
 .play-reconnect-desc {
   margin: 0 0 var(--play-space-3);
-  font-size: var(--play-font-base);
+  font-size: var(--play-font-body);
   color: var(--play-text-secondary);
 }
 
 .play-reconnect-warn {
   margin: 0 0 var(--play-space-5);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   color: var(--play-warn-strong);
 }
 
@@ -195,54 +195,6 @@ defineExpose({
   justify-content: center;
   gap: var(--play-space-3);
   margin-top: var(--play-space-4);
-}
-
-.play-overlay-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  padding: 5px var(--play-space-5);
-  border-radius: var(--play-radius-control);
-  border: 1px solid var(--play-border-strong);
-  background: var(--play-surface-control);
-  color: var(--play-text);
-  font-size: var(--play-font-base);
-  font-weight: 560;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-
-.play-overlay-btn:hover:not(:disabled) {
-  background: var(--play-surface-control-hover);
-}
-
-.play-overlay-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.play-overlay-btn-primary {
-  background: var(--play-accent-bg);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-fg);
-}
-
-.play-overlay-btn-primary:hover:not(:disabled) {
-  background: var(--play-accent-hover);
-}
-
-.spin-icon {
-  animation: play-spin 0.9s linear infinite;
-}
-
-@keyframes play-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .play-drop-overlay {
@@ -270,12 +222,12 @@ defineExpose({
 }
 
 .play-drop-title {
-  font-size: 16px;
+  font-size: var(--play-font-display);
   font-weight: 600;
 }
 
 .play-drop-sub {
-  font-size: 12px;
+  font-size: var(--play-font-note);
   color: var(--play-accent-text);
 }
 
@@ -309,7 +261,7 @@ defineExpose({
   display: flex;
   align-items: center;
   gap: var(--play-space-2);
-  font-size: var(--play-font-base);
+  font-size: var(--play-font-body);
   font-weight: 600;
 }
 
@@ -319,7 +271,7 @@ defineExpose({
 }
 
 .play-file-offer-timer {
-  font-size: var(--play-font-sm);
+  font-size: var(--play-font-note);
   font-variant-numeric: tabular-nums;
   color: var(--play-text-muted);
 }
@@ -330,7 +282,7 @@ defineExpose({
   justify-content: space-between;
   gap: var(--play-space-3);
   margin-bottom: var(--play-space-4);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
 }
 
 .play-file-offer-name {
@@ -353,11 +305,7 @@ defineExpose({
 }
 
 .play-file-offer-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--play-space-1);
-  padding: var(--play-space-1) var(--play-space-4);
-  font-size: var(--play-font-md);
+  padding: 0 var(--play-space-4);
 }
 
 .play-file-offer-mute {
@@ -365,7 +313,7 @@ defineExpose({
   border: none;
   background: transparent;
   padding: 2px var(--play-space-1);
-  font-size: var(--play-font-sm);
+  font-size: var(--play-font-note);
   color: var(--play-text-muted);
   cursor: pointer;
 }

@@ -2219,7 +2219,7 @@ watch(
   background: var(--play-surface-bar-solid);
   box-shadow: var(--play-shadow-bar);
   color: var(--play-text);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   pointer-events: none;
 }
 
@@ -2233,7 +2233,7 @@ watch(
   background: none;
   color: var(--play-text-muted);
   font: inherit;
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
   white-space: nowrap;
 }
 
@@ -2249,7 +2249,7 @@ watch(
   backdrop-filter: var(--play-blur-subtle);
   -webkit-backdrop-filter: var(--play-blur-subtle);
   color: #f8fafc;
-  font-size: 12px;
+  font-size: var(--play-font-note);
   border: 1px solid rgba(255, 255, 255, 0.16);
   text-align: center;
 }
@@ -2262,7 +2262,7 @@ watch(
   border-radius: 999px;
   background: rgba(180, 83, 9, 0.92);
   color: #fffbeb;
-  font-size: 12px;
+  font-size: var(--play-font-note);
   border: 1px solid rgba(251, 191, 36, 0.45);
   text-align: center;
 }
@@ -2310,7 +2310,7 @@ watch(
   border: 1px solid var(--play-border);
   background: var(--play-surface-control);
   color: var(--play-text);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
@@ -2359,7 +2359,7 @@ watch(
     min-width: 40px;
     height: 40px;
     padding: 0 10px;
-    font-size: var(--play-font-base);
+    font-size: var(--play-font-body);
   }
 }
 </style>

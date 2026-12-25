@@ -44,11 +44,11 @@
       <header class="cb-win-header" @pointerdown="onHeaderPointerDown">
         <div class="cb-win-head-left">
           <span class="cb-bar-grip" :title="$t('play.drag_hud_hint')">
-            <GripVertical :size="13" />
+            <GripVertical :size="14" />
           </span>
           <button
             type="button"
-            class="cb-tbtn cb-win-collapse-btn"
+            class="cb-tbtn cb-tbtn-plain cb-win-collapse-btn"
             :title="collapsed ? $t('play.custom_expand_editor') : $t('play.custom_collapse_editor')"
             :aria-label="collapsed ? $t('play.custom_expand_editor') : $t('play.custom_collapse_editor')"
             @click="emit('update:collapsed', !collapsed)"
@@ -68,58 +68,61 @@
             :aria-label="$t('play.custom_tab_add')"
             @click="openAddTab"
           >
-            <Plus :size="13" />
+            <Plus :size="14" />
           </button>
           <button
             v-if="isMobilePortraitExpanded"
             type="button"
-            class="cb-tbtn"
+            class="cb-tbtn cb-tbtn-plain"
             :title="portraitDock === 'bottom' ? $t('play.custom_dock_top') : $t('play.custom_dock_bottom')"
             :aria-label="portraitDock === 'bottom' ? $t('play.custom_dock_top') : $t('play.custom_dock_bottom')"
             @click="togglePortraitDock"
           >
-            <ArrowUpToLine v-if="portraitDock === 'bottom'" :size="13" />
-            <ArrowDownToLine v-else :size="13" />
+            <ArrowUpToLine v-if="portraitDock === 'bottom'" :size="14" />
+            <ArrowDownToLine v-else :size="14" />
           </button>
           <button
             v-else-if="isMobileLandscapeExpanded"
             type="button"
-            class="cb-tbtn"
+            class="cb-tbtn cb-tbtn-plain"
             :title="landscapeDock === 'right' ? $t('play.custom_dock_left') : $t('play.custom_dock_right')"
             :aria-label="landscapeDock === 'right' ? $t('play.custom_dock_left') : $t('play.custom_dock_right')"
             @click="toggleLandscapeDock"
           >
-            <ArrowLeftToLine v-if="landscapeDock === 'right'" :size="13" />
-            <ArrowRightToLine v-else :size="13" />
+            <ArrowLeftToLine v-if="landscapeDock === 'right'" :size="14" />
+            <ArrowRightToLine v-else :size="14" />
           </button>
           <button
             type="button"
-            class="cb-tbtn"
+            class="cb-tbtn cb-tbtn-plain"
             :disabled="!canUndo"
             :title="$t('play.custom_undo')"
+            :aria-label="$t('play.custom_undo')"
             @click="emit('undo')"
           >
-            <Undo2 :size="13" />
+            <Undo2 :size="14" />
           </button>
           <button
             type="button"
-            class="cb-tbtn"
+            class="cb-tbtn cb-tbtn-plain"
             :disabled="!canRedo"
             :title="$t('play.custom_redo')"
+            :aria-label="$t('play.custom_redo')"
             @click="emit('redo')"
           >
-            <Redo2 :size="13" />
+            <Redo2 :size="14" />
           </button>
 
           <span class="cb-bar-sep"></span>
 
           <button
             type="button"
-            class="cb-tbtn cb-tbtn-cancel"
+            class="cb-tbtn cb-tbtn-plain"
             :title="$t('play.custom_cancel_edit_hint')"
+            :aria-label="$t('play.custom_cancel_edit_hint')"
             @click="emit('cancel-editing')"
           >
-            <X :size="13" />
+            <X :size="14" />
           </button>
           <button
             type="button"
@@ -128,7 +131,7 @@
             :aria-label="$t('play.custom_save_edit')"
             @click="emit('finish-editing')"
           >
-            <Check :size="13" />
+            <Check :size="14" />
             <span class="cb-save-text">{{ $t('play.custom_save_edit') }}</span>
           </button>
         </div>
@@ -144,7 +147,7 @@
           :aria-selected="activeTab === 'edit'"
           @click="selectTab('edit')"
         >
-          <SlidersHorizontal :size="12" />
+          <SlidersHorizontal :size="14" />
           <span>{{ $t('play.custom_tab_edit') }}</span>
           <span v-if="selectedCount > 0" class="cb-tab-badge">{{ selectedCount }}</span>
         </button>
@@ -156,7 +159,7 @@
           :aria-selected="activeTab === 'add'"
           @click="selectTab('add')"
         >
-          <Plus :size="12" />
+          <Plus :size="14" />
           <span>{{ $t('play.custom_tab_add') }}</span>
         </button>
         <button
@@ -167,7 +170,7 @@
           :aria-selected="activeTab === 'profiles'"
           @click="selectTab('profiles')"
         >
-          <FolderCog :size="12" />
+          <FolderCog :size="14" />
           <span>{{ $t('play.custom_profiles_btn') }}</span>
         </button>
       </div>
@@ -207,7 +210,7 @@
                 {{ $t('play.custom_selected_count', { count: selectedCount }) }}
               </span>
               <button type="button" class="cb-tbtn" @click="emit('clear-selection')">
-                <X :size="12" />
+                <X :size="14" />
                 <span>{{ $t('play.custom_back_to_canvas') }}</span>
               </button>
             </div>
@@ -216,32 +219,32 @@
               <div class="cb-card-label">{{ $t('play.custom_batch_align') }}</div>
               <div class="cb-tool-row">
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_align_left')" @click="emit('align-selected', 'left')">
-                  <AlignStartVertical :size="13" />
+                  <AlignStartVertical :size="14" />
                 </button>
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_align_cx')" @click="emit('align-selected', 'centerX')">
-                  <AlignCenterVertical :size="13" />
+                  <AlignCenterVertical :size="14" />
                 </button>
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_align_right')" @click="emit('align-selected', 'right')">
-                  <AlignEndVertical :size="13" />
+                  <AlignEndVertical :size="14" />
                 </button>
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_align_top')" @click="emit('align-selected', 'top')">
-                  <AlignStartHorizontal :size="13" />
+                  <AlignStartHorizontal :size="14" />
                 </button>
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_align_cy')" @click="emit('align-selected', 'centerY')">
-                  <AlignCenterHorizontal :size="13" />
+                  <AlignCenterHorizontal :size="14" />
                 </button>
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_align_bottom')" @click="emit('align-selected', 'bottom')">
-                  <AlignEndHorizontal :size="13" />
+                  <AlignEndHorizontal :size="14" />
                 </button>
                 <span class="cb-bar-sep"></span>
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_dist_h')" @click="emit('distribute-selected', 'h')">
-                  <AlignHorizontalSpaceAround :size="13" />
+                  <AlignHorizontalSpaceAround :size="14" />
                 </button>
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_dist_v')" @click="emit('distribute-selected', 'v')">
-                  <AlignVerticalSpaceAround :size="13" />
+                  <AlignVerticalSpaceAround :size="14" />
                 </button>
                 <button type="button" class="cb-tbtn" :title="$t('play.custom_match_size')" @click="emit('match-size-selected')">
-                  <Maximize2 :size="13" />
+                  <Maximize2 :size="14" />
                 </button>
               </div>
             </div>
@@ -264,19 +267,19 @@
               </div>
               <div class="cb-tool-row">
                 <button type="button" class="cb-tbtn" @click="emit('set-batch-lock', true)">
-                  <Lock :size="12" />
+                  <Lock :size="14" />
                   <span>{{ $t('play.custom_fixed_lock') }}</span>
                 </button>
                 <button type="button" class="cb-tbtn" @click="emit('set-batch-lock', false)">
-                  <Unlock :size="12" />
+                  <Unlock :size="14" />
                   <span>{{ $t('play.custom_free_move') }}</span>
                 </button>
                 <button type="button" class="cb-tbtn" @click="emit('duplicate-selected')">
-                  <Copy :size="12" />
+                  <Copy :size="14" />
                   <span>{{ $t('play.custom_duplicate_btn') }}</span>
                 </button>
                 <button type="button" class="cb-tbtn cb-tbtn-danger" @click="emit('delete-selected')">
-                  <Trash2 :size="12" />
+                  <Trash2 :size="14" />
                   <span>{{ $t('play.custom_delete_btn') }}</span>
                 </button>
               </div>
@@ -299,51 +302,13 @@
               </select>
             </div>
 
-            <div class="cb-canvas-grid">
-              <button
-                type="button"
-                class="cb-tile-btn"
-                :class="{ active: state.snapToGrid }"
-                @click="emit('toggle-snap-grid')"
-              >
-                <Grid3x3 :size="14" />
-                <span>{{ $t('play.custom_snap_grid') }}</span>
-              </button>
-
-              <button
-                type="button"
-                class="cb-tile-btn"
-                :class="{ active: multiSelectMode }"
-                @click="emit('toggle-multi-select')"
-              >
-                <CheckSquare :size="14" />
-                <span>{{ $t('play.custom_multi_select') }}</span>
-              </button>
-
-              <button
-                type="button"
-                class="cb-tile-btn"
-                :class="{ active: isOrientationPreview }"
-                :title="$t('play.custom_orient_switch_hint')"
-                @click="emit('toggle-edit-orientation')"
-              >
-                <Smartphone v-if="activeOrientation === 'portrait'" :size="14" />
-                <Monitor v-else :size="14" />
-                <span>{{ orientationShortLabel }}</span>
-              </button>
-
-              <button
-                type="button"
-                class="cb-tile-btn"
-                :class="{ active: allButtonsLocked }"
-                :disabled="!hasButtons"
-                @click="emit('toggle-lock-all')"
-              >
-                <Lock v-if="allButtonsLocked" :size="14" />
-                <Unlock v-else :size="14" />
-                <span>{{ allButtonsLocked ? $t('play.custom_fixed_lock') : $t('play.custom_free_move') }}</span>
-              </button>
-            </div>
+            <PlayChoice
+              :label="$t('play.custom_orient_label')"
+              :hint="$t('play.custom_orient_hint')"
+              :options="orientationOptions"
+              :model-value="activeOrientation"
+              @update:model-value="onSelectOrientation"
+            />
 
             <div v-if="hasButtons" class="cb-orient-actions">
               <button
@@ -352,7 +317,7 @@
                 :title="$t('play.custom_orient_auto_arrange_hint')"
                 @click="emit('auto-arrange-orientation')"
               >
-                <LayoutGrid :size="12" />
+                <LayoutGrid :size="14" />
                 <span>{{ $t('play.custom_orient_auto_arrange_short') }}</span>
               </button>
               <button
@@ -361,25 +326,38 @@
                 :title="$t('play.custom_orient_copy_from', { orient: oppositeOrientationLabel })"
                 @click="emit('copy-other-orientation')"
               >
-                <Copy :size="12" />
+                <Copy :size="14" />
                 <span>{{ $t('play.custom_orient_copy_short', { orient: oppositeOrientationLabel }) }}</span>
               </button>
             </div>
 
-            <div class="cb-ins-row">
-              <span class="cb-ins-label">
-                {{ $t('play.custom_global_opacity') }}:
-                <strong>{{ Math.round(state.globalOpacity * 100) }}%</strong>
-              </span>
-              <input
-                type="range"
-                class="cb-range"
-                min="0.25"
-                max="1"
-                step="0.05"
-                :value="state.globalOpacity"
+            <div class="play-ui-rows">
+              <PlaySwitchRow
+                :label="$t('play.custom_snap_grid')"
+                :hint="$t('play.custom_snap_grid_hint')"
+                :model-value="Boolean(state.snapToGrid)"
+                @update:model-value="emit('toggle-snap-grid')"
+              />
+              <PlaySwitchRow
+                :label="$t('play.custom_multi_select')"
+                :hint="$t('play.custom_multi_select_hint')"
+                :model-value="Boolean(multiSelectMode)"
+                @update:model-value="emit('toggle-multi-select')"
+              />
+              <PlaySwitchRow
+                :label="$t('play.custom_lock_all')"
+                :hint="$t('play.custom_lock_all_hint')"
+                :model-value="Boolean(allButtonsLocked)"
+                :disabled="!hasButtons"
+                @update:model-value="emit('toggle-lock-all')"
+              />
+              <PlaySliderRow
+                :label="$t('play.custom_global_opacity')"
+                :value="`${Math.round(state.globalOpacity * 100)}%`"
+                :min="0.25"
+                :model-value="state.globalOpacity"
                 @pointerdown="emit('prepare-control-undo', $event)"
-                @input="onGlobalOpacityInput"
+                @update:model-value="onGlobalOpacityInput"
                 @change="emit('clear-control-undo')"
               />
             </div>
@@ -390,11 +368,11 @@
               </p>
               <div class="cb-canvas-hint-actions">
                 <button type="button" class="cb-tbtn cb-tbtn-accent" @click="emit('add-blank')">
-                  <Plus :size="12" />
+                  <Plus :size="14" />
                   <span>{{ $t('play.custom_blank_btn') }}</span>
                 </button>
                 <button type="button" class="cb-tbtn" @click="selectTab('add')">
-                  <LayoutGrid :size="12" />
+                  <LayoutGrid :size="14" />
                   <span>{{ $t('play.custom_palette_title') }}</span>
                 </button>
               </div>
@@ -486,21 +464,17 @@ import {
   ArrowRightToLine,
   ArrowUpToLine,
   Check,
-  CheckSquare,
   ChevronDown,
   ChevronUp,
   Copy,
   FolderCog,
-  Grid3x3,
   GripVertical,
   LayoutGrid,
   Lock,
   Maximize2,
-  Monitor,
   Plus,
   Redo2,
   SlidersHorizontal,
-  Smartphone,
   Trash2,
   Undo2,
   Unlock,
@@ -510,6 +484,9 @@ import CustomButtonsInspector from './CustomButtonsInspector.vue';
 import CustomButtonsPaletteDrawer from './CustomButtonsPaletteDrawer.vue';
 import CustomButtonsProfilePanel from './CustomButtonsProfilePanel.vue';
 import CustomButtonsTransferModal from './CustomButtonsTransferModal.vue';
+import PlayChoice from './PlayChoice.vue';
+import PlaySliderRow from './PlaySliderRow.vue';
+import PlaySwitchRow from './PlaySwitchRow.vue';
 import {
   EDITOR_SHEET_HEIGHT_BOUNDS,
   computePortraitSheetDragPreview,
@@ -932,11 +909,14 @@ const headerTitle = computed(() => {
   return props.activeProfile?.name || t('play.custom_buttons');
 });
 
-const orientationShortLabel = computed(() =>
-  props.activeOrientation === 'portrait'
-    ? t('play.custom_orient_portrait')
-    : t('play.custom_orient_landscape')
-);
+const orientationOptions = computed(() => [
+  { value: 'landscape', label: t('play.custom_orient_landscape') },
+  { value: 'portrait', label: t('play.custom_orient_portrait') },
+]);
+
+function onSelectOrientation(next) {
+  if (next !== props.activeOrientation) emit('toggle-edit-orientation');
+}
 
 const oppositeOrientationLabel = computed(() =>
   props.activeOrientation === 'portrait'
@@ -958,9 +938,9 @@ function onBatchAssignDockChange(e) {
   e.target.value = '__batch__';
 }
 
-function onGlobalOpacityInput(e) {
-  emit('commit-control-undo', e);
-  emit('update:globalOpacity', Number(e.target.value));
+function onGlobalOpacityInput(value) {
+  emit('commit-control-undo');
+  emit('update:globalOpacity', value);
 }
 </script>
 
@@ -982,7 +962,9 @@ function onGlobalOpacityInput(e) {
   display: flex;
   flex-direction: column;
   border-radius: var(--play-radius-drawer);
-  background: rgba(16, 19, 27, 0.94);
+  background: var(--play-surface-drawer);
+  backdrop-filter: var(--play-blur-drawer);
+  -webkit-backdrop-filter: var(--play-blur-drawer);
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-drawer);
   color: var(--play-text);
@@ -1039,8 +1021,8 @@ function onGlobalOpacityInput(e) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 7px 9px;
+  gap: var(--play-space-2);
+  padding: var(--play-space-2) var(--play-space-3);
   border-bottom: 1px solid var(--play-border);
   flex-shrink: 0;
   cursor: grab;
@@ -1072,19 +1054,16 @@ function onGlobalOpacityInput(e) {
 }
 
 .cb-win-collapse-btn {
-  width: 26px;
-  min-width: 26px;
   padding: 0;
 }
 
 .cb-win-title {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--play-font-title);
+  font-weight: 600;
   color: var(--play-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 140px;
 }
 
 .cb-win-head-actions {
@@ -1098,9 +1077,8 @@ function onGlobalOpacityInput(e) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
-  padding: 6px 9px;
+  padding: var(--play-space-2) var(--play-space-3);
   border-bottom: 1px solid var(--play-border);
-  background: rgba(255, 255, 255, 0.02);
   flex-shrink: 0;
 }
 
@@ -1108,18 +1086,19 @@ function onGlobalOpacityInput(e) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--play-space-2);
   min-width: 0;
-  padding: 6px 4px;
+  height: var(--play-control-h);
+  padding: 0 var(--play-space-1);
   border-radius: var(--play-radius-control);
-  border: 1px solid transparent;
+  border: none;
   background: transparent;
   color: var(--play-text-muted);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: var(--play-font-body);
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .cb-win-tab:hover {
@@ -1129,8 +1108,7 @@ function onGlobalOpacityInput(e) {
 
 .cb-win-tab.active {
   background: var(--play-accent-soft);
-  border-color: var(--play-accent-border);
-  color: var(--play-text);
+  color: var(--play-accent-text);
 }
 
 .cb-tab-badge {
@@ -1143,76 +1121,26 @@ function onGlobalOpacityInput(e) {
   border-radius: 999px;
   background: var(--play-accent-bg);
   color: var(--play-accent-fg);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: var(--play-font-note);
+  font-weight: 600;
 }
 
 .cb-win-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 11px 13px;
+  padding: var(--play-space-5);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-size: 12px;
+  gap: var(--play-space-5);
+  font-size: var(--play-font-body);
 }
 
 .cb-canvas-panel,
 .cb-batch-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.cb-canvas-select {
-  flex: 1;
-  min-width: 0;
-  max-width: 210px;
-}
-
-.cb-canvas-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.cb-tile-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 7px 9px;
-  border-radius: 9px;
-  border: 1px solid var(--play-border);
-  background: var(--play-surface-control);
-  color: var(--play-text);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.cb-tile-btn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cb-tile-btn:hover:not(:disabled) {
-  background: var(--play-surface-control-hover);
-}
-
-.cb-tile-btn.active {
-  background: var(--play-accent-soft);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-text);
-}
-
-.cb-tile-btn:disabled {
-  opacity: 0.36;
-  cursor: not-allowed;
+  gap: var(--play-space-5);
 }
 
 .cb-orient-actions {
@@ -1228,24 +1156,24 @@ function onGlobalOpacityInput(e) {
 .cb-canvas-hint-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 9px 10px;
-  border-radius: 10px;
-  border: 1px dashed rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.03);
+  gap: var(--play-space-4);
+  padding: var(--play-space-5);
+  border-radius: var(--play-radius-card);
+  border: 1px solid var(--play-border-subtle);
+  background: var(--play-surface-subtle);
 }
 
 .cb-canvas-hint-text {
   margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: var(--play-font-note);
+  line-height: 17px;
   color: var(--play-text-muted);
 }
 
 .cb-canvas-hint-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--play-space-2);
 }
 
 .cb-section-head {
@@ -1256,25 +1184,25 @@ function onGlobalOpacityInput(e) {
 }
 
 .cb-section-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--play-accent-text);
+  font-size: var(--play-font-body);
+  font-weight: 600;
+  color: var(--play-text);
 }
 
 .cb-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 9px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.03);
+  gap: var(--play-space-3);
+  padding: var(--play-space-5);
+  border-radius: var(--play-radius-card);
+  border: 1px solid var(--play-border-subtle);
+  background: var(--play-surface-subtle);
 }
 
 .cb-card-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: #cbd5e1;
+  font-size: var(--play-font-body);
+  font-weight: 600;
+  color: var(--play-text-secondary);
 }
 
 .cb-tool-row {
@@ -1382,37 +1310,15 @@ function onGlobalOpacityInput(e) {
   padding: 4px 7px;
 }
 
-.cb-editor-window.cb-mode-mobile-landscape .cb-win-tab {
-  padding: 5px 4px;
-  font-size: 11px;
-}
-
 .cb-editor-window.cb-mode-mobile-landscape .cb-win-body {
   padding: 7px 9px 10px;
   gap: 8px;
 }
 
-.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-tbtn) {
-  height: 30px;
-  min-width: 30px;
-  padding: 0 7px;
-  font-size: 11px;
-}
-
-.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-select),
-.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-input) {
-  height: 30px;
-  padding: 0 6px;
-}
-
-.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-seg-btn) {
-  min-height: 28px;
-  padding: 4px 7px;
-  font-size: 11px;
-}
-
-.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row .cb-input),
-.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row .cb-select) {
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row > .cb-input),
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row > .cb-select),
+.cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row > .cb-seg) {
+  flex-basis: 126px;
   width: 126px;
 }
 

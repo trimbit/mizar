@@ -5,12 +5,12 @@
       <div class="cb-ins-title">
         <button
           type="button"
-          class="cb-tbtn cb-back-btn"
+          class="cb-tbtn cb-tbtn-plain cb-back-btn"
           :title="$t('play.custom_back_to_canvas')"
           :aria-label="$t('play.custom_back_to_canvas')"
           @click="emit('deselect')"
         >
-          <ChevronLeft :size="13" />
+          <ChevronLeft :size="14" />
         </button>
         <span class="cb-ins-name">{{ button.label || $t('play.custom_btn_settings') }}</span>
         <span class="cb-ins-coords">{{ Math.round(resolvedGeom.xPct) }}%, {{ Math.round(resolvedGeom.yPct) }}%</span>
@@ -18,24 +18,27 @@
       <div class="cb-ins-header-actions">
         <button
           type="button"
-          class="cb-tbtn"
+          class="cb-tbtn cb-tbtn-plain"
           :class="{ active: button.locked }"
           @click="emit('toggle-lock')"
           :title="button.locked ? $t('play.custom_unlock_btn') : $t('play.custom_lock_btn')"
+              :aria-label="button.locked ? $t('play.custom_unlock_btn') : $t('play.custom_lock_btn')"
         >
-          <Lock v-if="button.locked" :size="13" />
-          <Unlock v-else :size="13" />
+          <Lock v-if="button.locked" :size="14" />
+          <Unlock v-else :size="14" />
         </button>
-        <button type="button" class="cb-tbtn" @click="emit('duplicate')" :title="$t('play.custom_duplicate_btn')">
-          <Copy :size="13" />
+        <button type="button" class="cb-tbtn cb-tbtn-plain" @click="emit('duplicate')" :title="$t('play.custom_duplicate_btn')"
+              :aria-label="$t('play.custom_duplicate_btn')">
+          <Copy :size="14" />
         </button>
         <button
           type="button"
-          class="cb-tbtn cb-tbtn-danger"
+          class="cb-tbtn cb-tbtn-plain cb-tbtn-danger"
           @click="emit('delete')"
           :title="$t('play.custom_delete_btn')"
+              :aria-label="$t('play.custom_delete_btn')"
         >
-          <Trash2 :size="13" />
+          <Trash2 :size="14" />
         </button>
       </div>
     </div>
@@ -68,7 +71,7 @@
       </div>
 
       <div class="cb-ins-section">
-        <div class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_action_type') }}</div>
+        <div class="cb-ins-label">{{ $t('play.custom_action_type') }}</div>
         <div class="cb-seg cb-seg-wrap">
           <button
             v-for="t in ACTION_TYPES"
@@ -85,7 +88,7 @@
 
       <!-- Key / Combo Physical Key Recorder -->
       <div v-if="button.type === 'key' || button.type === 'combo'" class="cb-ins-section">
-        <div class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_key_record') }}</div>
+        <div class="cb-ins-label">{{ $t('play.custom_key_record') }}</div>
         <input
           type="text"
           readonly
@@ -100,7 +103,7 @@
 
       <!-- Modifiers (for combo) -->
       <div v-if="button.type === 'combo'" class="cb-ins-section">
-        <div class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_modifiers') }}</div>
+        <div class="cb-ins-label">{{ $t('play.custom_modifiers') }}</div>
         <div class="cb-seg">
           <button
             v-for="m in modifierOptions"
@@ -162,13 +165,13 @@
         </div>
         <div class="cb-ins-row">
           <span class="cb-ins-label">{{ $t('play.custom_scroll_step') }}: <strong>{{ button.scrollStep }}</strong></span>
-          <input type="range" class="cb-range" min="1" max="12" step="1" v-model.number="button.scrollStep" />
+          <PlayRange class="cb-range" min="1" max="12" step="1" v-model="button.scrollStep" />
         </div>
       </template>
 
       <!-- Text Snippet -->
       <div v-if="button.type === 'text'" class="cb-ins-section">
-        <label class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_text_payload') }}</label>
+        <label class="cb-ins-label">{{ $t('play.custom_text_payload') }}</label>
         <input
           type="text"
           class="cb-input"
@@ -180,12 +183,18 @@
 
       <!-- Macro Sequence Builder -->
       <div v-if="button.type === 'macro'" class="cb-ins-section">
-        <div class="cb-ins-row cb-ins-gap-b">
+        <div class="cb-ins-row">
           <span class="cb-ins-label">{{ $t('play.custom_macro_steps') }} ({{ button.macroSteps.length }})</span>
-          <div class="cb-seg">
-            <button type="button" class="cb-seg-btn" @click="addMacroStep(button, 'combo')">+键</button>
-            <button type="button" class="cb-seg-btn" @click="addMacroStep(button, 'text')">+文本</button>
-            <button type="button" class="cb-seg-btn" @click="addMacroStep(button, 'delay')">+延时</button>
+          <div class="cb-actions">
+            <button type="button" class="cb-tbtn" @click="addMacroStep(button, 'combo')">
+              {{ $t('play.custom_macro_add_key') }}
+            </button>
+            <button type="button" class="cb-tbtn" @click="addMacroStep(button, 'text')">
+              {{ $t('play.custom_macro_add_text') }}
+            </button>
+            <button type="button" class="cb-tbtn" @click="addMacroStep(button, 'delay')">
+              {{ $t('play.custom_macro_add_delay') }}
+            </button>
           </div>
         </div>
 
@@ -226,7 +235,7 @@
           </template>
 
           <button type="button" class="cb-tbtn cb-tbtn-danger cb-macro-del" @click="removeMacroStep(button, sIdx)">
-            <X :size="11" />
+            <X :size="14" />
           </button>
         </div>
       </div>
@@ -247,7 +256,7 @@
 
       <!-- Trigger Mode -->
       <div v-if="supportsTriggerMode(button.type)" class="cb-ins-section">
-        <div class="cb-ins-label cb-ins-gap-b">{{ $t('play.custom_trigger_mode') }}</div>
+        <div class="cb-ins-label">{{ $t('play.custom_trigger_mode') }}</div>
         <div class="cb-seg cb-seg-wrap">
           <button
             type="button"
@@ -293,7 +302,7 @@
             {{ $t('play.custom_trigger_autotap') }}
           </button>
         </div>
-        <div v-if="button.trigger === 'switcher'" class="cb-ins-hint cb-ins-gap-t">
+        <div v-if="button.trigger === 'switcher'" class="cb-ins-hint">
           {{ $t('play.custom_switcher_hint') }}
         </div>
       </div>
@@ -301,7 +310,7 @@
       <!-- Auto-Tap Interval -->
       <div v-if="button.trigger === 'autotap'" class="cb-ins-row">
         <span class="cb-ins-label">{{ $t('play.custom_autotap_ms') }}: <strong>{{ button.autoTapMs }} ms</strong></span>
-        <input type="range" class="cb-range" min="40" max="1000" step="20" v-model.number="button.autoTapMs" />
+        <PlayRange class="cb-range" min="40" max="1000" step="20" v-model="button.autoTapMs" />
       </div>
 
       <!-- Placement & In-Stream Move Mode -->
@@ -329,7 +338,7 @@
             :class="{ active: !button.locked }"
             @click="setButtonLocked(button, false)"
           >
-            <Move :size="11" />
+            <Move :size="14" />
             <span>{{ $t('play.custom_free_move') }}</span>
           </button>
           <button
@@ -338,7 +347,7 @@
             :class="{ active: button.locked }"
             @click="setButtonLocked(button, true)"
           >
-            <Lock :size="11" />
+            <Lock :size="14" />
             <span>{{ $t('play.custom_fixed_lock') }}</span>
           </button>
         </div>
@@ -353,8 +362,8 @@
           @click="showStyleSection = !showStyleSection"
         >
           <span class="cb-fold-title">
-            <ChevronDown v-if="showStyleSection" :size="13" />
-            <ChevronRight v-else :size="13" />
+            <ChevronDown v-if="showStyleSection" :size="14" />
+            <ChevronRight v-else :size="14" />
             <span>{{ $t('play.custom_section_style') }}</span>
           </span>
           <span class="cb-fold-meta">{{ resolvedGeom.width }}×{{ resolvedGeom.height }}</span>
@@ -429,33 +438,31 @@
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">{{ $t('play.custom_width') }}: <strong>{{ resolvedGeom.width }}</strong></span>
-            <input
-              type="range"
+            <PlayRange
               class="cb-range"
               :min="BUTTON_SIZE_BOUNDS.minW"
               :max="BUTTON_SIZE_BOUNDS.maxW"
               step="2"
-              :value="resolvedGeom.width"
+              :model-value="resolvedGeom.width"
               @input="onGeomNumberInput('width', $event)"
             />
           </div>
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">{{ $t('play.custom_height') }}: <strong>{{ resolvedGeom.height }}</strong></span>
-            <input
-              type="range"
+            <PlayRange
               class="cb-range"
               :min="BUTTON_SIZE_BOUNDS.minH"
               :max="BUTTON_SIZE_BOUNDS.maxH"
               step="2"
-              :value="resolvedGeom.height"
+              :model-value="resolvedGeom.height"
               @input="onGeomNumberInput('height', $event)"
             />
           </div>
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">{{ $t('play.custom_font_size') }}: <strong>{{ button.fontSize }}</strong></span>
-            <input type="range" class="cb-range" min="10" max="22" step="1" v-model.number="button.fontSize" />
+            <PlayRange class="cb-range" min="10" max="22" step="1" v-model="button.fontSize" />
           </div>
 
           <div class="cb-ins-row">
@@ -464,14 +471,12 @@
               <strong>{{ button.opacity === null ? $t('play.custom_inherit') : `${Math.round(button.opacity * 100)}%` }}</strong>
             </span>
             <div class="cb-ins-inline">
-              <input
-                type="range"
+              <PlayRange
                 class="cb-range"
-                style="width: 90px"
                 min="0.2"
                 max="1"
                 step="0.05"
-                :value="button.opacity ?? globalOpacity"
+                :model-value="button.opacity ?? globalOpacity"
                 @input="button.opacity = Number(readTargetValue($event))"
               />
               <button
@@ -480,8 +485,9 @@
                 class="cb-tbtn"
                 @click="resetButtonOpacity(button)"
                 :title="$t('play.custom_inherit')"
+              :aria-label="$t('play.custom_inherit')"
               >
-                <RotateCcw :size="11" />
+                <RotateCcw :size="14" />
               </button>
             </div>
           </div>
@@ -491,20 +497,19 @@
               {{ $t('play.custom_corner_radius') }}:
               <strong>{{ button.borderRadius === null ? $t('play.custom_auto') : `${button.borderRadius} px` }}</strong>
             </span>
-            <input
-              type="range"
+            <PlayRange
               class="cb-range"
               min="0"
               max="40"
               step="2"
-              :value="button.borderRadius ?? (button.shape === 'rounded' ? 10 : 40)"
+              :model-value="button.borderRadius ?? (button.shape === 'rounded' ? 10 : 40)"
               @input="button.borderRadius = Number(readTargetValue($event))"
             />
           </div>
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">{{ $t('play.custom_border_width') }}: <strong>{{ button.borderWidth }} px</strong></span>
-            <input type="range" class="cb-range" min="0" max="3" step="1" v-model.number="button.borderWidth" />
+            <PlayRange class="cb-range" min="0" max="3" step="1" v-model="button.borderWidth" />
           </div>
         </div>
       </div>
@@ -518,8 +523,8 @@
           @click="showPositionSection = !showPositionSection"
         >
           <span class="cb-fold-title">
-            <ChevronDown v-if="showPositionSection" :size="13" />
-            <ChevronRight v-else :size="13" />
+            <ChevronDown v-if="showPositionSection" :size="14" />
+            <ChevronRight v-else :size="14" />
             <span>{{ $t('play.custom_section_position') }}</span>
           </span>
           <span class="cb-fold-meta">{{ Math.round(resolvedGeom.xPct) }}%, {{ Math.round(resolvedGeom.yPct) }}%</span>
@@ -538,7 +543,7 @@
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">X / Y (%)</span>
-            <div class="cb-seg">
+            <div class="cb-actions">
               <input
                 type="number"
                 class="cb-input cb-coord-num"
@@ -562,19 +567,26 @@
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">{{ $t('play.custom_quick_place') }}</span>
-            <div class="cb-seg">
-              <button type="button" class="cb-seg-btn" @click="quickPlace(button, 'left')">左</button>
-              <button type="button" class="cb-seg-btn" @click="quickPlace(button, 'centerX')">中</button>
-              <button type="button" class="cb-seg-btn" @click="quickPlace(button, 'right')">右</button>
-              <button type="button" class="cb-seg-btn" @click="quickPlace(button, 'centerY')">垂中</button>
+            <div class="cb-actions">
+              <button
+                v-for="place in QUICK_PLACES"
+                :key="place.id"
+                type="button"
+                class="cb-tbtn"
+                :title="$t(place.labelKey)"
+                :aria-label="$t(place.labelKey)"
+                @click="quickPlace(button, place.id)"
+              >
+                <component :is="place.icon" :size="14" />
+              </button>
             </div>
           </div>
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">{{ $t('play.custom_layer_order') }}</span>
-            <div class="cb-seg">
-              <button type="button" class="cb-seg-btn" @click="emit('move-layer', button, 'front')">{{ $t('play.custom_bring_front') }}</button>
-              <button type="button" class="cb-seg-btn" @click="emit('move-layer', button, 'back')">{{ $t('play.custom_send_back') }}</button>
+            <div class="cb-actions">
+              <button type="button" class="cb-tbtn" @click="emit('move-layer', button, 'front')">{{ $t('play.custom_bring_front') }}</button>
+              <button type="button" class="cb-tbtn" @click="emit('move-layer', button, 'back')">{{ $t('play.custom_send_back') }}</button>
             </div>
           </div>
         </div>
@@ -586,6 +598,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartVertical,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -597,6 +613,7 @@ import {
   Unlock,
   X,
 } from 'lucide-vue-next';
+import PlayRange from './PlayRange.vue';
 import { codeToWindowsVk } from './moonlight_input.js';
 import {
   CLIENT_ACTION_OPTIONS,
@@ -627,6 +644,13 @@ const ACTION_TYPES = [
   { value: 'scroll', labelKey: 'play.custom_type_scroll' },
   { value: 'text', labelKey: 'play.custom_type_text' },
   { value: 'action', labelKey: 'play.custom_type_action' },
+];
+
+const QUICK_PLACES = [
+  { id: 'left', labelKey: 'play.custom_place_left', icon: AlignStartVertical },
+  { id: 'centerX', labelKey: 'play.custom_place_center', icon: AlignCenterVertical },
+  { id: 'right', labelKey: 'play.custom_place_right', icon: AlignEndVertical },
+  { id: 'centerY', labelKey: 'play.custom_place_middle', icon: AlignCenterHorizontal },
 ];
 
 const props = defineProps({
@@ -906,55 +930,57 @@ function quickPlace(btn, where) {
 .cb-inspector-docked {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--play-space-5);
 }
 
 .cb-ins-subbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: var(--play-space-2);
+  padding-bottom: var(--play-space-3);
+  border-bottom: 1px solid var(--play-border);
 }
 
 .cb-back-btn {
-  width: 24px;
-  min-width: 24px;
-  height: 24px;
   padding: 0;
 }
 
+.cb-range {
+  flex: 0 0 148px;
+  width: 148px;
+}
+
 .cb-ins-name {
-  max-width: 112px;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .cb-ins-coords {
-  font-size: 10px;
+  font-size: var(--play-font-note);
   font-weight: 500;
-  color: #94a3b8;
+  color: var(--play-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .cb-ins-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 11px;
+  gap: var(--play-space-5);
+  font-size: var(--play-font-body);
 }
 
 .cb-ins-hint {
-  font-size: 10.5px;
+  font-size: var(--play-font-note);
   line-height: 1.4;
-  color: #94a3b8;
+  color: var(--play-text-muted);
 }
 
 .cb-fold {
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--play-border);
   background: rgba(255, 255, 255, 0.03);
   overflow: hidden;
 }
@@ -964,12 +990,13 @@ function quickPlace(btn, where) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 9px;
+  gap: var(--play-space-3);
+  min-height: var(--play-row-h);
+  padding: 0 var(--play-space-5);
   border: none;
   background: transparent;
-  color: #e2e8f0;
-  font-size: 11.5px;
+  color: var(--play-text);
+  font-size: var(--play-font-body);
   font-weight: 600;
   cursor: pointer;
 }
@@ -985,18 +1012,18 @@ function quickPlace(btn, where) {
 }
 
 .cb-fold-meta {
-  font-size: 10px;
+  font-size: var(--play-font-note);
   font-weight: 500;
-  color: #94a3b8;
+  color: var(--play-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .cb-fold-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 4px 9px 9px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  gap: var(--play-space-4);
+  padding: var(--play-space-4) var(--play-space-5) var(--play-space-5);
+  border-top: 1px solid var(--play-border);
 }
 
 .cb-recorder-input {
@@ -1013,20 +1040,19 @@ function quickPlace(btn, where) {
 
 /* Symbol Quick Picks */
 .cb-symbol-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+  gap: var(--play-space-1);
 }
 
 .cb-sym-btn {
-  width: 24px;
-  height: 22px;
+  height: 28px;
   padding: 0;
   border-radius: 5px;
   border: 1px solid var(--play-border);
   background: var(--play-surface-control);
   color: var(--play-text);
-  font-size: 11px;
+  font-size: var(--play-font-body);
   cursor: pointer;
 }
 
@@ -1036,11 +1062,11 @@ function quickPlace(btn, where) {
 
 /* Macro Builder */
 .cb-macro-empty {
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
   padding: 6px;
   text-align: center;
-  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border: 1px dashed var(--play-border);
   border-radius: 7px;
 }
 
@@ -1052,13 +1078,13 @@ function quickPlace(btn, where) {
   margin-top: 4px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--play-border);
 }
 
 .cb-macro-idx {
   width: 16px;
-  font-size: 10px;
-  color: #94a3b8;
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
   text-align: center;
   flex-shrink: 0;
 }
@@ -1069,14 +1095,14 @@ function quickPlace(btn, where) {
 }
 
 .cb-mini-mod {
-  width: 20px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  border: 1px solid var(--play-border);
   background: rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
-  font-size: 10px;
+  color: var(--play-text-secondary);
+  font-size: var(--play-font-note);
   cursor: pointer;
 }
 
@@ -1088,25 +1114,19 @@ function quickPlace(btn, where) {
 .cb-macro-key {
   flex: 1;
   min-width: 0;
-  height: 23px;
   padding: 0 4px;
 }
 
 .cb-macro-num {
   width: 72px;
-  height: 23px;
 }
 
 .cb-macro-grow {
   flex: 1;
   min-width: 0;
-  height: 23px;
 }
 
 .cb-macro-del {
-  width: 22px;
-  min-width: 22px;
-  height: 22px;
   padding: 0;
 }
 
@@ -1128,8 +1148,8 @@ function quickPlace(btn, where) {
 }
 
 .cb-tone-dot {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.25);
   cursor: pointer;
@@ -1137,7 +1157,7 @@ function quickPlace(btn, where) {
 
 .cb-tone-dot.active {
   border-color: #ffffff;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 2px var(--play-accent-glow);
 }
 
 .cb-dot-default { background: #334155; }
@@ -1146,21 +1166,6 @@ function quickPlace(btn, where) {
 .cb-dot-green { background: #16a34a; }
 .cb-dot-amber { background: #d97706; }
 .cb-dot-red { background: #dc2626; }
-
-@media (max-width: 768px), (pointer: coarse) {
-  .cb-macro-num,
-  .cb-macro-grow {
-    height: 36px;
-  }
-}
-
-.cb-ins-gap-b {
-  margin-bottom: 4px;
-}
-
-.cb-ins-gap-t {
-  margin-top: 4px;
-}
 
 .cb-ins-inline {
   display: flex;

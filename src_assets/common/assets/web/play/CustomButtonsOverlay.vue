@@ -2598,7 +2598,7 @@ defineExpose({
 }
 
 .cb-dock-count {
-  font-size: 10px;
+  font-size: var(--play-font-note);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   opacity: 0.85;
@@ -2629,7 +2629,7 @@ defineExpose({
   border-radius: 6px;
   background: transparent;
   color: var(--play-text);
-  font-size: 11.5px;
+  font-size: var(--play-font-note);
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
@@ -2677,8 +2677,8 @@ defineExpose({
   align-items: center;
   gap: 6px;
   padding: 0 4px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--play-font-note);
+  font-weight: 600;
   color: var(--play-text);
   white-space: nowrap;
   cursor: default;
@@ -2704,7 +2704,7 @@ defineExpose({
   border: 1px solid var(--play-border-strong);
   background: rgba(255, 255, 255, 0.08);
   color: var(--play-text);
-  font-size: 12px;
+  font-size: var(--play-font-note);
   font-weight: 600;
   cursor: pointer !important;
   white-space: nowrap;
@@ -2746,7 +2746,7 @@ defineExpose({
     min-width: 36px;
     height: 36px;
     padding: 0 10px;
-    font-size: 13px;
+    font-size: var(--play-font-body);
   }
 
   .cb-sw-btn-confirm { padding: 0 13px; }

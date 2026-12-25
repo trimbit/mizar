@@ -83,7 +83,7 @@ const pillStyle = computed(() => ({
 
 .hc-preview-caption {
   color: var(--play-text-secondary);
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
 }
 
 /* The real toolbar scrolls on one line; here the scrolling part wraps so nothing chosen is hidden. */
@@ -101,7 +101,7 @@ const pillStyle = computed(() => ({
   border-radius: 20px;
   background: var(--play-surface-bar);
   color: var(--play-text);
-  font-size: calc(var(--play-font-md) * var(--hud-scale, 1));
+  font-size: calc(var(--play-font-body) * var(--hud-scale, 1));
   white-space: nowrap;
 }
 

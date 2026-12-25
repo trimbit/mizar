@@ -200,8 +200,10 @@ export function buildPlayThemeVars(config) {
   );
   const blurPx = getEffectivePanelBlur(config);
   const noBlurBoost = blurPx === 0 ? 0.12 : 0;
-  const drawerAlpha = Number(clamp(baseAlpha + noBlurBoost, 0.25, 0.98).toFixed(2));
-  const panelAlpha = Number(clamp(baseAlpha * 0.92 + noBlurBoost, 0.2, 0.98).toFixed(2));
+  // Without blur, bright desktop text behind a panel shows through and competes with its labels
+  const noBlurPanelBoost = blurPx === 0 ? 0.15 : 0;
+  const drawerAlpha = Number(clamp(baseAlpha + noBlurPanelBoost, 0.25, 0.98).toFixed(2));
+  const panelAlpha = drawerAlpha;
   const barAlpha = Number(clamp(baseAlpha * 0.86 + noBlurBoost, 0.18, 0.96).toFixed(2));
   const modalAlpha = Number(clamp(Math.max(baseAlpha, baseAlpha + 0.06) + noBlurBoost * 0.5, 0.3, 0.98).toFixed(2));
 

@@ -210,7 +210,7 @@ onBeforeUnmount(cancelLongPress);
   min-width: var(--size);
   padding: 0 calc(8px * var(--hud-scale, 1));
   font-size: calc(var(--play-hud-btn-text-font) * var(--hud-scale, 1));
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -311,8 +311,8 @@ onBeforeUnmount(cancelLongPress);
   border-radius: var(--play-radius-pill);
   background: var(--play-accent);
   color: var(--play-accent-fg);
-  font-size: var(--play-font-xs);
-  font-weight: 700;
+  font-size: var(--play-font-note);
+  font-weight: 600;
   line-height: 15px;
   text-align: center;
 }
@@ -356,7 +356,7 @@ onBeforeUnmount(cancelLongPress);
   border-radius: var(--play-radius-control);
   background: transparent;
   color: var(--play-text);
-  font-size: var(--play-font-md);
+  font-size: var(--play-font-body);
   text-align: left;
   cursor: pointer;
   transition: background-color 140ms ease, color 140ms ease;
@@ -375,8 +375,8 @@ onBeforeUnmount(cancelLongPress);
   width: 20px;
   flex-shrink: 0;
   color: var(--play-text-secondary);
-  font-size: var(--play-font-xs);
-  font-weight: 700;
+  font-size: var(--play-font-note);
+  font-weight: 600;
 }
 
 .play-hud-row-icon :deep(svg) {
@@ -404,7 +404,7 @@ onBeforeUnmount(cancelLongPress);
   border-radius: var(--play-radius-pill);
   background: var(--play-accent-bg);
   color: var(--play-accent-fg);
-  font-size: var(--play-font-xs);
+  font-size: var(--play-font-note);
   font-weight: 600;
 }
 
