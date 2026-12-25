@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { resolve } from 'node:path';
 import process from 'node:process';
+import { gzipSync } from 'node:zlib';
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 
@@ -29,14 +30,24 @@ function rewriteCookieForHttpDev(cookie) {
   return String(cookie).replace(/;\s*Secure\b/gi, '');
 }
 
-export default defineConfig(({ command }) => ({
-  resolve: {
-    alias: {
-      vue: 'vue/dist/vue.esm-bundler.js',
+/** Writes `<name>.gz` beside every hashed script and style; the engine serves it to browsers that accept gzip. */
+function precompress() {
+  return {
+    name: 'mizar-precompress',
+    apply: 'build',
+    writeBundle({ dir }, bundle) {
+      for (const name of Object.keys(bundle)) {
+        if (!/\.(js|css)$/.test(name)) continue;
+        const file = resolve(dir, name);
+        fs.writeFileSync(`${file}.gz`, gzipSync(fs.readFileSync(file), { level: 9 }));
+      }
     },
-  },
+  };
+}
+
+export default defineConfig(({ command }) => ({
   base: command === 'serve' ? '/' : './',
-  plugins: [vue()],
+  plugins: [vue(), precompress()],
   root: resolve(assetsSrcPath),
   server: {
     host: devHost,

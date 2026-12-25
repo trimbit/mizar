@@ -2693,6 +2693,15 @@ namespace confighttp {
     return !ec && !relPath.empty() && *(relPath.begin()) != fs::path("..");
   }
 
+  bool accepts_gzip(const SimpleWeb::CaseInsensitiveMultimap &headers) {
+    // Browsers list "gzip" plainly; "gzip;q=0" is the only way to refuse it by name.
+    static const std::regex accepted {R"((^|,)\s*gzip\s*(;\s*q=(1|0\.0*[1-9])[0-9.]*\s*)?(,|$))", std::regex::icase};
+    const auto range = headers.equal_range("Accept-Encoding");
+    return std::any_of(range.first, range.second, [](const auto &header) {
+      return std::regex_search(header.second, accepted);
+    });
+  }
+
   /**
    * @brief Get an asset from the node_modules directory.
    * @param response The HTTP response object.
@@ -2755,7 +2764,25 @@ namespace confighttp {
     headers.emplace("X-Content-Type-Options", "nosniff");
     headers.emplace("X-Frame-Options", "DENY");
     headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
-    std::ifstream in(filePath.string(), std::ios::binary);
+
+    // Vite puts a content hash in the names it writes directly under assets/, so those files never change.
+    static const std::regex hashed_name {R"(.+-[A-Za-z0-9_-]{8}\.[a-z0-9]+)"};
+    const bool hashed = filePath.parent_path() == nodeModulesPath && std::regex_match(filePath.filename().string(), hashed_name);
+    headers.emplace("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
+
+    auto servedPath = filePath;
+    if (hashed) {
+      auto compressed = filePath;
+      compressed += ".gz";
+      if (fs::is_regular_file(compressed, ec) && !ec) {
+        headers.emplace("Vary", "Accept-Encoding");
+        if (accepts_gzip(request->header)) {
+          headers.emplace("Content-Encoding", "gzip");
+          servedPath = std::move(compressed);
+        }
+      }
+    }
+    std::ifstream in(servedPath, std::ios::binary);
     response->write(SimpleWeb::StatusCode::success_ok, in, headers);
   }
 
@@ -4252,6 +4279,7 @@ namespace confighttp {
         // Where the reason for an automatic restart is found.
         {"previousLines", redacted_tail(config::sunshine.log_file + ".1")},
       }},
+      {"crashes", mizar_diagnostics::recent_crashes(mizar_diagnostics::crash_report_dir())},
     };
     response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
   }
@@ -4279,7 +4307,6 @@ namespace confighttp {
 
   void postShutdown(resp_https_t response, req_https_t request) {
     print_req(request);
-      {"crashes", mizar_diagnostics::recent_crashes(mizar_diagnostics::crash_report_dir())},
 
     nlohmann::json out {
       {"status", true},
