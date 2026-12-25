@@ -31,7 +31,7 @@ import {
 } from './moonlight_input.js';
 import { stepVirtualCursorNormalized } from './cursor_controller.js';
 import { isEditableElement } from './play_clipboard.js';
-import { TRACKPAD_SENS_MAX, TRACKPAD_SENS_MIN } from './play_settings.js';
+import { TRACKPAD_SENS_MAX, TRACKPAD_SENS_MIN, normalizeTouchMode } from './play_settings.js';
 import { computeVideoContentRect } from './webgl_renderer.js';
 
 export function createInitialTouchState() {
@@ -59,8 +59,8 @@ export function createInitialTouchState() {
     trackpadDragMoved: false,
     trackpadMoveRemX: 0,
     trackpadMoveRemY: 0,
-    iosLocalPinchActive: false,
-    iosThreeFingerActive: false,
+    nativeLocalPinchActive: false,
+    nativeThreeFingerActive: false,
   };
 }
 
@@ -99,7 +99,7 @@ function detectControllerType(id = '') {
  * @property {boolean} [reverseScroll]
  * @property {boolean} [swapCtrlMeta]
  * @property {boolean} [swapMouseButtons]
- * @property {'ios' | 'direct' | 'trackpad'} [touchMode]
+ * @property {'native' | 'direct' | 'trackpad'} [touchMode]
  * @property {number} [trackpadSensitivity]
  * @property {boolean} [enableGamepad]
  * @property {boolean} [swapGamepadButtons]
@@ -163,7 +163,7 @@ export class StreamInputHandler {
       reverseScroll: Boolean(options.reverseScroll),
       swapCtrlMeta: Boolean(options.swapCtrlMeta),
       swapMouseButtons: Boolean(options.swapMouseButtons),
-      touchMode: options.touchMode || 'direct', // 'ios' | 'direct' | 'trackpad'
+      touchMode: normalizeTouchMode(options.touchMode, 'direct'), // 'native' | 'direct' | 'trackpad'
       trackpadSensitivity: Number(options.trackpadSensitivity) || 1.5,
       enableGamepad: options.enableGamepad !== false,
       swapGamepadButtons: Boolean(options.swapGamepadButtons),
@@ -195,9 +195,9 @@ export class StreamInputHandler {
     this.longPressTimer = null;
     this.pendingTapTimer = null;
     this.pendingTapPos = null;
-    this.iosVisualLongPressTimer = null;
+    this.nativeVisualLongPressTimer = null;
 
-    // Native iOS touch passthrough & Apple Pencil state
+    // Native multi-touch passthrough & stylus state
     this.nativeTouchIds = new Set();
     this.activePenPointerId = null;
     this.penInProximity = false;
@@ -235,11 +235,14 @@ export class StreamInputHandler {
       this.touch.stageLeftHeld = false;
       this.options.swapMouseButtons = patch.swapMouseButtons;
     }
-    if (patch.touchMode === 'ios' || patch.touchMode === 'direct' || patch.touchMode === 'trackpad') {
-      if (this.options.touchMode !== patch.touchMode) {
-        this._cancelAllHostTouches();
+    if (patch.touchMode !== undefined) {
+      const nextTouchMode = normalizeTouchMode(patch.touchMode, null);
+      if (nextTouchMode) {
+        if (this.options.touchMode !== nextTouchMode) {
+          this._cancelAllHostTouches();
+        }
+        this.options.touchMode = nextTouchMode;
       }
-      this.options.touchMode = patch.touchMode;
     }
     if (typeof patch.trackpadSensitivity === 'number' && Number.isFinite(patch.trackpadSensitivity)) {
       this.options.trackpadSensitivity = Math.max(
@@ -570,7 +573,7 @@ export class StreamInputHandler {
     this.relMouseRemY = 0;
     this._clearLongPress();
     this._cancelPendingTap();
-    this._clearIosVisualLongPress();
+    this._clearNativeVisualLongPress();
     this._cancelAllHostTouches();
     this._cancelActivePen();
     this._releaseAllGamepadInputs();
@@ -970,17 +973,17 @@ export class StreamInputHandler {
     this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, false));
   }
 
-  _clearIosVisualLongPress() {
-    if (this.iosVisualLongPressTimer) {
-      clearTimeout(this.iosVisualLongPressTimer);
-      this.iosVisualLongPressTimer = null;
+  _clearNativeVisualLongPress() {
+    if (this.nativeVisualLongPressTimer) {
+      clearTimeout(this.nativeVisualLongPressTimer);
+      this.nativeVisualLongPressTimer = null;
     }
   }
 
   _cancelAllHostTouches() {
-    this._clearIosVisualLongPress();
-    this.touch.iosLocalPinchActive = false;
-    this.touch.iosThreeFingerActive = false;
+    this._clearNativeVisualLongPress();
+    this.touch.nativeLocalPinchActive = false;
+    this.touch.nativeThreeFingerActive = false;
     if (this.nativeTouchIds.size > 0) {
       this.nativeTouchIds.clear();
       this.session.sendControlBinary(
@@ -1124,37 +1127,37 @@ export class StreamInputHandler {
     return out;
   }
 
-  _handleIosTouchStart(e, touches, now) {
+  _handleNativeTouchStart(e, touches, now) {
     const ts = this.touch;
     if (touches.length === 1) {
       const t = touches[0];
-      ts.iosLocalPinchActive = false;
-      ts.iosThreeFingerActive = false;
+      ts.nativeLocalPinchActive = false;
+      ts.nativeThreeFingerActive = false;
       ts.singleTouchStart = { x: t.clientX, y: t.clientY };
       this.onTouchAnchor?.({ x: t.clientX, y: t.clientY });
       this.onTouchFeedback?.({ x: t.clientX, y: t.clientY, kind: 'down' });
-      this._clearIosVisualLongPress();
+      this._clearNativeVisualLongPress();
       const startX = t.clientX;
       const startY = t.clientY;
-      this.iosVisualLongPressTimer = setTimeout(() => {
-        this.iosVisualLongPressTimer = null;
-        if (this.nativeTouchIds.size === 1 && !this.touch.iosLocalPinchActive) {
+      this.nativeVisualLongPressTimer = setTimeout(() => {
+        this.nativeVisualLongPressTimer = null;
+        if (this.nativeTouchIds.size === 1 && !this.touch.nativeLocalPinchActive) {
           this.onTouchFeedback?.({ x: startX, y: startY, kind: 'longpress' });
         }
       }, 460);
     } else if (touches.length === 2) {
-      this._clearIosVisualLongPress();
-      ts.iosThreeFingerActive = false;
+      this._clearNativeVisualLongPress();
+      ts.nativeThreeFingerActive = false;
       this._initTwoFingerAnchor(touches[0], touches[1], now);
 
       if (this.getViewportScale() > 1.02) {
         this._cancelAllHostTouches();
-        ts.iosLocalPinchActive = true;
+        ts.nativeLocalPinchActive = true;
         return;
       }
     } else if (touches.length === 3) {
-      this._clearIosVisualLongPress();
-      ts.iosThreeFingerActive = true;
+      this._clearNativeVisualLongPress();
+      ts.nativeThreeFingerActive = true;
       ts.threeFingerMoved = false;
       ts.threeFingerStartTime = now;
       ts.threeFingerStartCenter = {
@@ -1163,7 +1166,7 @@ export class StreamInputHandler {
       };
     }
 
-    if (ts.iosLocalPinchActive) return;
+    if (ts.nativeLocalPinchActive) return;
 
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
@@ -1173,9 +1176,9 @@ export class StreamInputHandler {
     }
   }
 
-  _handleIosTouchMove(e, touches) {
+  _handleNativeTouchMove(e, touches) {
     const ts = this.touch;
-    if (ts.iosLocalPinchActive) {
+    if (ts.nativeLocalPinchActive) {
       if (touches.length === 2 && ts.lastTwoFingerCenter && this.onViewportGesture) {
         const m = this._stepTwoFingerMetrics(touches[0], touches[1]);
         if (!ts.twoFingerPinching && m.crossedPinchThreshold) {
@@ -1195,13 +1198,13 @@ export class StreamInputHandler {
     if (touches.length === 1 && ts.singleTouchStart) {
       const t = touches[0];
       if (Math.hypot(t.clientX - ts.singleTouchStart.x, t.clientY - ts.singleTouchStart.y) >= 7) {
-        this._clearIosVisualLongPress();
+        this._clearNativeVisualLongPress();
       }
     } else if (touches.length === 2 && ts.lastTwoFingerCenter && this.onViewportGesture) {
       const m = this._stepTwoFingerMetrics(touches[0], touches[1]);
       if (m.crossedPinchThreshold) {
         this._cancelAllHostTouches();
-        ts.iosLocalPinchActive = true;
+        ts.nativeLocalPinchActive = true;
         ts.twoFingerPinching = true;
         this.onViewportGesture({
           scaleFactor: m.scaleFactor,
@@ -1227,11 +1230,11 @@ export class StreamInputHandler {
     }
   }
 
-  _handleIosTouchEnd(e, touches, now) {
+  _handleNativeTouchEnd(e, touches, now) {
     const ts = this.touch;
-    this._clearIosVisualLongPress();
+    this._clearNativeVisualLongPress();
     const isCancel = e.type === 'touchcancel';
-    if (ts.iosLocalPinchActive) {
+    if (ts.nativeLocalPinchActive) {
       if (touches.length === 0 || isCancel) {
         this._resetTouchState();
       }
@@ -1240,7 +1243,7 @@ export class StreamInputHandler {
 
     if (
       !isCancel &&
-      ts.iosThreeFingerActive &&
+      ts.nativeThreeFingerActive &&
       !ts.threeFingerMoved &&
       now - ts.threeFingerStartTime <= 380 &&
       touches.length < 3
@@ -1285,8 +1288,8 @@ export class StreamInputHandler {
     ts.longPressFired = false;
 
     const touches = this._getStageTouches(e);
-    if (this.options.touchMode === 'ios') {
-      this._handleIosTouchStart(e, touches, now);
+    if (this.options.touchMode === 'native') {
+      this._handleNativeTouchStart(e, touches, now);
       return;
     }
     if (touches.length === 1) {
@@ -1366,8 +1369,8 @@ export class StreamInputHandler {
     if (this.activePenPointerId !== null) return;
     e.preventDefault();
     const touches = this._getStageTouches(e);
-    if (this.options.touchMode === 'ios') {
-      this._handleIosTouchMove(e, touches);
+    if (this.options.touchMode === 'native') {
+      this._handleNativeTouchMove(e, touches);
       return;
     }
 
@@ -1470,8 +1473,8 @@ export class StreamInputHandler {
     this._clearLongPress();
 
     const touches = this._getStageTouches(e);
-    if (this.options.touchMode === 'ios') {
-      this._handleIosTouchEnd(e, touches, now);
+    if (this.options.touchMode === 'native') {
+      this._handleNativeTouchEnd(e, touches, now);
       return;
     }
     const isCancel = e.type === 'touchcancel';

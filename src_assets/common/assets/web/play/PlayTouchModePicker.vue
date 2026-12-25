@@ -73,13 +73,13 @@ import { computed } from 'vue';
 import { Check, Hand, Mouse, Smartphone } from 'lucide-vue-next';
 
 const TOUCH_OPTIONS = [
-  { id: 'ios', i18nKey: 'play.touch_ios', shortI18nKey: 'play.touch_ios_short', icon: Smartphone },
+  { id: 'native', i18nKey: 'play.touch_native', shortI18nKey: 'play.touch_native_short', icon: Smartphone },
   { id: 'trackpad', i18nKey: 'play.touch_trackpad', shortI18nKey: 'play.touch_trackpad_short', icon: Mouse },
   { id: 'direct', i18nKey: 'play.touch_direct', shortI18nKey: 'play.touch_direct_short', icon: Hand },
 ];
 
 const props = defineProps({
-  mode: { type: String, default: 'ios' },
+  mode: { type: String, default: 'native' },
   sensitivity: { type: Number, default: 1.5 },
   variant: {
     type: String,

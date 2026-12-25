@@ -697,7 +697,7 @@
               <div class="mz-field">
                 <label for="play-touch-mode" class="mz-label">{{ $t('play.touch_mode') }}</label>
                 <select id="play-touch-mode" class="mz-select" v-model="form.touchMode" :disabled="connecting">
-                  <option value="ios">{{ $t('play.touch_ios') }}</option>
+                  <option value="native">{{ $t('play.touch_native') }}</option>
                   <option value="direct">{{ $t('play.touch_direct') }}</option>
                   <option value="trackpad">{{ $t('play.touch_trackpad') }}</option>
                 </select>

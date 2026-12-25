@@ -1,6 +1,6 @@
 /**
  * @file src/platform/macos/touch_input.h
- * @brief Pure C++ iOS-style touch gesture state machine, scroll momentum physics,
+ * @brief Pure C++ native touch gesture state machine, scroll momentum physics,
  *        and stylus tilt math for macOS input injection.
  *
  * Zero Objective-C / AppKit dependencies so the full state machine can be
@@ -144,7 +144,7 @@ namespace platf::macos {
 
   /**
    * @brief Translates raw multi-touch streams into macOS-native mouse/scroll actions
-   *        with iOS-style single-finger inertial scrolling, elastic phase signaling,
+   *        with single-finger inertial scrolling, elastic phase signaling,
    *        instant momentum braking, smart drag, double-tap-drag, and multi-finger gestures.
    */
   class touch_engine_t {

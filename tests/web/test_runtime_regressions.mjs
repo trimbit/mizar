@@ -121,7 +121,7 @@ test('WebRtcStreamSession disconnect({ beacon: true }) uses keepalive fetch with
   }
 });
 
-test('StreamInputHandler iOS mode allows pinching back down when already zoomed', () => {
+test('StreamInputHandler native touch mode allows pinching back down when already zoomed', () => {
   const gestures = [];
   const sent = [];
   const handler = new StreamInputHandler({
@@ -134,7 +134,7 @@ test('StreamInputHandler iOS mode allows pinching back down when already zoomed'
     session: { sendControlBinary: (b) => sent.push(b), sendMotionBinary: () => {} },
     onViewportGesture: (g) => gestures.push(g),
     getViewportScale: () => 2.0,
-    options: { touchMode: 'ios' },
+    options: { touchMode: 'native' },
   });
 
   const makeTouchEvent = (type, pts) => ({

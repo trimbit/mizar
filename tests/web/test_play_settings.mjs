@@ -88,7 +88,7 @@ test('createDefaultPlayForm adapts touchMode and hudMode to pointer coarseness',
   assert.equal(desktop.fps, 60);
 
   const mobile = createDefaultPlayForm({ isCoarsePointer: true });
-  assert.equal(mobile.touchMode, 'ios');
+  assert.equal(mobile.touchMode, 'native');
   assert.equal(mobile.hudMode, 'collapsed');
 });
 
@@ -152,6 +152,7 @@ test('normalizePlaySettings validates ranges, rounds sharpness, migrates cursorM
   assert.equal(normalized.hideLocalCursor, false);
   assert.equal(normalized.captureShortcuts, 'always');
   assert.equal(normalized.touchMode, 'trackpad');
+  assert.equal(normalizePlaySettings({ touchMode: 'ios' }, defaults).touchMode, 'native');
   assert.equal(normalized.trackpadSensitivity, 2.2);
   assert.equal(normalized.hudMode, 'icon');
   assert.equal(normalized.appid, 42);
@@ -1078,7 +1079,7 @@ test('unlocked colorSpace, bitDepth, chromaSubsampling, and hdrMode normalize an
 });
 
 test('deriveEffectivePlayOptions is pure (does not mutate persisted form) and schema constants stay aligned', () => {
-  assert.deepEqual(TOUCH_MODES, ['ios', 'direct', 'trackpad']);
+  assert.deepEqual(TOUCH_MODES, ['native', 'direct', 'trackpad']);
   assert.equal(SCALE_MIN, 1.0);
   assert.equal(SCALE_MAX, 2.0);
   assert.equal(SHARPNESS_MIN, 0);

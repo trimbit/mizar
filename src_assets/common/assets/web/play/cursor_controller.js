@@ -75,7 +75,7 @@ export function resolveEffectiveCursorMode({ mode, mouseMode, pointerLocked }) {
 }
 
 /**
- * Whether the client should render a DOM virtual cursor overlay (used on touch / iOS devices
+ * Whether the client should render a DOM virtual cursor overlay (used on touch devices
  * where CSS cursors are unavailable while operating in relative trackpad mode with local cursor).
  * Hosts advertising `localCursor` render synced host cursor PNGs; legacy/Sunshine hosts fall back
  * to the built-in crisp SVG pointer overlay.

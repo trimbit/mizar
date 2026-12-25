@@ -248,12 +248,12 @@
           v-else-if="btnId === 'touchMode'"
           type="button"
           class="play-hud-btn play-hud-btn-caret"
-          :class="{ active: activePopover === 'touchMode' || form.touchMode === 'ios' || form.touchMode === 'trackpad' }"
+          :class="{ active: activePopover === 'touchMode' || form.touchMode === 'native' || form.touchMode === 'trackpad' }"
           :aria-expanded="activePopover === 'touchMode'"
           @click.stop="togglePopover('touchMode', $event.currentTarget)"
           :title="$t('play.touch_mode') + ': ' + touchModeShortLabel"
         >
-          <Smartphone v-if="form.touchMode === 'ios'" :size="14" />
+          <Smartphone v-if="form.touchMode === 'native'" :size="14" />
           <Mouse v-else-if="form.touchMode === 'trackpad'" :size="14" />
           <Hand v-else :size="14" />
           <ChevronDown :size="10" class="play-hud-inline-caret" />
@@ -600,12 +600,12 @@
           v-else-if="btnId === 'touchMode'"
           type="button"
           class="play-hud-btn play-hud-btn-caret"
-          :class="{ active: activePopover === 'touchMode' || form.touchMode === 'ios' || form.touchMode === 'trackpad' }"
+          :class="{ active: activePopover === 'touchMode' || form.touchMode === 'native' || form.touchMode === 'trackpad' }"
           :aria-expanded="activePopover === 'touchMode'"
           @click.stop="togglePopover('touchMode', $event.currentTarget)"
           :title="$t('play.touch_mode') + ': ' + touchModeShortLabel"
         >
-          <Smartphone v-if="form.touchMode === 'ios'" :size="14" />
+          <Smartphone v-if="form.touchMode === 'native'" :size="14" />
           <Mouse v-else-if="form.touchMode === 'trackpad'" :size="14" />
           <Hand v-else :size="14" />
           <ChevronDown :size="10" class="play-hud-inline-caret" />
@@ -1170,7 +1170,7 @@ const visibleCompactButtons = computed(() =>
 );
 
 const touchModeShortLabel = computed(() => {
-  if (props.form.touchMode === 'ios') return t('play.touch_ios');
+  if (props.form.touchMode === 'native') return t('play.touch_native');
   if (props.form.touchMode === 'trackpad') return t('play.touch_trackpad');
   return t('play.touch_direct');
 });

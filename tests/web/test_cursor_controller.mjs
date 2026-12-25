@@ -200,7 +200,7 @@ test('createCursorShapeCache caches hashes with LRU eviction and handles hidden 
 });
 
 test('shouldUseVirtualTouchCursor and shouldSyncCursorShape enable mobile trackpad local cursor', () => {
-  // Mobile/iOS in local + trackpad mode -> render client virtual cursor AND sync macOS cursor shape
+  // Mobile/touch in local + trackpad mode -> render client virtual cursor AND sync macOS cursor shape
   assert.equal(
     shouldUseVirtualTouchCursor({
       capabilitiesLocalCursor: true,
@@ -220,13 +220,13 @@ test('shouldUseVirtualTouchCursor and shouldSyncCursorShape enable mobile trackp
     true,
   );
 
-  // Mobile/iOS in local + ios/direct mode -> keep remote cursor hidden without virtual cursor overlay
+  // Mobile/touch in local + native/direct mode -> keep remote cursor hidden without virtual cursor overlay
   assert.equal(
     shouldUseVirtualTouchCursor({
       capabilitiesLocalCursor: true,
       effectiveCursorMode: CURSOR_MODE_LOCAL,
       localCursorSupported: false,
-      touchMode: 'ios',
+      touchMode: 'native',
     }),
     false,
   );

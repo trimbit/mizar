@@ -537,8 +537,8 @@ test('StreamInputHandler routes gamepad stick/trigger updates to motion and butt
   });
 });
 
-test('StreamInputHandler routes native iOS touch MOVE to motion and DOWN/UP/CANCEL/CANCEL_ALL to control', () => {
-  const { handler, controlPackets, motionPackets } = createInputTestHarness({ touchMode: 'ios' });
+test('StreamInputHandler routes native touch MOVE to motion and DOWN/UP/CANCEL/CANCEL_ALL to control', () => {
+  const { handler, controlPackets, motionPackets } = createInputTestHarness({ touchMode: 'native' });
   const makeTouchEvent = (type, changedTouches, touches = changedTouches) => ({
     type,
     target: {},

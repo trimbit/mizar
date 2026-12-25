@@ -105,7 +105,7 @@
 
     <!-- Single top-level overlay stacking root above hardware <video> (.play-viewport z-index: 0) -->
     <div class="play-overlay-root" :class="{ 'play-overlay-root-safari': isSafariBrowser }">
-      <!-- Client-rendered local cursor overlay for touch/iOS trackpad mode -->
+      <!-- Client-rendered local cursor overlay for touch trackpad mode -->
       <div
         v-if="showVirtualTouchCursor"
         class="play-virtual-cursor"
@@ -140,7 +140,7 @@
         </svg>
       </div>
 
-      <!-- Subtle fingertip feedback ripples for iOS native touch mode -->
+      <!-- Subtle fingertip feedback ripples for native touch mode -->
       <div v-if="isStreaming && touchRipples.length > 0" class="play-touch-ripples" aria-hidden="true">
         <span
           v-for="r in touchRipples"
@@ -1275,21 +1275,21 @@ function importFullBackup(rawText) {
 
 // Touch mode, virtual keys & host actions
 function selectTouchMode(mode) {
-  if (mode !== 'ios' && mode !== 'trackpad' && mode !== 'direct') return;
+  if (mode !== 'native' && mode !== 'trackpad' && mode !== 'direct') return;
   form.touchMode = mode;
   if (mode === 'trackpad') {
     showHudToast(t('play.touch_trackpad'));
   } else if (mode === 'direct') {
     showHudToast(t('play.touch_direct'));
   } else {
-    showHudToast(t('play.touch_ios'));
+    showHudToast(t('play.touch_native'));
   }
 }
 
 function toggleTouchMode() {
-  if (form.touchMode === 'ios') selectTouchMode('trackpad');
+  if (form.touchMode === 'native') selectTouchMode('trackpad');
   else if (form.touchMode === 'trackpad') selectTouchMode('direct');
-  else selectTouchMode('ios');
+  else selectTouchMode('native');
 }
 
 function holdMouse(btn, down) {

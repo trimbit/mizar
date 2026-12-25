@@ -7,7 +7,13 @@ export const PLAY_BACKUP_SCHEMA = 'mizar-play-backup';
 export const BITRATE_MIN_MBPS = 1;
 export const BITRATE_MAX_MBPS = 500;
 export const VIDEO_FIT_MODES = ['contain', 'cover', 'fill'];
-export const TOUCH_MODES = ['ios', 'direct', 'trackpad'];
+export const TOUCH_MODES = ['native', 'direct', 'trackpad'];
+
+export function normalizeTouchMode(mode, fallback = 'direct') {
+  if (mode === 'ios') return 'native';
+  if (TOUCH_MODES.includes(mode)) return mode;
+  return fallback;
+}
 export const SCALE_MIN = 1.0;
 export const SCALE_MAX = 2.0;
 export const SHARPNESS_MIN = 0;
@@ -433,7 +439,7 @@ export function createDefaultPlayForm({ isCoarsePointer = false } = {}) {
     cursorMode: CURSOR_MODE_REMOTE,
     hideLocalCursor: true,
     captureShortcuts: 'fullscreen',
-    touchMode: isCoarsePointer ? 'ios' : 'direct',
+    touchMode: isCoarsePointer ? 'native' : 'direct',
     trackpadSensitivity: 1.5,
     keyboardLift: true,
     swapCtrlMeta: false,
@@ -522,7 +528,7 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
   out.cursorMode = normalizeCursorMode(saved.cursorMode, saved.hideLocalCursor);
   if (typeof saved.hideLocalCursor === 'boolean') out.hideLocalCursor = saved.hideLocalCursor;
   if (['never', 'fullscreen', 'always'].includes(saved.captureShortcuts)) out.captureShortcuts = saved.captureShortcuts;
-  if (TOUCH_MODES.includes(saved.touchMode)) out.touchMode = saved.touchMode;
+  out.touchMode = normalizeTouchMode(saved.touchMode, out.touchMode);
   if (
     typeof saved.trackpadSensitivity === 'number' &&
     saved.trackpadSensitivity >= TRACKPAD_SENS_MIN &&
