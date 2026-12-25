@@ -1,5 +1,5 @@
 <template>
-  <span class="play-confirm" @keydown.esc="onEscape">
+  <span class="play-confirm">
     <template v-if="armed">
       <button ref="cancelRef" type="button" class="mz-btn mz-btn-sm" @click="disarm">{{ $t('play.cancel') }}</button>
       <button type="button" class="mz-btn mz-btn-sm play-confirm-run" @click="confirm">
@@ -37,7 +37,7 @@ defineProps({
 
 const emit = defineEmits(['confirm']);
 
-const { armed, cancelRef, triggerRef, arm, disarm, confirm, onEscape } = useConfirmStep(() => emit('confirm'));
+const { armed, cancelRef, triggerRef, arm, disarm, confirm } = useConfirmStep(() => emit('confirm'));
 </script>
 
 <style scoped>

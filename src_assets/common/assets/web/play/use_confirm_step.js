@@ -1,4 +1,5 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue';
+import { useEscapeKey } from './use_escape_stack.js';
 
 const ARM_TIMEOUT_MS = 8000;
 /** The confirm button appears where the first one was, so ignore the tail of a double-click */
@@ -48,15 +49,11 @@ export function useConfirmStep(run) {
     run();
   }
 
-  /** @param {KeyboardEvent} event */
-  function onEscape(event) {
-    if (!armed.value) return;
-    event.stopPropagation();
-    event.preventDefault();
+  // Escape backs out of the confirmation before it closes the panel around it
+  useEscapeKey(armed, () => {
     disarm();
-  }
-
+  });
   onBeforeUnmount(release);
 
-  return { armed, cancelRef, triggerRef, arm, disarm, confirm, onEscape };
+  return { armed, cancelRef, triggerRef, arm, disarm, confirm };
 }

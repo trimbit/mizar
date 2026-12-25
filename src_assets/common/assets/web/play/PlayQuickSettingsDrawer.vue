@@ -342,6 +342,7 @@
           <div class="play-ui-rows">
             <PlaySwitchRow
               :label="$t('play.swap_ctrl_meta_named', { key: isMacHost ? 'Cmd' : 'Win' })"
+              :hint="$t('play.swap_ctrl_meta_hint')"
               v-model="form.swapCtrlMeta"
             />
           </div>

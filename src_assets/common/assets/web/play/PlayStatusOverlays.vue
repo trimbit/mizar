@@ -29,7 +29,7 @@
           {{ $t('play.connection_lost_desc') }}
         </template>
       </p>
-      <p v-if="reconnectState.lastError" class="play-reconnect-warn">{{ reconnectState.lastError }}</p>
+      <p v-if="failureDetail" class="play-reconnect-warn">{{ failureDetail }}</p>
       <div class="play-reconnect-actions">
         <button type="button" class="play-ui-btn play-ui-btn-primary" :disabled="reconnecting" @click="emit('reconnect')">
           <RotateCcw :size="14" :class="{ 'play-ui-spin': reconnecting }" />
@@ -118,6 +118,11 @@ const props = defineProps({
   clipboardFileOfferCountdown: { type: Number, default: 10 },
 });
 
+/** The technical reason only helps once retrying on its own has stopped. */
+const failureDetail = computed(() =>
+  !props.reconnecting && ['idle', 'exhausted'].includes(props.reconnectState.status) ? props.reconnectState.lastError : ''
+);
+
 const emit = defineEmits(['reconnect', 'disconnect', 'download-file-offer', 'dismiss-file-offer', 'mute-file-offers']);
 
 const reconnectRef = ref(null);
@@ -186,8 +191,9 @@ defineExpose({
 
 .play-reconnect-warn {
   margin: 0 0 var(--play-space-5);
-  font-size: var(--play-font-body);
-  color: var(--play-warn-strong);
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
+  overflow-wrap: anywhere;
 }
 
 .play-reconnect-actions {

@@ -44,7 +44,6 @@
             maxlength="40"
             @click.stop
             @keydown.enter.prevent="onCommitProfileRename(p.id)"
-            @keydown.esc.prevent="cancelProfileRename"
           />
           <div class="cb-pm-item-actions" @click.stop>
             <button
@@ -212,6 +211,7 @@ import {
   X,
 } from 'lucide-vue-next';
 import PlaySwitchRow from './PlaySwitchRow.vue';
+import { useEscapeKey } from './use_escape_stack.js';
 
 const { t } = useI18n();
 
@@ -276,6 +276,9 @@ function cancelProfileRename() {
   renamingProfileId.value = null;
   renameBuffer.value = '';
 }
+
+// Escape leaves the rename before it closes the editor
+useEscapeKey(() => renamingProfileId.value, cancelProfileRename);
 
 function onCommitProfileRename(profileId) {
   emit('rename-profile', { profileId, name: renameBuffer.value });

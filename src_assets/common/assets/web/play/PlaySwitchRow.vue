@@ -8,6 +8,7 @@
     :hint="hint"
     :aria-checked="modelValue"
     :aria-label="label"
+    :aria-description="hint || undefined"
     :disabled="disabled"
     @click="emit('update:modelValue', !modelValue)"
   >
@@ -35,7 +36,11 @@ const emit = defineEmits(['update:modelValue']);
 }
 
 .play-switch-row:disabled {
-  opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* The hint stays readable because it says how to make the switch available */
+.play-switch-row:disabled :deep(:is(.play-ui-label, .play-ui-switch)) {
+  opacity: 0.45;
 }
 </style>

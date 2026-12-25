@@ -76,8 +76,11 @@ const emit = defineEmits(['select']);
 }
 
 .play-option:disabled {
-  opacity: 0.45;
   cursor: not-allowed;
+}
+
+.play-option:disabled :is(.play-option-icon, .play-option-label) {
+  opacity: 0.45;
 }
 
 .play-option-icon {

@@ -43,7 +43,6 @@
               :aria-label="$t('play.preset_rename')"
               v-model="renamePresetDraft"
               @keydown.enter.prevent="confirmRenamePreset(preset.id)"
-              @keydown.esc.prevent="cancelRenamePreset"
             />
             <button type="button" class="play-ui-btn" @click="cancelRenamePreset">{{ $t('play.cancel') }}</button>
             <button
@@ -105,7 +104,6 @@
           :aria-label="$t('play.preset_name_placeholder')"
           v-model="presetNameDraft"
           @keydown.enter.prevent="confirmSavePreset"
-          @keydown.esc.prevent="cancelSavePreset"
         />
         <button type="button" class="play-ui-btn" @click="cancelSavePreset">{{ $t('play.cancel') }}</button>
         <button
@@ -429,6 +427,7 @@ import PlayHudPreview from './PlayHudPreview.vue';
 import PlayRow from './PlayRow.vue';
 import PlaySliderRow from './PlaySliderRow.vue';
 import PlaySwitchRow from './PlaySwitchRow.vue';
+import { useEscapeKey } from './use_escape_stack.js';
 
 const { t } = useI18n();
 
@@ -519,6 +518,16 @@ function cancelRenamePreset() {
   renamingPresetId.value = '';
   renamePresetDraft.value = '';
 }
+
+// Escape leaves the step in progress before it closes the panel around it
+useEscapeKey(() => savingPreset.value, cancelSavePreset);
+useEscapeKey(() => renamingPresetId.value, cancelRenamePreset);
+useEscapeKey(
+  () => deletingPresetId.value,
+  () => {
+    deletingPresetId.value = '';
+  }
+);
 
 function confirmRenamePreset(id) {
   const name = renamePresetDraft.value.trim();

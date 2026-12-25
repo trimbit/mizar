@@ -388,7 +388,7 @@ defineExpose({
   top: max(56px, calc(env(safe-area-inset-top) + 48px));
   right: max(12px, env(safe-area-inset-right));
   bottom: auto;
-  max-height: min(74vh, calc(100dvh - 76px));
+  max-height: calc(100dvh - 76px);
   width: var(--play-drawer-width-md);
   z-index: var(--play-z-drawer);
   pointer-events: auto;

@@ -4,7 +4,6 @@
     :class="{ armed }"
     :label="label"
     :hint="hint"
-    @keydown.esc="onEscape"
   >
     <span v-if="armed" class="play-danger-actions">
       <button ref="cancelRef" type="button" class="play-ui-btn" @click="disarm">{{ $t('play.cancel') }}</button>
@@ -34,15 +33,7 @@ const props = defineProps({
 
 const emit = defineEmits(['confirm']);
 
-const {
-  armed,
-  cancelRef,
-  triggerRef,
-  arm,
-  disarm,
-  confirm: onConfirm,
-  onEscape,
-} = useConfirmStep(() => emit('confirm'));
+const { armed, cancelRef, triggerRef, arm, disarm, confirm: onConfirm } = useConfirmStep(() => emit('confirm'));
 
 function onTrigger() {
   if (props.confirm) arm();
