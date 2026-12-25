@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { WEB_DIR, createComponentRenderer } from './helpers/render.mjs';
+import { layoutText } from '../../src_assets/common/assets/web/play/custom_buttons_text.js';
 import { createDefaultHudConfig } from '../../src_assets/common/assets/web/play/hud_config.js';
 import {
   buildBitrateStops,
@@ -128,4 +129,41 @@ test('built-in presets saved under their old names are renamed, personal ones ar
   ]);
   assert.equal(builtin.name, '1080p 60Hz');
   assert.equal(personal.name, '720p*30Hz');
+});
+
+test('one sentence has no closing period, several sentences all have one', () => {
+  const offenders = [];
+  for (const locale of ['zh', 'en']) {
+    for (const [key, text] of Object.entries(readLocale(locale))) {
+      if (typeof text !== 'string') continue;
+      const stops = (locale === 'zh' ? text.match(/。/g) : text.match(/\.(?=\s|$)/g))?.length ?? 0;
+      const closed = /[。.]$/.test(text);
+      const dataLine = key.startsWith('host_status') || key.includes('summary');
+      if (stops === 1 && closed) offenders.push(`${locale}.${key}: period after a single sentence`);
+      if (stops > 0 && !closed) offenders.push(`${locale}.${key}: last sentence is not closed`);
+      if (/；|;|\.\.\.|「|」| — /.test(text)) offenders.push(`${locale}.${key}: other separators`);
+      if (text.includes(' · ') && !dataLine) offenders.push(`${locale}.${key}: dot between clauses`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('the renderer is a choice between two named renderers in both places', async () => {
+  const drawer = await renderSettings('quality');
+  assert.match(drawer, /视频渲染器/);
+  assert.match(drawer, /浏览器原生/);
+  assert.match(drawer, /WebGL2/);
+  const connect = fs.readFileSync(path.join(PLAY_DIR, 'PlayConnectForm.vue'), 'utf8');
+  assert.match(connect, /id="play-renderer"[\s\S]{0,120}playOptions\(\$t, 'renderer'\)/);
+});
+
+test('built-in layout texts have an English version and typed texts stay as they are', () => {
+  const src = fs.readFileSync(path.join(PLAY_DIR, 'custom_buttons.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  const seeds = new Set([...src.matchAll(/'([^'\n]*[\u4e00-\u9fff][^'\n]*)'/g)].map((m) => m[1]));
+  assert.ok(seeds.size > 40);
+  assert.deepEqual([...seeds].filter((text) => /[\u4e00-\u9fff]/.test(layoutText(text, 'en'))), []);
+  assert.equal(layoutText('复制', 'zh'), '复制');
+  assert.equal(layoutText('我的布局', 'en'), '我的布局');
+  assert.equal(layoutText('移动 · 极简单手 (自定义)', 'en'), 'Mobile · One-handed (custom)');
+  assert.equal(layoutText('', 'en'), '');
 });

@@ -111,14 +111,17 @@
               @update:model-value="onSelectFit"
             />
             <PlayChoice :label="$t('play.jitter_mode')" :options="jitterOptions" v-model="form.jitterMode" />
-          </div>
-          <div class="play-ui-rows play-ui-rows-after">
-            <PlaySwitchRow
-              :label="$t('play.hud_act_renderer')"
-              :hint="$t('play.renderer_webgl_hint')"
-              :model-value="webglActive"
+            <PlayChoice
+              :label="$t('play.renderer_label')"
+              :options="playOptions(t, 'renderer')"
+              :model-value="webglActive ? 'webgl' : 'native'"
               @update:model-value="emit('toggle-renderer')"
             />
+          </div>
+          <div
+            v-if="webglActive || hasTouchscreen || form.portraitSplitLayout"
+            class="play-ui-rows play-ui-rows-after"
+          >
             <PlaySliderRow
               v-if="webglActive"
               :label="$t('play.sharpness')"
@@ -346,7 +349,7 @@
           <div class="play-ui-rows">
             <PlaySwitchRow
               :label="$t('play.swap_ctrl_meta_named', { key: isMacHost ? 'Cmd' : 'Win' })"
-              :hint="$t('play.swap_ctrl_meta_hint')"
+              :hint="$t('play.swap_ctrl_meta_hint', { key: isMacHost ? 'Cmd' : 'Win' })"
               v-model="form.swapCtrlMeta"
             />
           </div>
@@ -575,6 +578,7 @@ import PlaySoundRow from './PlaySoundRow.vue';
 import PlaySwitchRow from './PlaySwitchRow.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
 import { getVisibleProfilesForPlatform } from './custom_buttons.js';
+import { useLayoutText } from './custom_buttons_text.js';
 import { chromaOptions, cursorOptions, playOptions } from './play_options.js';
 import {
   AUDIO_BITRATE_PRESETS,
@@ -776,6 +780,7 @@ const emit = defineEmits([
 const drawerRef = ref(null);
 const activeTab = ref(TABS.some((t) => t.id === props.initialTab) ? props.initialTab : 'media');
 const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const liveVideoProfileLabel = computed(() =>
   formatVideoProfileSummary(props.negotiated, { includeBaseline: true })
@@ -785,7 +790,7 @@ const liveAudioProfileLabel = computed(() => {
   const kbps = Number(n?.audioBitrateKbps ?? props.form.audioBitrateKbps) || 64;
   const ptime = Number(n?.audioPacketDurationMs ?? props.form.audioPacketDurationMs) || 20;
   const vbr = (n?.audioVbr ?? props.form.audioVbr) !== false;
-  return `${kbps} kbps · ${ptime}ms${vbr ? ' · VBR' : ''}`;
+  return `${kbps} kbps · ${ptime} ms${vbr ? ' · VBR' : ''}`;
 });
 const reconnectPending = computed(
   () => props.streaming && hasPendingReconnect(props.form, props.negotiated?.requested)
@@ -811,9 +816,13 @@ const cursorChoices = computed(() =>
   })
 );
 const audioBitrateOptions = computed(() =>
-  AUDIO_BITRATE_PRESETS.map((opt) => ({ value: opt.value, label: String(opt.value), hint: t(opt.i18nKey) }))
+  AUDIO_BITRATE_PRESETS.map((opt) => {
+    // The connect page shows the same text in brackets after the value
+    const note = t(opt.i18nKey);
+    return { value: opt.value, label: String(opt.value), hint: note.charAt(0).toUpperCase() + note.slice(1) };
+  })
 );
-const profileOptions = computed(() => visibleCustomProfiles.value.map((p) => ({ value: p.id, label: p.name })));
+const profileOptions = computed(() => visibleCustomProfiles.value.map((p) => ({ value: p.id, label: layoutLabel(p.name) })));
 
 /** Key combinations the browser or this computer would otherwise swallow. */
 const hostKeys = computed(() => {

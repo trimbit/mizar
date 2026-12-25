@@ -224,7 +224,7 @@ test('a refused microphone is explained instead of nagging to reconnect', async 
   props.form.enableMic = true;
   props.negotiated = { enableMic: false, requested: pickReconnectSettings(props.form) };
   const html = await renderer.render('PlayQuickSettingsDrawer.vue', props);
-  assert.match(html, /没能打开麦克风/);
+  assert.match(html, /无法打开麦克风/);
   assert.doesNotMatch(html, /立即重连/);
 });
 

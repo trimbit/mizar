@@ -120,9 +120,9 @@ Web 串流公共实现 ─ 协议、媒体发送、可选扩展
 
 补查 `src/webrtc_transport.*`、`tests/unit/test_webrtc_transport.cpp`、[构建目标](../../cmake/compile_definitions/common.cmake#L109)和依赖选项。它们不在上述清单里。传输拆分按调用关系逐步进行。基地版已有可用后端时，可先接入播放器和兼容接口，无需强制换后端。
 
-### 64 个播放器文件
+### 65 个播放器文件
 
-源目录为 [play/](../../src_assets/common/assets/web/play)。当前 35 个 Vue 组件、27 个 JS 文件和 2 个 CSS 文件按下表移入播放器，保留宿主可注入的登录、导航、请求头和主题。
+源目录为 [play/](../../src_assets/common/assets/web/play)。当前 35 个 Vue 组件、28 个 JS 文件和 2 个 CSS 文件按下表移入播放器，保留宿主可注入的登录、导航、请求头和主题。
 
 | 组 | 文件 | 迁移时重点 |
 |---|---|---|
@@ -132,7 +132,7 @@ Web 串流公共实现 ─ 协议、媒体发送、可选扩展
 | 文件视图 1 | `FileTransferDrawer.vue` | 可独立关闭，后台任务有明确所有者 |
 | 会话与通信 5 | `stream_quality.js`、`webrtc_session.js`、`use_stream_session.js`、`reconnect_controller.js`、`play_http.js` | 接口类型化、取消、旧连接迟到回调、宿主 HTTP |
 | 输入和显示 8 | `cursor_controller.js`、`input_handler.js`、`moonlight_input.js`、`ui_keyboard_nav.js`、`use_escape_stack.js`、`use_host_displays.js`、`use_stage_viewport.js`、`webgl_renderer.js` | 视口、输入格式、恢复及资源回收 |
-| 设置与按钮 12 | `custom_buttons.js`、`custom_buttons_layout.js`、`custom_buttons_runtime.js`、`drawer_position.js`、`hud_action_icons.js`、`hud_actions.js`、`hud_config.js`、`play_options.js`、`play_settings.js`、`sound_state.js`、`use_confirm_step.js`、`use_hud_tooltip.js` | 读入迁移、默认值、备份、存储受限 |
+| 设置与按钮 13 | `custom_buttons.js`、`custom_buttons_layout.js`、`custom_buttons_runtime.js`、`custom_buttons_text.js`、`drawer_position.js`、`hud_action_icons.js`、`hud_actions.js`、`hud_config.js`、`play_options.js`、`play_settings.js`、`sound_state.js`、`use_confirm_step.js`、`use_hud_tooltip.js` | 读入迁移、默认值、备份、存储受限 |
 | 传输 2 | `file_transfer.js`、`play_clipboard.js` | 任务取消、授权失效和异步进度 |
 | 样式 2 | `custom_buttons_ui.css`、`play_ui.css` | 限定作用域，避免覆盖基地版管理端或依赖其全局选择器 |
 

@@ -593,13 +593,21 @@
               </div>
             </div>
 
-            <div class="play-grid play-grid-2">
+            <div class="play-grid play-grid-3">
               <!-- Video Fit Mode -->
               <PlayFormSelect
                 id="play-video-fit"
                 :label="$t('play.video_fit_mode')"
                 :options="playOptions($t, 'fit')"
                 v-model="fitMode"
+                :disabled="connecting"
+              />
+
+              <PlayFormSelect
+                id="play-renderer"
+                :label="$t('play.renderer_label')"
+                :options="playOptions($t, 'renderer')"
+                v-model="form.rendererMode"
                 :disabled="connecting"
               />
 
@@ -625,15 +633,6 @@
             </div>
 
             <div class="play-switches-row">
-              <PlayFormSwitch
-                id="play-renderer"
-                :label="$t('play.hud_act_renderer')"
-                :hint="$t('play.renderer_webgl_hint')"
-                :model-value="form.rendererMode === 'webgl'"
-                @update:model-value="form.rendererMode = $event ? 'webgl' : 'native'"
-                :disabled="connecting"
-              />
-
               <PlayFormSwitch
                 id="play-dynamic-resize"
                 :label="$t('play.dynamic_resize')"
@@ -782,7 +781,7 @@
               <PlayFormSwitch
                 id="play-swap-ctrl-meta"
                 :label="$t('play.swap_ctrl_meta_named', { key: serverConfig.platform === 'macos' ? 'Cmd' : 'Win' })"
-                :hint="$t('play.swap_ctrl_meta_hint')"
+                :hint="$t('play.swap_ctrl_meta_hint', { key: serverConfig.platform === 'macos' ? 'Cmd' : 'Win' })"
                 v-model="form.swapCtrlMeta"
                 :disabled="connecting"
               />

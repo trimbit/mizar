@@ -26,12 +26,12 @@
         :key="`${activePaletteGroup}_${idx}`"
         type="button"
         class="cb-pal-chip"
-        :title="tpl.hint ? `${tpl.label} · ${tpl.hint}` : tpl.label"
+        :title="chipTitle(tpl)"
         @click="emit('add-template', tpl)"
       >
-        <span>{{ tpl.label }}</span>
-        <span v-if="tpl.hint" class="cb-pal-hint">{{ tpl.hint }}</span>
-        <span v-if="tagKey(tpl)" class="cb-pal-hint">{{ $t(tagKey(tpl)) }}</span>
+        <span>{{ layoutLabel(tpl.label) }}</span>
+        <span v-if="tpl.hint" class="cb-pal-hint">{{ layoutLabel(tpl.hint) }}</span>
+        <span v-else-if="tagKey(tpl)" class="cb-pal-hint">{{ $t(tagKey(tpl)) }}</span>
       </button>
     </div>
   </div>
@@ -39,8 +39,13 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { Plus } from 'lucide-vue-next';
 import { getWidgetPaletteGroupsForPlatform } from './custom_buttons.js';
+import { useLayoutText } from './custom_buttons_text.js';
+
+const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const props = defineProps({
   hostPlatform: { type: String, default: '' },
@@ -57,6 +62,11 @@ const TRIGGER_TAGS = {
 /** How a template behaves when it is not a plain tap. */
 function tagKey(tpl) {
   return TRIGGER_TAGS[tpl.trigger] || (tpl.type === 'macro' ? 'play.custom_type_macro' : '');
+}
+
+function chipTitle(tpl) {
+  const notes = [layoutLabel(tpl.hint), tagKey(tpl) && t(tagKey(tpl))].filter(Boolean);
+  return notes.length ? `${layoutLabel(tpl.label)} (${notes.join(', ')})` : layoutLabel(tpl.label);
 }
 
 const paletteGroups = computed(() => getWidgetPaletteGroupsForPlatform(props.hostPlatform));

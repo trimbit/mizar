@@ -89,7 +89,7 @@
               class="cb-input"
               v-model="importName"
               maxlength="40"
-              :placeholder="importPreview.profiles[0].name"
+              :placeholder="layoutLabel(importPreview.profiles[0].name)"
             />
           </div>
           <div class="cb-ins-row">
@@ -154,6 +154,7 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Check, ChevronLeft, Copy, Download, Upload } from 'lucide-vue-next';
+import { useLayoutText } from './custom_buttons_text.js';
 import {
   MAX_IMPORT_JSON_BYTES,
   exportAllProfilesJson,
@@ -171,6 +172,7 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'apply-import', 'toast']);
 const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const mode = ref('export');
 const exportScope = ref('current');
@@ -234,7 +236,7 @@ const exportSummaryText = computed(() => {
     props.state.profiles.find((p) => p.id === exportProfileId.value) || props.activeProfile;
   if (!target) return '';
   return t('play.custom_export_single_summary', {
-    name: target.name,
+    name: layoutLabel(target.name),
     buttons: target.buttons?.length || 0,
   });
 });
@@ -253,7 +255,7 @@ const importPreview = computed(() => {
     const summary =
       parsed.profiles.length === 1
         ? t('play.custom_import_preview_single', {
-            name: parsed.profiles[0].name,
+            name: layoutLabel(parsed.profiles[0].name),
             buttons: totalBtns,
           })
         : t('play.custom_import_preview_multi', {
@@ -277,7 +279,7 @@ watch(
   () => importPreview.value,
   (preview) => {
     if (mode.value === 'import' && preview.ok && preview.profiles.length === 1 && !importName.value) {
-      importName.value = preview.profiles[0].name;
+      importName.value = layoutLabel(preview.profiles[0].name);
     }
   }
 );
@@ -320,7 +322,7 @@ function downloadExportJson() {
   if (exportScope.value === 'current') {
     const target =
       props.state.profiles.find((p) => p.id === exportProfileId.value) || props.activeProfile;
-    baseName = target?.name || 'mizar-layout';
+    baseName = layoutLabel(target?.name) || 'mizar-layout';
   }
   const safeName = baseName.replace(/[^\w\u4e00-\u9fa5-]+/g, '_');
   const blob = new Blob([text.value], { type: 'application/json' });

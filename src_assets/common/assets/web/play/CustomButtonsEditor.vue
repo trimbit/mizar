@@ -261,7 +261,7 @@
                   <option value="__batch__" disabled>{{ $t('play.custom_placement_label') }}...</option>
                   <option value="">{{ $t('play.custom_placement_pinned') }}</option>
                   <option v-for="d in activeDocks" :key="d.id" :value="d.id">
-                    {{ d.label || $t('play.custom_drawer_preview') }}
+                    {{ layoutLabel(d.label) || $t('play.custom_drawer_preview') }}
                   </option>
                 </select>
               </div>
@@ -297,7 +297,7 @@
                 @change="onProfileSelectChange"
               >
                 <option v-for="p in profiles" :key="p.id" :value="p.id">
-                  {{ p.name }} ({{ p.buttons.length }})
+                  {{ layoutLabel(p.name) }} ({{ p.buttons.length }})
                 </option>
               </select>
             </div>
@@ -480,6 +480,7 @@ import {
   Unlock,
   X,
 } from 'lucide-vue-next';
+import { useLayoutText } from './custom_buttons_text.js';
 import CustomButtonsInspector from './CustomButtonsInspector.vue';
 import CustomButtonsPaletteDrawer from './CustomButtonsPaletteDrawer.vue';
 import CustomButtonsProfilePanel from './CustomButtonsProfilePanel.vue';
@@ -569,6 +570,7 @@ const emit = defineEmits([
 ]);
 
 const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const windowRef = ref(null);
 const dragging = ref(false);
@@ -903,10 +905,11 @@ const activeDocks = computed(() =>
 
 const headerTitle = computed(() => {
   if (props.collapsed) {
-    if (props.singleSelectedButton) return props.singleSelectedButton.label || t('play.custom_btn_settings');
+    if (props.singleSelectedButton) return layoutLabel(props.singleSelectedButton.label) || t('play.custom_btn_settings');
     if (props.selectedCount >= 2) return t('play.custom_selected_count', { count: props.selectedCount });
   }
-  return props.activeProfile?.name || t('play.custom_buttons');
+  // The profile name does not fit here and is shown right below
+  return t('play.custom_edit_layout');
 });
 
 const orientationOptions = computed(() => [

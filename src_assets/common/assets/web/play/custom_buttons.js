@@ -53,18 +53,18 @@ export const WINDOWS_MODIFIER_OPTIONS = Object.freeze([
 ]);
 
 export const MOUSE_BUTTON_OPTIONS = Object.freeze([
-  { value: MOUSE_BUTTON.LEFT, label: 'Left Click', shortLabel: 'L' },
-  { value: MOUSE_BUTTON.RIGHT, label: 'Right Click', shortLabel: 'R' },
-  { value: MOUSE_BUTTON.MIDDLE, label: 'Middle Click', shortLabel: 'M' },
-  { value: MOUSE_BUTTON.X1, label: 'Back (X1)', shortLabel: 'X1' },
-  { value: MOUSE_BUTTON.X2, label: 'Forward (X2)', shortLabel: 'X2' },
+  { value: MOUSE_BUTTON.LEFT, labelKey: 'play.custom_mouse_left', shortLabel: 'L' },
+  { value: MOUSE_BUTTON.RIGHT, labelKey: 'play.custom_mouse_right', shortLabel: 'R' },
+  { value: MOUSE_BUTTON.MIDDLE, labelKey: 'play.custom_mouse_middle', shortLabel: 'M' },
+  { value: MOUSE_BUTTON.X1, labelKey: 'play.custom_mouse_x1', shortLabel: 'X1' },
+  { value: MOUSE_BUTTON.X2, labelKey: 'play.custom_mouse_x2', shortLabel: 'X2' },
 ]);
 
 export const SCROLL_DIRECTION_OPTIONS = Object.freeze([
-  { value: 'up', label: 'Scroll Up', shortLabel: '↑滚轮' },
-  { value: 'down', label: 'Scroll Down', shortLabel: '↓滚轮' },
-  { value: 'left', label: 'Scroll Left', shortLabel: '←滚轮' },
-  { value: 'right', label: 'Scroll Right', shortLabel: '→滚轮' },
+  { value: 'up', labelKey: 'play.custom_scroll_up', shortLabel: '↑滚轮' },
+  { value: 'down', labelKey: 'play.custom_scroll_down', shortLabel: '↓滚轮' },
+  { value: 'left', labelKey: 'play.custom_scroll_left', shortLabel: '←滚轮' },
+  { value: 'right', labelKey: 'play.custom_scroll_right', shortLabel: '→滚轮' },
 ]);
 
 export const CLIENT_ACTION_OPTIONS = Object.freeze([

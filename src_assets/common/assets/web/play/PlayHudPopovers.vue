@@ -130,7 +130,7 @@
               v-for="dock in activeProfileDocks"
               :key="dock.id"
               data-play-dock-toggle
-              :label="$t('play.custom_dock_open', { name: dock.label || $t('play.custom_drawer_preview') })"
+              :label="$t('play.custom_dock_open', { name: layoutLabel(dock.label) || $t('play.custom_drawer_preview') })"
               :model-value="Boolean(openCustomDockIds?.has(dock.id))"
               @update:model-value="toggleDock(dock)"
             />
@@ -193,9 +193,11 @@ import PlaySliderRow from './PlaySliderRow.vue';
 import PlaySoundRow from './PlaySoundRow.vue';
 import PlaySwitchRow from './PlaySwitchRow.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
+import { useLayoutText } from './custom_buttons_text.js';
 import { resolveHostStreamLimits } from './play_settings.js';
 
 const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const props = defineProps({
   activePopover: { type: String, default: null },
@@ -279,7 +281,7 @@ const emit = defineEmits([
 
 const popoverRef = ref(null);
 
-const profileOptions = computed(() => props.visibleCustomProfiles.map((p) => ({ value: p.id, label: p.name })));
+const profileOptions = computed(() => props.visibleCustomProfiles.map((p) => ({ value: p.id, label: layoutLabel(p.name) })));
 
 function onToggleFollowWindow(on) {
   props.form.dynamicResize = on;
@@ -311,7 +313,7 @@ defineExpose({ getEl });
 .play-hud-popover {
   pointer-events: auto;
   z-index: var(--play-z-popover);
-  width: min(320px, calc(100vw - 16px));
+  width: min(344px, calc(100vw - 16px));
   max-height: calc(100dvh - 80px);
   overflow-y: auto;
   padding: var(--play-space-5);

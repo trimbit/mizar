@@ -62,7 +62,7 @@
           @click.stop="onButtonClick(btn)"
           @dblclick.stop="onButtonDblClick(btn)"
         >
-          <span class="cb-btn-label">{{ btn.label }}</span>
+          <span class="cb-btn-label">{{ layoutLabel(btn.label) }}</span>
 
           <!-- Runtime trigger indicator dots -->
           <span
@@ -114,8 +114,8 @@
               },
             ]"
             :style="dockHandleStyle(dock)"
-            :title="dock.label ? `${dock.label} · ${$t('play.custom_dock_handle_hint')}` : $t('play.custom_dock_handle_hint')"
-            :aria-label="dock.label || $t('play.custom_drawer_preview')"
+            :title="[layoutLabel(dock.label), $t('play.custom_dock_handle_hint')].filter(Boolean).join('\n')"
+            :aria-label="layoutLabel(dock.label) || $t('play.custom_drawer_preview')"
             @pointerenter="wakeFromIdleDim"
             @contextmenu.prevent.stop="openDockContextMenu(dock, $event)"
             @pointerdown.prevent.stop="onDockHandlePointerDown(dock, $event)"
@@ -259,7 +259,7 @@
       ]"
       :style="switcherBarStyle"
       role="toolbar"
-      :aria-label="activeSwitcher.label || 'Switcher'"
+      :aria-label="layoutLabel(activeSwitcher.label) || 'Alt+Tab'"
       @mousemove.stop
       @pointermove.stop
       @mousedown.prevent.stop
@@ -270,7 +270,7 @@
     >
       <span v-if="!switcherAnchorButton" class="cb-switcher-badge">
         <span class="cb-switcher-dot"></span>
-        <span>{{ activeSwitcher.label || 'Alt+Tab' }}</span>
+        <span>{{ layoutLabel(activeSwitcher.label) || 'Alt+Tab' }}</span>
       </span>
       <button
         type="button"
@@ -371,6 +371,7 @@ import {
   setButtonSyncOrientationSize,
 } from './custom_buttons_layout.js';
 import { createCustomButtonsRuntime } from './custom_buttons_runtime.js';
+import { useLayoutText } from './custom_buttons_text.js';
 import { useEscapeKey } from './use_escape_stack.js';
 
 const CustomButtonsEditor = defineAsyncComponent(() => import('./CustomButtonsEditor.vue'));
@@ -393,6 +394,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:editing', 'client-action', 'update-kb-anchor', 'toast']);
 const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const measuredViewport = reactive({
   width: typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280,
@@ -1879,7 +1881,7 @@ function saveCurrentAsNewProfile(rawName = '') {
   const customName = String(rawName || '').trim().slice(0, 40);
   const copy = {
     id: createProfileId(),
-    name: customName || `${activeProfile.value.name} (${t('play.custom_copy_suffix')})`.slice(0, 40),
+    name: customName || `${layoutLabel(activeProfile.value.name)} (${t('play.custom_copy_suffix')})`.slice(0, 40),
     builtin: false,
     buttons: activeProfile.value.buttons.map((b) =>
       sanitizeButton({ ...deepClonePlain(b), id: createButtonId() })
@@ -1897,7 +1899,7 @@ function duplicateProfileById(profileId) {
   pushFullUndoSnapshot();
   const copy = {
     id: createProfileId(),
-    name: `${src.name} (${t('play.custom_copy_suffix')})`.slice(0, 40),
+    name: `${layoutLabel(src.name)} (${t('play.custom_copy_suffix')})`.slice(0, 40),
     builtin: false,
     buttons: src.buttons.map((b) => sanitizeButton({ ...deepClonePlain(b), id: createButtonId() })),
   };
@@ -1953,7 +1955,8 @@ function onApplyImport({ parsed, importName, importStrategy }) {
   }
   if (parsed.profiles.length === 1) {
     const single = parsed.profiles[0];
-    const finalName = String(importName || '').trim().slice(0, 40) || single.name;
+    const typedName = String(importName || '').trim().slice(0, 40);
+    const finalName = !typedName || typedName === layoutLabel(single.name) ? single.name : typedName;
     if (importStrategy === 'replace' && activeProfile.value) {
       const replaced = sanitizeProfile({
         ...single,

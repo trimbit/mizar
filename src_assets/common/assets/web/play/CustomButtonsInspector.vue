@@ -12,7 +12,7 @@
         >
           <ChevronLeft :size="14" />
         </button>
-        <span class="cb-ins-name">{{ button.label || $t('play.custom_btn_settings') }}</span>
+        <span class="cb-ins-name">{{ layoutLabel(button.label) || $t('play.custom_btn_settings') }}</span>
         <span class="cb-ins-coords">{{ Math.round(resolvedGeom.xPct) }}%, {{ Math.round(resolvedGeom.yPct) }}%</span>
       </div>
       <div class="cb-ins-header-actions">
@@ -54,7 +54,7 @@
       <!-- PRIMARY SECTION: Label + Action + Trigger + Placement -->
       <div class="cb-ins-row">
         <label class="cb-ins-label">{{ $t('play.custom_label') }}</label>
-        <input type="text" class="cb-input" v-model="button.label" maxlength="24" />
+        <input type="text" class="cb-input" v-model="labelInput" maxlength="24" />
       </div>
 
       <!-- Host-aware Symbol Quick Picks -->
@@ -127,7 +127,7 @@
           @change="onSelectKeyVk(button, Number(readTargetValue($event)))"
         >
           <option v-if="button.type === 'combo'" :value="0">—</option>
-          <optgroup v-for="g in keyGroups" :key="g.group" :label="g.group">
+          <optgroup v-for="g in keyGroups" :key="g.group" :label="keyGroupLabel(g.group)">
             <option v-for="k in g.keys" :key="k.vk" :value="k.vk">
               {{ k.label }}
             </option>
@@ -144,7 +144,7 @@
           @change="onSelectMouseButton(button, Number(readTargetValue($event)))"
         >
           <option v-for="m in MOUSE_BUTTON_OPTIONS" :key="m.value" :value="m.value">
-            {{ m.label }}
+            {{ $t(m.labelKey) }}
           </option>
         </select>
       </div>
@@ -159,7 +159,7 @@
             @change="onSelectScrollDir(button, readTargetValue($event))"
           >
             <option v-for="s in SCROLL_DIRECTION_OPTIONS" :key="s.value" :value="s.value">
-              {{ s.label }}
+              {{ $t(s.labelKey) }}
             </option>
           </select>
         </div>
@@ -228,7 +228,7 @@
               </button>
             </div>
             <select class="cb-select cb-macro-key" :value="step.vk" @change="onSelectMacroStepVk(step, Number(readTargetValue($event)))">
-              <optgroup v-for="g in keyGroups" :key="g.group" :label="g.group">
+              <optgroup v-for="g in keyGroups" :key="g.group" :label="keyGroupLabel(g.group)">
                 <option v-for="k in g.keys" :key="k.vk" :value="k.vk">{{ k.label }}</option>
               </optgroup>
             </select>
@@ -323,7 +323,7 @@
         >
           <option value="">{{ $t('play.custom_placement_pinned') }}</option>
           <option v-for="d in docks" :key="d.id" :value="d.id">
-            {{ d.label || $t('play.custom_drawer_preview') }}
+            {{ layoutLabel(d.label) || $t('play.custom_drawer_preview') }}
           </option>
           <option v-if="docks.length < 6" value="__new__">+ {{ $t('play.custom_dock_add') }}</option>
         </select>
@@ -613,6 +613,7 @@ import {
   Unlock,
   X,
 } from 'lucide-vue-next';
+import { useLayoutText } from './custom_buttons_text.js';
 import PlayRange from './PlayRange.vue';
 import { codeToWindowsVk } from './moonlight_input.js';
 import {
@@ -661,6 +662,8 @@ const props = defineProps({
   globalOpacity: { type: Number, default: 0.85 },
 });
 
+const { layoutLabel, keyGroupLabel } = useLayoutText();
+
 const emit = defineEmits([
   'deselect',
   'update-geometry',
@@ -691,6 +694,23 @@ function readTargetValue(event) {
 }
 
 const modifierOptions = computed(() => getModifierOptionsForPlatform(props.hostPlatform));
+// Shows the translated text, but keeps exactly what is typed while typing
+const labelDraft = ref('');
+watch(
+  () => [props.button?.id, props.button?.label],
+  ([, label]) => {
+    if (label !== labelDraft.value) labelDraft.value = layoutLabel(label);
+  },
+  { immediate: true }
+);
+const labelInput = computed({
+  get: () => labelDraft.value,
+  set: (value) => {
+    labelDraft.value = value;
+    props.button.label = value;
+  },
+});
+
 const keyGroups = computed(() => getKeyGroupsForPlatform(props.hostPlatform));
 const symbolQuickPicks = computed(() => getSymbolQuickPicksForPlatform(props.hostPlatform));
 const primaryModifierVk = computed(() => (isWindowsHostPlatform(props.hostPlatform) ? 0xa2 : 0x5b));
@@ -841,7 +861,7 @@ function onSelectMacroStepVk(step, vk) {
 }
 
 function appendSymbol(btn, sym) {
-  const cur = String(btn.label || '');
+  const cur = layoutLabel(btn.label);
   const next = (cur.length >= 10 ? sym : cur + sym).slice(0, 24);
   if (next === cur) return;
   emit('push-undo');

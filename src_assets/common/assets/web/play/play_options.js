@@ -13,13 +13,17 @@ const OPTIONS = {
     ['fill', 'play.video_fit_fill', 'play.video_fit_fill_hint'],
     ['native', 'play.hud_act_scale', 'play.video_fit_native_hint'],
   ],
+  renderer: [
+    ['native', 'play.renderer_native_short', 'play.renderer_native_hint'],
+    ['webgl', 'play.renderer_webgl_short', 'play.renderer_webgl_hint'],
+  ],
   jitter: [
     ['ultra', 'play.jitter_ultra_short', 'play.jitter_ultra_hint'],
     ['balanced', 'play.jitter_balanced_short', 'play.jitter_balanced_hint'],
     ['smooth', 'play.jitter_smooth_short', 'play.jitter_smooth_hint'],
   ],
   backgroundFps: [
-    ['off', 'play.background_fps_off'],
+    ['off', 'play.background_fps_off', 'play.background_fps_off_hint'],
     ['hidden', 'play.background_fps_hidden_short', 'play.background_fps_hidden_hint'],
     ['blur', 'play.background_fps_blur_short', 'play.background_fps_blur_hint'],
   ],

@@ -65,7 +65,7 @@
           <div class="cb-pm-item-main">
             <div class="cb-pm-item-name">
               <Check v-if="p.id === activeProfileId" :size="14" />
-              <span class="cb-pm-name-text">{{ p.name }}</span>
+              <span class="cb-pm-name-text">{{ layoutLabel(p.name) }}</span>
             </div>
             <div class="cb-pm-item-meta">{{ profileMeta(p) }}</div>
           </div>
@@ -129,7 +129,7 @@
         <input
           type="text"
           class="cb-input cb-pm-dock-name"
-          :value="dock.label"
+          :value="layoutLabel(dock.label)"
           :placeholder="$t('play.custom_drawer_preview')"
           maxlength="14"
           @change="onDockLabelChange(dock.id, $event)"
@@ -210,10 +210,12 @@ import {
   Upload,
   X,
 } from 'lucide-vue-next';
+import { useLayoutText } from './custom_buttons_text.js';
 import PlaySwitchRow from './PlaySwitchRow.vue';
 import { useEscapeKey } from './use_escape_stack.js';
 
 const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const props = defineProps({
   profiles: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), required: true },
@@ -249,7 +251,10 @@ function dockButtonCount(dockId) {
 
 function onDockLabelChange(dockId, event) {
   const input = /** @type {HTMLInputElement | null} */ (event?.target);
-  if (input) emit('rename-dock', { dockId, label: input.value });
+  const dock = props.activeDocks.find((d) => d.id === dockId);
+  // The field shows the translated name: writing it back unchanged would replace the stored one
+  if (!input || input.value.trim() === layoutLabel(dock?.label)) return;
+  emit('rename-dock', { dockId, label: input.value });
 }
 
 function profileMeta(p) {
@@ -269,7 +274,7 @@ const renameBuffer = ref('');
 
 function startProfileRename(profile) {
   renamingProfileId.value = profile.id;
-  renameBuffer.value = profile.name || '';
+  renameBuffer.value = layoutLabel(profile.name);
 }
 
 function cancelProfileRename() {
@@ -281,7 +286,10 @@ function cancelProfileRename() {
 useEscapeKey(() => renamingProfileId.value, cancelProfileRename);
 
 function onCommitProfileRename(profileId) {
-  emit('rename-profile', { profileId, name: renameBuffer.value });
+  const profile = props.profiles.find((p) => p.id === profileId);
+  if (renameBuffer.value.trim() !== layoutLabel(profile?.name)) {
+    emit('rename-profile', { profileId, name: renameBuffer.value });
+  }
   cancelProfileRename();
 }
 
