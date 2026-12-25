@@ -43,9 +43,10 @@
           type="button"
           class="play-ui-segmented-btn"
           :class="{ active: mode === opt.id }"
+          :title="$t(opt.i18nKey)"
           @click="emit('select', opt.id)"
         >
-          {{ $t(opt.i18nKey) }}
+          <span class="play-touch-seg-label">{{ $t(opt.shortI18nKey) }}</span>
         </button>
       </div>
       <div v-if="showSensitivity && mode === 'trackpad'" class="play-touch-row">
@@ -72,9 +73,9 @@ import { computed } from 'vue';
 import { Check, Hand, Mouse, Smartphone } from 'lucide-vue-next';
 
 const TOUCH_OPTIONS = [
-  { id: 'ios', i18nKey: 'play.touch_ios', icon: Smartphone },
-  { id: 'trackpad', i18nKey: 'play.touch_trackpad', icon: Mouse },
-  { id: 'direct', i18nKey: 'play.touch_direct', icon: Hand },
+  { id: 'ios', i18nKey: 'play.touch_ios', shortI18nKey: 'play.touch_ios_short', icon: Smartphone },
+  { id: 'trackpad', i18nKey: 'play.touch_trackpad', shortI18nKey: 'play.touch_trackpad_short', icon: Mouse },
+  { id: 'direct', i18nKey: 'play.touch_direct', shortI18nKey: 'play.touch_direct_short', icon: Hand },
 ];
 
 const props = defineProps({
@@ -161,12 +162,16 @@ function onSensitivityInput(event) {
   color: var(--play-accent-text);
 }
 
-.play-touch-option-text {
-  flex: 1;
+.play-touch-option-text,
+.play-touch-seg-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.play-touch-option-text {
+  flex: 1;
 }
 
 .play-touch-check {

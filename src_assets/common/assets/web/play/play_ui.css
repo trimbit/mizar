@@ -383,6 +383,7 @@ body.play-streaming-active {
   justify-content: center;
   gap: 5px;
   min-width: 0;
+  overflow: hidden;
   padding: 5px 8px;
   border-radius: calc(var(--play-radius-control) - 2px);
   border: 1px solid transparent;
