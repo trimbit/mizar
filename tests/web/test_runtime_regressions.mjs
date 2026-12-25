@@ -2150,6 +2150,22 @@ test('classifyFreezeDelta and WebRtcStreamSession filter idle freezes client-sid
   await sess._pollStats();
   assert.equal(reported.freezeCount, 3);
   assert.equal(reported.idleFreezeCount, 5);
+
+  // Static screen: the browser asks for a keyframe on its own, nothing was lost -> idle
+  inbound = {
+    ...inbound,
+    timestamp: 5000,
+    framesDecoded: 263,
+    jitterBufferDelay: 1.262,
+    jitterBufferEmittedCount: 263,
+    packetsReceived: 1810,
+    pliCount: 3,
+    freezeCount: 11,
+    framesPerSecond: 5,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 3);
+  assert.equal(reported.idleFreezeCount, 8);
 });
 
 test('play/ stays decoupled from admin/ and keeps minimal-capability host downgrade clean', () => {

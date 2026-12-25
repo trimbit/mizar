@@ -37,7 +37,6 @@ export function classifyFreezeDelta({
   inactivePlayback = false,
   packetsLostDelta = 0,
   framesDroppedDelta = 0,
-  pliDelta = 0,
   nackDelta = 0,
   jitterBufferMs = 0,
   jitterBufferDeltaMs = 0,
@@ -48,10 +47,11 @@ export function classifyFreezeDelta({
   if (delta === 0 || !firstFrameReady) {
     return { realDelta: 0, idleDelta: 0 };
   }
+  // A keyframe request (PLI) is no evidence by itself: browsers also send one when a static
+  // screen simply stops producing frames. Real losses show up in the other counters.
   const transportOrDecodeImpaired =
     packetsLostDelta > 0 ||
     framesDroppedDelta > 0 ||
-    pliDelta > 0 ||
     jitterBufferMs >= FREEZE_IMPAIRMENT_JB_MS ||
     (nackDelta > 0 && jitterBufferDeltaMs >= FREEZE_IMPAIRMENT_JB_SPIKE_MS) ||
     decodeMs >= FREEZE_IMPAIRMENT_DECODE_MS ||
@@ -1681,7 +1681,6 @@ export class WebRtcStreamSession {
         const dBytes = Math.max(0, bytesReceived - (prev.bytesReceived || 0));
         const dDrop = Math.max(0, framesDropped - (prev.framesDropped || 0));
         const dNack = Math.max(0, nackCount - (prev.nackCount || 0));
-        const dPli = Math.max(0, pliCount - (prev.pliCount || 0));
         const dRawFreeze = Math.max(0, rawFreezeCount - (prev.rawFreezeCount || 0));
 
         fps = videoInbound.framesPerSecond != null ? videoInbound.framesPerSecond : dFrames / dtSec;
@@ -1699,7 +1698,6 @@ export class WebRtcStreamSession {
           inactivePlayback: inactivePlaybackInWindow,
           packetsLostDelta: dLost,
           framesDroppedDelta: dDrop,
-          pliDelta: dPli,
           nackDelta: dNack,
           jitterBufferMs,
           jitterBufferDeltaMs,
@@ -1748,7 +1746,6 @@ export class WebRtcStreamSession {
         bytesReceived,
         framesDropped,
         nackCount,
-        pliCount,
         rawFreezeCount,
       };
     }
