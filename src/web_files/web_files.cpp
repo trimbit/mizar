@@ -919,12 +919,14 @@ namespace web_files {
     std::uint64_t max_file_size,
     std::chrono::milliseconds session_ttl,
     std::chrono::milliseconds max_session_lifetime,
-    std::string default_subdir
+    std::string default_subdir,
+    now_fn_t clock
   )
       : default_subdir_(std::move(default_subdir)),
         max_file_size_(max_file_size),
         session_ttl_(session_ttl),
-        max_session_lifetime_(std::max(session_ttl, max_session_lifetime)) {
+        max_session_lifetime_(std::max(session_ttl, max_session_lifetime)),
+        clock_(std::move(clock)) {
     std::error_code ec;
     auto canonical = fs::weakly_canonical(root_dir, ec);
     root_dir_ = (!ec && !canonical.empty()) ? std::move(canonical) : std::move(root_dir);
@@ -2014,7 +2016,7 @@ namespace web_files {
     std::size_t removed = 0;
     {
       std::lock_guard<std::mutex> lock(sessions_mutex_);
-      removed = prune_expired_locked(std::chrono::steady_clock::now(), temps_to_remove);
+      removed = prune_expired_locked(clock_(), temps_to_remove);
     }
     for (const auto &temp : temps_to_remove) {
       remove_temp_file(temp);
@@ -2146,7 +2148,7 @@ namespace web_files {
       return make_error(507, "Insufficient disk space");
     }
 
-    const auto now = std::chrono::steady_clock::now();
+    const auto now = clock_();
     std::vector<fs::path> expired_temps;
     bool capacity_full = false;
     {
@@ -2246,7 +2248,7 @@ namespace web_files {
       session = it->second;
     }
 
-    const auto now = std::chrono::steady_clock::now();
+    const auto now = clock_();
     bool drop_session = false;
     fs::path temp_to_remove;
     int fail_status = 500;
@@ -2378,7 +2380,7 @@ namespace web_files {
       session = it->second;
     }
 
-    const auto now = std::chrono::steady_clock::now();
+    const auto now = clock_();
     std::string session_id;
     fs::path target_dir;
     std::string filename;

@@ -334,7 +334,8 @@ TEST_F(WebFilesTest, ChunkedUploadRetryDuplicateRenameAndDownload) {
 }
 
 TEST_F(WebFilesTest, EmptyFileSizeLimitAbortExpiryAndConcurrency) {
-  web_files::transfer_service_t svc(root_dir_, 64, 15ms, 80ms);
+  auto now = std::chrono::steady_clock::now();
+  web_files::transfer_service_t svc(root_dir_, 64, 15ms, 80ms, std::string(web_files::DEFAULT_SUBDIR), [&] { return now; });
 
   EXPECT_EQ(svc.init_upload("Downloads", "big.pptx", 65).http_status, 413);
 
@@ -358,7 +359,7 @@ TEST_F(WebFilesTest, EmptyFileSizeLimitAbortExpiryAndConcurrency) {
   const auto exp_id = exp_init.body["uploadId"].get<std::string>();
   const auto exp_part = root_dir_ / "Downloads" / (".mizar_upload_" + exp_id + ".part");
   EXPECT_TRUE(fs::exists(exp_part));
-  std::this_thread::sleep_for(30ms);
+  now += 30ms;
   EXPECT_EQ(svc.prune_expired(), 1u);
   EXPECT_FALSE(fs::exists(exp_part));
 
@@ -467,7 +468,8 @@ TEST_F(WebFilesTest, ReservedNamesDirSegmentsTildeBackslashAndConfigRollback) {
 }
 
 TEST_F(WebFilesTest, ConcurrencyLimitsChunkLimitsZeroByteHeartbeatAbsoluteTtlAndCleanup) {
-  web_files::transfer_service_t svc(root_dir_, 128, 150ms, 350ms);
+  auto now = std::chrono::steady_clock::now();
+  web_files::transfer_service_t svc(root_dir_, 128, 150ms, 350ms, std::string(web_files::DEFAULT_SUBDIR), [&] { return now; });
 
   // Fill all MAX_ACTIVE_UPLOADS slots -> 5th returns 429
   std::vector<std::string> ids;
@@ -492,9 +494,9 @@ TEST_F(WebFilesTest, ConcurrencyLimitsChunkLimitsZeroByteHeartbeatAbsoluteTtlAnd
   const auto hb = svc.init_upload("Downloads", "heartbeat.bin", 16);
   ASSERT_EQ(hb.http_status, 200);
   const auto hb_id = hb.body["uploadId"].get<std::string>();
-  std::this_thread::sleep_for(60ms);
+  now += 60ms;
   ASSERT_EQ(svc.write_chunk(hb_id, 0, "", 0).http_status, 200);
-  std::this_thread::sleep_for(120ms);
+  now += 120ms;
   EXPECT_EQ(svc.prune_expired(), 1u);
 
   // Absolute max_session_lifetime expires session even with active non-empty chunks
@@ -502,16 +504,12 @@ TEST_F(WebFilesTest, ConcurrencyLimitsChunkLimitsZeroByteHeartbeatAbsoluteTtlAnd
   ASSERT_EQ(abs_up.http_status, 200);
   const auto abs_id = abs_up.body["uploadId"].get<std::string>();
   const char byte = 'a';
-  for (int i = 0; i < 6; ++i) {
-    std::this_thread::sleep_for(70ms);
-    const auto res = svc.write_chunk(abs_id, static_cast<std::uint64_t>(i), &byte, 1);
-    if (res.http_status == 404) {
-      break;
-    }
+  for (int i = 0; i < 5; ++i) {
+    now += 70ms;
+    ASSERT_EQ(svc.write_chunk(abs_id, static_cast<std::uint64_t>(i), &byte, 1).http_status, 200);
   }
-  std::this_thread::sleep_for(80ms);
-  const auto post_abs = svc.write_chunk(abs_id, 6, &byte, 1);
-  EXPECT_EQ(post_abs.http_status, 404);
+  now += 1ms;  // 351 ms after creation, although the last chunk is only 1 ms old
+  EXPECT_EQ(svc.write_chunk(abs_id, 5, &byte, 1).http_status, 404);
 
   // Orphaned .part file cleanup deletes untracked .part while preserving active & normal files
   const auto default_dir = root_dir_ / "Downloads" / "Mizar" / "webplay";

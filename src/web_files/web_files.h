@@ -110,12 +110,15 @@ namespace web_files {
    */
   class transfer_service_t {
   public:
+    using now_fn_t = std::function<std::chrono::steady_clock::time_point()>;
+
     explicit transfer_service_t(
       std::filesystem::path root_dir,
       std::uint64_t max_file_size = MAX_FILE_SIZE,
       std::chrono::milliseconds session_ttl = UPLOAD_SESSION_TTL,
       std::chrono::milliseconds max_session_lifetime = UPLOAD_SESSION_MAX_LIFETIME,
-      std::string default_subdir = std::string(DEFAULT_SUBDIR)
+      std::string default_subdir = std::string(DEFAULT_SUBDIR),
+      now_fn_t clock = std::chrono::steady_clock::now
     );
 
     ~transfer_service_t();
@@ -276,6 +279,7 @@ namespace web_files {
     std::uint64_t max_file_size_;
     std::chrono::milliseconds session_ttl_;
     std::chrono::milliseconds max_session_lifetime_;
+    now_fn_t clock_;
 
     mutable std::mutex config_mutex_;
     std::string custom_default_dir_;
