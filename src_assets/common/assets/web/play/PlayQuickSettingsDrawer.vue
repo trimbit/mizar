@@ -635,7 +635,7 @@
           </button>
         </div>
         <div class="play-drawer-hint play-drawer-sub">
-          Ctrl+Alt+Shift + Q(Quit) · S(Stats) · Z(Lock) · X(Full) · M(Mouse) · D(Menu)
+          Ctrl+Alt+Shift + Q(Quit) · S(Stats) · Z(Lock) · X(Full) · M(Mouse) · P(Panel)
         </div>
       </div>
     </template>

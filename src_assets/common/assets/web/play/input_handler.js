@@ -581,10 +581,9 @@ export class StreamInputHandler {
   }
 
   _handleKeyDown(e) {
-    if (isEditableElement(e.target)) return;
-    if (e.isComposing || e.keyCode === 229) return;
-
     // Moonlight standard client-reserved shortcuts: Ctrl + Alt + Shift + <Key>
+    // Evaluate before IME/editable guards so client shortcuts keep working while Chinese IME
+    // reports keyCode=229 or while focus rests on a drawer slider/select.
     if (e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && !e.repeat) {
       const shortcutMap = {
         KeyQ: 'quit',
@@ -592,7 +591,7 @@ export class StreamInputHandler {
         KeyZ: 'pointer_lock',
         KeyX: 'fullscreen',
         KeyM: 'mouse_mode',
-        KeyD: 'drawer',
+        KeyP: 'drawer',
       };
       const action = shortcutMap[e.code];
       if (action && this.onShortcut) {
@@ -603,6 +602,9 @@ export class StreamInputHandler {
         return;
       }
     }
+
+    if (isEditableElement(e.target)) return;
+    if (e.isComposing || e.keyCode === 229) return;
 
     const isCtrlOrMetaPaste =
       e.code === 'KeyV' &&

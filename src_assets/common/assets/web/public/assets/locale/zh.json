@@ -164,7 +164,7 @@
     "background_fps_blur_short": "失焦/后台",
     "background_fps_target": "非前台帧率",
     "keep_awake": "串流期间防止屏幕休眠",
-    "quick_settings": "快捷设置面板 (Ctrl+Alt+Shift+D)",
+    "quick_settings": "快捷设置面板 (Ctrl+Alt+Shift+P)",
     "mobile_toolbar": "移动端鼠标与虚拟按键条",
     "perf_overlay": "详细性能统计浮层",
     "volume": "音量",

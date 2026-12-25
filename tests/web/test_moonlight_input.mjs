@@ -706,3 +706,57 @@ test('StreamInputHandler routes Apple Pencil MOVE/HOVER to motion and DOWN/UP/CA
   assert.equal(simulateValidateInputPacket(controlPackets[10]).magic, MAGIC.SS_HSCROLL);
   handler.releaseAllInputs();
 });
+
+test('StreamInputHandler binds Ctrl+Alt+Shift+P to drawer even under IME keyCode 229 or focused input', () => {
+  const shortcuts = [];
+  const controlPackets = [];
+  const handler = new StreamInputHandler({
+    targetEl: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1920, height: 1080 }) },
+    videoEl: {
+      videoWidth: 1920,
+      videoHeight: 1080,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1920, height: 1080 }),
+    },
+    session: {
+      sendControlBinary: (buf) => controlPackets.push(new Uint8Array(buf)),
+      sendMotionBinary: () => {},
+    },
+    onShortcut: (action) => shortcuts.push(action),
+  });
+
+  let prevented = 0;
+  let stopped = 0;
+  const makeEvent = (overrides) => ({
+    code: 'KeyP',
+    keyCode: 80,
+    ctrlKey: true,
+    altKey: true,
+    shiftKey: true,
+    metaKey: false,
+    repeat: false,
+    isComposing: false,
+    target: { tagName: 'DIV' },
+    preventDefault() {
+      prevented += 1;
+    },
+    stopPropagation() {
+      stopped += 1;
+    },
+    ...overrides,
+  });
+
+  // Standard press on stage
+  handler._handleKeyDown(makeEvent({}));
+  // Active Chinese IME reporting keyCode 229
+  handler._handleKeyDown(makeEvent({ keyCode: 229, isComposing: true }));
+  // Focus resting on a drawer range/input element
+  handler._handleKeyDown(makeEvent({ target: { tagName: 'INPUT' } }));
+  // KeyD is no longer intercepted as drawer shortcut
+  handler._handleKeyDown(makeEvent({ code: 'KeyD', keyCode: 68 }));
+
+  assert.deepEqual(shortcuts, ['drawer', 'drawer', 'drawer']);
+  assert.equal(prevented, 4); // 3 shortcuts + 1 forwarded KeyD keydown
+  assert.equal(stopped, 4);
+  assert.ok(controlPackets.length >= 1);
+  handler.releaseAllInputs();
+});
