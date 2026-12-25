@@ -50,7 +50,7 @@
           >
             <template #header-end>
               <div class="play-qs-switch-inline">
-                <span class="play-ui-sub-label">ABR</span>
+                <span class="play-ui-sub-label">{{ $t('play.auto_bitrate') }}</span>
                 <button
                   type="button"
                   role="switch"
@@ -120,7 +120,7 @@
               {{ $t('play.perf_overlay') }}
             </button>
             <button type="button" class="play-ui-chip" @click="emit('request-idr')">
-              <RefreshCw :size="12" />IDR
+              <RefreshCw :size="12" />{{ $t('play.hud_act_refresh') }}
             </button>
           </div>
 
@@ -1063,6 +1063,7 @@ import PlayTouchModePicker from './PlayTouchModePicker.vue';
 import { getVisibleProfilesForPlatform } from './custom_buttons.js';
 import {
   AUDIO_BITRATE_PRESETS,
+  BITRATE_QUICK_PRESETS,
   BACKGROUND_FPS_OPTIONS,
   COLOR_SPACE_LABELS,
   HDR_MODE_LABELS,
@@ -1074,7 +1075,6 @@ import {
   resolveHostStreamLimits,
 } from './play_settings.js';
 
-const BITRATE_QUICK_PRESETS = [5, 10, 20, 40, 80, 150, 300];
 
 const SHORTCUT_HINTS = [
   { key: 'P', i18nKey: 'play.shortcut_panel' },

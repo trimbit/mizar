@@ -109,23 +109,23 @@ export const HUD_STAT_ITEMS = [
 ];
 
 export const HUD_BUTTON_ITEMS = [
-  { id: 'fullscreen', i18nKey: 'play.fullscreen', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'pointerLock', i18nKey: 'play.pointer_lock', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'clipboard', i18nKey: 'play.sync_clipboard', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'fileTransfer', i18nKey: 'play.file_transfer', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'resolution', i18nKey: 'play.resolution', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'scaleMode', i18nKey: 'play.hud_btn_scale_mode', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'renderer', i18nKey: 'play.hud_btn_renderer', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'muteAudio', i18nKey: 'play.mute_audio', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'touchMode', i18nKey: 'play.touch_mode', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'softKeyboard', i18nKey: 'play.custom_act_soft_keyboard', defaultVisible: true, compactDefaultVisible: true },
-  { id: 'vkeys', i18nKey: 'play.mobile_toolbar', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'customButtons', i18nKey: 'play.custom_buttons', defaultVisible: true, compactDefaultVisible: true },
-  { id: 'customButtonsDock', i18nKey: 'play.custom_side_toggle_hint', defaultVisible: false, compactDefaultVisible: true },
-  { id: 'customButtonsEdit', i18nKey: 'play.custom_buttons_edit', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'perfOverlay', i18nKey: 'play.perf_overlay', defaultVisible: false, compactDefaultVisible: false },
-  { id: 'idr', i18nKey: 'play.request_idr', defaultVisible: true, compactDefaultVisible: false },
-  { id: 'disconnect', i18nKey: 'play.disconnect', defaultVisible: true, compactDefaultVisible: true },
+  { id: 'fullscreen', i18nKey: 'play.hud_act_fullscreen', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'pointerLock', i18nKey: 'play.hud_act_pointer_lock', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'clipboard', i18nKey: 'play.hud_act_clipboard', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'fileTransfer', i18nKey: 'play.hud_act_files', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'resolution', i18nKey: 'play.hud_act_resolution', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'scaleMode', i18nKey: 'play.hud_act_scale', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'renderer', i18nKey: 'play.hud_act_renderer', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'muteAudio', i18nKey: 'play.hud_act_audio', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'touchMode', i18nKey: 'play.hud_act_touch', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'softKeyboard', i18nKey: 'play.hud_act_keyboard', defaultVisible: true, compactDefaultVisible: true },
+  { id: 'vkeys', i18nKey: 'play.hud_act_vkeys', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'customButtons', i18nKey: 'play.hud_act_custom', defaultVisible: true, compactDefaultVisible: true },
+  { id: 'customButtonsDock', i18nKey: 'play.hud_act_dock', defaultVisible: false, compactDefaultVisible: true },
+  { id: 'customButtonsEdit', i18nKey: 'play.hud_act_edit', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'perfOverlay', i18nKey: 'play.hud_act_perf', defaultVisible: false, compactDefaultVisible: false },
+  { id: 'idr', i18nKey: 'play.hud_act_refresh', defaultVisible: true, compactDefaultVisible: false },
+  { id: 'disconnect', i18nKey: 'play.hud_act_disconnect', defaultVisible: true, compactDefaultVisible: true },
 ];
 
 const ALL_STAT_IDS = HUD_STAT_ITEMS.map((item) => item.id);
@@ -278,6 +278,7 @@ export function createDefaultHudConfig({ isTouch = false } = {}) {
     hoverOpaque: true,
     showGrip: true,
     showStatusDot: true,
+    showStatusLabel: false,
     showBitrateTarget: !isTouch,
     autoHideSec: 0,
     lockPosition: false,
@@ -513,6 +514,7 @@ export function normalizeHudConfig(raw, { isTouch = false } = {}) {
     hoverOpaque: typeof raw.hoverOpaque === 'boolean' ? raw.hoverOpaque : defaults.hoverOpaque,
     showGrip: typeof raw.showGrip === 'boolean' ? raw.showGrip : defaults.showGrip,
     showStatusDot: typeof raw.showStatusDot === 'boolean' ? raw.showStatusDot : defaults.showStatusDot,
+    showStatusLabel: typeof raw.showStatusLabel === 'boolean' ? raw.showStatusLabel : false,
     showBitrateTarget: typeof raw.showBitrateTarget === 'boolean' ? raw.showBitrateTarget : defaults.showBitrateTarget,
     autoHideSec:
       typeof raw.autoHideSec === 'number' && HUD_AUTO_HIDE_OPTIONS.includes(raw.autoHideSec)
@@ -755,6 +757,7 @@ export function applyHudPreset(target, presetOrId, { includeTheme = false, prese
   target.hoverOpaque = next.hoverOpaque;
   target.showGrip = next.showGrip;
   target.showStatusDot = next.showStatusDot;
+  target.showStatusLabel = next.showStatusLabel;
   target.showBitrateTarget = next.showBitrateTarget;
   if (includeTheme || presetOwnsBehavior(source)) {
     target.autoHideSec = next.autoHideSec;
@@ -813,6 +816,7 @@ export function findActiveHudPresetId(config, presets = null) {
       Boolean(config.hoverOpaque) !== Boolean(p.hoverOpaque) ||
       Boolean(config.showGrip) !== Boolean(p.showGrip) ||
       Boolean(config.showStatusDot) !== Boolean(p.showStatusDot) ||
+      Boolean(config.showStatusLabel) !== Boolean(p.showStatusLabel) ||
       Boolean(config.showBitrateTarget) !== Boolean(p.showBitrateTarget)
     ) {
       continue;

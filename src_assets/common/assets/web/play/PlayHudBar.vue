@@ -41,7 +41,7 @@
       @click.stop="onEdgeHandleClick"
     >
       <span class="play-hud-edge-pill">
-        <span v-if="hudConfig.showStatusDot" class="play-hud-edge-dot" :class="connectionDotClass"></span>
+        <span v-if="hudConfig.showStatusDot" class="play-hud-edge-dot" :class="statusDotClass"></span>
       </span>
     </button>
 
@@ -81,25 +81,20 @@
       <template v-else>
         <MonitorPlay :size="16" />
       </template>
-      <span v-if="hudConfig.showStatusDot" class="play-hud-icon-dot" :class="connectionDotClass"></span>
+      <span v-if="hudConfig.showStatusDot" class="play-hud-icon-dot" :class="statusDotClass"></span>
     </button>
 
     <!-- Toolbar pill: expanded and compact share one template and differ only in configured content -->
     <div
       v-else
       :key="`hud-${barMode}`"
-      ref="pillRef"
       class="play-hud-pill"
       :class="{
         'play-hud-pill-compact': barMode === 'compact',
         'play-hud-dragging': hudDragging,
         'play-hud-pill-locked': hudConfig.lockPosition,
-        'play-hud-pill-scrollable': pillScrollFade.scrollable,
-        'play-hud-pill-fade-left': pillScrollFade.left,
-        'play-hud-pill-fade-right': pillScrollFade.right,
       }"
       @pointerdown.stop="onHudPointerDown($event, false)"
-      @scroll.passive="updatePillScrollFade"
     >
       <span
         v-if="hudConfig.showGrip"
@@ -111,49 +106,64 @@
         <Lock v-if="hudConfig.lockPosition" :size="11" />
         <GripVertical v-else :size="13" />
       </span>
-      <span v-if="hudConfig.showStatusDot" class="play-status-dot" :class="connectionDotClass" :title="connectionState"></span>
 
-      <div
-        v-if="hudHasVisibleStats"
-        class="play-hud-stats-trigger"
-        :class="{ active: activePopover === 'stream', 'play-hud-stats': barMode === 'expanded' }"
-        role="button"
-        tabindex="0"
+      <!-- Status: always fully visible, explains itself when the stream degrades -->
+      <button
+        v-if="showStatusArea"
+        type="button"
+        class="play-hud-status"
+        :class="{ active: activePopover === 'stream' }"
         :aria-expanded="activePopover === 'stream'"
         :title="statsTriggerTitle"
-        @click.stop="onStatsTriggerClick($event)"
-        @keydown.enter.prevent="togglePopover('stream', $event.currentTarget)"
-        @keydown.space.prevent="togglePopover('stream', $event.currentTarget)"
+        @click.stop="onStatsTriggerClick"
       >
-        <span
-          v-if="activeStatsConfig.codec && codecBadgeLabel"
-          class="play-hud-codec"
-          :class="{ 'play-hud-codec-fallback': videoProfileFallback.hasFallback }"
-          :title="videoProfileFallbackNotice || codecBadgeLabel"
-        >{{ codecBadgeLabel }}</span>
-        <span v-if="activeStatsConfig.resolution && hudResolutionLabel"><strong>{{ hudResolutionLabel }}</strong></span>
-        <span v-if="activeStatsConfig.fps" class="play-hud-stat-fps"><strong>{{ formattedStats.fps }}</strong> FPS</span>
-        <span v-if="activeStatsConfig.bitrate" class="play-hud-stat-bitrate">
-          <strong>{{ formattedStats.bitrate }}</strong><span v-if="hudConfig.showBitrateTarget" class="play-hud-target" :class="{ 'play-hud-target-pulse': abrPulse }">/{{ formattedStats.bitrateTarget }}</span> Mbps
-        </span>
-        <span v-if="activeStatsConfig.rtt" class="play-hud-stat-rtt"><strong>{{ barMode === 'compact' ? formattedStats.rttCompact : formattedStats.rttExpanded }}</strong> ms</span>
-        <span v-if="activeStatsConfig.decode" class="play-hud-stat-decode">dec <strong>{{ formattedStats.decode }}</strong> ms</span>
-        <span v-if="activeStatsConfig.loss" class="play-hud-stat-loss">loss <strong>{{ formattedStats.loss }}</strong>%</span>
+        <span v-if="hudConfig.showStatusDot" class="play-status-dot" :class="statusDotClass"></span>
+        <span v-if="statusText" class="play-hud-status-text" :class="`tone-${streamStatus.tone}`">{{ statusText }}</span>
+        <PlayHudStats v-if="hudHasVisibleStats && !statsScroll" v-bind="statsProps" />
+      </button>
+
+      <!-- Configured content: scrolls on its own when space runs out -->
+      <div
+        v-if="barActions.length || (hudHasVisibleStats && statsScroll)"
+        ref="trackRef"
+        class="play-hud-track"
+        :class="{
+          'play-hud-track-scrollable': trackFade.scrollable,
+          'play-hud-track-fade-left': trackFade.left,
+          'play-hud-track-fade-right': trackFade.right,
+        }"
+        @scroll.passive="updateTrackFade"
+      >
+        <button
+          v-if="hudHasVisibleStats && statsScroll"
+          type="button"
+          class="play-hud-status"
+          :title="statsTriggerTitle"
+          @click.stop="onStatsTriggerClick"
+        >
+          <PlayHudStats v-bind="statsProps" />
+        </button>
+        <span v-if="barActions.length && (showStatusArea || hudHasVisibleStats)" class="play-hud-sep"></span>
+        <PlayHudAction
+          v-for="action in barActions"
+          :key="action.id"
+          :action="action"
+          @run="runHudAction"
+          @menu="togglePopover"
+        />
       </div>
 
-      <span v-if="hudHasVisibleStats && barActions.length > 0" class="play-hud-sep"></span>
-
-      <PlayHudAction
-        v-for="action in barActions"
-        :key="action.id"
-        :action="action"
-        @run="runHudAction"
-        @menu="togglePopover"
-      />
-
-      <span v-if="hudHasVisibleStats || barActions.length > 0" class="play-hud-sep"></span>
-
-      <PlayHudAction v-for="action in chromeActions" :key="action.id" :action="action" @run="runHudAction" />
+      <!-- Pinned: More and Disconnect stay on screen at any width -->
+      <div class="play-hud-pinned">
+        <span v-if="showStatusArea || barActions.length || hudHasVisibleStats" class="play-hud-sep"></span>
+        <PlayHudAction
+          v-for="action in actionLayout.pinned"
+          :key="action.id"
+          :action="action"
+          @run="runHudAction"
+          @menu="togglePopover"
+        />
+      </div>
     </div>
     </div>
 
@@ -166,6 +176,13 @@
       <PlayHudPopovers
         ref="popoversRef"
         :active-popover="activePopover"
+        :parent-popover="parentPopover"
+        :more-actions="actionLayout.more"
+        :chrome-actions="actionLayout.chrome"
+        :status="streamStatus"
+        :quality-level="streamQuality.level"
+        :stat-values="formattedStats"
+        :codec-label="codecBadgeLabel"
         :hud-state="hudState"
         :flip-up="popoverFlipUp"
         :anchor-style="popoverAnchorStyle"
@@ -192,7 +209,8 @@
         @toggle-live-abr="emit('toggle-live-abr', $event)"
         @toggle-live-adaptive-resolution="emit('toggle-live-adaptive-resolution', $event)"
         @request-idr="emit('request-idr')"
-        @switch-popover="activePopover = $event"
+        @switch-popover="switchPopover"
+        @run-action="runHudAction"
         @toggle-perf-overlay="emit('toggle-perf-overlay')"
         @select-touch-mode="selectTouchMode"
         @toggle-custom-buttons="emit('toggle-custom-buttons')"
@@ -293,8 +311,9 @@ import {
   Lock,
   MonitorPlay,
 } from 'lucide-vue-next';
-import { formatHudStats, getVisibleHudButtons, hasAnyVisibleStat } from './hud_config.js';
-import { describeHudAction, isHudActionAvailable } from './hud_actions.js';
+import { formatHudStats, hasAnyVisibleStat } from './hud_config.js';
+import { layoutHudActions } from './hud_actions.js';
+import { describeStreamStatus } from './stream_quality.js';
 import { getVisibleProfilesForPlatform, isMacHostPlatform } from './custom_buttons.js';
 import {
   clampHudRectPosition,
@@ -309,6 +328,7 @@ import {
 } from './play_settings.js';
 import { useEscapeKey } from './use_escape_stack.js';
 import PlayHudAction from './PlayHudAction.vue';
+import PlayHudStats from './PlayHudStats.vue';
 import PlayHudPopovers from './PlayHudPopovers.vue';
 import PlayPerfOverlay from './PlayPerfOverlay.vue';
 
@@ -328,6 +348,7 @@ const props = defineProps({
   negotiated: { type: Object, default: null },
   negotiatedSummary: { type: String, default: '' },
   stats: { type: Object, required: true },
+  streamQuality: { type: Object, default: () => ({ level: 'good', reason: '', value: 0 }) },
   adaptiveResState: { type: Object, required: true },
   liveBitrateMbps: { type: Number, default: 20 },
   abrPulse: { type: Boolean, default: false },
@@ -399,7 +420,7 @@ const emit = defineEmits([
 const { t } = useI18n();
 
 const hudRef = ref(null);
-const pillRef = ref(null);
+const trackRef = ref(null);
 const popoversRef = ref(null);
 const vkeysBarRef = ref(null);
 const warnRef = ref(null);
@@ -408,7 +429,8 @@ const hudDragging = ref(false);
 const hudHovering = ref(false);
 const hudIdle = ref(false);
 const edgeRevealed = ref(false);
-const activePopover = ref(null); // null | 'audio' | 'stream' | 'touchMode' | 'customButtons' | 'resolution'
+const activePopover = ref(null); // null | 'more' | 'audio' | 'stream' | 'touchMode' | 'customButtons' | 'resolution'
+const parentPopover = ref('');
 const popoverOffsetX = ref(0);
 const vkeysOffsetX = ref(0);
 const warnOffsetX = ref(0);
@@ -416,8 +438,8 @@ const toastOffsetX = ref(0);
 const measuredPopoverFlipUp = ref(false);
 const disconnectArmed = ref(false);
 const localToast = ref('');
-const pillScrollFade = reactive({ left: false, right: false, scrollable: false });
-let pillResizeObserver = null;
+const trackFade = reactive({ left: false, right: false, scrollable: false });
+let trackResizeObserver = null;
 
 const isMacHost = computed(
   () => !props.serverConfig?.platform || isMacHostPlatform(props.serverConfig.platform)
@@ -426,6 +448,8 @@ const visibleCustomProfiles = computed(() =>
   getVisibleProfilesForPlatform(props.customButtonsState?.profiles || [], props.serverConfig?.platform || '')
 );
 
+let popoverAnchor = null;
+let suppressStatusClick = false;
 let hudDragSession = null;
 let lastDragMovedAt = 0;
 let hudLongPressTimer = null;
@@ -532,6 +556,7 @@ const hudActionState = computed(() => ({
   isPointerLocked: props.isPointerLocked,
   isExactOneToOne: props.isExactOneToOne,
   isCoarsePointer: resolvedCoarsePointer.value,
+  isTight: resolvedCoarsePointer.value || isNarrow.value,
   fileDrawerOpen: props.fileDrawerOpen,
   activeFileUploads: props.activeFileUploads,
   webglActive: props.webglActive,
@@ -547,19 +572,42 @@ const hudActionState = computed(() => ({
   viewportScale: props.viewportScale,
 }));
 
-const barActions = computed(() => {
-  const ids = getVisibleHudButtons(props.hudConfig, barMode.value).filter((id) =>
-    isHudActionAvailable(id, hudActionState.value)
-  );
-  if (props.viewportScale > 1.02) ids.push('resetZoom');
-  return ids.map((id) => describeHudAction(id, hudActionState.value));
+const actionLayout = computed(() => layoutHudActions(props.hudConfig, hudActionState.value));
+const barActions = computed(() => actionLayout.value.bar);
+
+const streamStatus = computed(() =>
+  describeStreamStatus(props.connectionState, props.streamQuality, { shownStats: activeStatsConfig.value })
+);
+
+/** "Smooth" is opt-in; a problem always speaks up as long as the user keeps any status visible. */
+const statusText = computed(() => {
+  const { labelKey, value, degraded } = streamStatus.value;
+  const wanted = props.hudConfig.showStatusLabel || (degraded && props.hudConfig.showStatusDot);
+  return wanted ? `${t(labelKey)}${value ? ` ${value}` : ''}` : '';
 });
 
-const chromeActions = computed(() =>
-  (barMode.value === 'compact' ? ['settings', 'minimize', 'expand'] : ['settings', 'collapse']).map((id) =>
-    describeHudAction(id, hudActionState.value)
-  )
+const isNarrow = computed(() => (props.windowSize?.width || 1280) <= 768);
+
+/** On narrow screens a long stat list scrolls with the buttons; a single value stays pinned. */
+const statsScroll = computed(
+  () => isNarrow.value && Object.values(activeStatsConfig.value || {}).filter(Boolean).length > 1
 );
+
+const showStatusArea = computed(
+  () =>
+    props.hudConfig.showStatusDot || Boolean(statusText.value) || (hudHasVisibleStats.value && !statsScroll.value)
+);
+
+const statsProps = computed(() => ({
+  config: activeStatsConfig.value,
+  values: formattedStats.value,
+  codecLabel: codecBadgeLabel.value,
+  hasFallback: videoProfileFallback.value.hasFallback,
+  resolutionLabel: hudResolutionLabel.value,
+  showBitrateTarget: Boolean(props.hudConfig.showBitrateTarget),
+  abrPulse: props.abrPulse,
+  fpsDigits: String(Math.round(Number(props.negotiated?.fps) || 60)).length,
+}));
 
 const currentOrientation = computed(() =>
   getViewportOrientation(
@@ -628,11 +676,7 @@ const toastOffsetStyle = computed(() =>
   toastOffsetX.value ? { transform: `translateX(${Math.round(toastOffsetX.value)}px)` } : null
 );
 
-const connectionDotClass = computed(() => {
-  if (props.connectionState === 'connected') return 'dot-ok';
-  if (props.connectionState === 'failed' || props.connectionState === 'disconnected') return 'dot-err';
-  return 'dot-warn';
-});
+const statusDotClass = computed(() => `dot-${streamStatus.value.tone}`);
 
 function getSafeAreaInsets() {
   if (props.safeArea && typeof props.safeArea === 'object') {
@@ -953,11 +997,25 @@ function togglePopover(kind, anchorEl) {
   if (hudRef.value && typeof window !== 'undefined') {
     measuredPopoverFlipUp.value = hudRef.value.getBoundingClientRect().bottom > window.innerHeight * 0.6;
   }
+  parentPopover.value = '';
+  popoverAnchor = anchorEl;
   activePopover.value = kind;
   nextTick(() => computePopoverOffset(anchorEl));
 }
 
+/** Move between popovers in place, remembering where Back should lead. */
+function switchPopover(kind) {
+  wakeHudActivity();
+  parentPopover.value = kind === parentPopover.value ? '' : activePopover.value || '';
+  activePopover.value = kind;
+  nextTick(() => computePopoverOffset(popoverAnchor));
+}
+
 function onStatsTriggerClick(e) {
+  if (suppressStatusClick) {
+    suppressStatusClick = false;
+    return;
+  }
   if (performance.now() - lastDragMovedAt < 220) return;
   togglePopover('stream', e.currentTarget);
 }
@@ -1135,24 +1193,24 @@ watch(
 
 /* ---------- Scroll Edge Fade for Narrow Single-Row Pill ---------- */
 
-function updatePillScrollFade() {
-  const el = pillRef.value;
+function updateTrackFade() {
+  const el = trackRef.value;
   if (!el) {
-    pillScrollFade.scrollable = false;
-    pillScrollFade.left = false;
-    pillScrollFade.right = false;
+    trackFade.scrollable = false;
+    trackFade.left = false;
+    trackFade.right = false;
     return;
   }
   const maxScroll = el.scrollWidth - el.clientWidth;
   if (maxScroll <= 4) {
-    pillScrollFade.scrollable = false;
-    pillScrollFade.left = false;
-    pillScrollFade.right = false;
+    trackFade.scrollable = false;
+    trackFade.left = false;
+    trackFade.right = false;
     return;
   }
-  pillScrollFade.scrollable = true;
-  pillScrollFade.left = el.scrollLeft > 4;
-  pillScrollFade.right = el.scrollLeft < maxScroll - 4;
+  trackFade.scrollable = true;
+  trackFade.left = el.scrollLeft > 4;
+  trackFade.right = el.scrollLeft < maxScroll - 4;
 }
 
 watch(
@@ -1169,7 +1227,7 @@ watch(
   ],
   () => {
     nextTick(() => {
-      updatePillScrollFade();
+      updateTrackFade();
       updateAttachmentOffsets();
     });
   }
@@ -1190,18 +1248,18 @@ watch(
   }
 );
 
-watch(pillRef, (el) => {
-  if (pillResizeObserver) {
-    pillResizeObserver.disconnect();
-    pillResizeObserver = null;
+watch(trackRef, (el) => {
+  if (trackResizeObserver) {
+    trackResizeObserver.disconnect();
+    trackResizeObserver = null;
   }
   if (el && typeof ResizeObserver !== 'undefined') {
-    pillResizeObserver = new ResizeObserver(() => {
-      updatePillScrollFade();
+    trackResizeObserver = new ResizeObserver(() => {
+      updateTrackFade();
     });
-    pillResizeObserver.observe(el);
+    trackResizeObserver.observe(el);
   }
-  nextTick(updatePillScrollFade);
+  nextTick(updateTrackFade);
 });
 
 /* ---------- Orientation-Aware Normalized Positioning & Drag ---------- */
@@ -1290,7 +1348,7 @@ watch(
   () => {
     nextTick(() => {
       clampPosition();
-      updatePillScrollFade();
+      updateTrackFade();
     });
   }
 );
@@ -1326,17 +1384,16 @@ function onHudPointerDown(e, isIconMode) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
 
   const targetEl = e.target instanceof Element ? e.target : null;
-  if (!isIconMode && targetEl && targetEl.closest('button, input, select, textarea, a')) {
+  suppressStatusClick = false;
+  // The status area doubles as the drag handle; every other control keeps its own gesture.
+  const onStatus = Boolean(targetEl?.closest('.play-hud-status'));
+  if (!isIconMode && !onStatus && targetEl?.closest('button, input, select, textarea, a')) {
     return;
   }
 
-  // On narrow horizontally-scrollable pill, let swiping over buttons/empty track scroll horizontally;
-  // dragging from grip / status dot / stats area moves the whole HUD.
-  if (!isIconMode && pillRef.value && pillRef.value.scrollWidth > pillRef.value.clientWidth + 2) {
-    const onDragZone = Boolean(targetEl?.closest('.play-hud-grip, .play-status-dot, .play-hud-stats-trigger'));
-    if (!onDragZone) {
-      return;
-    }
+  // While the track can scroll, swipes on it scroll instead of moving the toolbar.
+  if (!isIconMode && trackFade.scrollable && targetEl?.closest('.play-hud-track')) {
+    return;
   }
 
   const wrapperEl = hudRef.value;
@@ -1363,6 +1420,7 @@ function onHudPointerDown(e, isIconMode) {
     hudLongPressTimer = null;
     if (hudDragSession && !hudDragSession.moved) {
       hudDragSession.longPressed = true;
+      suppressStatusClick = true;
       hudDragSession = null;
       hudDragging.value = false;
       detachHudDragListeners();
@@ -1481,7 +1539,7 @@ onMounted(() => {
   window.addEventListener('pointerdown', onWindowPopoverPointerDown, { capture: true });
   nextTick(() => {
     clampPosition();
-    updatePillScrollFade();
+    updateTrackFade();
     updateAttachmentOffsets();
     if (effectiveAutoHideEdge.value !== 'none') {
       edgeRevealed.value = true;
@@ -1491,9 +1549,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  if (pillResizeObserver) {
-    pillResizeObserver.disconnect();
-    pillResizeObserver = null;
+  if (trackResizeObserver) {
+    trackResizeObserver.disconnect();
+    trackResizeObserver = null;
   }
   clearAutoHideTimer();
   clearEdgeHideTimer();
@@ -1933,11 +1991,7 @@ watch(
   align-items: center;
   justify-content: flex-start;
   flex-wrap: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
+  overflow: hidden;
   gap: calc(5px * var(--hud-scale, 1));
   padding: calc(4px * var(--hud-scale, 1)) calc(10px * var(--hud-scale, 1));
   border-radius: var(--play-radius-pill);
@@ -1955,27 +2009,48 @@ watch(
   transition: opacity 180ms ease, border-color 140ms ease;
 }
 
-.play-hud-pill.play-hud-pill-scrollable {
+.play-hud-track {
+  display: flex;
+  align-items: center;
+  flex: 0 999 auto;
+  gap: inherit;
+  min-width: 44px;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.play-hud-track.play-hud-track-scrollable {
   touch-action: pan-x;
 }
 
-.play-hud-pill-fade-left {
+.play-hud-track::-webkit-scrollbar {
+  display: none;
+}
+
+.play-hud-track-fade-left {
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 100%);
   mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 100%);
 }
 
-.play-hud-pill-fade-right {
+.play-hud-track-fade-right {
   -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 16px), transparent 100%);
   mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 16px), transparent 100%);
 }
 
-.play-hud-pill-fade-left.play-hud-pill-fade-right {
+.play-hud-track-fade-left.play-hud-track-fade-right {
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
 }
 
-.play-hud-pill::-webkit-scrollbar {
-  display: none;
+.play-hud-pinned {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: inherit;
 }
 
 .play-hud-pill.play-hud-dragging,
@@ -1991,100 +2066,54 @@ watch(
   cursor: default;
 }
 
-.play-hud-codec {
-  padding: calc(1.5px * var(--hud-scale, 1)) calc(6px * var(--hud-scale, 1));
-  border-radius: var(--play-radius-pill);
-  background: var(--play-accent-soft);
-  border: 1px solid var(--play-accent-border);
-  color: var(--play-accent-text);
-  font-size: calc(var(--play-hud-badge-font) * var(--hud-scale, 1));
-  font-weight: 700;
-  letter-spacing: 0.03em;
-}
-
-.play-hud-codec-fallback {
-  background: var(--play-warn-bg);
-  border-color: var(--play-warn-border);
-  color: var(--play-warn-text);
-}
-
-.play-hud-pill-compact {
-  flex-wrap: nowrap !important;
-  white-space: nowrap;
-}
-
-.play-hud-stats-trigger {
+.play-hud-status {
   display: inline-flex;
   align-items: center;
-  gap: calc(8px * var(--hud-scale, 1));
-  padding: 2px calc(6px * var(--hud-scale, 1));
-  margin: -2px 0;
+  flex: 0 1 auto;
+  gap: calc(9px * var(--hud-scale, 1));
+  min-width: 0;
+  min-height: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
+  padding: 0 calc(8px * var(--hud-scale, 1));
+  border: none;
   border-radius: var(--play-radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
   cursor: pointer;
   touch-action: none;
+  transition: background-color 140ms ease;
+}
+
+.play-hud-track .play-hud-status {
   flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
+  touch-action: inherit;
 }
 
 @media (hover: hover) {
-  .play-hud-stats-trigger:hover {
-    background: rgba(255, 255, 255, 0.1);
+  .play-hud-status:hover {
+    background: var(--play-surface-control);
   }
 }
 
-.play-hud-stats-trigger.active {
-  background: var(--play-accent-soft);
-  box-shadow: inset 0 0 0 1px var(--play-accent-border);
+.play-hud-status.active {
+  background: var(--play-surface-control-hover);
 }
 
-.play-hud-stats {
-  gap: calc(9px * var(--hud-scale, 1));
-}
-
-.play-hud-pill-compact .play-hud-stats-trigger strong {
-  font-weight: inherit;
-}
-
-.play-hud-stat-fps,
-.play-hud-stat-bitrate,
-.play-hud-stat-rtt,
-.play-hud-stat-decode,
-.play-hud-stat-loss {
+.play-hud-status-text {
+  overflow: hidden;
+  min-width: 0;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: right;
+  text-overflow: ellipsis;
 }
 
-.play-hud-stat-fps {
-  min-width: 6.5ch;
-}
-
-.play-hud-stat-bitrate {
-  min-width: 11.5ch;
-}
-
-.play-hud-stat-rtt {
-  min-width: 6.5ch;
-}
-
-.play-hud-stat-decode {
-  min-width: 9.5ch;
-}
-
-.play-hud-stat-loss {
-  min-width: 8.5ch;
-}
-
-.play-hud-target {
-  color: rgba(248, 250, 252, 0.48);
-  font-weight: 400;
-  transition: color 300ms ease;
-}
-
-.play-hud-target-pulse {
+.play-hud-status-text.tone-warn {
   color: var(--play-warn-strong);
+}
+
+.play-hud-status-text.tone-err {
+  color: var(--play-danger-text);
 }
 
 .play-hud-sep {
@@ -2213,7 +2242,6 @@ watch(
   }
 
   .play-hud-pill {
-    touch-action: pan-x;
     gap: calc(5px * var(--hud-scale, 1));
     padding: calc(4px * var(--hud-scale, 1)) calc(8px * var(--hud-scale, 1));
     max-width: 100%;
@@ -2221,14 +2249,6 @@ watch(
     font-size: calc(var(--play-hud-font) * var(--hud-scale, 1));
   }
 
-  .play-hud-pill-compact {
-    gap: calc(5px * var(--hud-scale, 1));
-    padding: calc(4px * var(--hud-scale, 1)) calc(8px * var(--hud-scale, 1));
-  }
-
-  .play-hud-stats {
-    gap: calc(6px * var(--hud-scale, 1));
-  }
 }
 
 @media (max-width: 768px), (pointer: coarse) {

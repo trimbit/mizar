@@ -1865,15 +1865,19 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   );
   assert.match(
     beforeMedia768,
-    /\.play-hud-pill\s*\{[\s\S]*?overflow-x:\s*auto;[\s\S]*?overflow-y:\s*hidden;[\s\S]*?max-width:\s*100%;[\s\S]*?min-width:\s*0;/,
-    'base .play-hud-pill must enable overflow-x: auto outside @media (max-width: 768px) so landscape buttons never spill outside the pill'
+    /\.play-hud-track\s*\{[\s\S]*?min-width:\s*44px;[\s\S]*?max-width:\s*100%;[\s\S]*?overflow-x:\s*auto;[\s\S]*?overflow-y:\s*hidden;/,
+    'configured content must scroll inside its own track at every width'
   );
   assert.match(
     beforeMedia768,
-    /\.play-hud-pill\.play-hud-pill-scrollable\s*\{\s*touch-action:\s*pan-x;/,
-    'overflowing HUD pill must switch touch-action to pan-x for landscape swipe scrolling'
+    /\.play-hud-pinned\s*\{[^}]*flex-shrink:\s*0;/,
+    'More and Disconnect must never shrink or scroll out of the toolbar'
   );
-  assert.ok(beforeMedia768.includes('.play-hud-pill-fade-left'), 'scroll edge fade must apply outside @media (max-width: 768px)');
+  assert.match(
+    beforeMedia768,
+    /\.play-hud-track\.play-hud-track-scrollable\s*\{\s*touch-action:\s*pan-x;/,
+    'an overflowing track must switch touch-action to pan-x for swipe scrolling'
+  );
   assert.ok(hudBarSrc.includes('ResizeObserver'), 'PlayHudBar should observe pill resize to keep scroll fade & scrollable state synced');
   assert.match(
     fs.readFileSync(path.join(PLAY_DIR, 'PlayHudAction.vue'), 'utf8'),

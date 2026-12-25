@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { HUD_BUTTON_ITEMS, createDefaultHudConfig } from '../../src_assets/common/assets/web/play/hud_config.js';
-import { describeHudAction, isHudActionAvailable } from '../../src_assets/common/assets/web/play/hud_actions.js';
+import { describeHudAction, isHudActionAvailable, layoutHudActions } from '../../src_assets/common/assets/web/play/hud_actions.js';
 import {
   createDefaultPlayForm,
   createInitialStats,
@@ -78,4 +78,55 @@ test('virtual key bar shows host-platform modifier labels', async () => {
   const win = await renderBar({ hudKeysOpen: true, serverConfig: { platform: 'windows', capabilities: {} } });
   assert.ok(win.includes('>Win</button>') && win.includes('>Ctrl</button>') && !win.includes('>⌘</button>'));
   assert.equal(count(await renderBar(), 'play-mbtn'), 0);
+});
+
+const ids = (actions) => actions.map((a) => a.id);
+
+test('every available action is reachable exactly once, on the bar or in More', () => {
+  const state = { form: { enableClipboard: true }, serverConfig: { capabilities: { fileTransfer: true } }, customButtonsEnabled: true };
+  for (const mode of ['expanded', 'compact']) {
+    for (const isTight of [false, true]) {
+      for (const visible of [[], ['fullscreen', 'disconnect'], HUD_BUTTON_ITEMS.map((i) => i.id)]) {
+        const layout = layoutHudActions(configShowing(visible, mode), { ...state, mode, isTight });
+        const all = [...ids(layout.bar), ...ids(layout.pinned), ...ids(layout.more), ...ids(layout.chrome)];
+        assert.equal(new Set(all).size, all.length, 'no action may appear twice');
+        for (const item of HUD_BUTTON_ITEMS) assert.ok(all.includes(item.id), `${item.id} must stay reachable`);
+        for (const id of ['more', 'settings', 'minimize', mode === 'compact' ? 'expand' : 'collapse']) {
+          assert.ok(all.includes(id), `${id} must stay reachable`);
+        }
+      }
+    }
+  }
+});
+
+test('More and Disconnect are pinned last regardless of the saved button order', async () => {
+  const hudConfig = configShowing(['disconnect', 'fullscreen', 'muteAudio']);
+  hudConfig.buttonOrder.reverse();
+  assert.deepEqual(ids(layoutHudActions(hudConfig, { isTight: false }).pinned), ['more', 'collapse', 'disconnect']);
+  assert.deepEqual(ids(layoutHudActions(hudConfig, { isTight: true }).pinned), ['more', 'disconnect']);
+  const html = await renderBar({ hudConfig, isCoarsePointer: true, windowSize: { width: 390, height: 844 } });
+  const pinned = html.slice(html.indexOf('play-hud-pinned'));
+  assert.match(pinned, /lucide-ellipsis/);
+  assert.match(pinned, /play-hud-btn-danger/);
+});
+
+test('status explains a degraded stream and stays quiet when it is healthy', async () => {
+  const healthy = await renderBar();
+  assert.match(healthy, /dot-ok/);
+  assert.doesNotMatch(healthy, /play-hud-status-text/);
+
+  const poor = await renderBar({ streamQuality: { level: 'poor', reason: 'latency', value: 380 }, hudConfig: Object.assign(configShowing([]), { stats: {} }) });
+  assert.match(poor, /dot-err/);
+  assert.match(poor, /延迟高 380 ms/);
+
+  assert.match(await renderBar({ connectionState: 'disconnected' }), /重连中/);
+  const labelled = createDefaultHudConfig();
+  labelled.showStatusLabel = true;
+  assert.match(await renderBar({ hudConfig: labelled }), /流畅/);
+  assert.match(await renderer.render('PlayHudBar.vue', createHudBarProps({ hudConfig: labelled, form: createDefaultPlayForm({}), stats: createInitialStats() }), { locale: 'en' }), /Smooth/);
+
+  // Someone who turned every status element off is not second-guessed.
+  labelled.showStatusLabel = false;
+  labelled.showStatusDot = false;
+  assert.doesNotMatch(await renderBar({ hudConfig: labelled, streamQuality: { level: 'poor', reason: 'loss', value: 20 } }), /丢包 20/);
 });

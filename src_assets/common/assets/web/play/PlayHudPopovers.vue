@@ -13,8 +13,36 @@
       @keyup.stop
       @wheel.stop
     >
+      <button v-if="parentPopover" type="button" class="play-pop-back" @click="emit('switch-popover', parentPopover)">
+        <ChevronLeft :size="14" />
+        <span>{{ $t('play.back') }}</span>
+      </button>
+
+      <!-- 0. More: every action that is not on the bar right now -->
+      <template v-if="activePopover === 'more'">
+        <div v-if="moreActions.length" class="play-pop-more">
+          <PlayHudAction
+            v-for="action in moreActions"
+            :key="action.id"
+            :action="action"
+            variant="row"
+            @run="(id, source) => emit('run-action', id, source)"
+            @menu="emit('switch-popover', $event)"
+          />
+        </div>
+        <div class="play-pop-more" :class="{ 'play-pop-footer': moreActions.length }">
+          <PlayHudAction
+            v-for="action in chromeActions"
+            :key="action.id"
+            :action="action"
+            variant="row"
+            @run="(id, source) => emit('run-action', id, source)"
+          />
+        </div>
+      </template>
+
       <!-- 1. Audio Mini-Popover -->
-      <template v-if="activePopover === 'audio'">
+      <template v-else-if="activePopover === 'audio'">
         <div class="play-pop-head">
           <span class="play-pop-title">{{ $t('play.hud_popover_audio') }}</span>
           <span class="play-ui-value-pill">{{ form.muteAudio ? $t('play.off') : `${form.volume}%` }}</span>
@@ -55,10 +83,23 @@
 
       <!-- 2. Stream / Bitrate Mini-Popover -->
       <template v-else-if="activePopover === 'stream'">
+        <div class="play-pop-head">
+          <span class="play-pop-title">{{ $t('play.status_details') }}</span>
+          <span class="play-pop-verdict" :class="`tone-${status.tone}`">
+            <span class="play-pop-verdict-dot"></span>{{ verdictLabel }}
+          </span>
+        </div>
+        <p v-if="status.hintKey" class="play-pop-hint">{{ $t(status.hintKey) }}</p>
+        <dl class="play-pop-stats">
+          <div v-for="item in statDetails" :key="item.key">
+            <dt>{{ $t(item.key) }}</dt>
+            <dd>{{ item.value }}</dd>
+          </div>
+        </dl>
         <PlayBitrateControl
           variant="popover"
           :model-value="liveBitrateMbps"
-          :presets="HUD_BITRATE_PRESETS"
+          :presets="BITRATE_QUICK_PRESETS"
           :min-mbps="streamLimits.minBitrateMbps"
           :max-mbps="streamLimits.maxBitrateMbps"
           @update:model-value="emit('update:liveBitrateMbps', $event)"
@@ -71,7 +112,7 @@
             :class="{ active: form.enableAbr }"
             @click="emit('toggle-live-abr', !form.enableAbr)"
           >
-            ABR
+            {{ $t('play.auto_bitrate') }}
           </button>
           <button
             v-if="serverConfig?.capabilities?.adaptiveResolution"
@@ -88,7 +129,7 @@
             @click="emit('request-idr')"
           >
             <RefreshCw :size="12" />
-            <span>IDR</span>
+            <span>{{ $t('play.hud_act_refresh') }}</span>
           </button>
           <button
             type="button"
@@ -236,8 +277,10 @@
 
 <script setup>
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import {
   Activity,
+  ChevronLeft,
   Mic,
   MicOff,
   Monitor,
@@ -248,14 +291,28 @@ import {
   VolumeX,
 } from 'lucide-vue-next';
 import PlayBitrateControl from './PlayBitrateControl.vue';
+import PlayHudAction from './PlayHudAction.vue';
 import PlayResolutionPicker from './PlayResolutionPicker.vue';
 import PlayTouchModePicker from './PlayTouchModePicker.vue';
-import { resolveHostStreamLimits } from './play_settings.js';
+import { BITRATE_QUICK_PRESETS, resolveHostStreamLimits } from './play_settings.js';
 
-const HUD_BITRATE_PRESETS = [8, 15, 25, 40, 80];
+const { t } = useI18n();
 
 const props = defineProps({
   activePopover: { type: String, default: null },
+  parentPopover: { type: String, default: '' },
+  moreActions: {
+    type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array),
+    default: () => [],
+  },
+  chromeActions: {
+    type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array),
+    default: () => [],
+  },
+  status: { type: Object, required: true },
+  qualityLevel: { type: String, default: 'good' },
+  statValues: { type: Object, required: true },
+  codecLabel: { type: String, default: '' },
   hudState: { type: String, required: true },
   flipUp: { type: Boolean, default: false },
   anchorStyle: { type: Object, default: null },
@@ -281,7 +338,27 @@ const props = defineProps({
 
 const streamLimits = computed(() => resolveHostStreamLimits(props.serverConfig));
 
+const verdictLabel = computed(() => {
+  const label = t(props.status.labelKey);
+  if (!props.status.hintKey) return label;
+  const level = t(props.qualityLevel === 'poor' ? 'play.status_level_poor' : 'play.status_level_fair');
+  return `${level} · ${label}`;
+});
+
+const statDetails = computed(() => {
+  const v = props.statValues;
+  return [
+    { key: 'play.hud_stat_fps', value: `${v.fps} FPS` },
+    { key: 'play.hud_stat_bitrate', value: `${v.bitrate} Mbps` },
+    { key: 'play.hud_stat_rtt', value: `${v.rttExpanded} ms` },
+    { key: 'play.hud_stat_decode', value: `${v.decode} ms` },
+    { key: 'play.hud_stat_loss', value: `${v.loss}%` },
+    { key: 'play.hud_stat_codec', value: props.codecLabel || '—' },
+  ];
+});
+
 const emit = defineEmits([
+  'run-action',
   'volume-change',
   'toggle-audio-mute',
   'toggle-mic-mute',
@@ -335,7 +412,7 @@ defineExpose({ getEl });
 .play-hud-popover {
   pointer-events: auto;
   z-index: var(--play-z-popover);
-  width: min(272px, calc(100vw - 16px));
+  width: min(296px, calc(100vw - 16px));
   max-height: calc(100dvh - 80px);
   overflow-y: auto;
   padding: var(--play-space-4) var(--play-space-5);
@@ -369,6 +446,96 @@ defineExpose({ getEl });
 .play-hud-popover-up.play-hud-pop-enter-from,
 .play-hud-popover-up.play-hud-pop-leave-to {
   transform: translateX(var(--pop-offset-x, 0px)) translateY(6px) scale(0.97);
+}
+
+.play-pop-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 2px;
+  min-height: 24px;
+  margin: -2px 0 0 -4px;
+  padding: 0 6px 0 2px;
+  border: none;
+  border-radius: var(--play-radius-sm);
+  background: transparent;
+  color: var(--play-text-secondary);
+  font-size: var(--play-font-md);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .play-pop-back:hover {
+    background: var(--play-surface-control);
+    color: var(--play-text);
+  }
+}
+
+.play-pop-more {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  margin: 0 -4px;
+}
+
+.play-pop-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--play-text);
+  font-weight: 600;
+}
+
+.play-pop-verdict-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--play-ok);
+}
+
+.tone-warn .play-pop-verdict-dot {
+  background: var(--play-warn);
+}
+
+.tone-err .play-pop-verdict-dot {
+  background: var(--play-err);
+}
+
+.play-pop-hint {
+  margin: 0;
+  color: var(--play-text-secondary);
+  line-height: 1.5;
+}
+
+.play-pop-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin: 0;
+  padding-bottom: var(--play-space-3);
+  border-bottom: 1px solid var(--play-border-subtle);
+}
+
+.play-pop-stats dt {
+  color: var(--play-text-muted);
+  font-size: var(--play-font-xs);
+  font-weight: 400;
+}
+
+.play-pop-stats dd {
+  margin: 1px 0 0;
+  overflow: hidden;
+  color: var(--play-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .play-pop-back {
+    min-height: 40px;
+  }
 }
 
 .play-pop-head {

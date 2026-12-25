@@ -1,7 +1,27 @@
 <template>
+  <!-- List row used inside the More panel -->
+  <button
+    v-if="variant === 'row'"
+    ref="rootRef"
+    type="button"
+    class="play-hud-row"
+    :class="{ active: action.active, 'play-hud-row-danger': action.tone === 'danger', armed: action.armed }"
+    :title="title"
+    @pointerdown="onPointerDown"
+    @click="onClick"
+  >
+    <span class="play-hud-row-icon">
+      <template v-if="action.text">{{ action.text }}</template>
+      <component :is="icon" v-else />
+    </span>
+    <span class="play-hud-row-label">{{ action.armed ? $t(action.titleKey) : $t(action.labelKey) }}</span>
+    <span v-if="action.badge" class="play-hud-row-badge">{{ action.badge }}</span>
+    <ChevronRight v-if="action.popover" class="play-hud-row-caret" />
+  </button>
+
   <!-- Split control: main half runs the action, caret / long-press / right-click opens its popover -->
   <div
-    v-if="action.split"
+    v-else-if="action.split"
     ref="rootRef"
     class="play-hud-split"
     :class="{ active: action.active, 'popover-open': action.popoverOpen }"
@@ -41,7 +61,7 @@
     :class="{
       active: action.active,
       'play-hud-btn-text': Boolean(action.text),
-      'play-hud-btn-caret': action.menuOnly,
+      'play-hud-btn-caret': action.caret,
       'play-hud-btn-danger': action.tone === 'danger',
       'play-hud-btn-danger-spaced': action.tone === 'danger' && action.spaced,
       'play-hud-btn-danger-armed': action.armed,
@@ -58,7 +78,7 @@
   >
     <template v-if="action.text">{{ action.text }}</template>
     <component :is="icon" v-else />
-    <ChevronDown v-if="action.menuOnly" class="play-hud-inline-caret" />
+    <ChevronDown v-if="action.caret" class="play-hud-inline-caret" />
     <span v-if="action.badge" class="play-hud-badge">{{ action.badge }}</span>
   </button>
 </template>
@@ -66,14 +86,20 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ChevronDown } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight } from 'lucide-vue-next';
 import { HUD_ACTION_ICONS } from './hud_action_icons.js';
 
 const LONG_PRESS_MS = 460;
 
 const props = defineProps({
   action: { type: Object, required: true },
+  variant: { type: String, default: 'bar', validator: (v) => ['bar', 'row'].includes(String(v)) },
 });
+
+/** In the More panel an action with its own popover always navigates there. */
+const opensMenu = computed(
+  () => Boolean(props.action.popover) && (props.action.menuOnly || props.variant === 'row')
+);
 
 const emit = defineEmits(['run', 'menu']);
 const { t } = useI18n();
@@ -112,7 +138,7 @@ function onPointerDown(e) {
   cancelLongPress();
   suppressNextClick = false;
   lastPointerType = e.pointerType || 'mouse';
-  if (!props.action.popover || props.action.menuOnly) return;
+  if (!props.action.popover || opensMenu.value) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   longPressTimer = setTimeout(() => {
     longPressTimer = null;
@@ -126,7 +152,7 @@ function onClick(e) {
     suppressNextClick = false;
     return;
   }
-  if (props.action.menuOnly) {
+  if (opensMenu.value) {
     e.stopPropagation();
     openMenu();
     return;
@@ -294,8 +320,8 @@ onBeforeUnmount(cancelLongPress);
 
 .play-hud-badge {
   position: absolute;
-  top: -4px;
-  right: -4px;
+  top: 0;
+  right: 0;
   min-width: 15px;
   height: 15px;
   padding: 0 3px;
@@ -347,6 +373,92 @@ onBeforeUnmount(cancelLongPress);
   .play-hud-split-caret {
     min-width: 22px;
     width: calc(22px * var(--hud-scale, 1));
+  }
+}
+
+/* ---------- More panel rows ---------- */
+
+.play-hud-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--play-radius-control);
+  background: transparent;
+  color: var(--play-text);
+  font-size: var(--play-font-md);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+@media (hover: hover) {
+  .play-hud-row:hover {
+    background: var(--play-surface-control);
+  }
+}
+
+.play-hud-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  flex-shrink: 0;
+  color: var(--play-text-secondary);
+  font-size: var(--play-font-xs);
+  font-weight: 700;
+}
+
+.play-hud-row-icon :deep(svg) {
+  width: 16px;
+  height: 16px;
+}
+
+.play-hud-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.play-hud-row-caret {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--play-text-muted);
+}
+
+.play-hud-row-badge {
+  padding: 0 6px;
+  border-radius: var(--play-radius-pill);
+  background: var(--play-accent-bg);
+  color: var(--play-accent-fg);
+  font-size: var(--play-font-xs);
+  font-weight: 600;
+}
+
+.play-hud-row.active .play-hud-row-icon,
+.play-hud-row.active .play-hud-row-label {
+  color: var(--play-accent-text);
+}
+
+.play-hud-row-danger,
+.play-hud-row-danger .play-hud-row-icon {
+  color: var(--play-danger-text);
+}
+
+.play-hud-row.armed {
+  background: var(--play-danger-bg);
+  color: #ffffff;
+}
+
+@media (pointer: coarse) {
+  .play-hud-row {
+    min-height: 44px;
   }
 }
 </style>

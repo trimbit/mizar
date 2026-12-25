@@ -34,6 +34,7 @@ import {
   sanitizeStreamResolution,
   snapScaleOption,
 } from './play_settings.js';
+import { createStreamQualityTracker } from './stream_quality.js';
 import { ReconnectController } from './reconnect_controller.js';
 import { WebGlVideoRenderer, shouldBypassWebGlForVideoProfile } from './webgl_renderer.js';
 import {
@@ -54,6 +55,7 @@ export function createStreamState() {
     multiSessionResizeLocked: ref(false),
     negotiated: ref(null),
     stats: reactive(createInitialStats()),
+    streamQuality: shallowRef({ level: 'good', reason: '', value: 0 }),
   };
 }
 
@@ -93,7 +95,9 @@ export function useStreamSession({
   isUnmounted,
   streamState,
 }) {
-  const { phase, isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats } = streamState;
+  const { phase, isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats, streamQuality } =
+    streamState;
+  const qualityTracker = createStreamQualityTracker();
   const connecting = computed(() => phase.value === 'starting' || phase.value === 'stopping');
   const disconnectingAll = ref(false);
   const connectionState = ref('new');
@@ -477,6 +481,7 @@ export function useStreamSession({
       }),
       onStats: guard((s) => {
         applySessionStats(stats, s);
+        streamQuality.value = qualityTracker.push(stats, performance.now());
       }),
       getRenderDimensions: () => (webglActive.value && webglRenderer ? webglRenderer.getRenderDimensions() : null),
       getVideoFitMode: () => viewportCtx.effectiveVideoFitMode.value,
@@ -1002,6 +1007,7 @@ export function useStreamSession({
     negotiated.value = null;
     connectionState.value = keepStage ? 'connecting' : 'new';
     resetStats(stats, { keepIceRoute: false });
+    streamQuality.value = qualityTracker.reset();
     // No session-owned UI writes after waiting on the remote stop request.
     await stopped;
     if (!keepStage && phase.value === 'stopping') phase.value = 'idle';

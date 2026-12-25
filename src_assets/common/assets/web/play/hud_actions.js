@@ -4,11 +4,23 @@
  * Pure data in / data out so the toolbar, overflow panel and customizer never drift apart.
  */
 
+import { HUD_BUTTON_ITEMS, getVisibleHudButtons } from './hud_config.js';
+
 export const HUD_SHORTCUTS = {
   fullscreen: 'Ctrl+Alt+Shift+X',
   pointerLock: 'Ctrl+Alt+Shift+Z',
   perfOverlay: 'Ctrl+Alt+Shift+S',
   disconnect: 'Ctrl+Alt+Shift+Q',
+  settings: 'Ctrl+Alt+Shift+P',
+};
+
+const LABEL_KEYS = {
+  ...Object.fromEntries(HUD_BUTTON_ITEMS.map((item) => [item.id, item.i18nKey])),
+  settings: 'play.hud_act_settings',
+  minimize: 'play.hud_act_minimize',
+  expand: 'play.hud_act_expand',
+  collapse: 'play.hud_act_collapse',
+  more: 'play.hud_act_more',
 };
 
 const TOUCH_MODE_META = {
@@ -98,7 +110,8 @@ const DESCRIBERS = {
     titleKey: 'play.reset_zoom',
     active: true,
   }),
-  settings: (s) => ({ titleKey: 'play.quick_settings', active: s.drawerOpen || s.hudCustomizerOpen }),
+  more: () => ({ titleKey: 'play.hud_act_more', popover: 'more', menuOnly: true, caret: false }),
+  settings: (s) => ({ titleKey: 'play.hud_act_settings', active: s.drawerOpen || s.hudCustomizerOpen }),
   minimize: () => ({ titleKey: 'play.minimize_hud_icon' }),
   expand: () => ({ titleKey: 'play.expand_hud' }),
   collapse: () => ({ titleKey: 'play.collapse_hud' }),
@@ -129,6 +142,7 @@ export function describeHudAction(id, state = {}) {
     icon: raw.icon || id,
     text: raw.text || '',
     titleKey: raw.titleKey,
+    labelKey: LABEL_KEYS[id] || raw.titleKey,
     detail: raw.detail || '',
     detailKey: raw.detailKey || '',
     shortcut: HUD_SHORTCUTS[id] || '',
@@ -139,10 +153,38 @@ export function describeHudAction(id, state = {}) {
     popoverOpen,
     popoverTitleKey: raw.popoverTitleKey || raw.titleKey,
     menuOnly: Boolean(raw.menuOnly),
+    caret: Boolean(raw.menuOnly && raw.caret !== false),
     split,
     dockToggle: Boolean(raw.dockToggle),
     tone: raw.tone || '',
     armed: Boolean(raw.armed),
     spaced: Boolean(raw.spaced),
   };
+}
+
+/**
+ * Decide where every action lives. The bar scrolls when space runs out; `pinned` never does,
+ * so More and Disconnect stay reachable at any width. Whatever is not on the bar is in `more`.
+ *
+ * @param {Record<string, any>} config
+ * @param {Record<string, any>} state
+ */
+export function layoutHudActions(config, state = {}) {
+  const mode = state.mode === 'compact' ? 'compact' : 'expanded';
+  const resize = mode === 'compact' ? 'expand' : 'collapse';
+  const available = (config?.buttonOrder || []).filter((id) => isHudActionAvailable(id, state));
+  const shown = new Set(getVisibleHudButtons(config, mode));
+
+  const bar = available.filter((id) => shown.has(id) && id !== 'disconnect');
+  if (Number(state.viewportScale) > 1.02) bar.unshift('resetZoom');
+
+  const pinned = ['more'];
+  if (!state.isTight) pinned.push(resize);
+  if (shown.has('disconnect')) pinned.push('disconnect');
+
+  const more = available.filter((id) => !shown.has(id));
+  const chrome = ['settings', ...(state.isTight ? [resize] : []), 'minimize'];
+
+  const describe = (/** @type {string[]} */ ids) => ids.map((id) => describeHudAction(id, state));
+  return { bar: describe(bar), pinned: describe(pinned), more: describe(more), chrome: describe(chrome) };
 }

@@ -167,6 +167,7 @@
         :negotiated="negotiated"
         :negotiated-summary="negotiatedSummary"
         :stats="stats"
+        :stream-quality="streamQuality"
         :adaptive-res-state="adaptiveResState"
         v-model:live-bitrate-mbps="liveBitrateMbps"
         :abr-pulse="abrPulse"
@@ -502,7 +503,7 @@ let toastPriority = 0;
 let isUnmounted = false;
 
 const streamState = createStreamState();
-const { isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats } = streamState;
+const { isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats, streamQuality } = streamState;
 
 watch(
   isStreaming,
@@ -572,7 +573,9 @@ const isStatsUiVisible = computed(
     (showPerfOverlay.value ||
       (!hudEdgeHidden.value &&
         hudState.value !== 'icon' &&
-        hasAnyVisibleStat(hudConfig, hudState.value === 'compact' ? 'compact' : 'expanded')))
+        (hudConfig.showStatusDot ||
+          hudConfig.showStatusLabel ||
+          hasAnyVisibleStat(hudConfig, hudState.value === 'compact' ? 'compact' : 'expanded'))))
 );
 
 /**

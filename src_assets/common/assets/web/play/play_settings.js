@@ -162,6 +162,9 @@ export const PACKETSIZE_PRESETS = [
   { value: 1392, i18nKey: 'play.packetsize_lan' },
 ];
 export const PACKETSIZE_OPTIONS = [0, ...PACKETSIZE_PRESETS.map((p) => p.value)];
+/** One-tap video bitrates (Mbps), shared by the toolbar popover and the settings drawer. */
+export const BITRATE_QUICK_PRESETS = [5, 10, 20, 40, 80, 150, 300];
+
 export const AUDIO_BITRATE_PRESETS = [
   { value: 32, i18nKey: 'play.audio_bitrate_voice' },
   { value: 48, i18nKey: 'play.audio_bitrate_saver' },
