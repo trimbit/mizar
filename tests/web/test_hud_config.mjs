@@ -381,7 +381,7 @@ test('autoHideSec, edgeDockIcon, edgeAutoHide, touch defaults, mobile preset, an
 test('compactStats, compactButtons, presets, migration, reactivity, and visibility helpers work cleanly', () => {
   // HUD_BUTTON_ITEMS compactDefaultVisible metadata
   const compactDefaultIds = HUD_BUTTON_ITEMS.filter((b) => b.compactDefaultVisible).map((b) => b.id);
-  assert.deepEqual(compactDefaultIds.sort(), ['customButtons', 'disconnect', 'softKeyboard']);
+  assert.deepEqual(compactDefaultIds.sort(), ['customButtons', 'customButtonsDock', 'disconnect', 'softKeyboard']);
   for (const item of HUD_BUTTON_ITEMS) {
     assert.equal(typeof item.compactDefaultVisible, 'boolean');
   }
@@ -398,7 +398,7 @@ test('compactStats, compactButtons, presets, migration, reactivity, and visibili
       decode: false,
       loss: false,
     });
-    assert.deepEqual(getVisibleHudButtons(cfg, 'compact'), ['softKeyboard', 'customButtons', 'disconnect']);
+    assert.deepEqual(getVisibleHudButtons(cfg, 'compact'), ['softKeyboard', 'customButtons', 'customButtonsDock', 'disconnect']);
     assert.equal(hasAnyVisibleStat(cfg, 'compact'), true);
     assert.equal(hasAnyVisibleStat(cfg, 'expanded'), true);
   }
@@ -454,6 +454,7 @@ test('compactStats, compactButtons, presets, migration, reactivity, and visibili
     },
   });
   assert.equal(migratedLegacy.compactButtons.customButtons, false);
+  assert.equal(migratedLegacy.compactButtons.customButtonsDock, false);
   assert.equal(migratedLegacy.compactButtons.softKeyboard, false);
   assert.equal(migratedLegacy.compactButtons.disconnect, true);
   assert.equal(migratedLegacy.compactButtons.fullscreen, false);
@@ -505,7 +506,7 @@ test('compactStats, compactButtons, presets, migration, reactivity, and visibili
   const expandedBtns = getVisibleHudButtons(orderCfg);
   const compactBtns = getVisibleHudButtons(orderCfg, 'compact');
   assert.equal(expandedBtns[0], 'disconnect');
-  assert.deepEqual(compactBtns, ['disconnect', 'softKeyboard', 'customButtons']);
+  assert.deepEqual(compactBtns, ['disconnect', 'softKeyboard', 'customButtons', 'customButtonsDock']);
   assert.deepEqual(getVisibleHudButtons(null, 'compact'), []);
 
   // Persistence round-trip preserves compactStats and compactButtons

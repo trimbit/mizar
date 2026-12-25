@@ -276,23 +276,53 @@
           <Touchpad :size="14" />
         </button>
 
-        <button
+        <div
           v-else-if="btnId === 'customButtons'"
+          data-play-dock-toggle
+          class="play-hud-split"
+          :class="{ active: customButtonsEnabled, 'popover-open': activePopover === 'customButtons' }"
+          @contextmenu.prevent.stop="togglePopover('customButtons', $event.currentTarget)"
+        >
+          <button
+            type="button"
+            class="play-hud-split-main"
+            :class="{ active: customButtonsEnabled }"
+            :title="$t('play.custom_buttons_toggle')"
+            @pointerdown="startSplitLongPress($event, 'customButtons')"
+            @pointerup="cancelBtnLongPress"
+            @pointercancel="cancelBtnLongPress"
+            @pointerleave="cancelBtnLongPress"
+            @click="onSplitMainClick('customButtons', () => emit('toggle-custom-buttons'))"
+          >
+            <LayoutGrid :size="14" />
+          </button>
+          <button
+            type="button"
+            class="play-hud-split-caret"
+            :class="{ active: activePopover === 'customButtons' }"
+            :aria-expanded="activePopover === 'customButtons'"
+            :title="$t('play.hud_popover_custom_buttons')"
+            @click.stop="toggleSplitPopover('customButtons', $event)"
+          >
+            <ChevronDown :size="11" />
+          </button>
+        </div>
+
+        <button
+          v-else-if="btnId === 'customButtonsDock'"
           type="button"
           data-play-dock-toggle
           class="play-hud-btn"
-          :class="{ active: (customButtonsEnabled && hasAnyOpenCustomDock) || activePopover === 'customButtons' }"
-          :aria-expanded="activePopover === 'customButtons'"
+          :class="{ active: customButtonsEnabled && hasAnyOpenCustomDock }"
           @contextmenu.prevent.stop="togglePopover('customButtons', $event.currentTarget)"
           @pointerdown="startBtnLongPress($event, 'customButtons', $event.currentTarget)"
           @pointerup="cancelBtnLongPress"
           @pointercancel="cancelBtnLongPress"
           @pointerleave="cancelBtnLongPress"
-          @click="onCompactCustomButtonsClick($event.currentTarget)"
+          @click="onCustomButtonsDockClick($event.currentTarget)"
           :title="$t('play.custom_side_toggle_hint')"
         >
-          <PanelRight v-if="customButtonsEnabled" :size="14" />
-          <LayoutGrid v-else :size="14" />
+          <PanelRight :size="14" />
         </button>
 
         <button
@@ -625,6 +655,23 @@
             <ChevronDown :size="11" />
           </button>
         </div>
+
+        <button
+          v-else-if="btnId === 'customButtonsDock'"
+          type="button"
+          data-play-dock-toggle
+          class="play-hud-btn"
+          :class="{ active: customButtonsEnabled && hasAnyOpenCustomDock }"
+          @contextmenu.prevent.stop="togglePopover('customButtons', $event.currentTarget)"
+          @pointerdown="startBtnLongPress($event, 'customButtons', $event.currentTarget)"
+          @pointerup="cancelBtnLongPress"
+          @pointercancel="cancelBtnLongPress"
+          @pointerleave="cancelBtnLongPress"
+          @click="onCustomButtonsDockClick($event.currentTarget)"
+          :title="$t('play.custom_side_toggle_hint')"
+        >
+          <PanelRight :size="15" />
+        </button>
 
         <button
           v-else-if="btnId === 'customButtonsEdit' && (customButtonsEnabled || customButtonsEditing)"
@@ -1525,27 +1572,44 @@ const hasAnyOpenCustomDock = computed(() => {
   return Array.isArray(prof?.docks) && prof.docks.some((d) => Boolean(props.openCustomDockIds?.has(d.id)));
 });
 
-function onCompactCustomButtonsClick(anchorEl) {
+function onCustomButtonsDockClick(anchorEl) {
   if (btnLongPressTriggered === 'customButtons') {
     btnLongPressTriggered = null;
     return;
   }
   wakeHudActivity();
   cancelDisconnectArm();
-  if (!props.customButtonsEnabled) {
-    closePopover();
-    emit('toggle-custom-buttons');
-    return;
-  }
   const st = props.customButtonsState;
   const activeProf = st?.profiles?.find((p) => p.id === st.activeProfileId) || st?.profiles?.[0];
   const docks = Array.isArray(activeProf?.docks) ? activeProf.docks : [];
-  if (st && docks.length === 1 && props.openCustomDockIds) {
+  if (!props.customButtonsEnabled) {
     closePopover();
-    st.collapsed = false;
-    const id = docks[0].id;
-    if (props.openCustomDockIds.has(id)) props.openCustomDockIds.delete(id);
-    else props.openCustomDockIds.add(id);
+    emit('toggle-custom-buttons');
+    if (st && docks.length > 0 && props.openCustomDockIds) {
+      st.collapsed = false;
+      for (const dock of docks) {
+        props.openCustomDockIds.add(dock.id);
+      }
+    }
+    return;
+  }
+  if (st && docks.length > 0 && props.openCustomDockIds) {
+    closePopover();
+    if (hasAnyOpenCustomDock.value) {
+      for (const dock of docks) {
+        props.openCustomDockIds.delete(dock.id);
+      }
+    } else {
+      st.collapsed = false;
+      for (const dock of docks) {
+        props.openCustomDockIds.add(dock.id);
+      }
+    }
+    return;
+  }
+  if (st) {
+    closePopover();
+    st.collapsed = !st.collapsed;
     return;
   }
   togglePopover('customButtons', anchorEl);

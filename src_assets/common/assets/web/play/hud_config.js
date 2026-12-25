@@ -120,6 +120,7 @@ export const HUD_BUTTON_ITEMS = [
   { id: 'softKeyboard', i18nKey: 'play.custom_act_soft_keyboard', defaultVisible: true, compactDefaultVisible: true },
   { id: 'vkeys', i18nKey: 'play.mobile_toolbar', defaultVisible: true, compactDefaultVisible: false },
   { id: 'customButtons', i18nKey: 'play.custom_buttons', defaultVisible: true, compactDefaultVisible: true },
+  { id: 'customButtonsDock', i18nKey: 'play.custom_side_toggle_hint', defaultVisible: false, compactDefaultVisible: true },
   { id: 'customButtonsEdit', i18nKey: 'play.custom_buttons_edit', defaultVisible: true, compactDefaultVisible: false },
   { id: 'perfOverlay', i18nKey: 'play.perf_overlay', defaultVisible: false, compactDefaultVisible: false },
   { id: 'idr', i18nKey: 'play.request_idr', defaultVisible: true, compactDefaultVisible: false },
@@ -454,6 +455,7 @@ export const HUD_PRESETS = [
           muteAudio: true,
           softKeyboard: true,
           customButtons: true,
+          customButtonsDock: true,
           disconnect: true,
         },
       };
@@ -579,6 +581,7 @@ export function normalizeHudConfig(raw, { isTouch = false } = {}) {
     if (raw.visibleButtons && typeof raw.visibleButtons === 'object') {
       if (typeof raw.visibleButtons.customButtons === 'boolean') {
         out.compactButtons.customButtons = raw.visibleButtons.customButtons;
+        out.compactButtons.customButtonsDock = raw.visibleButtons.customButtons;
       }
       if (typeof raw.visibleButtons.softKeyboard === 'boolean') {
         out.compactButtons.softKeyboard = raw.visibleButtons.softKeyboard;
