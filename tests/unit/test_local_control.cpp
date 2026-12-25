@@ -200,7 +200,8 @@ TEST(LocalControlTest, HandleRequestValidatesUnifiedContractAndDistinctLifecycle
 
   EXPECT_EQ(local_control::handle_request({{"cmd", "setup_credentials"}, {"username", "   "}, {"password", "secret"}}, cbs).at("error").at("code"), "invalid_argument");
   EXPECT_EQ(local_control::handle_request({{"cmd", "setup_credentials"}, {"username", "admin"}, {"password", ""}}, cbs).at("error").at("code"), "invalid_argument");
-  const auto cred_ok = local_control::handle_request({{"cmd", "setup_credentials"}, {"username", "admin"}, {"password", "secret"}}, cbs);
+  EXPECT_EQ(local_control::handle_request({{"cmd", "setup_credentials"}, {"username", "admin"}, {"password", "7-chars"}}, cbs).at("error").at("code"), "invalid_argument");
+  const auto cred_ok = local_control::handle_request({{"cmd", "setup_credentials"}, {"username", "admin"}, {"password", "8-chars!"}}, cbs);
   EXPECT_TRUE(cred_ok.at("ok").get<bool>());
 
   const auto disc_res = local_control::handle_request({{"cmd", "disconnect_all"}}, cbs);

@@ -1313,6 +1313,9 @@ TEST_F(ConfigHttpTest, WebRtcConfigReturnsPlatformCapabilitiesAndIntegerAppIds) 
 
 TEST_F(ConfigHttpTest, AdminDisplaysEndpointsAndLiveConfigDefaultResetWork) {
   using json = nlohmann::json;
+  const auto prior_config = config::sunshine.config_file;
+  auto restore_config = util::fail_guard([&]() { config::sunshine.config_file = prior_config; });
+  config::sunshine.config_file = (test_dir / "mizar.conf").string();
 
   SimpleWeb::CaseInsensitiveMultimap headers;
   headers.emplace("Authorization", create_auth_header("testuser", "testpass"));
@@ -1482,6 +1485,8 @@ TEST_F(ConfigHttpTest, BasicAuthRateLimitsInvalidAttemptsAndResetsOnSuccess) {
   {
     const auto resp = client->request("GET", "/api/config", "", bad_headers);
     EXPECT_EQ(resp->status_code, "429 Too Many Requests");
+    ASSERT_NE(resp->header.find("Retry-After"), resp->header.end());
+    EXPECT_NEAR(std::stoi(resp->header.find("Retry-After")->second), 60, 5);
   }
   {
     // Even valid credentials are rejected while locked out.
@@ -1565,6 +1570,102 @@ TEST_F(ConfigHttpTest, NodeModulesHandlesNonRegularAndEmptyExtensionSafely) {
     const auto resp = client->request("GET", "/assets/nonexistent_no_ext");
     EXPECT_EQ(resp->status_code, "404 Not Found");
   }
+}
+
+TEST_F(ConfigHttpTest, LegacyPasswordUpgradesOnLoginWithoutSigningAnyoneOut) {
+  using nlohmann::json;
+  const auto write_legacy = [&]() {
+    std::ofstream(config::sunshine.credentials_file) << json {
+      {"username", "testuser"},
+      {"salt", "testsalt"},
+      {"password", util::hex(crypto::hash("testpass"s + "testsalt")).to_string()},
+      {"root", {{"uniqueid", "KEEP-ME"}, {"named_devices", json::array({{{"name", "Deck"}, {"cert", "PEM"}, {"uuid", "u1"}}})}}},
+    }.dump();
+    ASSERT_EQ(http::reload_user_creds(config::sunshine.credentials_file), 0);
+  };
+  const auto login = [&](const std::string &password) {
+    return client->request("POST", "/api/login", json {{"username", "TestUser"}, {"password", password}}.dump(), {{"Content-Type", "application/json"}});
+  };
+  const auto cookie = [](const auto &resp) {
+    const auto header = resp->header.find("Set-Cookie")->second;
+    return SimpleWeb::CaseInsensitiveMultimap {{"Cookie", header.substr(0, header.find(';'))}};
+  };
+
+  // Sign in once before the state file exists, so nothing is upgraded yet.
+  const auto older = cookie(login("testpass"));
+  EXPECT_TRUE(http::has_legacy_password_hash(http::get_user_creds()));
+
+  write_legacy();
+  EXPECT_EQ(login("wrongpass")->status_code, "401 Unauthorized");
+  EXPECT_TRUE(http::has_legacy_password_hash(http::get_user_creds()));
+
+  const auto resp = login("testpass");
+  ASSERT_EQ(resp->status_code, "200 OK");
+  const auto upgraded = http::get_user_creds();
+  EXPECT_TRUE(upgraded.password.starts_with("scrypt$"));
+  EXPECT_EQ(upgraded.username, "testuser");
+  EXPECT_TRUE(http::password_matches(upgraded, "testpass"));
+  EXPECT_FALSE(http::password_matches(upgraded, "testpasS"));
+
+  // The earlier browser and the new one both stay signed in, also after a restart.
+  for (int restart = 0; restart < 2; ++restart) {
+    EXPECT_EQ(client->request("GET", "/api/config", "", older)->status_code, "200 OK");
+    EXPECT_EQ(client->request("GET", "/api/config", "", cookie(resp))->status_code, "200 OK");
+    confighttp::reload_web_sessions();
+  }
+
+  // Paired clients live in the same file.
+  std::ifstream in(config::sunshine.credentials_file);
+  const auto state = json::parse(in);
+  EXPECT_EQ(state.at("root").at("uniqueid"), "KEEP-ME");
+  EXPECT_EQ(state.at("root").at("named_devices").at(0).at("name"), "Deck");
+  EXPECT_EQ(state.at("password"), upgraded.password);
+
+  // Basic auth: right, right again from the in-memory digest, wrong.
+  const auto basic = [&](const std::string &password) {
+    return client->request("GET", "/api/config", "", {{"Authorization", create_auth_header("testuser", password)}})->status_code;
+  };
+  EXPECT_EQ(basic("testpass"), "200 OK");
+  const auto begin = std::chrono::steady_clock::now();
+  EXPECT_EQ(basic("testpass"), "200 OK");
+  EXPECT_LT(std::chrono::steady_clock::now() - begin, std::chrono::milliseconds(50));
+  EXPECT_EQ(basic("testpass2"), "401 Unauthorized");
+}
+
+TEST_F(ConfigHttpTest, ShortNewPasswordsAreRefused) {
+  using nlohmann::json;
+  const auto change = [&](const std::string &password) {
+    const json body {
+      {"currentUsername", "testuser"},
+      {"currentPassword", "testpass"},
+      {"newPassword", password},
+      {"confirmNewPassword", password},
+    };
+    return client->request("POST", "/api/password", body.dump(), authenticated_json_headers());
+  };
+  for (const char *password : {"1234567", "密码密码密码密"}) {
+    const auto resp = change(password);
+    EXPECT_EQ(resp->status_code, "400 Bad Request");
+    EXPECT_NE(resp->content.string().find("at least 8"), std::string::npos);
+  }
+  EXPECT_EQ(change("密码密码密码密码")->status_code, "200 OK");
+}
+
+TEST_F(ConfigHttpTest, PagesOnlyRunScriptsFromThisHost) {
+  const auto web = test_dir / "web";
+  std::filesystem::create_directories(web);
+  std::ofstream(web / "index.html") << "<!DOCTYPE html>";
+  const char *previous = std::getenv("MIZAR_WEB_DIR");
+  const std::string saved = previous ? previous : "";
+  setenv("MIZAR_WEB_DIR", web.c_str(), 1);
+  auto restore_guard = util::fail_guard([&]() {
+    previous ? setenv("MIZAR_WEB_DIR", saved.c_str(), 1) : unsetenv("MIZAR_WEB_DIR");
+  });
+  const auto resp = client->request("GET", "/login");
+  ASSERT_EQ(resp->status_code, "200 OK");
+  const auto policy = resp->header.find("Content-Security-Policy")->second;
+  EXPECT_NE(policy.find("script-src 'self';"), std::string::npos);
+  EXPECT_NE(policy.find("frame-ancestors 'none';"), std::string::npos);
 }
 
 TEST_F(ConfigHttpTest, HashedAssetsAreCompressedAndCachedForever) {

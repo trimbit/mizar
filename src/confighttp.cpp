@@ -50,6 +50,8 @@
 #include <boost/filesystem.hpp>
 #include <nlohmann/json.hpp>
 #include <openssl/crypto.h>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
 #include <Simple-Web-Server/crypto.hpp>
 #include <Simple-Web-Server/server_https.hpp>
 
@@ -74,6 +76,7 @@
 #include "globals.h"
 #include "httpcommon.h"
 #include "local_auth_token.h"
+#include "login_rate_limiter.h"
 #include "mizar_diagnostics.h"
 #include "logging.h"
 #include "network.h"
@@ -284,9 +287,6 @@ namespace confighttp {
     constexpr std::int64_t COOKIE_MAX_AGE_SECONDS = 400LL * 24 * 60 * 60;
     constexpr int WEB_SESSION_STORE_VERSION = 3;
     constexpr std::size_t MAX_WEB_SESSIONS = 32;
-    constexpr int LOGIN_RATE_LIMIT_WINDOW_SECONDS = 60;
-    constexpr std::size_t LOGIN_RATE_LIMIT_MAX_FAILURES = 10;
-    constexpr std::size_t LOGIN_RATE_LIMIT_MAX_TRACKED_IPS = 256;
 
     bool constant_time_equals(std::string_view lhs, std::string_view rhs) {
       if (lhs.size() != rhs.size()) {
@@ -318,27 +318,6 @@ namespace confighttp {
 
     std::string current_creds_fingerprint() {
       return current_creds_fingerprint(http::get_user_creds());
-    }
-
-    bool verify_user_credentials(
-      std::string_view username,
-      std::string_view password,
-      std::string *matched_username = nullptr
-    ) {
-      const auto creds = http::get_user_creds();
-      if (creds.username.empty() || creds.password.empty()) {
-        return false;
-      }
-      if (username.empty() || password.empty()) {
-        return false;
-      }
-      const auto hash = util::hex(crypto::hash(std::string(password) + creds.salt)).to_string();
-      const bool ok = boost::iequals(username, creds.username) &&
-                      constant_time_equals(hash, creds.password);
-      if (ok && matched_username) {
-        *matched_username = creds.username;
-      }
-      return ok;
     }
 
     std::string trim_ascii_whitespace(std::string_view value) {
@@ -580,14 +559,15 @@ namespace confighttp {
         if (raw_token.size() != 64) {
           return std::nullopt;
         }
+        const std::string token_hash = util::hex(crypto::hash(raw_token)).to_string();
+
+        // Read the credentials under the lock, or keep_across() could re-key the sessions in between.
+        std::lock_guard<std::mutex> lock(mutex_);
         const auto creds = http::get_user_creds();
         const std::string fingerprint = current_creds_fingerprint(creds);
         if (fingerprint.empty()) {
           return std::nullopt;
         }
-        const std::string token_hash = util::hex(crypto::hash(raw_token)).to_string();
-
-        std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
 
         const std::int64_t now = unix_now_seconds();
@@ -619,6 +599,22 @@ namespace confighttp {
         // Browser activity updates in memory on each authenticated request. Bound disk writes.
         if (pruned || updated || (matched_scope && now - last_write_ >= 300)) persist_locked();
         return matched_scope;
+      }
+
+      /// Run `store_same_password` without signing anyone out, although the stored form changes.
+      bool keep_across(const std::function<bool()> &store_same_password) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ensure_loaded_locked();
+        const std::string before = current_creds_fingerprint();
+        const bool stored = store_same_password();
+        const std::string after = current_creds_fingerprint();
+        for (auto &entry : sessions_) {
+          if (constant_time_equals(entry.creds_fingerprint, before)) {
+            entry.creds_fingerprint = after;
+          }
+        }
+        persist_locked();
+        return stored;
       }
 
       nlohmann::json list_sessions(std::string_view current_token) {
@@ -953,69 +949,6 @@ namespace confighttp {
       std::int64_t last_write_ = 0;
     };
 
-    class login_rate_limiter_t {
-    public:
-      bool is_rate_limited(const std::string &ip) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        const auto now = std::chrono::steady_clock::now();
-        auto it = failures_.find(ip);
-        if (it == failures_.end()) {
-          return false;
-        }
-        prune_queue(it->second, now);
-        if (it->second.empty()) {
-          failures_.erase(it);
-          return false;
-        }
-        return it->second.size() >= LOGIN_RATE_LIMIT_MAX_FAILURES;
-      }
-
-      void record_failure(const std::string &ip) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        const auto now = std::chrono::steady_clock::now();
-        if (failures_.size() >= LOGIN_RATE_LIMIT_MAX_TRACKED_IPS && failures_.find(ip) == failures_.end()) {
-          for (auto it = failures_.begin(); it != failures_.end();) {
-            prune_queue(it->second, now);
-            if (it->second.empty()) {
-              it = failures_.erase(it);
-            } else {
-              ++it;
-            }
-          }
-          if (failures_.size() >= LOGIN_RATE_LIMIT_MAX_TRACKED_IPS) {
-            failures_.erase(failures_.begin());
-          }
-        }
-        auto &q = failures_[ip];
-        prune_queue(q, now);
-        q.push_back(now);
-      }
-
-      void record_success(const std::string &ip) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        failures_.erase(ip);
-      }
-
-      void reset() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        failures_.clear();
-      }
-
-    private:
-      static void prune_queue(
-        std::deque<std::chrono::steady_clock::time_point> &q,
-        std::chrono::steady_clock::time_point now
-      ) {
-        const auto cutoff = now - std::chrono::seconds(LOGIN_RATE_LIMIT_WINDOW_SECONDS);
-        while (!q.empty() && q.front() < cutoff) {
-          q.pop_front();
-        }
-      }
-
-      std::mutex mutex_;
-      std::unordered_map<std::string, std::deque<std::chrono::steady_clock::time_point>> failures_;
-    };
-
     web_session_store_t &web_session_store() {
       static web_session_store_t store;
       return store;
@@ -1024,6 +957,85 @@ namespace confighttp {
     login_rate_limiter_t &login_rate_limiter() {
       static login_rate_limiter_t limiter;
       return limiter;
+    }
+  }  // namespace
+
+  namespace {
+    /// Re-store a password checked against the old SHA-256 format as scrypt. Existing logins stay valid.
+    void upgrade_password_hash(const http::user_creds_t &checked, const std::string &password) {
+      std::error_code ec;
+      std::lock_guard lock(http::user_creds_mutation_mutex());
+      const auto creds = http::get_user_creds();
+      if (creds.password != checked.password || !fs::exists(config::sunshine.credentials_file, ec)) {
+        return;
+      }
+      const bool saved = web_session_store().keep_across([&]() {
+        return http::save_user_creds(config::sunshine.credentials_file, creds.username, password) == 0 &&
+               http::reload_user_creds(config::sunshine.credentials_file) == 0;
+      });
+      if (saved) {
+        BOOST_LOG(info) << "Web UI: stored password upgraded to scrypt"sv;
+      }
+    }
+
+    /**
+     * @brief Remembers the last accepted password as a keyed digest, in memory only.
+     * Scripts using Basic auth send it with every request, and scrypt is slow on purpose.
+     */
+    class accepted_password_t {
+    public:
+      bool matches(const http::user_creds_t &creds, std::string_view password) {
+        const auto candidate = digest(creds, password);
+        std::lock_guard lock(mutex_);
+        return !candidate.empty() && !accepted_.empty() && constant_time_equals(candidate, accepted_);
+      }
+
+      void remember(const http::user_creds_t &creds, std::string_view password) {
+        auto candidate = digest(creds, password);
+        std::lock_guard lock(mutex_);
+        accepted_ = std::move(candidate);
+      }
+
+    private:
+      std::string digest(const http::user_creds_t &creds, std::string_view password) const {
+        const auto message = current_creds_fingerprint(creds) + std::string(password);
+        std::array<unsigned char, EVP_MAX_MD_SIZE> out {};
+        unsigned int size = 0;
+        if (key_.empty() || !HMAC(EVP_sha256(), key_.data(), static_cast<int>(key_.size()), reinterpret_cast<const unsigned char *>(message.data()), message.size(), out.data(), &size)) {
+          return {};
+        }
+        return {reinterpret_cast<const char *>(out.data()), size};
+      }
+
+      const std::string key_ = crypto::rand(32);
+      std::mutex mutex_;
+      std::string accepted_;
+    };
+
+    bool verify_user_credentials(
+      std::string_view username,
+      std::string_view password,
+      std::string *matched_username = nullptr
+    ) {
+      static accepted_password_t accepted;
+      const auto creds = http::get_user_creds();
+      if (creds.username.empty() || creds.password.empty() || username.empty() || password.empty()) {
+        return false;
+      }
+      const bool known = accepted.matches(creds, password);
+      const bool ok = (known || http::password_matches(creds, password)) && boost::iequals(username, creds.username);
+      if (!ok) {
+        return false;
+      }
+      if (matched_username) {
+        *matched_username = creds.username;
+      }
+      if (http::has_legacy_password_hash(creds)) {
+        upgrade_password_hash(creds, std::string(password));
+      } else if (!known) {
+        accepted.remember(creds, password);
+      }
+      return true;
     }
   }  // namespace
 
@@ -1122,6 +1134,7 @@ namespace confighttp {
       {"Cache-Control", "no-store"},
       {"X-Frame-Options", "DENY"},
       {"Content-Security-Policy", "frame-ancestors 'none';"},
+      {"Retry-After", std::to_string(std::max<std::int64_t>(1, login_rate_limiter().retry_after(address).count()))},
     };
     response->write(SimpleWeb::StatusCode::client_error_too_many_requests, err.dump(), headers);
   }
@@ -1264,7 +1277,7 @@ namespace confighttp {
         if (!boost::istarts_with(rawAuth, "Basic "sv)) {
           return info;
         }
-        if (!address.empty() && login_rate_limiter().is_rate_limited(address)) {
+        if (!address.empty() && login_rate_limiter().retry_after(address).count() > 0) {
           info.result = auth_check_result_e::rate_limited;
           return info;
         }
@@ -1663,7 +1676,14 @@ namespace confighttp {
         headers.emplace("Cache-Control", "no-store");
       }
       headers.emplace("X-Frame-Options", "DENY");
-      headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+      headers.emplace("X-Content-Type-Options", "nosniff");
+      headers.emplace("Referrer-Policy", "same-origin");
+      // Inline styles come from Vue; everything else must be served by this host.
+      headers.emplace(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        "media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+      );
       response->write(content, headers);
     }
   }  // namespace
@@ -2403,7 +2423,7 @@ namespace confighttp {
       bad_request(response, request, "Credentials are not configured yet");
       return;
     }
-    if (login_rate_limiter().is_rate_limited(address)) {
+    if (login_rate_limiter().retry_after(address).count() > 0) {
       send_rate_limited(response, request);
       return;
     }
@@ -4450,10 +4470,11 @@ namespace confighttp {
       } else if (newUsername.empty() || newUsername.find_first_not_of(" \t\r\n") == std::string::npos) {
         errors.emplace_back("Invalid Username");
       } else {
-        auto hash = util::hex(crypto::hash(password + creds.salt)).to_string();
-        if (effective_initial_setup || (boost::iequals(username, creds.username) && constant_time_equals(hash, creds.password))) {
+        if (effective_initial_setup || (boost::iequals(username, creds.username) && http::password_matches(creds, password))) {
           if (newPassword.empty() || newPassword != confirmPassword) {
             errors.emplace_back("Password Mismatch");
+          } else if (!http::password_long_enough(newPassword)) {
+            errors.emplace_back(std::format("Password must be at least {} characters", http::min_password_length));
           } else {
             if (http::save_user_creds(config::sunshine.credentials_file, newUsername, newPassword) != 0 ||
                 http::reload_user_creds(config::sunshine.credentials_file) != 0) {

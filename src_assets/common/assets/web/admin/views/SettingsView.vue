@@ -589,6 +589,10 @@ async function updatePassword() {
     emit('toast', { tone: 'danger', message: t('settings.password.currentRequired') });
     return;
   }
+  if ([...pwForm.value.newPassword].length < 8) {
+    emit('toast', { tone: 'danger', message: t('auth.passwordTooShort') });
+    return;
+  }
   if (!pwForm.value.newPassword || pwForm.value.newPassword !== pwForm.value.confirmNewPassword) {
     emit('toast', { tone: 'danger', message: t('auth.passwordMismatch') });
     return;

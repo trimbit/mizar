@@ -74,6 +74,10 @@ async function submitCreds() {
     error.value = t('auth.passwordRequired');
     return;
   }
+  if ([...password.value].length < 8) {
+    error.value = t('auth.passwordTooShort');
+    return;
+  }
   if (password.value !== confirmPassword.value) {
     error.value = t('auth.passwordMismatch');
     return;

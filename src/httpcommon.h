@@ -35,6 +35,19 @@ namespace http {
     bool run_our_mouth = false
   );
 
+  /// Shortest password accepted for new web credentials, in characters.
+  inline constexpr std::size_t min_password_length = 8;
+  bool password_long_enough(std::string_view password);
+
+  /**
+   * @brief Check a password against stored credentials, in the current scrypt format or the older SHA-256 one.
+   */
+  bool password_matches(const user_creds_t &creds, std::string_view password);
+  bool has_legacy_password_hash(const user_creds_t &creds);
+
+  /// Credentials and paired clients share one state file; hold this while rewriting it.
+  std::mutex &state_file_mutex();
+
   int reload_user_creds(const std::string &file);
   user_creds_t get_user_creds();
   std::mutex &user_creds_mutation_mutex();

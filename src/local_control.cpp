@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <iomanip>
 #include <mutex>
 #include <random>
@@ -524,6 +525,9 @@ namespace local_control {
       }
       if (password.empty()) {
         return make_error("invalid_argument", "Password must not be empty");
+      }
+      if (!http::password_long_enough(password)) {
+        return make_error("invalid_argument", std::format("Password must be at least {} characters", http::min_password_length));
       }
       return callbacks.setup_credentials(username, password);
     }
