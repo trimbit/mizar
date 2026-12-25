@@ -13,6 +13,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 500M
+
 jobs:
   build-and-test:
     name: macOS Apple Silicon Full Stack Check
@@ -43,8 +47,18 @@ jobs:
       - name: Run Swift MizarCoreTests
         run: swift test --package-path macos/MizarApp --scratch-path "${MIZAR_BUILD_DIR:-build}/.swift-build"
 
+      # Each run saves its own entry and starts from the newest earlier one.
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ runner.os }}-
+
       - name: Build Mizar core & Web UI
-        run: ./scripts/build.sh
+        run: |
+          ./scripts/build.sh
+          ccache --show-stats
 
       # Explicit CI difference vs local `make check`: GitHub macos-15 runners lack
       # interactive HID permissions and physical audio hardware, so exclude MouseInputs & AudioTest.
