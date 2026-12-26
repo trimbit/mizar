@@ -91,23 +91,15 @@ struct ConsoleWindowView: View {
         }()
 
         VStack(spacing: 18) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.08, green: 0.14, blue: 0.30),
-                                Color(red: 0.11, green: 0.36, blue: 0.56)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 64, height: 64)
-                Image(systemName: isError ? "exclamationmark.triangle.fill" : "sparkles")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(isError ? Color.orange : Color.white)
-            }
+            MizarMark(size: 64)
+                .overlay(alignment: .bottomTrailing) {
+                    if isError {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 22, weight: .semibold))
+                            .symbolRenderingMode(.multicolor)
+                            .offset(x: 7, y: 5)
+                    }
+                }
 
             VStack(spacing: 6) {
                 Text(fallbackTitle)
