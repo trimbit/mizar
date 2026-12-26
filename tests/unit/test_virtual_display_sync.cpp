@@ -427,7 +427,7 @@ TEST(VirtualDisplayBarrier, CaptureQuiesceBarrierParksCaptureBeforeApplyAndResum
   std::atomic<bool> applied_while_parked {false};
 
   barrier.set_capture_active(true);
-  barrier.set_wake_callback([&]() {
+  barrier.add_wake_callback([&]() {
     wake_called.store(true, std::memory_order_release);
   });
 
@@ -457,6 +457,47 @@ TEST(VirtualDisplayBarrier, CaptureQuiesceBarrierParksCaptureBeforeApplyAndResum
   EXPECT_TRUE(applied_while_parked.load(std::memory_order_acquire));
   EXPECT_TRUE(resumed_after_end.load(std::memory_order_acquire));
   EXPECT_FALSE(barrier.is_capture_parked());
+}
+
+TEST(VirtualDisplayBarrier, CaptureQuiesceBarrierWaitsForEveryCapture) {
+  video::capture_quiesce_barrier_t barrier;
+  std::atomic<int> woken {0};
+  std::atomic<bool> second_may_park {false};
+  barrier.set_capture_active(true);
+  barrier.set_capture_active(true);
+  barrier.add_wake_callback([&]() {
+    ++woken;
+  });
+  const int second = barrier.add_wake_callback([&]() {
+    ++woken;
+  });
+
+  const auto capture = [&](bool wait) {
+    while (woken < 2 || (wait && !second_may_park)) {
+      std::this_thread::sleep_for(1ms);
+    }
+    barrier.park_until_reconfig_done(5000ms, {});
+    barrier.set_capture_active(false);
+  };
+  std::thread first_capture(capture, false);
+  std::thread second_capture(capture, true);
+
+  // One parked capture is not enough.
+  EXPECT_FALSE(barrier.begin_reconfig(50ms));
+  EXPECT_FALSE(barrier.is_capture_parked());
+  second_may_park = true;
+  EXPECT_TRUE(barrier.begin_reconfig(4000ms));
+  EXPECT_TRUE(barrier.is_capture_parked());
+  barrier.end_reconfig();
+  barrier.end_reconfig();
+  first_capture.join();
+  second_capture.join();
+
+  barrier.remove_wake_callback(second);
+  const int before = woken;
+  EXPECT_TRUE(barrier.begin_reconfig(100ms));
+  EXPECT_EQ(woken, before + 1);
+  barrier.end_reconfig();
 }
 
 TEST(VirtualDisplayBarrier, CaptureQuiesceBarrierEnforcesBoundedTimeoutIfCaptureNeverParks) {

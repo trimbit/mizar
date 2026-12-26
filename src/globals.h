@@ -97,9 +97,6 @@ namespace mail {
   MAIL(broadcast_shutdown);
   MAIL(video_packets);
   MAIL(audio_packets);
-  MAIL(switch_display);
-  MAIL(switch_display_target);
-  MAIL(reinit_capture);
 
   // Local mail
   MAIL(touch_port);

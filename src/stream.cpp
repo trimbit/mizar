@@ -4529,12 +4529,13 @@ namespace stream {
         return false;
       }
 
+      const video::resize_t previous {session.config.monitor.width, session.config.monitor.height};
       publish_geometry(session, width, height, actual_scale);
       width_io = width;
       height_io = height;
       scale_io = actual_scale;
       session.mail->event<video::resize_t>(mail::video_resize)->raise(video::resize_t {width, height});
-      mail::man->event<video::resize_t>(mail::reinit_capture)->raise(video::resize_t {width, height});
+      video::resize_capture(previous, {width, height});
 #ifdef __APPLE__
       local_control::notify_state_changed();
 #endif
@@ -4575,11 +4576,12 @@ namespace stream {
         return true;
       }
 
+      const video::resize_t previous {session.config.monitor.width, session.config.monitor.height};
       publish_geometry(session, width, height, session.virtual_display_scale);
       width_io = width;
       height_io = height;
       session.mail->event<video::resize_t>(mail::video_resize)->raise(video::resize_t {width, height});
-      mail::man->event<video::resize_t>(mail::reinit_capture)->raise(video::resize_t {width, height});
+      video::resize_capture(previous, {width, height});
 #ifdef __APPLE__
       local_control::notify_state_changed();
 #endif

@@ -699,20 +699,101 @@ namespace video {
     config_t config;
   };
 
-  struct capture_thread_async_ctx_t {
-    std::shared_ptr<safe::queue_t<capture_ctx_t>> capture_ctx_queue;
-    std::thread capture_thread;
+  /**
+   * @brief One running screen capture and the streams that share it.
+   */
+  struct capture_group_t {
+    capture_group_t(const capture_format_t &format, const encoder_t *encoder);
+    ~capture_group_t();
 
-    safe::signal_t reinit_event;
+    void start();
+
+    capture_group_t(const capture_group_t &) = delete;
+    capture_group_t &operator=(const capture_group_t &) = delete;
+
+    capture_format_t format;  ///< Guarded by the mutex of capture_groups_t.
     const encoder_t *encoder_p;
+    std::shared_ptr<safe::queue_t<capture_ctx_t>> capture_ctx_queue;
+    safe::signal_t reinit_event;
     sync_util::sync_t<std::weak_ptr<platf::display_t>> display_wp;
+
+    // Requests for this capture. Each group has its own, so that every one of them gets the request.
+    safe::event_t<int> switch_display_event;
+    safe::event_t<std::string> switch_display_target_event;
+    safe::event_t<resize_t> resize_event;
+
+    std::weak_ptr<const capture_group_t> self;
+    std::thread capture_thread;
   };
 
-  int start_capture_async(capture_thread_async_ctx_t &ctx);
-  void end_capture_async(capture_thread_async_ctx_t &ctx);
+  /**
+   * @brief The running captures. A capture ends with the last stream that holds it.
+   */
+  class capture_groups_t {
+  public:
+    /// Join the capture with the format this stream needs, or start one.
+    std::shared_ptr<capture_group_t> join(const config_t &config, const encoder_t *encoder) {
+      const auto format = capture_format_t::from(config);
+      std::lock_guard lg {mutex_};
+      std::erase_if(groups_, [](const auto &group) {
+        return group.expired();
+      });
+      for (const auto &weak : groups_) {
+        if (auto group = weak.lock(); group && group->format == format && group->capture_ctx_queue->running()) {
+          return group;
+        }
+      }
+      auto group = std::make_shared<capture_group_t>(format, encoder);
+      group->self = group;
+      groups_.emplace_back(group);
+      group->start();
+      return group;
+    }
 
-  // Keep a reference counter to ensure the capture thread only runs when other threads have a reference to the capture thread
-  auto capture_thread_async = safe::make_shared<capture_thread_async_ctx_t>(start_capture_async, end_capture_async);
+    std::vector<std::shared_ptr<capture_group_t>> running() {
+      std::lock_guard lg {mutex_};
+      std::vector<std::shared_ptr<capture_group_t>> result;
+      for (const auto &weak : groups_) {
+        if (auto group = weak.lock()) {
+          result.emplace_back(std::move(group));
+        }
+      }
+      return result;
+    }
+
+    /// Whether streams use another capture than this one. One that is closing does not count.
+    bool has_others(const capture_group_t &self) {
+      std::lock_guard lg {mutex_};
+      return std::any_of(groups_.begin(), groups_.end(), [&self](const auto &weak) {
+        return !weak.expired() && (weak.owner_before(self.self) || self.self.owner_before(weak));
+      });
+    }
+
+    void resize(resize_t from, resize_t to) {
+      bool found = false;
+      for (const auto &group : running()) {
+        {
+          std::lock_guard lg {mutex_};
+          if (group->format.width != from.width || group->format.height != from.height) {
+            continue;
+          }
+          group->format.width = to.width;
+          group->format.height = to.height;
+        }
+        found = true;
+        group->resize_event.raise(to);
+      }
+      if (!found) {
+        BOOST_LOG(warning) << "No running capture has the size "sv << from.width << 'x' << from.height << " to change"sv;
+      }
+    }
+
+  private:
+    std::mutex mutex_;
+    std::vector<std::weak_ptr<capture_group_t>> groups_;
+  };
+
+  static capture_groups_t capture_groups;
 
   encoder_t software {
     "software"sv,
@@ -923,6 +1004,12 @@ namespace video {
 
     capture_quiesce_barrier_t g_vd_resize_barrier;
 
+    // Held while a new capture picks its display, so that the next one sees which display is in use.
+    std::mutex capture_start_mutex;
+
+    std::mutex capture_displays_mutex;
+    capture_displays_t capture_displays;
+
     void set_active_display(std::string name, std::uint32_t id) {
       active_display_observer_t observer_copy;
       std::string notified_name;
@@ -944,7 +1031,12 @@ namespace video {
       }
     }
 
-    void sync_active_display_from_backend(
+    /**
+     * @brief Publish the display of one capture.
+     * @return The name of that display.
+     */
+    std::string sync_active_display_from_backend(
+      const capture_group_t &group,
       const std::shared_ptr<platf::display_t> &disp,
       const std::vector<std::string> &display_names,
       int &display_p
@@ -963,7 +1055,18 @@ namespace video {
       } else if (display_p >= 0 && display_p < static_cast<int>(display_names.size())) {
         name = display_names[display_p];
       }
-      set_active_display(std::move(name), native_id);
+      std::lock_guard lg {capture_displays_mutex};
+      if (auto agreed = capture_displays.report(&group, {name, native_id})) {
+        set_active_display(std::move(agreed->name), agreed->id);
+      }
+      return name;
+    }
+
+    void forget_capture_display(const capture_group_t &group) {
+      std::lock_guard lg {capture_displays_mutex};
+      if (auto agreed = capture_displays.remove(&group)) {
+        set_active_display(std::move(agreed->name), agreed->id);
+      }
     }
   }  // namespace
 
@@ -1011,38 +1114,110 @@ namespace video {
     return true;
   }
 
+  capture_format_t capture_format_t::from(const config_t &config) {
+    return {
+      .width = config.width,
+      .height = config.height,
+      .framerate = config.framerate,
+      .csc_mode = config.encoderCscMode,
+      .chroma = config.chromaSamplingType,
+      .dynamic_range = config.dynamicRange,
+      .hdr = config.requests_hdr(),
+      .dolby_vision = dynamic_hdr_is_dolby_vision(config.dynamicHdrFormat),
+    };
+  }
+
+  fitted_size_t fit_source_in_frame(int source_width, int source_height, int frame_width, int frame_height) {
+    const fitted_size_t frame {frame_width, frame_height};
+    if (source_width <= 0 || source_height <= 0 || frame_width <= 0 || frame_height <= 0) {
+      return frame;
+    }
+    const double scale = std::min(
+      static_cast<double>(frame_width) / source_width,
+      static_cast<double>(frame_height) / source_height
+    );
+    const fitted_size_t fitted {
+      static_cast<int>(std::lround(source_width * scale)),
+      static_cast<int>(std::lround(source_height * scale)),
+    };
+    // Even sizes and fractional scales leave a border of a pixel or two, which is no letterbox.
+    constexpr int rounding = 4;
+    if (frame_width - fitted.width <= rounding && frame_height - fitted.height <= rounding) {
+      return frame;
+    }
+    return {std::max(fitted.width, 1), std::max(fitted.height, 1)};
+  }
+
+  std::optional<capture_displays_t::display_ref_t> capture_displays_t::agreed() const {
+    if (displays_.empty()) {
+      return display_ref_t {};
+    }
+    const auto &first = displays_.begin()->second;
+    for (const auto &[_, display] : displays_) {
+      if (display != first) {
+        return std::nullopt;
+      }
+    }
+    return first;
+  }
+
+  std::optional<capture_displays_t::display_ref_t> capture_displays_t::report(const void *capture, display_ref_t display) {
+    displays_[capture] = std::move(display);
+    return agreed();
+  }
+
+  std::optional<capture_displays_t::display_ref_t> capture_displays_t::remove(const void *capture) {
+    displays_.erase(capture);
+    return agreed();
+  }
+
+  void switch_capture_display(int index) {
+    for (const auto &group : capture_groups.running()) {
+      group->switch_display_event.raise(index);
+    }
+  }
+
+  void switch_capture_display(const std::string &display_name) {
+    for (const auto &group : capture_groups.running()) {
+      group->switch_display_target_event.raise(display_name);
+    }
+  }
+
+  void resize_capture(resize_t from, resize_t to) {
+    capture_groups.resize(from, to);
+  }
+
   void capture_quiesce_barrier_t::set_capture_active(bool active) {
     {
       std::lock_guard lg {mutex_};
-      capture_active_ = active;
-      if (!active) {
-        capture_parked_ = false;
-      }
+      active_captures_ = std::max(active_captures_ + (active ? 1 : -1), 0);
     }
     quiesce_cv_.notify_all();
   }
 
-  void capture_quiesce_barrier_t::set_wake_callback(wake_cb_t cb) {
+  int capture_quiesce_barrier_t::add_wake_callback(wake_cb_t cb) {
     std::lock_guard lg {mutex_};
-    wake_cb_ = std::move(cb);
+    const int id = next_wake_id_++;
+    wake_cbs_.emplace(id, std::move(cb));
+    return id;
   }
 
-  void capture_quiesce_barrier_t::clear_wake_callback() {
+  void capture_quiesce_barrier_t::remove_wake_callback(int id) {
     std::lock_guard lg {mutex_};
-    wake_cb_ = {};
+    wake_cbs_.erase(id);
   }
 
   bool capture_quiesce_barrier_t::begin_reconfig(std::chrono::milliseconds quiesce_timeout) {
-    wake_cb_t wake;
+    std::map<int, wake_cb_t> wake_cbs;
     bool need_wait = false;
     {
       std::lock_guard lg {mutex_};
       in_flight_count_.fetch_add(1, std::memory_order_acq_rel);
-      wake = wake_cb_;
-      need_wait = capture_active_ && !capture_parked_;
+      wake_cbs = wake_cbs_;
+      need_wait = parked_captures_ < active_captures_;
     }
 
-    if (wake) {
+    for (const auto &[_, wake] : wake_cbs) {
       wake();
     }
 
@@ -1052,7 +1227,7 @@ namespace video {
 
     std::unique_lock lk {mutex_};
     return quiesce_cv_.wait_for(lk, quiesce_timeout, [&]() {
-      return !capture_active_ || capture_parked_;
+      return parked_captures_ >= active_captures_;
     });
   }
 
@@ -1073,7 +1248,7 @@ namespace video {
 
   bool capture_quiesce_barrier_t::is_capture_parked() const {
     std::lock_guard lg {mutex_};
-    return capture_parked_;
+    return parked_captures_ > 0 && parked_captures_ >= active_captures_;
   }
 
   bool capture_quiesce_barrier_t::park_until_reconfig_done(
@@ -1088,7 +1263,7 @@ namespace video {
     if (in_flight_count_.load(std::memory_order_acquire) == 0) {
       return true;
     }
-    capture_parked_ = true;
+    ++parked_captures_;
     quiesce_cv_.notify_all();
 
     bool completed = false;
@@ -1103,16 +1278,16 @@ namespace video {
       });
     }
     completed = (in_flight_count_.load(std::memory_order_acquire) == 0);
-    capture_parked_ = false;
+    --parked_captures_;
     return completed;
   }
 
-  void register_virtual_display_quiesce_callback(capture_quiesce_barrier_t::wake_cb_t cb) {
-    g_vd_resize_barrier.set_wake_callback(std::move(cb));
+  int register_virtual_display_quiesce_callback(capture_quiesce_barrier_t::wake_cb_t cb) {
+    return g_vd_resize_barrier.add_wake_callback(std::move(cb));
   }
 
-  void clear_virtual_display_quiesce_callback() {
-    g_vd_resize_barrier.clear_wake_callback();
+  void remove_virtual_display_quiesce_callback(int id) {
+    g_vd_resize_barrier.remove_wake_callback(id);
   }
 
   void begin_virtual_display_resize() {
@@ -1186,12 +1361,11 @@ namespace video {
     return {};
   }
 
-  void captureThread(
-    std::shared_ptr<safe::queue_t<capture_ctx_t>> capture_ctx_queue,
-    sync_util::sync_t<std::weak_ptr<platf::display_t>> &display_wp,
-    safe::signal_t &reinit_event,
-    const encoder_t &encoder
-  ) {
+  void captureThread(capture_group_t &group) {
+    const auto capture_ctx_queue = group.capture_ctx_queue;
+    auto &display_wp = group.display_wp;
+    auto &reinit_event = group.reinit_event;
+    const encoder_t &encoder = *group.encoder_p;
     std::vector<capture_ctx_t> capture_ctxs;
 
     auto fg = util::fail_guard([&]() {
@@ -1206,13 +1380,13 @@ namespace video {
       }
     });
 
-    auto switch_display_event = mail::man->event<int>(mail::switch_display);
-    auto switch_display_target_event = mail::man->event<std::string>(mail::switch_display_target);
-    auto reinit_capture_event = mail::man->event<resize_t>(mail::reinit_capture);
+    auto *switch_display_event = &group.switch_display_event;
+    auto *switch_display_target_event = &group.switch_display_target_event;
+    auto *reinit_capture_event = &group.resize_event;
 
-    auto clear_active_display = util::fail_guard([]() {
+    auto clear_active_display = util::fail_guard([&group]() {
       g_vd_resize_barrier.set_capture_active(false);
-      set_active_display({}, 0);
+      forget_capture_display(group);
     });
     g_vd_resize_barrier.set_capture_active(true);
 
@@ -1222,6 +1396,15 @@ namespace video {
       return;
     }
     capture_ctxs.emplace_back(std::move(*initial_capture_ctx));
+
+    std::unique_lock start_lock {capture_start_mutex};
+
+    // Every stream shows the same display. One that joins stays with the display in use, whatever it
+    // asked for, like a stream that joins a running capture.
+    if (auto current = active_display_name(); !current.empty() && capture_groups.has_others(group)) {
+      capture_ctxs.front().config.outputName = std::move(current);
+      capture_ctxs.front().config.useVdd.reset();
+    }
 
     // Get all the monitor names now, rather than at boot, to
     // get the most up-to-date list available monitors
@@ -1242,7 +1425,8 @@ namespace video {
     if (!disp) {
       return;
     }
-    sync_active_display_from_backend(disp, display_names, display_p);
+    sync_active_display_from_backend(group, disp, display_names, display_p);
+    start_lock.unlock();
     display_wp = disp;
 
     struct pool_slot_t {
@@ -1575,8 +1759,7 @@ namespace video {
               // reset_display() will sleep between retries
               reset_display(disp, encoder.platform_formats->dev_type, chosen_display_name, capture_ctxs.front().config);
               if (disp) {
-                sync_active_display_from_backend(disp, display_names, display_p);
-                const std::string synced_name = active_display_name();
+                const std::string synced_name = sync_active_display_from_backend(group, disp, display_names, display_p);
                 const auto &prev_output = capture_ctxs.front().config.outputName;
                 const bool prev_output_gone = !prev_output.empty() &&
                   std::find(display_names.begin(), display_names.end(), prev_output) == display_names.end();
@@ -2447,6 +2630,30 @@ namespace video {
     auto offsetX = (config.width - w2) * 0.5f;
     auto offsetY = (config.height - h2) * 0.5f;
 
+    // The capture keeps the shape of the display and centers it, so positions count from the picture
+    // and not from the borders around it.
+    if (!display_env_logical_width && display->width == config.width && display->height == config.height) {
+      const auto picture = fit_source_in_frame(display->logical_width, display->logical_height, config.width, config.height);
+      if (picture.width != config.width || picture.height != config.height) {
+        return input::touch_port_t {
+          {
+            display->offset_x,
+            display->offset_y,
+            config.width,
+            config.height,
+          },
+          picture.width,
+          picture.height,
+          (config.width - picture.width) * 0.5f,
+          (config.height - picture.height) * 0.5f,
+          1.0f,
+          1.0f,
+          0,
+          0
+        };
+      }
+    }
+
     return input::touch_port_t {
       {
         display->offset_x,
@@ -2531,10 +2738,7 @@ namespace video {
       shutdown_event->raise(true);
     });
 
-    auto ref = capture_thread_async.ref();
-    if (!ref) {
-      return;
-    }
+    auto ref = capture_groups.join(config, chosen_encoder);
 
     ref->capture_ctx_queue->raise(capture_ctx_t {images, config});
 
@@ -3197,27 +3401,23 @@ namespace video {
     return 0;
   }
 
-  int start_capture_async(capture_thread_async_ctx_t &capture_thread_ctx) {
-    capture_thread_ctx.encoder_p = chosen_encoder;
-    capture_thread_ctx.reinit_event.reset();
-
-    capture_thread_ctx.capture_ctx_queue = std::make_shared<safe::queue_t<capture_ctx_t>>(30);
-
-    capture_thread_ctx.capture_thread = std::thread {
-      captureThread,
-      capture_thread_ctx.capture_ctx_queue,
-      std::ref(capture_thread_ctx.display_wp),
-      std::ref(capture_thread_ctx.reinit_event),
-      std::ref(*capture_thread_ctx.encoder_p)
-    };
-
-    return 0;
+  capture_group_t::capture_group_t(const capture_format_t &format, const encoder_t *encoder):
+      format {format},
+      encoder_p {encoder},
+      capture_ctx_queue {std::make_shared<safe::queue_t<capture_ctx_t>>(30)} {
   }
 
-  void end_capture_async(capture_thread_async_ctx_t &capture_thread_ctx) {
-    capture_thread_ctx.capture_ctx_queue->stop();
+  void capture_group_t::start() {
+    BOOST_LOG(info) << "Starting a screen capture for "sv << format.width << 'x' << format.height << '@' << format.framerate
+                    << (format.chroma == 1 ? " 4:4:4"sv : " 4:2:0"sv) << (format.hdr ? " HDR"sv : ""sv);
+    capture_thread = std::thread {captureThread, std::ref(*this)};
+  }
 
-    capture_thread_ctx.capture_thread.join();
+  capture_group_t::~capture_group_t() {
+    capture_ctx_queue->stop();
+    if (capture_thread.joinable()) {
+      capture_thread.join();
+    }
   }
 
   platf::mem_type_e map_base_dev_type(AVHWDeviceType type) {

@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <deque>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -745,6 +746,78 @@ namespace video {
   );
 
   /**
+   * @brief What a stream needs from the screen capture.
+   *
+   * Streams with the same format share one capture. Streams that differ each get their own, so
+   * ScreenCaptureKit delivers every encoder the size, chroma and colors it encodes. One buffer for
+   * different encoders would be converted for each frame, and the encoders would replace each
+   * other's color tags on it.
+   */
+  struct capture_format_t {
+    int width = 0;
+    int height = 0;
+    int framerate = 0;
+    int csc_mode = 0;
+    int chroma = 0;
+    int dynamic_range = 0;
+    bool hdr = false;
+    bool dolby_vision = false;
+
+    static capture_format_t from(const config_t &config);
+
+    bool operator==(const capture_format_t &) const = default;
+  };
+
+  /// Size of a picture that keeps its shape inside a frame.
+  struct fitted_size_t {
+    int width = 0;
+    int height = 0;
+  };
+
+  /**
+   * @brief Size the whole source takes in the frame when it keeps its shape, centered with borders.
+   *
+   * Returns the frame itself when the shapes match up to rounding, or when the source is unknown.
+   */
+  fitted_size_t fit_source_in_frame(int source_width, int source_height, int frame_width, int frame_height);
+
+  /**
+   * @brief Follows the display of every running capture and tells when they agree.
+   *
+   * All captures show the same display. While they move to another one, the display that input and
+   * other parts use changes once the last capture has arrived.
+   */
+  class capture_displays_t {
+  public:
+    struct display_ref_t {
+      std::string name;
+      std::uint32_t id = 0;
+
+      bool operator==(const display_ref_t &) const = default;
+    };
+
+    /// The display to publish now, or nothing while the captures disagree.
+    std::optional<display_ref_t> report(const void *capture, display_ref_t display);
+
+    /// The display to publish now. It is empty after the last capture has ended.
+    std::optional<display_ref_t> remove(const void *capture);
+
+  private:
+    std::optional<display_ref_t> agreed() const;
+
+    std::map<const void *, display_ref_t> displays_;
+  };
+
+  /// Ask every running capture to move to the display at this position in the list.
+  void switch_capture_display(int index);
+
+  /// Ask every running capture to move to this display.
+  void switch_capture_display(const std::string &display_name);
+
+  /// Ask the capture that delivers frames of one size to deliver another one.
+  void resize_capture(resize_t from, resize_t to);
+
+  /**
    * @brief The display a capture is attached to, for deciding where a rebuild nobody asked for goes.
    *
    * A virtual display that is recreated instead of reshaped comes back under a new ID.
@@ -775,9 +848,11 @@ namespace video {
   public:
     using wake_cb_t = std::function<void()>;
 
+    /// Every running capture calls this once when it starts and once when it ends.
     void set_capture_active(bool active);
-    void set_wake_callback(wake_cb_t cb);
-    void clear_wake_callback();
+    /// Returns the ID to remove the callback with.
+    int add_wake_callback(wake_cb_t cb);
+    void remove_wake_callback(int id);
 
     bool begin_reconfig(std::chrono::milliseconds quiesce_timeout = std::chrono::milliseconds(500));
     void end_reconfig();
@@ -795,17 +870,18 @@ namespace video {
     std::condition_variable reconfig_done_cv_;
     std::condition_variable quiesce_cv_;
     std::atomic<int> in_flight_count_ {0};
-    bool capture_active_ {false};
-    bool capture_parked_ {false};
-    wake_cb_t wake_cb_;
+    int active_captures_ {0};
+    int parked_captures_ {0};
+    int next_wake_id_ {1};
+    std::map<int, wake_cb_t> wake_cbs_;
   };
 
   /**
-   * @brief Register/clear the non-blocking callback invoked when a virtual display resize starts
-   *        so the active capture backend pauses callbacks immediately.
+   * @brief Register/remove a non-blocking callback invoked when a virtual display resize starts
+   *        so a running capture backend pauses callbacks immediately.
    */
-  void register_virtual_display_quiesce_callback(capture_quiesce_barrier_t::wake_cb_t cb);
-  void clear_virtual_display_quiesce_callback();
+  int register_virtual_display_quiesce_callback(capture_quiesce_barrier_t::wake_cb_t cb);
+  void remove_virtual_display_quiesce_callback(int id);
 
   /**
    * @brief Quiesce active capture and mark an in-flight virtual display resize so captureThread

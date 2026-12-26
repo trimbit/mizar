@@ -915,6 +915,88 @@ TEST(DuplicateFramePacerTest, FpsCapBitrateScalingCapsHighBitratesAndRestoresWhe
   EXPECT_EQ(video::compute_fps_cap_bitrate_kbps(2000, 10.0, 60.0), 333);
 }
 
+TEST(CaptureFormat, OnlyStreamsWithTheSamePictureShareACapture) {
+  video::config_t web {};
+  web.width = 2672;
+  web.height = 1100;
+  web.framerate = 144;
+  web.encoderCscMode = 7;
+  web.bitrate = 100000;
+  web.videoFormat = 1;
+
+  auto same_picture = web;
+  same_picture.bitrate = 20000;
+  same_picture.videoFormat = 0;
+  same_picture.outputName = "3";
+  EXPECT_EQ(video::capture_format_t::from(web), video::capture_format_t::from(same_picture));
+
+  // allowHdr has no meaning for an 8-bit stream.
+  auto sdr = web;
+  sdr.allowHdr = false;
+  EXPECT_EQ(video::capture_format_t::from(web), video::capture_format_t::from(sdr));
+
+  const auto differs = [&web](auto change) {
+    auto other = web;
+    change(other);
+    return !(video::capture_format_t::from(web) == video::capture_format_t::from(other));
+  };
+  EXPECT_TRUE(differs([](auto &c) { c.width = 1920; }));
+  EXPECT_TRUE(differs([](auto &c) { c.height = 1080; }));
+  EXPECT_TRUE(differs([](auto &c) { c.framerate = 120; }));
+  EXPECT_TRUE(differs([](auto &c) { c.encoderCscMode = 1; }));
+  EXPECT_TRUE(differs([](auto &c) { c.chromaSamplingType = 1; }));
+  EXPECT_TRUE(differs([](auto &c) { c.dynamicRange = 1; }));
+
+  auto ten_bit_sdr = web;
+  ten_bit_sdr.dynamicRange = 1;
+  ten_bit_sdr.allowHdr = false;
+  auto hdr = web;
+  hdr.dynamicRange = 1;
+  EXPECT_FALSE(video::capture_format_t::from(ten_bit_sdr) == video::capture_format_t::from(hdr));
+}
+
+TEST(FitSourceInFrame, KeepsTheShapeAndIgnoresRounding) {
+  // The sizes ScreenCaptureKit reports as contentRect for a 3440x1440 display.
+  auto fitted = video::fit_source_in_frame(3440, 1440, 1280, 1280);
+  EXPECT_EQ(fitted.width, 1280);
+  EXPECT_EQ(fitted.height, 536);
+  fitted = video::fit_source_in_frame(3440, 1440, 1920, 600);
+  EXPECT_EQ(fitted.width, 1433);
+  EXPECT_EQ(fitted.height, 600);
+  fitted = video::fit_source_in_frame(3440, 1440, 3840, 1840);
+  EXPECT_EQ(fitted.width, 3840);
+  EXPECT_EQ(fitted.height, 1607);
+
+  // 1782x734 points at a scale of 1.5 are a 2672x1100 stream without borders.
+  fitted = video::fit_source_in_frame(1782, 734, 2672, 1100);
+  EXPECT_EQ(fitted.width, 2672);
+  EXPECT_EQ(fitted.height, 1100);
+  fitted = video::fit_source_in_frame(0, 0, 1920, 1080);
+  EXPECT_EQ(fitted.width, 1920);
+  EXPECT_EQ(fitted.height, 1080);
+}
+
+TEST(CaptureDisplays, PublishesADisplayOnceEveryCaptureShowsIt) {
+  using display_ref_t = video::capture_displays_t::display_ref_t;
+  video::capture_displays_t displays;
+  const int web = 0;
+  const int moonlight = 0;
+  const display_ref_t virtual_display {"67", 67};
+  const display_ref_t physical {"1", 1};
+
+  EXPECT_EQ(displays.report(&web, virtual_display), virtual_display);
+  EXPECT_EQ(displays.report(&moonlight, virtual_display), virtual_display);
+
+  // The virtual display may be destroyed only after both have left it.
+  EXPECT_EQ(displays.report(&web, physical), std::nullopt);
+  EXPECT_EQ(displays.report(&moonlight, physical), physical);
+
+  // A capture that ends no longer holds the others back.
+  EXPECT_EQ(displays.report(&web, virtual_display), std::nullopt);
+  EXPECT_EQ(displays.remove(&moonlight), virtual_display);
+  EXPECT_EQ(displays.remove(&web), display_ref_t {});
+}
+
 TEST(CaptureBinding, UnrequestedRebuildFollowsARecreatedVirtualDisplay) {
   constexpr video::capture_binding_t on_virtual {.display_id = 7, .is_virtual = true};
   EXPECT_TRUE(on_virtual.still_attached(7));

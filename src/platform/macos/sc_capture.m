@@ -721,6 +721,9 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
         // (which are paced in software after filtering idle frames).
         config.minimumFrameInterval = kCMTimeZero;
         config.pixelFormat = capturePixelFormat;
+        // A stream with another shape than the display gets borders. The property does not retain its
+        // value, so it has to be a constant.
+        config.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
         // Apple's SCStreamConfiguration.queueDepth header specifies a maximum of 8 frames.
         // Idle capture-pool slots release their CMSampleBufferRef immediately (via av_img_t::release_backing),
         // keeping simultaneously retained SCK IOSurfaces <= 4 (well within queueDepth=8).

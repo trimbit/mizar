@@ -381,11 +381,11 @@ namespace platf {
       });
 
       SCCapture *quiesce_capture = sc_capture;
-      video::register_virtual_display_quiesce_callback([quiesce_capture]() {
+      const int quiesce_cb = video::register_virtual_display_quiesce_callback([quiesce_capture]() {
         [quiesce_capture pauseCaptureCallbacks];
       });
-      auto clear_quiesce_cb = util::fail_guard([]() {
-        video::clear_virtual_display_quiesce_callback();
+      auto clear_quiesce_cb = util::fail_guard([quiesce_cb]() {
+        video::remove_virtual_display_quiesce_callback(quiesce_cb);
       });
 
       struct sck_perf_stats_t {

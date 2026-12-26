@@ -165,7 +165,7 @@ namespace display_device {
       if (!fallback_physical_id.empty()) {
         BOOST_LOG(info) << "["sv << tag << "]: switching capture from virtual display "sv << vd_id
                         << " to physical display "sv << fallback_physical_id << " before destroying virtual display"sv;
-        mail::man->event<std::string>(mail::switch_display_target)->raise(fallback_physical_id);
+        video::switch_capture_display(fallback_physical_id);
         if (!video::wait_for_active_display_change(vd_id, 2500ms, cancel)) {
           BOOST_LOG(warning) << "["sv << tag << "]: timed out switching off virtual display before destroy"sv;
           return {false, true, "switch_timeout"};

@@ -1974,7 +1974,7 @@ namespace webrtc {
           if (!switched) {
             BOOST_LOG(info) << "WebRTC ["sv << cfg_.session_id << "]: hot-switching capture display to id="sv
                             << resolved_id << (created_vd ? " (created virtual display)"sv : ""sv);
-            mail::man->event<std::string>(mail::switch_display_target)->raise(resolved_id);
+            video::switch_capture_display(resolved_id);
             switched = video::wait_for_active_display(resolved_id, 2500ms, &closed_);
           } else {
             BOOST_LOG(info) << "WebRTC ["sv << cfg_.session_id << "]: capture already active on display id="sv
