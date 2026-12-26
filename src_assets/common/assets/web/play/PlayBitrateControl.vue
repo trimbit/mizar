@@ -26,28 +26,29 @@
     <PlayRange
       class="play-bitrate-range"
       min="0"
-      :max="stops.length - 1"
+      :max="RANGE_STEPS"
       step="1"
-      :model-value="stopIndex"
+      :model-value="bitratePosition(marks, modelValue) * RANGE_STEPS"
       :disabled="disabled"
       :aria-label="$t('play.bitrate')"
       :aria-valuetext="`${modelValue} Mbps`"
       @input="onRange($event, false)"
       @change="onRange($event, true)"
+      @keydown="onRangeKey"
     />
 
     <div v-if="variant === 'form'" class="play-bitrate-scale" aria-hidden="true">
-      <span v-for="tick in ticks" :key="tick.mbps" :style="{ '--at': tick.ratio }">{{ tick.mbps }}</span>
+      <span v-for="(mark, i) in marks" :key="mark" :style="{ '--at': marks.length > 1 ? i / (marks.length - 1) : 0 }">{{ mark }}</span>
     </div>
   </div>
 </template>
 
 <script setup>
 import { computed, useId } from 'vue';
-import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS, buildBitrateStops, nearestBitrateStop } from './play_settings.js';
+import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS, bitrateAt, bitrateMarks, bitratePosition } from './play_settings.js';
 import PlayRange from './PlayRange.vue';
 
-/** Drag for a rough value, type for an exact one. */
+/** Every whole Mbps can be dragged to, stepped to with the arrow keys, or typed. */
 const props = defineProps({
   modelValue: { type: Number, required: true },
   variant: {
@@ -63,7 +64,9 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'commit']);
 
-const TICKS = [5, 10, 20, 50, 100, 200, 500];
+/** Finer than the pixels of the slider, so the thumb follows the pointer */
+const RANGE_STEPS = 2000;
+const KEY_STEPS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10 };
 
 const fallbackId = useId();
 const numberId = computed(() => props.inputId || fallbackId);
@@ -84,19 +87,7 @@ const effectiveMax = computed(() => {
   return Math.max(effectiveMin.value, maxVal);
 });
 
-const stops = computed(() => buildBitrateStops(effectiveMin.value, effectiveMax.value));
-const stopIndex = computed(() => nearestBitrateStop(stops.value, props.modelValue));
-
-const ticks = computed(() => {
-  const last = Math.max(1, stops.value.length - 1);
-  return Array.from(new Set([effectiveMin.value, ...TICKS, effectiveMax.value]))
-    .filter((mbps) => stops.value.includes(mbps))
-    .map((mbps) => ({ mbps, ratio: stops.value.indexOf(mbps) / last }))
-    .filter((tick, i, all) => {
-      const next = all[i + 1];
-      return i === 0 || !next || (tick.ratio - all[0].ratio > 0.06 && 1 - tick.ratio > 0.06);
-    });
-});
+const marks = computed(() => bitrateMarks(effectiveMin.value, effectiveMax.value));
 
 function parseMbps(raw) {
   const num = Number(raw);
@@ -105,7 +96,17 @@ function parseMbps(raw) {
 }
 
 function onRange(event, commit) {
-  const value = stops.value[Number(event.target.value)] ?? props.modelValue;
+  setValue(bitrateAt(marks.value, Number(event.target.value) / RANGE_STEPS), commit);
+}
+
+function onRangeKey(event) {
+  const step = KEY_STEPS[event.key];
+  if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  setValue(parseMbps(props.modelValue + step), true);
+}
+
+function setValue(value, commit) {
   emit('update:modelValue', value);
   if (commit) emit('commit', value);
 }
@@ -118,8 +119,7 @@ function onNumericInput(event) {
 function onNumericCommit(event) {
   const value = event.target.value === '' ? props.modelValue : parseMbps(event.target.value);
   event.target.value = String(value);
-  emit('update:modelValue', value);
-  emit('commit', value);
+  setValue(value, true);
 }
 </script>
 

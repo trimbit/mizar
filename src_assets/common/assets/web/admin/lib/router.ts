@@ -1,3 +1,5 @@
+import type { HistoryEntry } from './api';
+
 export const ADMIN_ROUTES = [
   'overview',
   'play',
@@ -18,7 +20,8 @@ export interface PageTarget {
   tab?: string;
   focus?: string;
   query?: string;
-  session?: string;
+  /** A past stream whose log is wanted */
+  session?: HistoryEntry;
 }
 export interface RouteTarget extends PageTarget { route: AdminRouteName }
 

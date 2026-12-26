@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Group web logins by browser profile, show device and activity details, and support optional names, administrator aliases, and separate login revocation and stream disconnection.
 
 - The menu bar shows engine activity, current clients and pairing requests. Optional local notifications cover pairing, streams, interruptions and automatic core recovery.
-- Local stream history supports retention controls, per-session log lookup and last connection details for paired devices and browsers.
-- Diagnostics prioritize failures and show local sockets, interfaces and WebRTC configuration. The log viewer follows the newest line, filters by time, module and session, and exports redacted results.
+- Local stream history supports retention controls, log lookup for each stream and last connection details for paired devices and browsers.
+- Diagnostics prioritize failures and show local sockets, interfaces and WebRTC configuration. The log viewer follows the newest line, filters by time, module and stream, and exports redacted results.
 - The app library supports native Mac app selection, manual ordering, duplication, test launch and restart. The stop action identifies the running app.
 - The host console shows recent CPU, GPU, memory and network activity alongside measured stream performance, connection shortcuts and live status across pages.
 - Administrators can edit Moonlight device names, display and input profiles, review pending pairing requests, and revoke individual browser logins.
@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One search box in the top bar of every page finds pages, actions, host and web streaming settings, apps and clients, in Chinese, English or by configuration key, and opens the right tab at the right row. It also looks for text in the engine log and the stream history. ⌘K or Ctrl K jumps to it. The separate search boxes of the settings, app, log and history views are gone.
 - Every page starts with the same row below the top bar: its tabs on the left and its actions on the right. The row stays in place while the page scrolls. Stream history moved from the logs page to the overview, pairing and bulk revocation are tabs of the clients page, and the health check, network state, permissions and diagnostics file are tabs as well.
 - The `/play` connect page and the settings pages share one layout: tabs, one card per category, and rows with the name and explanation on the left and the control on the right. The connect button is reachable from every tab. If a value on another tab is out of range, connecting opens that tab and points at the field.
+- The title of every settings card is the name of its tab. The `/play` tabs are Connect, Video, Display, Codec, Audio, Input and Network. The former Other tab is gone, its settings are where the host settings have them.
+- What the engine found out about the encoder is shown next to the setting it is about, so AV1 says that the current encoder does not support it. The bitrate cap is entered in Mbps, and the explanations of the host settings are shorter and avoid internal terms.
+- The network state shows one address, port range or service per row.
+- The engine log is kept across restarts, up to 16 MB. The log of a past stream shows everything written while it ran, and the log page can pick a recent stream by name and time instead of by session ID. `GET /api/logs` accepts `from` and `until` in Unix milliseconds.
 - The console uses one type scale and one height for buttons, fields and dropdowns, the same as the player. On touch screens they are larger.
 - Destroying the virtual display and resetting display persistence ask first. These dialogs, and those for restarting, quitting and disconnecting everyone, list the devices that are streaming.
 - The app editor and the `/play` button editor ask before Escape or a click outside throws away changes. Abandoned button edits can be restored from the message that follows.
@@ -55,7 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On phones, `/play` buttons are reassigned from a keyboard-like key picker that takes effect at once. The button name follows the key unless you typed your own. New and copied buttons land on an empty spot, and the less common settings have pages of their own.
 - The English `/play` interface translates the built-in button layouts, side docks, key labels and button library, which used to stay in Chinese. Saved layouts are not changed, and names you typed are shown as they are.
 - Lock, screen off, sleep, removing the virtual display and disconnecting everyone are red in `/play` and ask for a second click. Disconnecting only this page stays a single click with a mouse and asks again on touch screens. Resetting settings and deleting presets also ask first.
-- Replace the `/play` bitrate presets with one slider that is finer at low rates, plus a field for an exact value.
+- Replace the `/play` bitrate presets with one slider plus a field for an exact value. The marks below the slider are evenly spaced, it moves in steps of 1 Mbps, and the arrow keys change it by 1.
 - Use one set of text sizes, weights and controls across the `/play` toolbar, settings, file transfer, layout editor and connect page.
 - Add a More panel to the `/play` toolbar holding every action that is not on the bar. More and Disconnect stay on screen at any width, so phones no longer need to scroll sideways to reach them.
 - Rework the `/play` toolbar customizer into one list of info items and buttons, with a checkbox each for the expanded and compact toolbar, whole-column toggles and a preview drawn with the real toolbar buttons. All appearance settings sit in one collapsed section. The performance overlay view is switched only on the overlay itself.
@@ -76,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Mizar window opens at 1080×720 again instead of its minimum size, which cut off the search field.
 - Messages on the `/play` connect page are no longer hidden behind the top bar.
 - On touch screens, tapping a file in the `/play` file panel asks before downloading. The home screen app on iPhone and iPad saves files through the share sheet, instead of opening a full-screen preview with no way back. The hidden files button now says what it did.
 - The console no longer disappears while the app loses contact with the core for a moment. It stays loaded with a small notice, and only a new port or token reloads it.

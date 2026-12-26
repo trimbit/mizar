@@ -167,10 +167,18 @@ const changed = computed(() => schema.value.fields.filter((field) => changeKeys.
 const pendingChanges = computed(() => changeKeys.value.length);
 const needsRestart = computed(() => changed.value.some((f) => f.requiresRestart));
 const encoder = computed(() => schema.value.encoder);
-function codecState(mode: number, disabled: boolean) {
-  if (disabled) return t('prefs.codecDisabled');
-  if (mode < 2) return t('prefs.codecUnavailable');
-  return mode >= 3 ? t('prefs.codec10bit') : t('prefs.codec8bit');
+/** What the engine found out about this Mac when it started, shown next to the setting it is about */
+function engineNote(key: string): { text: string; tone: 'ok' | 'neutral' } | undefined {
+  const found = encoder.value;
+  if (found?.state !== 'ready') return undefined;
+  if (key === 'encoder' && found.name) {
+    return { text: t('prefs.encoderInUse', { name: found.name === 'videotoolbox' ? 'VideoToolbox' : found.name }), tone: 'neutral' };
+  }
+  const codec = key === 'hevc_mode' ? [found.hevc, found.hevcDisabled] as const
+    : key === 'av1_mode' ? [found.av1, found.av1Disabled] as const : undefined;
+  if (!codec || codec[1]) return undefined;
+  if (codec[0] < 2) return { text: t('prefs.codecUnavailable'), tone: 'neutral' };
+  return { text: t(codec[0] >= 3 ? 'prefs.codec10bit' : 'prefs.codec8bit'), tone: 'ok' };
 }
 const pendingRestart = computed(() => new Set(schema.value.pendingRestart ?? []));
 const selectedPresetItem = computed(
@@ -224,6 +232,7 @@ function display(field: ConfigSchemaField, raw: unknown) {
     const n = Number(value);
     return !Number.isFinite(n) || n < 0 ? t('common.disabled') : `${n} ms`;
   }
+  if (field.key === 'max_bitrate') return Number(value) > 0 ? `${Number(value) / 1000} Mbps` : t('prefs.unlimited');
   const choice = field.options?.find((o) => o.value === value);
   return choice ? optionLabel(choice) : value || t('prefs.default');
 }
@@ -349,6 +358,11 @@ function setStr(key: string, val: string) {
   draft.value[key] = val;
 }
 
+/** The configuration file has kbps, the page shows Mbps like the rest of the console. */
+function setMbps(key: string, mbps: string) {
+  setStr(key, mbps === '' ? '' : String(Math.round(Number(mbps) * 1000)));
+}
+
 function isEnabled(field: ConfigSchemaField): boolean {
   return normalizeToggleValue(draft.value[field.key], field.default) === 'enabled';
 }
@@ -408,11 +422,6 @@ function setPortRangePart(key: string, idx: 0 | 1, rawInput: string) {
 function groupTitle(groupId: string): string {
   const key = `settings.groups.${groupId}.title`;
   return te(key) ? t(key) : groupId;
-}
-
-function groupSubtitle(groupId: string): string {
-  const key = `settings.groups.${groupId}.sub`;
-  return te(key) ? t(key) : '';
 }
 
 function fieldLabel(fieldKey: string): string {
@@ -670,6 +679,9 @@ onMounted(() => {
         <WandSparkles :size="14" /><span class="preset-name">{{ t('prefs.preset') }} · {{ currentPresetLabel }}</span>
       </button>
       <SettingsBackup :schema="schema" :values="draft" @restore="restore" @toast="emit('toast', $event)" />
+      <button type="button" class="mz-btn mz-btn-sm" :title="t('prefs.restoreConfirm')" :disabled="!schema.fields.length" @click="resetGroup(active)">
+        <RotateCcw :size="14" />{{ t('prefs.resetGroup') }}
+      </button>
     </PageTabs>
     <div v-if="loading && orderedGroups.length === 0" class="mz-card">
       <div class="mz-hint">{{ t('common.loading') }}</div>
@@ -684,74 +696,52 @@ onMounted(() => {
     </div>
     <section v-for="group in shownGroups" v-show="!loadFailed" :key="group.id" class="mz-card">
       <div class="mz-card-head">
-        <div>
-          <h3 class="mz-card-title">
-            <component :is="group.icon" :size="16" />
-            {{ groupTitle(group.id) }}
-          </h3>
-          <p v-if="groupSubtitle(group.id)" class="mz-card-sub">{{ groupSubtitle(group.id) }}</p>
-        </div>
-        <div class="mz-row">
-          <StatusPill v-if="group.id === 'security'" :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
-            {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
-          </StatusPill>
-          <button class="mz-btn mz-btn-sm" :title="t('prefs.restoreConfirm')" @click="resetGroup(group.id)"><RotateCcw :size="13" />{{ t('prefs.resetGroup') }}</button>
-        </div>
+        <h2 class="mz-card-title">
+          <component :is="group.icon" :size="16" />
+          {{ groupTitle(group.id) }}
+        </h2>
+        <StatusPill v-if="group.id === 'security'" :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
+          {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
+        </StatusPill>
       </div>
 
-      <div v-if="group.id === 'display' && hostDisplays" class="mz-stack-sm group-status">
-        <div class="mz-row-between">
-          <div class="mz-row">
-            <strong>{{ t('prefs.hostDisplays') }}</strong>
+      <div v-if="group.id === 'display' && hostDisplays" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-form-row-label">
+            <span class="mz-label">{{ t('prefs.hostDisplays') }}</span>
             <span class="mz-pill" :class="hostDisplays.hasVirtualDisplay ? 'ok' : 'neutral'">
               {{ hostDisplays.hasVirtualDisplay ? t('prefs.virtualDisplayActive') : t('prefs.virtualDisplayInactive') }}
               <template v-if="activeDisplayIsVirtual"> · {{ t('prefs.capturingBadge') }}</template>
             </span>
           </div>
-          <div class="mz-row">
-            <button
-              v-if="hostDisplays.hasVirtualDisplay"
-              type="button"
-              class="mz-btn mz-btn-danger mz-btn-sm"
-              :disabled="destroyingVirtualDisplay || hostDisplays.activeSessions > 1"
-              :title="hostDisplays.activeSessions > 1 ? t('prefs.virtualDisplayMultiSessionHint') : ''"
-              @click="confirmingDestroy = true"
-            >
-              <Trash2 :size="13" />{{ t('prefs.destroyVirtualDisplay') }}
-            </button>
-            <button
-              type="button"
-              class="mz-btn mz-btn-sm"
-              :disabled="displaysLoading"
-              @click="loadDisplays(true)"
-            >
-              <RefreshCw :size="13" :class="{ 'mz-spin': displaysLoading }" />{{ t('common.refresh') }}
-            </button>
-          </div>
-        </div>
-        <div class="mz-row">
           <template v-if="physicalHostDisplays.length">
-            <span v-for="d in physicalHostDisplays" :key="d.id || d.name || d.index" class="mz-pill neutral">
+            <div v-for="d in physicalHostDisplays" :key="d.id || d.name || d.index" class="mz-hint tabular">
               {{ d.label || d.name }}
               <template v-if="d.isPrimary"> · {{ t('prefs.mainDisplayBadge') }}</template>
               <template v-if="isHostDisplayActive(d.id || d.name, d.index)"> · {{ t('prefs.capturingBadge') }}</template>
-            </span>
+            </div>
           </template>
-          <span v-else class="mz-hint">{{ t('prefs.noPhysicalDisplays') }}</span>
+          <div v-else class="mz-hint">{{ t('prefs.noPhysicalDisplays') }}</div>
+        </div>
+        <div class="mz-row">
+          <button
+            v-if="hostDisplays.hasVirtualDisplay"
+            type="button"
+            class="mz-btn mz-btn-danger mz-btn-sm"
+            :disabled="destroyingVirtualDisplay || hostDisplays.activeSessions > 1"
+            :title="hostDisplays.activeSessions > 1 ? t('prefs.virtualDisplayMultiSessionHint') : ''"
+            @click="confirmingDestroy = true"
+          >
+            <Trash2 :size="14" />{{ t('prefs.destroyVirtualDisplay') }}
+          </button>
+          <button type="button" class="mz-btn mz-btn-sm" :disabled="displaysLoading" @click="loadDisplays(true)">
+            <RefreshCw :size="14" :class="{ 'mz-spin': displaysLoading }" />{{ t('common.refresh') }}
+          </button>
         </div>
       </div>
 
-      <div v-if="group.id === 'encoding'" class="mz-stack-sm group-status">
-        <div v-if="encoder?.state === 'ready'" class="mz-row">
-          <strong>{{ t('prefs.probedEncoder') }} · {{ encoder.name }}</strong>
-          <span>H.264 · {{ t('common.enabled') }}</span>
-          <span>HEVC · {{ codecState(encoder.hevc, encoder.hevcDisabled) }}</span>
-          <span>AV1 · {{ codecState(encoder.av1, encoder.av1Disabled) }}</span>
-        </div>
-        <span v-else-if="encoder">{{ t('prefs.probe_' + encoder.state) }}</span>
-        <div class="mz-hint">
-          {{ sessions.length ? t('prefs.running') + ' · ' + sessions.map(s => [s.encoder, s.codec].filter(Boolean).join(' / ') || '—').join(' · ') : t('prefs.engineIdle') }}
-        </div>
+      <div v-if="group.id === 'encoding' && encoder && encoder.state !== 'ready'" class="mz-alert warn group-status">
+        {{ t('prefs.probe_' + encoder.state) }}
       </div>
 
       <!-- Native Launch at Login inside General -->
@@ -823,6 +813,9 @@ onMounted(() => {
                   <span v-if="scopeBadge(field.scope)" class="mz-pill neutral">
                     {{ scopeBadge(field.scope) }}
                   </span>
+                  <span v-if="engineNote(field.key)" class="mz-pill" :class="engineNote(field.key)?.tone">
+                    {{ engineNote(field.key)?.text }}
+                  </span>
                   <button
                     v-if="field.linkRoute"
                     type="button"
@@ -875,6 +868,19 @@ onMounted(() => {
                   :value="str(field.key)"
                   @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
                 />
+              </div>
+
+              <div v-else-if="field.key === 'max_bitrate'" class="mz-form-row-control">
+                <input
+                  type="number"
+                  class="mz-input tabular"
+                  min="0"
+                  step="any"
+                  :aria-label="fieldLabel(field.key)"
+                  :value="str(field.key) === '' ? '' : Number(str(field.key)) / 1000"
+                  @input="setMbps(field.key, ($event.target as HTMLInputElement).value)"
+                />
+                <span class="mz-hint">Mbps</span>
               </div>
 
               <div v-else-if="field.type === 'port_range'" class="mz-form-row-control">
@@ -1159,8 +1165,7 @@ onMounted(() => {
 
 <style scoped>
 .preset-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.group-status { padding-bottom: 12px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
-.group-status strong { font-weight: 500; color: var(--mz-text); }
+.group-status { margin-bottom: 12px; }
 .mz-save-bar .mz-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .restart { margin: 0; }
 .restart span { flex: 1; min-width: min(240px,100%); overflow-wrap: anywhere; }

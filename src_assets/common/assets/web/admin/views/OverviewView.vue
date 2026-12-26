@@ -168,7 +168,7 @@ async function confirmAction() {
           <div class="address-row">
             <label class="address">
               <span>{{ kind(current) }}</span>
-              <strong class="mono">{{ current.address }}</strong>
+              <strong class="tabular">{{ current.address }}</strong>
               <ChevronDown v-if="endpoints.length > 1" :size="15" />
               <select v-if="endpoints.length > 1" :value="current.address" :aria-label="t('live.select')" @change="selected = ($event.target as HTMLSelectElement).value">
                 <option v-for="ep in endpoints" :key="ep.address" :value="ep.address">{{ kind(ep) }} · {{ ep.address }}</option>

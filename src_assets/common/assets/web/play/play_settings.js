@@ -162,27 +162,31 @@ export const PACKETSIZE_PRESETS = [
   { value: 1392, i18nKey: 'play.packetsize_lan' },
 ];
 export const PACKETSIZE_OPTIONS = [0, ...PACKETSIZE_PRESETS.map((p) => p.value)];
-/** One-tap video bitrates (Mbps), shared by the toolbar popover and the settings drawer. */
 /**
- * Slider positions for the bitrate control. A linear 1-500 slider squeezes the range people
- * actually use into its first tenth, so steps grow with the value.
+ * Values printed under the bitrate slider, at equal distances. A slider that is linear from 1 to
+ * 500 Mbps would squeeze the range people actually use into its first tenth.
  */
-export function buildBitrateStops(minMbps, maxMbps) {
-  const stops = [minMbps];
-  for (let v = Math.floor(minMbps) + 1; v < maxMbps; v += 1) {
-    const step = v <= 20 ? 1 : v <= 100 ? 5 : v <= 200 ? 10 : 25;
-    if (v % step === 0) stops.push(v);
-  }
-  if (maxMbps > minMbps) stops.push(maxMbps);
-  return stops;
+export function bitrateMarks(minMbps, maxMbps) {
+  if (!(maxMbps > minMbps)) return [minMbps];
+  return [minMbps, ...[20, 50, 100, 200].filter((v) => v > minMbps * 1.5 && v * 1.2 < maxMbps), maxMbps];
 }
 
-export function nearestBitrateStop(stops, mbps) {
-  let best = 0;
-  for (let i = 1; i < stops.length; i += 1) {
-    if (Math.abs(stops[i] - mbps) < Math.abs(stops[best] - mbps)) best = i;
-  }
-  return best;
+/** Whole Mbps at a slider position from 0 to 1 */
+export function bitrateAt(marks, position) {
+  const last = marks.length - 1;
+  if (last < 1) return marks[0];
+  const at = Math.max(0, Math.min(1, position)) * last;
+  const i = Math.min(last - 1, Math.floor(at));
+  return Math.round(marks[i] + (marks[i + 1] - marks[i]) * (at - i));
+}
+
+/** Slider position from 0 to 1 of a bitrate */
+export function bitratePosition(marks, mbps) {
+  const last = marks.length - 1;
+  if (last < 1 || !(mbps > marks[0])) return 0;
+  if (mbps >= marks[last]) return 1;
+  const i = marks.findIndex((mark) => mark > mbps) - 1;
+  return (i + (mbps - marks[i]) / (marks[i + 1] - marks[i])) / last;
 }
 
 export const AUDIO_BITRATE_PRESETS = [

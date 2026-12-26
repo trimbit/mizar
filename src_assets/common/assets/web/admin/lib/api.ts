@@ -349,8 +349,10 @@ export const api = {
       method: 'POST', body: JSON.stringify({ enabled, retentionDays }),
     })).data;
   },
-  async getLogs(tail = 300): Promise<{ lines: string[]; logPath: string; redacted?: boolean } | string> {
-    const { res, text } = await send(`/api/logs?format=json&tail=${encodeURIComponent(String(tail))}`, {});
+  /** The newest lines, or everything written in a period (Unix time in ms). */
+  async getLogs(what: number | { from: number; until: number } = 300): Promise<{ lines: string[]; logPath: string; redacted?: boolean } | string> {
+    const range = typeof what === 'number' ? `tail=${what}` : `from=${what.from}&until=${what.until}`;
+    const { res, text } = await send(`/api/logs?format=json&${range}`, {});
     if (!res.ok) throw new ApiError('', res.status);
     const ct = res.headers.get('content-type') || '';
     if (ct.includes('application/json')) {

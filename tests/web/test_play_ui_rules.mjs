@@ -6,9 +6,10 @@ import { WEB_DIR, createComponentRenderer } from './helpers/render.mjs';
 import { layoutText } from '../../src_assets/common/assets/web/play/custom_buttons_text.js';
 import { createDefaultHudConfig } from '../../src_assets/common/assets/web/play/hud_config.js';
 import {
-  buildBitrateStops,
+  bitrateAt,
+  bitrateMarks,
+  bitratePosition,
   createDefaultPlayForm,
-  nearestBitrateStop,
   normalizeScenePresets,
   pickReconnectSettings,
 } from '../../src_assets/common/assets/web/play/play_settings.js';
@@ -110,11 +111,21 @@ test('bitrate is one slider plus an exact value, without presets', async () => {
   assert.equal(count(html, '<button'), 0);
   assert.match(html, /value="33"/);
 
-  const stops = buildBitrateStops(1, 500);
-  assert.deepEqual([stops[0], stops.at(-1)], [1, 500]);
-  assert.deepEqual(stops, [...new Set(stops)].sort((a, b) => a - b));
-  assert.equal(stops[nearestBitrateStop(stops, 33)], 35);
-  assert.deepEqual(buildBitrateStops(5, 5), [5]);
+});
+
+test('the bitrate slider has evenly spaced marks and reaches every whole Mbps', () => {
+  assert.deepEqual(bitrateMarks(1, 500), [1, 20, 50, 100, 200, 500]);
+  assert.deepEqual(bitrateMarks(1, 40), [1, 20, 40]);
+  assert.deepEqual(bitrateMarks(1, 22), [1, 22], 'no mark right next to the end');
+  assert.deepEqual(bitrateMarks(5, 5), [5]);
+  for (const [min, max] of [[1, 500], [2, 150], [5, 5]]) {
+    const marks = bitrateMarks(min, max);
+    marks.forEach((mark, i) => assert.equal(bitratePosition(marks, mark), marks.length > 1 ? i / (marks.length - 1) : 0));
+    for (let mbps = min; mbps <= max; mbps += 1) assert.equal(bitrateAt(marks, bitratePosition(marks, mbps)), mbps);
+  }
+  // Up to 100 Mbps the pointer moves by at most 1 Mbps per pixel of the 252 px the thumb can travel.
+  const marks = bitrateMarks(1, 500);
+  for (let px = 0; px < 151; px += 1) assert.ok(bitrateAt(marks, (px + 1) / 252) - bitrateAt(marks, px / 252) <= 1, `${px}px`);
 });
 
 test('fitting once stays available next to following the window', async () => {

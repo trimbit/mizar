@@ -40,7 +40,7 @@ const gb = (bytes?: number) => metric(bytes == null ? undefined : bytes / 2 ** 3
     </div>
     <p v-if="help" class="mz-card-sub">
       <template v-if="metrics?.memoryBytes">{{ t('live.memory') }} {{ gb(metrics.usedBytes) }} / {{ gb(metrics.memoryBytes) }} GiB · </template>
-      {{ t('live.traffic') }} {{ t('live.gpuHint') }}
+      {{ t('live.traffic') }} · {{ t('live.gpuHint') }}
     </p>
   </section>
 </template>

@@ -42,6 +42,19 @@ const loadingDoctor = ref(false);
 const failed = ref(false);
 const showPassed = ref(false);
 const network = computed(() => doctor.value?.network);
+const networkFacts = computed(() => {
+  const net = network.value;
+  if (!net) return [];
+  const { stun, turn, authenticated, udpRange } = net.ice;
+  const kinds: Record<string, string> = { lan: t('diagnostics.lan'), loopback: t('diagnostics.local') };
+  return [
+    ...net.interfaces.map((ep) => ({ label: kinds[ep.kind] ?? ep.kind.toUpperCase(), hint: ep.name, value: ep.address })),
+    { label: t('diagnostics.bind'), hint: '', value: net.bind },
+    { label: t('diagnostics.iceServers'), hint: turn ? t('diagnostics.turnAuth', { count: authenticated }) : '', value: `STUN ${stun} · TURN ${turn}` },
+    { label: t('diagnostics.udpRange'), hint: '',
+      value: udpRange === 'auto' ? t('diagnostics.autoRange') : udpRange === 'invalid' ? t('diagnostics.invalidRange') : udpRange },
+  ];
+});
 const groups: Record<string, string> = {
   encoder: 'encoding', audio: 'audio', vdd: 'display', capture: 'display',
   network: 'network', security: 'security',
@@ -220,13 +233,12 @@ onMounted(refresh);
         <div v-for="check in visibleChecks" :key="check.id" class="mz-form-row">
           <div class="mz-form-row-meta">
             <div class="mz-form-row-label">
-              <StatusPill :tone="check.status === 'pass' ? 'ok' : check.status" dot>{{ t(`status.${check.status}`) }}</StatusPill>
               <span class="mz-label">{{ check.title }}</span>
-              <span class="mz-pill neutral">{{ check.category }}</span>
+              <StatusPill :tone="check.status === 'pass' ? 'ok' : check.status" dot>{{ t(`status.${check.status}`) }}</StatusPill>
             </div>
             <div class="mz-hint">{{ check.detail }}</div>
             <div v-if="check.remediation && check.status !== 'pass'" class="mz-hint remedy">
-              <strong>{{ t('diagnostics.remediation') }}:</strong> {{ check.remediation }}
+              <strong>{{ t('diagnostics.remediation') }}</strong> {{ check.remediation }}
             </div>
           </div>
           <button v-if="check.status !== 'pass' && (isNative || !check.id.startsWith('permissions.'))"
@@ -253,25 +265,20 @@ onMounted(refresh);
       </div>
       <div v-if="!network" class="mz-hint">{{ t(loadingDoctor ? 'common.loading' : 'diagnostics.unavailable') }}</div>
       <template v-else>
-        <div class="network-facts">
-          <span>{{ t('diagnostics.bind') }} <code>{{ network.bind }}</code></span>
-          <span>WebRTC · STUN {{ network.ice.stun }} · TURN {{ network.ice.turn }}
-            <template v-if="network.ice.turn"> ({{ t('diagnostics.turnAuth', { count: network.ice.authenticated }) }})</template>
-          </span>
-          <span>UDP {{ network.ice.udpRange === 'auto' ? t('diagnostics.autoRange') :
-            network.ice.udpRange === 'invalid' ? t('diagnostics.invalidRange') : network.ice.udpRange }}</span>
+        <div v-for="fact in networkFacts" :key="fact.label + fact.value" class="mz-form-row short">
+          <div class="mz-form-row-meta">
+            <div class="mz-label">{{ fact.label }}</div>
+            <div v-if="fact.hint" class="mz-hint">{{ fact.hint }}</div>
+          </div>
+          <span class="fact tabular">{{ fact.value }}</span>
         </div>
-        <div class="network-facts">
-          <span v-for="ep in network.interfaces" :key="ep.name + ep.address">
-            {{ ep.name }} · {{ ep.kind === 'lan' ? t('diagnostics.lan') : ep.kind === 'loopback' ? t('diagnostics.local') : ep.kind.toUpperCase() }}
-            <code>{{ ep.address }}</code>
-          </span>
-        </div>
-        <div v-for="item in network.listeners" :key="item.service" class="listener">
-          <span>{{ t('diagnostics.' + item.service) }}</span>
-          <code>{{ item.transport }} {{ item.port }}</code>
-          <code>{{ item.addresses.join(' · ') || '—' }}</code>
-          <StatusPill :tone="item.state === 'bound' ? 'ok' : item.state === 'missing' ? 'warn' : 'neutral'">
+        <div v-for="item in network.listeners" :key="item.service" class="mz-form-row short">
+          <div class="mz-form-row-meta">
+            <div class="mz-label">{{ t('diagnostics.' + item.service) }}</div>
+            <div class="mz-hint tabular">{{ item.addresses.join(' · ') || '—' }}</div>
+          </div>
+          <span class="fact tabular">{{ item.transport }} {{ item.port }}</span>
+          <StatusPill class="listener-state" :tone="item.state === 'bound' ? 'ok' : item.state === 'missing' ? 'warn' : 'neutral'">
             {{ t('diagnostics.' + (item.state === 'bound' && item.transport === 'TCP' ? 'listening' : item.state)) }}
           </StatusPill>
         </div>
@@ -331,11 +338,9 @@ onMounted(refresh);
 </template>
 
 <style scoped>
-.network-facts { display: flex; gap: 8px 16px; flex-wrap: wrap; padding-block: 8px; font-size: var(--mz-font-body); overflow-wrap: anywhere; }
-.network-facts code { margin-left: 4px; }
+.fact { text-align: right; overflow-wrap: anywhere; }
+.listener-state { min-width: 76px; justify-content: center; }
 .remedy { color: var(--mz-warn-text); }
 .passed { margin-top: 12px; }
 .export { margin: 0; flex-wrap: nowrap; }
-.listener { display: grid; align-items: center; grid-template-columns: 1fr 100px 1fr auto; gap: 8px; padding: 8px 0; font-size: var(--mz-font-body); border-top: 1px solid var(--mz-border); overflow-wrap: anywhere; }
-@media (max-width: 650px) { .listener { grid-template-columns: minmax(0, 1fr) auto; } }
 </style>

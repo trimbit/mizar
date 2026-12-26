@@ -90,7 +90,7 @@ test('the list of web streaming settings matches the connect page', () => {
     const listed = Object.keys(section.settings);
     for (const id of listed) assert.ok(template.includes(`id="${id}"`), id);
     if (section.id !== 'connect') assert.deepEqual(listed.sort(), found[section.id].filter((id) => !partOfOthers.includes(id)).sort(), section.id);
-    for (const key of [section.tab, section.title, ...Object.values(section.settings)]) {
+    for (const key of [section.tab, ...Object.values(section.settings)]) {
       for (const language of ['zh', 'en']) assert.ok(textIn(language)(key), `${language} ${key}`);
     }
   }
@@ -134,4 +134,21 @@ test('what a browser or a play-only login cannot open is not offered', () => {
   assert.equal(find('屏幕录制').length, 0);
   assert.equal(find('屏幕录制', { native: true })[0].target.focus, 'permission-screenRecording');
   assert.ok(playEntries(textIn('zh')).every((entry) => entry.target.route === 'play'));
+});
+
+test('console texts are punctuated like the web streaming texts', () => {
+  const flat = (texts, path = '') => Object.entries(texts).flatMap(([key, text]) =>
+    (typeof text === 'string' ? [[path + key, text]] : flat(text, `${path}${key}.`)));
+  const offenders = [];
+  for (const [language, texts] of [['zh', zh], ['en', en]]) {
+    for (const [key, raw] of flat(texts)) {
+      const text = raw.replaceAll('e.g.', '');
+      const ends = (language === 'zh' ? text.match(/[。！？]/g) : text.match(/[.!?…](?=\s|$)/g))?.length ?? 0;
+      const closed = /[。！？.!?…]$/.test(text);
+      if (ends === 1 && /[。.]$/.test(text)) offenders.push(`${language}.${key}: period after a single sentence`);
+      if (ends > 1 && !closed) offenders.push(`${language}.${key}: last sentence is not closed`);
+      if (language === 'zh' && /；|「|」|[\u4e00-\u9fff] ?\([^)]*\)|\([^)]*[\u4e00-\u9fff][^)]*\)/.test(text)) offenders.push(`zh.${key}: ${text}`);
+    }
+  }
+  assert.deepEqual(offenders, []);
 });

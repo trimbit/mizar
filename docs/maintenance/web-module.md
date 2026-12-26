@@ -126,7 +126,7 @@ Web 串流公共实现 ─ 协议、媒体发送、可选扩展
 
 | 组 | 文件 | 迁移时重点 |
 |---|---|---|
-| 入口及连接 9 | `play_sections.ts`、`PlayApp.vue`、`PlayConfirmButton.vue`、`PlayConnectForm.vue`、`PlayDrawer.vue`、`PlayFormRow.vue`、`PlayFormSelect.vue`、`PlayFormSwitch.vue`、`PlayStatusOverlays.vue` | 独立挂载、入口和卸载。保留 Mac SPA 懒加载。连接页的设置行、标签页和开关使用宿主 `app.css` 的 `mz-*` 样式，与管理端设置页一致。顶部标签栏是与 `play/` 同级的 `PageTabs.vue`，管理端各页共用，拆包时一并带走。`play_sections.ts` 列出每个标签页的设置，供管理端顶栏搜索定位 |
+| 入口及连接 9 | `play_sections.ts`、`PlayApp.vue`、`PlayConfirmButton.vue`、`PlayConnectForm.vue`、`PlayDrawer.vue`、`PlayFormRow.vue`、`PlayFormSelect.vue`、`PlayFormSwitch.vue`、`PlayStatusOverlays.vue` | 独立挂载、入口和卸载。保留 Mac SPA 懒加载。连接页的设置行、标签页和开关使用宿主 `app.css` 的 `mz-*` 样式，与管理端设置页一致。顶部标签栏是与 `play/` 同级的 `PageTabs.vue`，管理端各页共用，拆包时一并带走。`play_sections.ts` 列出每个标签页的设置，标签名同时是卡片标题，也供管理端顶栏搜索定位 |
 | 按键编辑与执行 9 | `CustomButtonsEditor.vue`、`CustomButtonsInspector.vue`、`CustomButtonsKeyPicker.vue`、`CustomButtonsOverlay.vue`、`CustomButtonsPaletteDrawer.vue`、`CustomButtonsProfilePanel.vue`、`CustomButtonsSelectionBar.vue`、`CustomButtonsTransferModal.vue`、`CustomEditDiscardPrompt.vue` | 编辑与运行分开，导入不能覆盖用户布局 |
 | HUD 与参数 22 | `HudCustomizerBody.vue`、`HudCustomizerDrawer.vue`、`PlayBitrateControl.vue`、`PlayChoice.vue`、`PlayCollapseCard.vue`、`PlayDangerRow.vue`、`PlayHudAction.vue`、`PlayHudBar.vue`、`PlayHudPopovers.vue`、`PlayHudPreview.vue`、`PlayHudStats.vue`、`PlayIdleSettings.vue`、`PlayOptionList.vue`、`PlayPerfOverlay.vue`、`PlayQuickSettingsDrawer.vue`、`PlayRange.vue`、`PlayResolutionPicker.vue`、`PlayRow.vue`、`PlaySliderRow.vue`、`PlaySoundRow.vue`、`PlaySwitchRow.vue`、`PlayTouchModePicker.vue` | 能力控制和单位转换，降低高频状态刷新范围 |
 | 文件视图 1 | `FileTransferDrawer.vue` | 可独立关闭，后台任务有明确所有者 |

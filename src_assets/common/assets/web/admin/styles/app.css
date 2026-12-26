@@ -36,8 +36,11 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
-.mono {
+/* Commands, paths and names from the configuration file. Addresses, ports and other numbers are .tabular. */
+.mono,
+code {
   font-family: var(--mz-font-mono);
+  font-size: inherit;
 }
 
 .sr-only {
@@ -1180,7 +1183,8 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   .mz-form-row > .mz-btn {
     align-self: flex-start;
   }
-  /* A switch is small enough to stay next to its name */
+  /* A switch or a short value stays next to its name */
+  .mz-form-row.short,
   .mz-form-row:has(.mz-switch) {
     flex-direction: row;
     align-items: center;

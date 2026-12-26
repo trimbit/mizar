@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { History, ScrollText } from 'lucide-vue-next';
-import { api, type SessionHistory } from '../lib/api';
+import { api, type HistoryEntry, type SessionHistory } from '../lib/api';
 import type { PageTarget } from '../lib/router';
 import { formatUptime } from '../lib/validators';
 import ConfirmModal from './ConfirmModal.vue';
@@ -12,7 +12,7 @@ import ToggleSwitch from './ToggleSwitch.vue';
 const props = defineProps<{ target?: PageTarget }>();
 const emit = defineEmits<{
   (e: 'toast', payload: { tone: 'ok' | 'danger'; message: string }): void;
-  (e: 'session', id: string): void;
+  (e: 'session', entry: HistoryEntry): void;
 }>();
 const { t, locale } = useI18n();
 const data = ref<SessionHistory>();
@@ -99,7 +99,7 @@ defineExpose({
           <span :class="['mz-pill', ['transport', 'timeout', 'protocol'].includes(entry.reason) ? 'warn' : 'neutral']">
             {{ t('history.' + entry.reason) }}
           </span>
-          <button type="button" class="mz-btn mz-btn-icon mz-btn-sm" :title="t('history.showLogs')" @click="emit('session', entry.id)">
+          <button type="button" class="mz-btn mz-btn-icon mz-btn-sm" :title="t('history.showLogs')" @click="emit('session', entry)">
             <ScrollText :size="14" />
           </button>
         </div>

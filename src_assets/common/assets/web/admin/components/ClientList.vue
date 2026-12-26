@@ -274,7 +274,7 @@ article, .grant { border-top: 1px solid var(--mz-divider); }
 .identity, .activity { display: grid; gap: 4px; min-width: 0; }
 .identity strong { font-size: var(--mz-font-title); }
 .activity { justify-items: end; text-align: right; }
-.number { font-family: var(--mz-font-mono); font-size: var(--mz-font-note); }
+.number { font-variant-numeric: tabular-nums; }
 .chevron, code, .number { color: var(--mz-text-muted); }
 .expanded .chevron { transform: rotate(180deg); }
 .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; background: var(--mz-bg); padding: 14px; border-radius: 12px; margin-bottom: 14px; }

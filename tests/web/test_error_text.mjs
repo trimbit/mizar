@@ -44,14 +44,14 @@ test('a timeout is named as such', async (t) => {
   for (const name of ['AbortError', 'TimeoutError']) {
     const err = await failure(t, reject(new DOMException('signal is aborted without reason', name)));
     assert.equal(errorText(err, inChinese), '请求超时，主机没有及时回应');
-    assert.equal(errorText(err, inEnglish), 'The request timed out before the host answered.');
+    assert.equal(errorText(err, inEnglish), 'The request timed out before the host answered');
   }
 });
 
 test('an error status shows the reason given by the host, or else the status', async (t) => {
   const bare = await failure(t, answer(500, '', { statusText: 'Internal Server Error' }));
   assert.equal(errorText(bare, inChinese), '主机返回了错误（HTTP 500）');
-  assert.equal(errorText(bare, inEnglish), 'The host returned an error (HTTP 500).');
+  assert.equal(errorText(bare, inEnglish), 'The host returned an error (HTTP 500)');
 
   const explained = await failure(t, answer(409, JSON.stringify({ error: 'Display is busy' })));
   assert.equal(errorText(explained, inChinese), 'Display is busy');

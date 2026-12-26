@@ -182,7 +182,7 @@
         </template>
 
         <div v-if="button.type === 'scroll'" class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_scroll_step') }}: <strong>{{ button.scrollStep }}</strong></span>
+          <span class="cb-ins-label">{{ $t('play.custom_scroll_step') }} <strong>{{ button.scrollStep }}</strong></span>
           <PlayRange class="cb-range" min="1" max="12" step="1" v-model="button.scrollStep" />
         </div>
 
@@ -312,7 +312,7 @@
 
         <!-- Auto-Tap Interval -->
         <div v-if="button.trigger === 'autotap'" class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_autotap_ms') }}: <strong>{{ button.autoTapMs }} ms</strong></span>
+          <span class="cb-ins-label">{{ $t('play.custom_autotap_ms') }} <strong>{{ button.autoTapMs }} ms</strong></span>
           <PlayRange class="cb-range" min="40" max="1000" step="20" v-model="button.autoTapMs" />
         </div>
 
@@ -459,7 +459,7 @@
           </div>
 
           <div class="cb-ins-row">
-            <span class="cb-ins-label">{{ $t('play.custom_width') }}: <strong>{{ resolvedGeom.width }}</strong></span>
+            <span class="cb-ins-label">{{ $t('play.custom_width') }} <strong>{{ resolvedGeom.width }}</strong></span>
             <PlayRange
               class="cb-range"
               :min="BUTTON_SIZE_BOUNDS.minW"
@@ -471,7 +471,7 @@
           </div>
 
           <div class="cb-ins-row">
-            <span class="cb-ins-label">{{ $t('play.custom_height') }}: <strong>{{ resolvedGeom.height }}</strong></span>
+            <span class="cb-ins-label">{{ $t('play.custom_height') }} <strong>{{ resolvedGeom.height }}</strong></span>
             <PlayRange
               class="cb-range"
               :min="BUTTON_SIZE_BOUNDS.minH"
@@ -483,13 +483,13 @@
           </div>
 
           <div class="cb-ins-row">
-            <span class="cb-ins-label">{{ $t('play.custom_font_size') }}: <strong>{{ button.fontSize }}</strong></span>
+            <span class="cb-ins-label">{{ $t('play.custom_font_size') }} <strong>{{ button.fontSize }}</strong></span>
             <PlayRange class="cb-range" min="10" max="22" step="1" v-model="button.fontSize" />
           </div>
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">
-              {{ $t('play.custom_btn_opacity') }}:
+              {{ $t('play.custom_btn_opacity') }}
               <strong>{{ button.opacity === null ? $t('play.custom_inherit') : `${Math.round(button.opacity * 100)}%` }}</strong>
             </span>
             <div class="cb-ins-inline">
@@ -516,7 +516,7 @@
 
           <div class="cb-ins-row">
             <span class="cb-ins-label">
-              {{ $t('play.custom_corner_radius') }}:
+              {{ $t('play.custom_corner_radius') }}
               <strong>{{ button.borderRadius === null ? $t('play.custom_auto') : `${button.borderRadius} px` }}</strong>
             </span>
             <PlayRange
@@ -530,7 +530,7 @@
           </div>
 
           <div class="cb-ins-row">
-            <span class="cb-ins-label">{{ $t('play.custom_border_width') }}: <strong>{{ button.borderWidth }} px</strong></span>
+            <span class="cb-ins-label">{{ $t('play.custom_border_width') }} <strong>{{ button.borderWidth }} px</strong></span>
             <PlayRange class="cb-range" min="0" max="3" step="1" v-model="button.borderWidth" />
           </div>
         </div>
