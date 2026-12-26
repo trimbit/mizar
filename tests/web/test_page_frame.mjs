@@ -75,7 +75,8 @@ test('every group of settings the host sends has a tab', () => {
 });
 
 test('the list of web streaming settings matches the connect page', () => {
-  const template = read('play/PlayConnectForm.vue').split('<script setup>')[0];
+  const idle = read('play/PlayIdleSettings.vue').split('<template>')[1];
+  const template = read('play/PlayConnectForm.vue').split('<script setup>')[0].replace(/<PlayIdleSettings [^>]*>/, () => idle);
   const parts = template.split(/data-section="(\w+)"/).slice(1);
   const found = {};
   for (let i = 0; i < parts.length; i += 2) {

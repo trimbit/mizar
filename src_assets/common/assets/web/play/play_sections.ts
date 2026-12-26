@@ -82,6 +82,7 @@ export const PLAY_SECTIONS: readonly PlaySection[] = [
       'play-jitter-mode': 'play.jitter_mode',
       'play-packetsize': 'play.packetsize',
       'play-hud-mode': 'play.hud_mode',
+      'play-idle-mode': 'play.idle_policy',
       'play-bg-fps-mode': 'play.background_fps_mode',
       'play-force-relay': 'play.force_relay',
       'play-auto-reconnect': 'play.auto_reconnect',
