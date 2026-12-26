@@ -647,7 +647,7 @@ onBeforeUnmount(() => {
 .app-layout, .app-actions, .app-order { display: flex; align-items: center; gap: 4px; }
 .app-layout [aria-pressed="true"] { color: var(--mz-accent); background: var(--mz-accent-soft); border-color: var(--mz-accent-border); }
 .running-app { border-top: 1px solid var(--mz-border); padding-top: 12px; overflow-wrap: anywhere; }
-.running-app strong, .is-running { color: var(--mz-ok); }
+.running-app strong, .is-running { color: var(--mz-ok-text); }
 .app-catalog { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 242px), 1fr)); }
 .mz-app-card { min-width: 0; position: relative; border: 1px solid var(--mz-border); border-radius: 14px; background: var(--mz-surface); overflow: hidden; }
 .mz-app-card.moving { opacity: .45; }

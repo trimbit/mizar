@@ -32,6 +32,8 @@ export function applyTheme(theme = currentTheme.value) {
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.bsTheme = resolved;
     document.documentElement.dataset.theme = resolved;
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    themeColor?.setAttribute('content', themeColor.dataset[resolved]);
   }
   return resolved;
 }

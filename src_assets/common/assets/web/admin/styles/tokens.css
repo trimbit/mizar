@@ -2,6 +2,8 @@
 
 :root,
 [data-theme="light"] {
+  color-scheme: light;
+
   --mz-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
   --mz-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
@@ -28,20 +30,27 @@
   --mz-accent-border: rgba(11, 11, 13, 0.28);
   --mz-accent-fg: #ffffff;
 
+  /* --mz-ok, -warn, -danger and -info are for icons, dots and lines. Text uses the -text variants,
+   * which reach 4.5:1 on every surface and on the matching -soft background. */
   --mz-ok: #059669;
+  --mz-ok-text: #065f46;
   --mz-ok-soft: rgba(5, 150, 105, 0.1);
   --mz-ok-border: rgba(5, 150, 105, 0.24);
 
   --mz-warn: #d97706;
+  --mz-warn-text: #92400e;
   --mz-warn-soft: rgba(217, 119, 6, 0.11);
   --mz-warn-border: rgba(217, 119, 6, 0.26);
 
   --mz-danger: #dc2626;
+  --mz-danger-text: #b91c1c;
+  --mz-danger-fg: #ffffff;
   --mz-danger-hover: #b91c1c;
   --mz-danger-soft: rgba(220, 38, 38, 0.09);
   --mz-danger-border: rgba(220, 38, 38, 0.24);
 
   --mz-info: #0a6fae;
+  --mz-info-text: #085d92;
   --mz-info-soft: rgba(10, 111, 174, 0.1);
 
 
@@ -64,6 +73,8 @@
 
 [data-theme="dark"],
 [data-bs-theme="dark"] {
+  color-scheme: dark;
+
   --mz-bg: #0b0b0d;
   --mz-sidebar: #0f1012;
   --mz-surface: #151619;
@@ -88,19 +99,24 @@
   --mz-accent-fg: #0b0b0d;
 
   --mz-ok: #34d399;
+  --mz-ok-text: #34d399;
   --mz-ok-soft: rgba(52, 211, 153, 0.13);
   --mz-ok-border: rgba(52, 211, 153, 0.28);
 
   --mz-warn: #fbbf24;
+  --mz-warn-text: #fbbf24;
   --mz-warn-soft: rgba(251, 191, 36, 0.13);
   --mz-warn-border: rgba(251, 191, 36, 0.3);
 
   --mz-danger: #f87171;
+  --mz-danger-text: #f87171;
+  --mz-danger-fg: #0b0b0d;
   --mz-danger-hover: #fca5a5;
   --mz-danger-soft: rgba(248, 113, 113, 0.13);
   --mz-danger-border: rgba(248, 113, 113, 0.3);
 
   --mz-info: #5bb8f0;
+  --mz-info-text: #5bb8f0;
   --mz-info-soft: rgba(91, 184, 240, 0.13);
 
 

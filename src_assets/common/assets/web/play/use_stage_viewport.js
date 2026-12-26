@@ -8,6 +8,7 @@ import {
   computeWindowResolution,
   pickRotationResolution,
 } from './play_settings.js';
+import { applyTheme } from '../theme.js';
 
 const VIEWPORT_RESET_FALLBACK_MS = 280;
 const ROTATION_VERIFY_MS = 400;
@@ -65,7 +66,6 @@ export function useStageViewport({
   let orientationTimer = null;
   const settledResolutions = { portrait: null, landscape: null };
   let lastResizeRequest = null;
-  let defaultThemeColor = '#0f172a';
   let defaultViewportContent = '';
   let stageListenersAbort = null;
   let dprMediaQuery = null;
@@ -232,17 +232,10 @@ export function useStageViewport({
     if (typeof document === 'undefined') return;
     document.documentElement.classList.toggle('play-streaming-active', Boolean(streaming));
     document.body?.classList.toggle('play-streaming-active', Boolean(streaming));
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      if (streaming) {
-        const current = themeMeta.getAttribute('content');
-        if (current && current !== '#000000') {
-          defaultThemeColor = current;
-        }
-        themeMeta.setAttribute('content', '#000000');
-      } else {
-        themeMeta.setAttribute('content', defaultThemeColor || '#0f172a');
-      }
+    if (streaming) {
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#000000');
+    } else {
+      applyTheme();
     }
     const viewportMeta = getPrimaryViewportMeta();
     if (viewportMeta) {

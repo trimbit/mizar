@@ -214,7 +214,7 @@ onMounted(() => {
               <span class="mz-pill neutral" style="font-size: 10.75px; padding: 1px 7px;">{{ check.category }}</span>
             </div>
             <div style="font-size: 13px; color: var(--mz-text-secondary);">{{ check.detail }}</div>
-            <div v-if="check.remediation && check.status !== 'pass'" class="mz-hint" style="margin-top: 5px; color: var(--mz-warn);">
+            <div v-if="check.remediation && check.status !== 'pass'" class="mz-hint" style="margin-top: 5px; color: var(--mz-warn-text);">
               <strong>{{ t('diagnostics.remediation') }}:</strong> {{ check.remediation }}
             </div>
             <button v-if="check.status !== 'pass' && (isNative || !check.id.startsWith('permissions.'))"

@@ -5,8 +5,21 @@
   <base href="/" />
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)" />
-  <meta name="theme-color" content="#f4f4f2" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#f4f4f2" data-light="#f4f4f2" data-dark="#0b0b0d" />
+  <script>
+    // Same rules as applyTheme() in theme.js, but before the first paint so the page never flashes in the other theme.
+    (function () {
+      var theme = 'auto';
+      try { theme = localStorage.getItem('theme') || 'auto'; } catch (_) {}
+      var dark = theme === 'auto'
+        ? matchMedia('(prefers-color-scheme: dark)').matches
+        : /^(dark|ember|midnight|moonlight|nord|slate)$/.test(theme);
+      var root = document.documentElement;
+      root.dataset.theme = root.dataset.bsTheme = dark ? 'dark' : 'light';
+      var meta = document.querySelector('meta[name="theme-color"]');
+      meta.content = dark ? meta.dataset.dark : meta.dataset.light;
+    })();
+  </script>
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

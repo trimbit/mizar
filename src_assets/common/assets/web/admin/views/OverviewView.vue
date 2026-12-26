@@ -199,8 +199,8 @@ async function confirmAction() {
 .identity { min-width: 0; flex: 1; }
 .title { flex-wrap: wrap; gap: 4px 14px; }
 h2 { font-size: 23px; font-weight: 650; letter-spacing: -.04em; margin: 0; overflow-wrap: anywhere; line-height: 1.35; }
-.state { color: var(--mz-ok); font-weight: 550; font-size: 12px; }
-.state.offline { color: var(--mz-danger); }
+.state { color: var(--mz-ok-text); font-weight: 550; font-size: 12px; }
+.state.offline { color: var(--mz-danger-text); }
 .metadata { color: var(--mz-text-muted); font-size: 12px; margin-top: 4px; }
 .actions { position: relative; }
 .actions summary::-webkit-details-marker { display: none; }
@@ -221,7 +221,7 @@ h2 { font-size: 23px; font-weight: 650; letter-spacing: -.04em; margin: 0; overf
 .links button { padding: 7px 10px; cursor: pointer; border: 0; border-radius: 7px; background: transparent; color: var(--mz-text-secondary); font-size: 12px; }
 .links button:hover { background: var(--mz-surface-active); }
 .links button svg:last-child { color: var(--mz-text-muted); }
-.ok { color: var(--mz-ok); }
+.ok { color: var(--mz-ok-text); }
 @media (max-width: 700px) {
   .machine { display: none; }
   h2 { font-size: 20px; }
