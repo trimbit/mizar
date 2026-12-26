@@ -436,6 +436,7 @@ import {
   saveHudPresets,
   updateHudPreset,
 } from './hud_config.js';
+import { createDrawerFocusReturn } from './drawer_focus.js';
 import { createUiKeyboardNav } from './ui_keyboard_nav.js';
 import { PlayClipboardController, isEditableElement } from './play_clipboard.js';
 import {
@@ -646,7 +647,13 @@ function isHudElement(el) {
   );
 }
 
-const uiKeyboardNav = createUiKeyboardNav({ isUiElement: isHudElement });
+const uiKeyboardNav = createUiKeyboardNav({
+  isUiElement: isHudElement,
+  // Nothing typed while arranging buttons or browsing files is meant for the host.
+  isHeld: () => customButtonsEditing.value || fileDrawerOpen.value,
+  isStreaming: () => isStreaming.value,
+});
+const drawerFocusReturn = createDrawerFocusReturn();
 
 function resetStickyMods() {
   stickyMods.cmd = false;
@@ -744,7 +751,7 @@ let streamCtx = null;
 const clipboardController = new PlayClipboardController({
   isStreaming: () => isStreaming.value,
   isEnabled: () => Boolean(form.enableClipboard && serverConfig.clipboardEnabled),
-  isCustomButtonsEditing: () => customButtonsEditing.value,
+  ownsKeyboard: uiKeyboardNav.owns,
   getSession: () => streamCtx?.getSession() || null,
   getInputHandler: () => streamCtx?.getInputHandler() || null,
   getHostPlatform: () => serverConfig.platform || 'macos',
@@ -781,8 +788,11 @@ const viewportCtx = useStageViewport({
   t,
 });
 
-function restoreStageFocusAfterDrawerClose() {
-  if (!isStreaming.value) return;
+function restoreFocusAfterDrawerClose() {
+  if (!isStreaming.value) {
+    drawerFocusReturn.restore(isHudElement);
+    return;
+  }
   if (document.activeElement instanceof HTMLElement && isEditableElement(document.activeElement)) {
     document.activeElement.blur();
   }
@@ -791,6 +801,7 @@ function restoreStageFocusAfterDrawerClose() {
 
 function setActiveDrawer(next, { restoreFocus = true } = {}) {
   if (activeDrawer.value === next) return;
+  if (activeDrawer.value === null) drawerFocusReturn.remember();
   if (next) {
     drawerSide.value = resolveDrawerSide(hudBarRef.value?.getRect?.(), window.innerWidth);
   }
@@ -801,8 +812,9 @@ function setActiveDrawer(next, { restoreFocus = true } = {}) {
   }
   if (next === null) uiKeyboardNav.leave();
   if (next === null && restoreFocus) {
-    restoreStageFocusAfterDrawerClose();
+    restoreFocusAfterDrawerClose();
   }
+  if (next === 'files') nextTick(() => fileDrawerRef.value?.focus());
 }
 
 function toggleActiveDrawer(name) {
@@ -957,8 +969,7 @@ streamCtx = useStreamSession({
   canvasRef,
   customOverlayRef,
   isHudElement,
-  // Nothing typed while arranging buttons is meant for the host.
-  ownsKeyboard: (el) => customButtonsEditing.value || uiKeyboardNav.owns(el),
+  ownsKeyboard: uiKeyboardNav.owns,
   hudState,
   hudKeysOpen,
   activeDrawer,

@@ -86,7 +86,7 @@ export class PlayClipboardController {
    * @param {{
    *   isStreaming?: () => boolean,
    *   isEnabled?: () => boolean,
-   *   isCustomButtonsEditing?: () => boolean,
+   *   ownsKeyboard?: (el: any) => boolean,
    *   getSession?: () => any,
    *   getInputHandler?: () => any,
    *   getHostPlatform?: () => string,
@@ -103,7 +103,7 @@ export class PlayClipboardController {
   constructor({
     isStreaming = undefined,
     isEnabled = undefined,
-    isCustomButtonsEditing = undefined,
+    ownsKeyboard = undefined,
     getSession = undefined,
     getInputHandler = undefined,
     getHostPlatform = undefined,
@@ -118,7 +118,7 @@ export class PlayClipboardController {
   } = {}) {
     this._isStreaming = isStreaming || (() => false);
     this._isEnabled = isEnabled || (() => false);
-    this._isCustomButtonsEditing = isCustomButtonsEditing || (() => false);
+    this._ownsKeyboard = ownsKeyboard || (() => false);
     this._getSession = getSession || (() => null);
     this._getInputHandler = getInputHandler || (() => null);
     this._getHostPlatform = getHostPlatform || (() => 'macos');
@@ -159,7 +159,7 @@ export class PlayClipboardController {
 
   shouldGuardStageEvent(target) {
     if (!this._isStreaming() || !this._getSession()) return false;
-    if (this._isCustomButtonsEditing()) return false;
+    if (this._ownsKeyboard(target)) return false;
     const doc = this._getDocument();
     if (isEditableElement(target) || isEditableElement(doc?.activeElement)) return false;
     return true;

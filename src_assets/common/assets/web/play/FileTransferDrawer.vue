@@ -16,6 +16,8 @@
     @dragleave.prevent.stop="onDragLeave"
     @drop.prevent.stop="onDrop"
     @keydown.backspace.exact="onBackspace"
+    @keydown.down.exact="onArrow($event, 1)"
+    @keydown.up.exact="onArrow($event, -1)"
   >
     <template #icon>
       <FolderUp :size="16" />
@@ -227,6 +229,7 @@
       <div class="ft-search-row">
         <Search :size="14" class="ft-search-icon" />
         <input
+          ref="searchInputRef"
           v-model="searchQuery"
           type="text"
           class="ft-search-input"
@@ -329,6 +332,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PlayChoice from './PlayChoice.vue';
 import PlayDrawer from './PlayDrawer.vue';
+import { nextRowIndex } from './drawer_focus.js';
 import {
   AlertCircle,
   ArrowUp,
@@ -382,6 +386,7 @@ const { t, locale } = useI18n();
 const drawerRef = ref(null);
 /** @type {import('vue').Ref<HTMLElement | null>} */
 const listRef = ref(null);
+const searchInputRef = ref(null);
 const fileInputRef = ref(null);
 
 const loading = ref(false);
@@ -550,10 +555,23 @@ async function navigateTo(targetPath = '') {
 
 /** The focused row is gone after opening a folder. Going up lands on the folder just left. */
 function focusEntry(path) {
+  const rows = listRows();
+  (rows.find((row) => row.dataset.path === path) || rows[0] || listRef.value)?.focus();
+}
+
+function listRows() {
   /** @type {NodeListOf<HTMLElement> | undefined} */
   const found = listRef.value?.querySelectorAll('.ft-entry-main');
-  const rows = [...(found || [])];
-  (rows.find((row) => row.dataset.path === path) || rows[0] || listRef.value)?.focus();
+  return [...(found || [])];
+}
+
+function onArrow(e, step) {
+  if (e.target instanceof HTMLInputElement && e.target !== searchInputRef.value) return;
+  const rows = listRows();
+  const next = nextRowIndex({ current: rows.indexOf(e.target), count: rows.length, step });
+  if (next === null) return;
+  e.preventDefault();
+  rows[next].focus();
 }
 
 function onBackspace(e) {
@@ -846,6 +864,7 @@ onBeforeUnmount(() => {
 defineExpose({
   enqueueFiles,
   containsNode,
+  focus: () => drawerRef.value?.focus(),
   refresh,
 });
 </script>

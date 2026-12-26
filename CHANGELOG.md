@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Notifications in the console stay above every dialog. Errors stay until they are closed and offer a retry where one makes sense, and deleting or overwriting a stream preset can be undone.
 - Until the first frame arrives, `/play` says that it is waiting for the picture instead of showing a smooth stream. After five seconds it names the likely causes and offers to wake the display, refresh or disconnect.
-- Folders and files in the `/play` file panel can be opened and downloaded from the keyboard, and Backspace goes to the parent folder. Dock handles and the button editor respond to Tab, Enter and Space.
+- Folders and files in the `/play` file panel can be opened and downloaded from the keyboard, the arrow keys move through the list, and Backspace goes to the parent folder. Dock handles and the button editor respond to Tab, Enter and Space.
 - New Mizar identity in `brand/`: logo, wordmark, app icon, palette, wallpapers, logo animation and a bilingual guide. The dial follows contours of equal light computed from the real brightness ratio of Mizar and Alcor.
 - Group web logins by browser profile, show device and activity details, and support optional names, administrator aliases, and separate login revocation and stream disconnection.
 
@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changing resolution, orientation or HiDPI scale while streaming, and reconnecting with a different resolution, now reshapes the existing virtual display instead of recreating it. New virtual displays query ScreenCaptureKit once instead of twice, and rotating a device no longer waits out the window-drag delay or reshapes the display twice when iOS settles its portrait height late.
 - The default `/play` toolbar shows stream status, latency and a few everyday buttons instead of every control. Saved layouts are untouched; use Reset to defaults or the Suggested preset to switch. The old layout remains as the Full preset.
 - Redesign the `/play` toolbar with larger, quieter icon buttons, tooltips that include shortcuts, 44 px touch targets, hand-drawn sliders, a visible keyboard focus ring and reduced-motion support. Accent color is reserved for active and primary controls.
-- Opening quick settings with Ctrl+Alt+Shift+P lets you operate the panel from the keyboard. Clicking anywhere or closing the panel returns the keyboard to the host.
+- Opening quick settings with Ctrl+Alt+Shift+P lets you operate the panel from the keyboard. Clicking anywhere or closing the panel returns the keyboard to the host. The file panel takes the keyboard when it opens and keeps it until it closes, so nothing typed there reaches the host. Before streaming, closing it returns the focus to the button that opened it.
 - The `/play` toolbar now judges stream quality instead of only showing "connected". When packet loss, latency, decoding or freezes persist it says which one, and the status popover suggests what to do. Low FPS on a static picture is not treated as a fault.
 - Reorganize `/play` quick settings. Sound has one mute control for the speaker and one for the microphone, on/off settings are switches, one-off actions are buttons, and host displays, key commands, power and disconnecting move to a new Host tab. Rarely changed color and sound quality settings are collapsed.
 - Changes that only apply after reconnecting now share one bar at the bottom of quick settings, on every tab, with Reconnect and Undo.
