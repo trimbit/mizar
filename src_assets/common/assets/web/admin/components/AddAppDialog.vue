@@ -5,6 +5,7 @@ import { Check, FolderOpen, Search, Terminal, X } from 'lucide-vue-next';
 import { api, type InstalledApp, type StreamApp } from '../lib/api';
 import { opensApp } from '../lib/appCommand';
 import { errorText } from '../lib/errorText';
+import HostImage from './HostImage.vue';
 
 /** Lists what is installed on the Mac. One click adds an application, so nobody has to know its path. */
 const props = defineProps<{ apps: StreamApp[]; isNative: boolean; busy: string }>();
@@ -65,7 +66,7 @@ onMounted(() => {
         <div v-else-if="!found.length" class="mz-empty">{{ t(loading ? 'common.loading' : 'apps.noInstalled') }}</div>
         <button v-for="app in found" v-else :key="app.path" type="button" class="add-app-item" :title="app.path"
           :disabled="!!busy || isAdded(app)" @click="emit('add', app)">
-          <img :src="api.installedAppIcon(app.path)" alt="" width="36" height="36" loading="lazy" />
+          <HostImage :src="api.installedAppIcon(app.path)" alt="" width="36" height="36" />
           <span class="mz-truncate">{{ app.name }}</span>
           <span v-if="busy === app.path" class="mz-hint">{{ t('apps.adding') }}</span>
           <span v-else-if="isAdded(app)" class="mz-hint added"><Check :size="13" />{{ t('apps.added') }}</span>

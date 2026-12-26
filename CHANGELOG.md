@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Application covers show in the Mizar window, not only in a browser.
 - The Mizar window opens at 1080×720 again instead of its minimum size, which cut off the search field.
 - Messages on the `/play` connect page are no longer hidden behind the top bar.
 - On touch screens, tapping a file in the `/play` file panel asks before downloading. The home screen app on iPhone and iPad saves files through the share sheet, instead of opening a full-screen preview with no way back. The hidden files button now says what it did.

@@ -53,6 +53,11 @@ test('the search in the top bar is the only one on a page', () => {
   assert.deepEqual(others.map((file) => file.split('/').pop()), ['AddAppDialog.vue']);
 });
 
+test('images from the API go through HostImage, which the window of the app can sign in for', () => {
+  const direct = vueFiles('admin').filter((file) => /<img\b/.test(read(file))).map((file) => file.split('/').pop());
+  assert.deepEqual(direct.sort(), ['HostImage.vue', 'MizarLogo.vue']);
+});
+
 test('pages, tabs and the things on them have a name in both languages, and the target exists', () => {
   const views = [...vueFiles('admin')].map(read).join('\n');
   for (const [page, { sections }] of Object.entries(PAGES)) {

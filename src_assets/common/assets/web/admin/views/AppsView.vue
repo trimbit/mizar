@@ -19,6 +19,7 @@ import {
 import PageTabs from '../../PageTabs.vue';
 import AddAppDialog from '../components/AddAppDialog.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
+import HostImage from '../components/HostImage.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError, type InstalledApp, type ServerStatus, type StreamApp } from '../lib/api';
 import { isOpenCommand, openCommand } from '../lib/appCommand';
@@ -440,7 +441,7 @@ onBeforeUnmount(() => {
         :class="{ moving: dragging === index, running: isRunning(index) }"
         @dragover.prevent @drop.prevent="move(dragging, index)">
         <div class="mz-app-poster">
-          <img v-if="app['image-path'] && !failedCovers[index]" :draggable="false"
+          <HostImage v-if="app['image-path'] && !failedCovers[index]" :draggable="false"
             :src="`/api/covers/${index}?v=${encodeURIComponent(etag || '')}`" :alt="app.name"
             @error="failedCovers[index] = true" />
           <Monitor v-else-if="isDesktop(app)" :size="42" :stroke-width="1.45" />
@@ -527,7 +528,7 @@ onBeforeUnmount(() => {
                   <span class="mz-hint">{{ t('apps.coverHint') }}</span>
                 </div>
                 <div class="mz-form-row-control wide">
-                  <img v-if="editorCover" class="editor-cover" :src="editorCover" alt="" />
+                  <HostImage v-if="editorCover" class="editor-cover" :src="editorCover" alt="" />
                   <button type="button" class="mz-btn mz-btn-sm" :disabled="uploadingCover" @click="coverInput?.click()">
                     <ImagePlus :size="14" /> {{ t(uploadingCover ? 'apps.uploadingCover' : 'apps.chooseCover') }}
                   </button>
