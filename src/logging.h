@@ -5,10 +5,7 @@
 #pragma once
 
 // standard includes
-#include <cstddef>
 #include <filesystem>
-#include <fstream>
-#include <ostream>
 
 // lib includes
 #include <boost/log/common.hpp>
@@ -64,41 +61,12 @@ namespace logging {
 
   /// Earlier logs kept beside the current one as `<log_file>.1` (newest) to `<log_file>.3`.
   inline constexpr int kept_logs = 3;
-  /// Size at which a running engine starts a new log file.
-  inline constexpr std::size_t max_log_bytes = 10 * 1024 * 1024;
 
   /**
    * @brief Move `file` to `file.1` and shift older logs up, dropping the oldest.
-   * Startup calls this too, so the log of a crashed run survives the automatic restart.
+   * Startup calls this, so the log of a crashed run survives the automatic restart.
    */
   void rotate_files(const std::filesystem::path &file);
-
-  /**
-   * @brief Append-only log file that rotates once it holds `max_bytes`.
-   * Rotation happens on flush, which the sink issues after each complete record.
-   */
-  class rotating_file_t: public std::ostream {
-  public:
-    rotating_file_t(std::filesystem::path file, std::size_t max_bytes);
-
-  private:
-    class buffer_t: public std::filebuf {
-    public:
-      buffer_t(std::filesystem::path file, std::size_t max_bytes);
-
-    protected:
-      int sync() override;
-
-    private:
-      bool open_new();
-
-      std::filesystem::path file_;
-      std::size_t max_bytes_;
-      bool rotating_ = false;
-    };
-
-    buffer_t buffer_;
-  };
 
   /**
    * @brief Setup AV logging.

@@ -76,8 +76,8 @@ namespace {
 
 TEST_F(LogFileTest, KeepsEarlierRunsAcrossRestarts) {
   for (int run = 1; run <= logging::kept_logs + 2; ++run) {
-    logging::rotating_file_t log(file, 1024);
-    log << "run " << run << '\n' << std::flush;
+    logging::rotate_files(file);
+    std::ofstream(file) << "run " << run << '\n';
   }
   EXPECT_EQ(read_text(file), std::format("run {}\n", logging::kept_logs + 2));
   for (int n = 1; n <= logging::kept_logs; ++n) {
@@ -86,22 +86,9 @@ TEST_F(LogFileTest, KeepsEarlierRunsAcrossRestarts) {
   EXPECT_FALSE(std::filesystem::exists(numbered(logging::kept_logs + 1)));
 }
 
-TEST_F(LogFileTest, StartsANewFileBetweenRecordsOnceFull) {
-  const std::string record(39, 'x');
-  logging::rotating_file_t log(file, 100);
-  for (int i = 0; i < 4; ++i) {
-    log << record << '\n' << std::flush;
-  }
-  EXPECT_EQ(read_text(numbered(1)).size(), 120u);
-  EXPECT_EQ(read_text(file), record + '\n');
-  using std::filesystem::perms;
-  for (const auto &path : {file, numbered(1)}) {
-    EXPECT_EQ(std::filesystem::status(path).permissions(), perms::owner_read | perms::owner_write);
-  }
-}
-
-TEST_F(LogFileTest, IgnoresEmptyLogsWhenRotating) {
-  { logging::rotating_file_t log(file, 100); }
-  { logging::rotating_file_t log(file, 100); }
+TEST_F(LogFileTest, IgnoresMissingAndEmptyLogsWhenRotating) {
+  logging::rotate_files(file);
+  std::ofstream {file};
+  logging::rotate_files(file);
   EXPECT_FALSE(std::filesystem::exists(numbered(1)));
 }
