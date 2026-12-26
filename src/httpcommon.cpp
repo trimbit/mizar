@@ -140,17 +140,13 @@ namespace http {
     })) >= min_password_length;
   }
 
-  bool has_legacy_password_hash(const user_creds_t &creds) {
-    return !creds.password.empty() && !creds.password.starts_with(scrypt_tag);
-  }
-
   bool password_matches(const user_creds_t &creds, std::string_view password) {
     if (creds.password.empty() || password.empty()) {
       return false;
     }
-    const auto hash = has_legacy_password_hash(creds) ?
-                        util::hex(crypto::hash(std::string(password) + creds.salt)).to_string() :
-                        hash_password(password, creds.salt);
+    const auto hash = creds.password.starts_with(scrypt_tag) ?
+                        hash_password(password, creds.salt) :
+                        util::hex(crypto::hash(std::string(password) + creds.salt)).to_string();
     return hash.size() == creds.password.size() && CRYPTO_memcmp(hash.data(), creds.password.data(), hash.size()) == 0;
   }
 

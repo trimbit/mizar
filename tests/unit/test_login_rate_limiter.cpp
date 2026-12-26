@@ -41,17 +41,6 @@ TEST(LoginRateLimiterTest, SuccessOrAQuietDayClearsTheCount) {
   EXPECT_EQ(limiter.retry_after("192.0.2.1", now), 0s);
 }
 
-TEST(LoginRateLimiterTest, OneIpv6NetworkSharesACount) {
-  using limiter = login_rate_limiter_t;
-  EXPECT_EQ(limiter::group("2001:db8:1:2:aaaa::1"), limiter::group("2001:db8:1:2:bbbb::2"));
-  EXPECT_NE(limiter::group("2001:db8:1:2::1"), limiter::group("2001:db8:1:3::1"));
-  // Every device on a LAN shares the link-local prefix.
-  EXPECT_NE(limiter::group("fe80::1"), limiter::group("fe80::2"));
-  for (const char *address : {"192.0.2.1", "::1", "::ffff:192.0.2.1", "not an address"}) {
-    EXPECT_EQ(limiter::group(address), address);
-  }
-}
-
 TEST(LoginRateLimiterTest, ForgetsTheOldestAddressWhenFull) {
   login_rate_limiter_t limiter;
   auto now = login_rate_limiter_t::clock::time_point {} + 100h;

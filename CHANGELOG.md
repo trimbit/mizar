@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Full Product Rebrand to Mizar**: Migrated runtime data directory to `~/Library/Application Support/Mizar/` (`mizar.conf`, `mizar_state.json`, `mizar.lock`, `mizar.log`), file transfer default directory to `~/Downloads/Mizar`, session cookie to `mizar_session`, and core binary to `mizar-core`.
 - **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
 - Web pages load only the views and language they show, compressed and cached by the browser. The first script is 74 KB on the wire instead of 617 KB, which mostly helps the first visit over a slow link.
-- The web password is stored with scrypt; an existing one is converted at the next login and nobody is signed out. New passwords need at least 8 characters.
+- New web passwords are stored with scrypt and need at least 8 characters. An existing password keeps working and moves to scrypt when it is changed.
 - After ten failed logins an address waits one minute, doubling up to 15, and the login page says how long.
 - Mizar's web pages only run scripts served by the host itself.
 

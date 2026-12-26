@@ -50,8 +50,6 @@
 #include <boost/filesystem.hpp>
 #include <nlohmann/json.hpp>
 #include <openssl/crypto.h>
-#include <openssl/evp.h>
-#include <openssl/hmac.h>
 #include <Simple-Web-Server/crypto.hpp>
 #include <Simple-Web-Server/server_https.hpp>
 
@@ -320,6 +318,25 @@ namespace confighttp {
       return current_creds_fingerprint(http::get_user_creds());
     }
 
+    bool verify_user_credentials(
+      std::string_view username,
+      std::string_view password,
+      std::string *matched_username = nullptr
+    ) {
+      const auto creds = http::get_user_creds();
+      if (creds.username.empty() || creds.password.empty()) {
+        return false;
+      }
+      if (username.empty() || password.empty()) {
+        return false;
+      }
+      const bool ok = http::password_matches(creds, password) && boost::iequals(username, creds.username);
+      if (ok && matched_username) {
+        *matched_username = creds.username;
+      }
+      return ok;
+    }
+
     std::string trim_ascii_whitespace(std::string_view value) {
       std::size_t start = 0;
       while (start < value.size() && std::isspace(static_cast<unsigned char>(value[start]))) {
@@ -559,15 +576,14 @@ namespace confighttp {
         if (raw_token.size() != 64) {
           return std::nullopt;
         }
-        const std::string token_hash = util::hex(crypto::hash(raw_token)).to_string();
-
-        // Read the credentials under the lock, or keep_across() could re-key the sessions in between.
-        std::lock_guard<std::mutex> lock(mutex_);
         const auto creds = http::get_user_creds();
         const std::string fingerprint = current_creds_fingerprint(creds);
         if (fingerprint.empty()) {
           return std::nullopt;
         }
+        const std::string token_hash = util::hex(crypto::hash(raw_token)).to_string();
+
+        std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
 
         const std::int64_t now = unix_now_seconds();
@@ -599,22 +615,6 @@ namespace confighttp {
         // Browser activity updates in memory on each authenticated request. Bound disk writes.
         if (pruned || updated || (matched_scope && now - last_write_ >= 300)) persist_locked();
         return matched_scope;
-      }
-
-      /// Run `store_same_password` without signing anyone out, although the stored form changes.
-      bool keep_across(const std::function<bool()> &store_same_password) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        ensure_loaded_locked();
-        const std::string before = current_creds_fingerprint();
-        const bool stored = store_same_password();
-        const std::string after = current_creds_fingerprint();
-        for (auto &entry : sessions_) {
-          if (constant_time_equals(entry.creds_fingerprint, before)) {
-            entry.creds_fingerprint = after;
-          }
-        }
-        persist_locked();
-        return stored;
       }
 
       nlohmann::json list_sessions(std::string_view current_token) {
@@ -957,85 +957,6 @@ namespace confighttp {
     login_rate_limiter_t &login_rate_limiter() {
       static login_rate_limiter_t limiter;
       return limiter;
-    }
-  }  // namespace
-
-  namespace {
-    /// Re-store a password checked against the old SHA-256 format as scrypt. Existing logins stay valid.
-    void upgrade_password_hash(const http::user_creds_t &checked, const std::string &password) {
-      std::error_code ec;
-      std::lock_guard lock(http::user_creds_mutation_mutex());
-      const auto creds = http::get_user_creds();
-      if (creds.password != checked.password || !fs::exists(config::sunshine.credentials_file, ec)) {
-        return;
-      }
-      const bool saved = web_session_store().keep_across([&]() {
-        return http::save_user_creds(config::sunshine.credentials_file, creds.username, password) == 0 &&
-               http::reload_user_creds(config::sunshine.credentials_file) == 0;
-      });
-      if (saved) {
-        BOOST_LOG(info) << "Web UI: stored password upgraded to scrypt"sv;
-      }
-    }
-
-    /**
-     * @brief Remembers the last accepted password as a keyed digest, in memory only.
-     * Scripts using Basic auth send it with every request, and scrypt is slow on purpose.
-     */
-    class accepted_password_t {
-    public:
-      bool matches(const http::user_creds_t &creds, std::string_view password) {
-        const auto candidate = digest(creds, password);
-        std::lock_guard lock(mutex_);
-        return !candidate.empty() && !accepted_.empty() && constant_time_equals(candidate, accepted_);
-      }
-
-      void remember(const http::user_creds_t &creds, std::string_view password) {
-        auto candidate = digest(creds, password);
-        std::lock_guard lock(mutex_);
-        accepted_ = std::move(candidate);
-      }
-
-    private:
-      std::string digest(const http::user_creds_t &creds, std::string_view password) const {
-        const auto message = current_creds_fingerprint(creds) + std::string(password);
-        std::array<unsigned char, EVP_MAX_MD_SIZE> out {};
-        unsigned int size = 0;
-        if (key_.empty() || !HMAC(EVP_sha256(), key_.data(), static_cast<int>(key_.size()), reinterpret_cast<const unsigned char *>(message.data()), message.size(), out.data(), &size)) {
-          return {};
-        }
-        return {reinterpret_cast<const char *>(out.data()), size};
-      }
-
-      const std::string key_ = crypto::rand(32);
-      std::mutex mutex_;
-      std::string accepted_;
-    };
-
-    bool verify_user_credentials(
-      std::string_view username,
-      std::string_view password,
-      std::string *matched_username = nullptr
-    ) {
-      static accepted_password_t accepted;
-      const auto creds = http::get_user_creds();
-      if (creds.username.empty() || creds.password.empty() || username.empty() || password.empty()) {
-        return false;
-      }
-      const bool known = accepted.matches(creds, password);
-      const bool ok = (known || http::password_matches(creds, password)) && boost::iequals(username, creds.username);
-      if (!ok) {
-        return false;
-      }
-      if (matched_username) {
-        *matched_username = creds.username;
-      }
-      if (http::has_legacy_password_hash(creds)) {
-        upgrade_password_hash(creds, std::string(password));
-      } else if (!known) {
-        accepted.remember(creds, password);
-      }
-      return true;
     }
   }  // namespace
 
@@ -1677,7 +1598,6 @@ namespace confighttp {
       }
       headers.emplace("X-Frame-Options", "DENY");
       headers.emplace("X-Content-Type-Options", "nosniff");
-      headers.emplace("Referrer-Policy", "same-origin");
       // Inline styles come from Vue; everything else must be served by this host.
       headers.emplace(
         "Content-Security-Policy",
@@ -2713,15 +2633,6 @@ namespace confighttp {
     return !ec && !relPath.empty() && *(relPath.begin()) != fs::path("..");
   }
 
-  bool accepts_gzip(const SimpleWeb::CaseInsensitiveMultimap &headers) {
-    // Browsers list "gzip" plainly; "gzip;q=0" is the only way to refuse it by name.
-    static const std::regex accepted {R"((^|,)\s*gzip\s*(;\s*q=(1|0\.0*[1-9])[0-9.]*\s*)?(,|$))", std::regex::icase};
-    const auto range = headers.equal_range("Accept-Encoding");
-    return std::any_of(range.first, range.second, [](const auto &header) {
-      return std::regex_search(header.second, accepted);
-    });
-  }
-
   /**
    * @brief Get an asset from the node_modules directory.
    * @param response The HTTP response object.
@@ -2796,7 +2707,8 @@ namespace confighttp {
       compressed += ".gz";
       if (fs::is_regular_file(compressed, ec) && !ec) {
         headers.emplace("Vary", "Accept-Encoding");
-        if (accepts_gzip(request->header)) {
+        const auto encodings = request->header.find("Accept-Encoding");
+        if (encodings != request->header.end() && encodings->second.find("gzip") != std::string::npos) {
           headers.emplace("Content-Encoding", "gzip");
           servedPath = std::move(compressed);
         }

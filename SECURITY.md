@@ -62,12 +62,11 @@ security model centers on three explicit boundaries:
   - Session cookies (`mizar_session`, `HttpOnly; Secure; SameSite=Lax`) are bound
     to the credential fingerprint and revoked **immediately** upon `POST /api/logout`,
     credential rotation (`POST /api/password`), or `POST /api/auth/revoke-sessions`.
-  - The password is stored as a salted scrypt hash. Hashes from earlier versions
-    (SHA-256) are converted at the next successful login.
+  - New passwords are stored as a salted scrypt hash. A password set in an earlier
+    version keeps its salted SHA-256 hash until it is changed.
   - After ten failed logins an address waits one minute, doubling with each
-    further failure up to 15 minutes (`429` with `Retry-After`). An IPv6 `/64`
-    counts as one address. Behind a reverse proxy or tunnel all visitors share
-    the proxy's address.
+    further failure up to 15 minutes (`429` with `Retry-After`). Behind a reverse
+    proxy or tunnel all visitors share the proxy's address.
   - HTML pages carry a Content Security Policy that allows scripts, requests and
     frames from the host itself only.
 

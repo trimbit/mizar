@@ -40,10 +40,9 @@ namespace http {
   bool password_long_enough(std::string_view password);
 
   /**
-   * @brief Check a password against stored credentials, in the current scrypt format or the older SHA-256 one.
+   * @brief Check a password against stored credentials, in the scrypt format or the SHA-256 one of earlier versions.
    */
   bool password_matches(const user_creds_t &creds, std::string_view password);
-  bool has_legacy_password_hash(const user_creds_t &creds);
 
   /// Credentials and paired clients share one state file; hold this while rewriting it.
   std::mutex &state_file_mutex();

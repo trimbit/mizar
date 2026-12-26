@@ -40,7 +40,7 @@ Connect from [Moonlight](https://moonlight-stream.org/) clients (including VoidL
 
 Remote browser access requires configured credentials, a policy permitting remote connections and an HTTPS listener on a non-loopback address. The indicator reports host readiness. Check connectivity separately from the client.
 
-The administrator password needs at least 8 characters and is stored with scrypt. After ten failed logins an address waits one minute, doubling up to 15 minutes. Saved browser logins keep working meanwhile. Mizar 0.2 and earlier cannot read a password saved by a newer version; after a downgrade, set it again with `/Applications/Mizar.app/Contents/MacOS/mizar-core --creds <username> <password>` and restart the engine.
+A new administrator password needs at least 8 characters and is stored with scrypt; one set in an earlier version keeps working until it is changed. After ten failed logins an address waits one minute, doubling up to 15 minutes. Saved browser logins keep working meanwhile. Mizar 0.2 and earlier cannot read a password saved by a newer version; after a downgrade, set it again with `/Applications/Mizar.app/Contents/MacOS/mizar-core --creds <username> <password>` and restart the engine.
 
 Save the clipboard and Web file transfer switches to apply them immediately. If a session started without clipboard support, reconnect to negotiate it. Only administrators can change the default upload directory. Changes to the listening address or network access policy require a core restart.
 
@@ -105,7 +105,7 @@ Backup & restore keeps up to five snapshots in the current browser. JSON exports
 All runtime files live in `~/Library/Application Support/Mizar/`:
 - `mizar.conf` — Host configuration
 - `mizar_state.json` — Paired Moonlight clients and TLS state
-- `mizar.log` — Engine log file; `mizar.log.1` to `mizar.log.3` are the logs from before the last restarts, or before the file reached 10 MiB
+- `mizar.log` — Engine log file; `mizar.log.1` to `mizar.log.3` are the logs from before the last three restarts
 - `session-history.json` — Local stream history and retention preferences (owner only)
 - `mizar.lock` — Single-instance lock
 - `local-auth.token` — Owner-only (`0600`) loopback token for the native console

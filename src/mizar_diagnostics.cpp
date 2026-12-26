@@ -405,73 +405,52 @@ namespace mizar_diagnostics {
 
     std::error_code ec;
     std::vector<std::pair<fs::file_time_type, fs::path>> reports;
-    for (fs::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
-      const auto name = it->path().filename().string();
+    for (const auto &entry : fs::directory_iterator(directory, ec)) {
+      const auto name = entry.path().filename().string();
       const bool ours = name.starts_with("mizar-core-") || name.starts_with("Mizar-") || name.starts_with("vd_helper-");
-      std::error_code time_ec;
-      const auto written = it->last_write_time(time_ec);
-      if (ours && name.ends_with(".ips") && !time_ec) {
-        reports.emplace_back(written, it->path());
+      if (ours && name.ends_with(".ips")) {
+        reports.emplace_back(entry.last_write_time(ec), entry.path());
       }
     }
     std::ranges::sort(reports, std::greater {});
-
-    const auto text = [](const nlohmann::json &object, const char *key) {
-      const auto it = object.is_object() ? object.find(key) : object.end();
-      return it != object.end() && it->is_string() ? it->get<std::string>() : std::string {};
-    };
 
     auto out = nlohmann::json::array();
     for (const auto &[written, path] : reports) {
       if (out.size() >= max_reports) {
         break;
       }
-      // An .ips file is one line of JSON metadata followed by the JSON report.
-      std::ifstream file(path, std::ios::binary);
-      std::string header_line;
-      std::getline(file, header_line);
-      const auto header = nlohmann::json::parse(header_line, nullptr, false);
-      const auto report = nlohmann::json::parse(file, nullptr, false);
-      if (!header.is_object() || !report.is_object()) {
-        continue;
-      }
+      try {
+        // An .ips file is one line of JSON metadata followed by the JSON report.
+        std::ifstream file(path, std::ios::binary);
+        std::string header_line;
+        std::getline(file, header_line);
+        const auto header = nlohmann::json::parse(header_line);
+        const auto report = nlohmann::json::parse(file);
+        const auto &exception = report.at("exception");
 
-      auto frames = nlohmann::json::array();
-      const auto thread = report.find("faultingThread");
-      const auto threads = report.find("threads");
-      if (thread != report.end() && thread->is_number_unsigned() && threads != report.end() && threads->is_array() &&
-          thread->get<std::size_t>() < threads->size()) {
-        const auto &crashed = (*threads)[thread->get<std::size_t>()];
-        const auto list = crashed.is_object() ? crashed.find("frames") : crashed.end();
-        if (list != crashed.end() && list->is_array()) {
-          for (const auto &frame : *list) {
-            if (frames.size() >= max_frames) {
-              break;
-            }
-            const auto symbol = text(frame, "symbol");
-            const auto offset = frame.is_object() ? frame.find("imageOffset") : frame.end();
-            if (!symbol.empty()) {
-              frames.push_back(symbol);
-            } else if (offset != frame.end() && offset->is_number_unsigned()) {
-              frames.push_back(std::format("+0x{:x}", offset->get<std::uint64_t>()));
-            }
+        auto frames = nlohmann::json::array();
+        for (const auto &frame : report.at("threads").at(report.at("faultingThread").get<std::size_t>()).at("frames")) {
+          if (frames.size() >= max_frames) {
+            break;
           }
+          frames.push_back(frame.value("symbol", std::format("+0x{:x}", frame.at("imageOffset").get<std::uint64_t>())));
         }
-      }
 
-      const auto exception = report.value("exception", nlohmann::json::object());
-      const auto age = std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - written);
-      out.push_back({
-        {"file", path.filename().string()},
-        {"process", text(header, "app_name")},
-        {"version", text(header, "app_version")},
-        {"timestamp", text(header, "timestamp")},
-        {"ageSeconds", std::max<std::int64_t>(0, age.count())},
-        {"exception", text(exception, "type")},
-        {"signal", text(exception, "signal")},
-        {"detail", text(exception, "subtype")},
-        {"frames", std::move(frames)},
-      });
+        const auto age = std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - written);
+        out.push_back({
+          {"file", path.filename().string()},
+          {"process", header.at("app_name").get<std::string>()},
+          {"version", header.value("app_version", "")},
+          {"timestamp", header.at("timestamp").get<std::string>()},
+          {"ageSeconds", age.count()},
+          {"exception", exception.value("type", "")},
+          {"signal", exception.value("signal", "")},
+          {"detail", exception.value("subtype", "")},
+          {"frames", std::move(frames)},
+        });
+      } catch (const nlohmann::json::exception &) {
+        // Half-written or in an unknown format; the other reports are still useful.
+      }
     }
     return out;
   }
