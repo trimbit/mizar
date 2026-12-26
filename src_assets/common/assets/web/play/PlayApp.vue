@@ -408,6 +408,7 @@ import './play_ui.css';
 import CustomButtonsOverlay from './CustomButtonsOverlay.vue';
 import FileTransferDrawer from './FileTransferDrawer.vue';
 import HudCustomizerDrawer from './HudCustomizerDrawer.vue';
+import { createDebouncedSave } from './debounced_save.js';
 import { resolveDrawerSide } from './drawer_position.js';
 import PlayConnectForm from './PlayConnectForm.vue';
 import PlayHudBar from './PlayHudBar.vue';
@@ -1119,43 +1120,21 @@ function handleViewportTransitionEnd(e) {
 
 // Debounced localStorage persistence so high-frequency pointermove drags / slider scrubs
 // never trigger 60-120Hz synchronous JSON.stringify + disk writes on the main thread.
-let hudSaveTimer = null;
-let cbSaveTimer = null;
+const pendingSaves = {
+  hud: createDebouncedSave(() => saveHudConfig(hudConfig)),
+  customButtons: createDebouncedSave(() => saveCustomButtonsState(customButtonsState)),
+  form: createDebouncedSave(() => savePlaySettings(form)),
+};
 
 function flushPendingUiSaves() {
-  if (hudSaveTimer) {
-    clearTimeout(hudSaveTimer);
-    hudSaveTimer = null;
-    saveHudConfig(hudConfig);
-  }
-  if (cbSaveTimer) {
-    clearTimeout(cbSaveTimer);
-    cbSaveTimer = null;
-    saveCustomButtonsState(customButtonsState);
-  }
-}
-
-function scheduleHudConfigSave() {
-  if (hudSaveTimer) clearTimeout(hudSaveTimer);
-  hudSaveTimer = setTimeout(() => {
-    hudSaveTimer = null;
-    saveHudConfig(hudConfig);
-  }, 300);
-}
-
-function scheduleCustomButtonsSave() {
-  if (cbSaveTimer) clearTimeout(cbSaveTimer);
-  cbSaveTimer = setTimeout(() => {
-    cbSaveTimer = null;
-    saveCustomButtonsState(customButtonsState);
-  }, 300);
+  for (const pending of Object.values(pendingSaves)) pending.flush();
 }
 
 // HUD config & position management
 watch(
   hudConfig,
   () => {
-    scheduleHudConfigSave();
+    pendingSaves.hud.schedule();
     nextTick(() => {
       clampHudPosition();
     });
@@ -1163,12 +1142,12 @@ watch(
   { deep: true }
 );
 
-watch(form, () => savePlaySettings(form));
+watch(form, pendingSaves.form.schedule);
 
 watch(
   customButtonsState,
   () => {
-    scheduleCustomButtonsSave();
+    pendingSaves.customButtons.schedule();
   },
   { deep: true }
 );
@@ -1620,6 +1599,9 @@ onMounted(() => {
   window.visualViewport?.addEventListener('scroll', onVisualViewportChange, { signal });
   window.addEventListener('beforeunload', onPageUnload, { signal });
   window.addEventListener('pagehide', onPageHide, { signal });
+  // Closing the tab or switching away on a phone may be the last thing this page notices.
+  window.addEventListener('pagehide', flushPendingUiSaves, { signal });
+  document.addEventListener('visibilitychange', flushPendingUiSaves, { signal });
   window.addEventListener('pageshow', onPageShow, { signal });
   window.addEventListener('online', onNetworkOnline, { signal });
   window.addEventListener('offline', onNetworkOffline, { signal });
