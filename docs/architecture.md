@@ -163,8 +163,9 @@ wrapper:
   match. Streams that differ get their own, so VideoToolbox never converts a
   buffer made for another client and no encoder changes the color tags of
   another one's frames. All captures show the same display, and switches reach
-  each of them. ScreenCaptureKit keeps the shape of the display and centers it,
-  which `make_port()` accounts for in pointer positions.
+  each of them. ScreenCaptureKit keeps the shape of the display and centers it
+  when the stream has another one, which `make_port()` accounts for in pointer
+  positions.
 - **Hung encoder (`encoder_watchdog`):** A call into VideoToolbox that does not
   return for 5 seconds means the hardware encoder hangs, and its threads cannot
   be recovered. `mizar-core` tells the clients, ends the streams and exits with

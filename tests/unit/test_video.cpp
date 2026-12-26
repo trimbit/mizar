@@ -976,6 +976,56 @@ TEST(FitSourceInFrame, KeepsTheShapeAndIgnoresRounding) {
   EXPECT_EQ(fitted.height, 1080);
 }
 
+namespace video {
+  input::touch_port_t make_port(platf::display_t *display, const config_t &config);
+}
+
+namespace {
+  struct idle_display_t: platf::display_t {
+    platf::capture_e capture(const push_captured_image_cb_t &, const pull_free_image_cb_t &, bool *) override {
+      return platf::capture_e::ok;
+    }
+
+    std::shared_ptr<platf::img_t> alloc_img() override {
+      return nullptr;
+    }
+
+    int dummy_img(platf::img_t *) override {
+      return -1;
+    }
+  };
+}  // namespace
+
+TEST(PointerMapping, CountsFromThePictureInsideBorders) {
+  video::config_t config {};
+  config.width = 1920;
+  config.height = 1080;
+  idle_display_t display;
+  display.offset_x = display.offset_y = 0;
+  display.width = display.env_width = 1920;
+  display.height = display.env_height = 1080;
+  display.logical_width = 3440;
+  display.logical_height = 1440;
+  display.env_logical_width = display.env_logical_height = 0;
+
+  auto port = video::make_port(&display, config);
+  EXPECT_EQ(port.env_width, 1920);
+  EXPECT_EQ(port.env_height, 1080);
+  EXPECT_FLOAT_EQ(port.client_offsetY, 0.0f);
+
+  // A 3440x1440 display in a 1920x1080 stream.
+  display.picture_width = 1920;
+  display.picture_height = 804;
+  port = video::make_port(&display, config);
+  EXPECT_EQ(port.width, 1920);
+  EXPECT_EQ(port.height, 1080);
+  EXPECT_EQ(port.env_width, 1920);
+  EXPECT_EQ(port.env_height, 804);
+  EXPECT_FLOAT_EQ(port.client_offsetX, 0.0f);
+  EXPECT_FLOAT_EQ(port.client_offsetY, 138.0f);
+  EXPECT_FLOAT_EQ(port.scalar_inv, 1.0f);
+}
+
 TEST(CaptureDisplays, PublishesADisplayOnceEveryCaptureShowsIt) {
   using display_ref_t = video::capture_displays_t::display_ref_t;
   video::capture_displays_t displays;

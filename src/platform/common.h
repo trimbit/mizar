@@ -611,6 +611,9 @@ namespace platf {
     int env_width, env_height;
     int env_logical_width, env_logical_height;
 
+    /// Size of the picture inside the frame when borders surround it, or 0 when it fills the frame.
+    int picture_width = 0, picture_height = 0;
+
     int width, height;
     int logical_width, logical_height;
 

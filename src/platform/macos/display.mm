@@ -19,6 +19,7 @@
 #include "src/platform/macos/capture_guard.h"
 #include "src/platform/macos/hdr_capture.h"
 #include "src/platform/macos/macos_colorimetry.h"
+#include "src/platform/macos/metal_downscaler.h"
 #include "src/platform/macos/misc.h"
 #include "src/utility.h"
 #import "src/platform/macos/sc_capture.h"
@@ -266,6 +267,30 @@ namespace platf {
       return virtual_display;
     }
 
+    /**
+     * @brief Find out whether the picture has borders in a frame of this size.
+     *
+     * The Metal downscaler fills the frame, as it only takes sizes of nearly the same shape.
+     * ScreenCaptureKit keeps the shape of the display and centers it.
+     */
+    void update_picture_size() {
+      const int source_width = sc_capture.sourceWidth;
+      const int source_height = sc_capture.sourceHeight;
+      const auto downscale = macos_metal_downscale_resolve(
+        source_width,
+        source_height,
+        width,
+        height,
+        sc_capture.frameRate,
+        sc_capture.pixelFormat,
+        macos_metal_downscale_env_override()
+      );
+      const auto picture = video::fit_source_in_frame(source_width, source_height, width, height);
+      const bool borders = downscale.mode == MACOS_DOWNSCALE_NONE && (picture.width != width || picture.height != height);
+      picture_width = borders ? picture.width : 0;
+      picture_height = borders ? picture.height : 0;
+    }
+
     bool try_live_resize(int target_width, int target_height) override {
       if (!sc_capture || display_id == 0 || target_width <= 0 || target_height <= 0) {
         return false;
@@ -299,6 +324,7 @@ namespace platf {
       height = target_height;
       env_width = target_width;
       env_height = target_height;
+      update_picture_size();
       // vd_helper has validated the new mode, while CoreGraphics in this process may still report the
       // previous one right after an in-place resize, which would skew pointer mapping.
       int vd_log_w = 0, vd_log_h = 0, vd_back_w = 0, vd_back_h = 0;
@@ -875,6 +901,7 @@ namespace platf {
     disp->height = config.height;
     disp->env_width = disp->width;
     disp->env_height = disp->height;
+    disp->update_picture_size();
     disp->offset_x = 0;
     disp->offset_y = 0;
     disp->env_logical_width = 0;

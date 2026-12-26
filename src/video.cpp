@@ -2630,28 +2630,24 @@ namespace video {
     auto offsetX = (config.width - w2) * 0.5f;
     auto offsetY = (config.height - h2) * 0.5f;
 
-    // The capture keeps the shape of the display and centers it, so positions count from the picture
-    // and not from the borders around it.
-    if (!display_env_logical_width && display->width == config.width && display->height == config.height) {
-      const auto picture = fit_source_in_frame(display->logical_width, display->logical_height, config.width, config.height);
-      if (picture.width != config.width || picture.height != config.height) {
-        return input::touch_port_t {
-          {
-            display->offset_x,
-            display->offset_y,
-            config.width,
-            config.height,
-          },
-          picture.width,
-          picture.height,
-          (config.width - picture.width) * 0.5f,
-          (config.height - picture.height) * 0.5f,
-          1.0f,
-          1.0f,
-          0,
-          0
-        };
-      }
+    // With borders around the picture, positions count from the picture and not from the frame.
+    if (display->picture_width > 0 && display->picture_height > 0) {
+      return input::touch_port_t {
+        {
+          display->offset_x,
+          display->offset_y,
+          config.width,
+          config.height,
+        },
+        display->picture_width,
+        display->picture_height,
+        std::max(config.width - display->picture_width, 0) * 0.5f,
+        std::max(config.height - display->picture_height, 0) * 0.5f,
+        1.0f,
+        1.0f,
+        0,
+        0
+      };
     }
 
     return input::touch_port_t {
