@@ -180,9 +180,11 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate 
                 defer: false
             )
             window.title = "Mizar"
-            window.minSize = NSSize(width: 600, height: 480)
+            window.contentMinSize = NSSize(width: 600, height: 480)
             window.toolbarStyle = .unifiedCompact
             window.contentViewController = hosting
+            // Setting the controller shrinks the window to the smallest size its view allows.
+            window.setContentSize(NSSize(width: 1080, height: 720))
             return window
 
         case MizarWindowID.onboarding:
