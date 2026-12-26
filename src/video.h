@@ -738,6 +738,26 @@ namespace video {
   );
 
   /**
+   * @brief The display a capture is attached to, for deciding where a rebuild nobody asked for goes.
+   *
+   * A virtual display that is recreated instead of reshaped comes back under a new ID.
+   */
+  struct capture_binding_t {
+    std::uint32_t display_id = 0;
+    bool is_virtual = false;
+
+    /// The virtual display to reopen, or 0 to stay with the previous display by name.
+    [[nodiscard]] std::uint32_t followed_display(std::uint32_t virtual_display_id) const {
+      return is_virtual ? virtual_display_id : 0;
+    }
+
+    /// A running capture can be resized in place unless its virtual display was replaced.
+    [[nodiscard]] bool still_attached(std::uint32_t virtual_display_id) const {
+      return !is_virtual || display_id == virtual_display_id;
+    }
+  };
+
+  /**
    * @brief Explicit capture-quiesce synchronization barrier for virtual display reconfigurations.
    *
    * Coordinates the resize caller (begin_reconfig / end_reconfig) with captureThread

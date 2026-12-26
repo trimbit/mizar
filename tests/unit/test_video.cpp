@@ -914,3 +914,17 @@ TEST(DuplicateFramePacerTest, FpsCapBitrateScalingCapsHighBitratesAndRestoresWhe
   EXPECT_EQ(video::compute_fps_cap_bitrate_kbps(5000, 1.0, 144.0), 50);
   EXPECT_EQ(video::compute_fps_cap_bitrate_kbps(2000, 10.0, 60.0), 333);
 }
+
+TEST(CaptureBinding, UnrequestedRebuildFollowsARecreatedVirtualDisplay) {
+  constexpr video::capture_binding_t on_virtual {.display_id = 7, .is_virtual = true};
+  EXPECT_TRUE(on_virtual.still_attached(7));
+  EXPECT_FALSE(on_virtual.still_attached(9));
+  EXPECT_FALSE(on_virtual.still_attached(0));
+  EXPECT_EQ(on_virtual.followed_display(9), 9);
+  EXPECT_EQ(on_virtual.followed_display(0), 0);
+
+  // A virtual display kept warm next to it does not affect a physical display's capture.
+  constexpr video::capture_binding_t on_physical {.display_id = 1, .is_virtual = false};
+  EXPECT_TRUE(on_physical.still_attached(7));
+  EXPECT_EQ(on_physical.followed_display(7), 0);
+}

@@ -1479,19 +1479,27 @@ namespace video {
               }
             }
 
+            const capture_binding_t binding {disp->native_display_id(), disp->is_virtual_display()};
+
             // Fast path: when staying on the exact same active display (e.g. in-place virtual display
             // resize or adaptive encode scale), update the live capture stream in-place without
             // stopping SCStream or re-querying SCShareableContent.
-            if (capture_ctx_queue->running() && disp && has_resize_request &&
+            if (capture_ctx_queue->running() && has_resize_request &&
                 !switch_display_event->peek() && !switch_display_target_event->peek()) {
-              const auto cur_vd_id = platf::virtual_display_get_id();
-              const auto disp_native_id = disp->native_display_id();
-              const bool same_display = (cur_vd_id == 0 || disp_native_id == 0 || disp_native_id == cur_vd_id);
-              if (same_display && disp->try_live_resize(target_resize_w, target_resize_h)) {
+              if (binding.still_attached(platf::virtual_display_get_id()) && disp->try_live_resize(target_resize_w, target_resize_h)) {
                 display_wp = disp;
                 reinit_event.reset();
                 continue;
               }
+            }
+
+            // The last session can leave while its successor has not reached this thread yet.
+            if (capture_ctxs.empty()) {
+              auto next = capture_ctx_queue->pop();
+              if (!next) {
+                return;
+              }
+              capture_ctxs.emplace_back(std::move(*next));
             }
 
             while (capture_ctx_queue->running()) {
@@ -1530,6 +1538,8 @@ namespace video {
               } else if (switch_display_event->peek()) {
                 display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
                 explicit_display_switch = true;
+              } else if (const auto followed = binding.followed_display(platf::virtual_display_get_id())) {
+                target_display_name = std::to_string(followed);
               }
 
               // Drain any pending dynamic resize requests before recreating display capture

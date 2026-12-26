@@ -551,6 +551,13 @@ namespace platf {
     }
 
     /**
+     * @brief Return whether the captured display was the host's virtual display when the capture was opened.
+     */
+    [[nodiscard]] virtual bool is_virtual_display() const {
+      return false;
+    }
+
+    /**
      * @brief Attempt to resize the active capture stream in-place without tearing down the display.
      * @return True when capture was updated in-place and can resume without recreating the display.
      */

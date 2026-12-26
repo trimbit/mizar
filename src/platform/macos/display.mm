@@ -230,6 +230,7 @@ namespace platf {
   struct sc_display_t: public display_t {
     SCCapture *sc_capture {};  ///< ScreenCaptureKit capture object driving this display backend.
     CGDirectDisplayID display_id {};  ///< Output display being captured.
+    bool virtual_display {};  ///< Whether `display_id` is the virtual display.
 
     /**
      * @brief True when the captured picture is an HDR one.
@@ -259,6 +260,10 @@ namespace platf {
 
     [[nodiscard]] std::uint32_t native_display_id() const override {
       return static_cast<std::uint32_t>(display_id);
+    }
+
+    [[nodiscard]] bool is_virtual_display() const override {
+      return virtual_display;
     }
 
     bool try_live_resize(int target_width, int target_height) override {
@@ -807,6 +812,7 @@ namespace platf {
     // ScreenCaptureKit capture backend (macOS 15+ native capture path).
     auto disp = std::make_shared<sc_display_t>();
     disp->display_id = selected_display_id;
+    disp->virtual_display = vd_id != 0 && selected_display_id == static_cast<CGDirectDisplayID>(vd_id);
     disp->sc_capture = [[SCCapture alloc] initWithDisplay:selected_display_id frameRate:config.framerate];
 
     if (!disp->sc_capture) {
