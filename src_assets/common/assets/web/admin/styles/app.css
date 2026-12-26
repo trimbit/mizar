@@ -808,7 +808,8 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   font-family: var(--mz-font-mono);
   font-size: 12px;
   line-height: 1.55;
-  max-height: 520px;
+  /* Fills the window below the title and the filters. */
+  max-height: max(260px, calc(100dvh - 340px));
   overflow: auto;
 }
 

@@ -485,27 +485,9 @@ export const api = {
     return data;
   },
   async restart(): Promise<void> {
-    try {
-      await fetch('/api/restart', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-    } catch (_) {
-      // Server may terminate before replying.
-    }
+    await requestJson('/api/restart', { method: 'POST', body: JSON.stringify({}), signal: AbortSignal.timeout(8000) });
   },
   async shutdown(): Promise<void> {
-    try {
-      await fetch('/api/shutdown', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-    } catch (_) {
-      // Server may terminate before replying.
-    }
+    await requestJson('/api/shutdown', { method: 'POST', body: JSON.stringify({}), signal: AbortSignal.timeout(8000) });
   },
 };

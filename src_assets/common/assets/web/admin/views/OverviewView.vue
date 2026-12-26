@@ -9,9 +9,10 @@ import ConfirmModal from '../components/ConfirmModal.vue';
 import HostActivity from '../components/HostActivity.vue';
 import SessionList from '../components/SessionList.vue';
 import { api, type DoctorReport, type HostEndpoint, type ServerStatus } from '../lib/api';
-import { mizarBridge } from '../lib/mizarBridge';
+import { runHostPower } from '../lib/hostPower';
 import type { Sample } from '../lib/metrics';
 import type { AdminRouteName } from '../lib/router';
+import type { ToastInput } from '../lib/toasts';
 import { formatUptime, sortEndpoints } from '../lib/validators';
 
 const props = defineProps<{
@@ -28,7 +29,7 @@ const emit = defineEmits<{
   (e: 'navigate', route: AdminRouteName): void;
   (e: 'open-qr', url?: string): void;
   (e: 'copy', text: string): void;
-  (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
+  (e: 'toast', payload: ToastInput): void;
   (e: 'refresh'): void;
 }>();
 const { t } = useI18n();
@@ -100,8 +101,7 @@ async function confirmAction() {
       const res = await api.disconnectAllSessions();
       emit('toast', { tone: 'ok', message: t('overview.disconnectedToast', { count: res.disconnected ?? 0 }) });
     } else {
-      if (!mizarBridge.isNative || !(await mizarBridge.restartEngine())) await api.restart();
-      emit('toast', { tone: 'info', message: t('logs.restartDone') });
+      await runHostPower('restart', { t, toast: (toast) => emit('toast', toast), done: 'logs.restartDone', failed: 'logs.restartFailed' });
     }
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });

@@ -6,13 +6,14 @@ import ClientList from '../components/ClientList.vue';
 import { clientKey, type ScaledClient } from '../lib/browserClients';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import DeviceProfileEditor from '../components/DeviceProfileEditor.vue';
-import { api, type HistoryEntry, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
+import { api, ApiError, type HistoryEntry, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
+import type { ToastInput } from '../lib/toasts';
 import { validatePin } from '../lib/validators';
 
 const props = defineProps<{ status?: ServerStatus; isNative: boolean }>();
 const emit = defineEmits<{
   (e: 'refresh'): void;
-  (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
+  (e: 'toast', payload: ToastInput): void;
 }>();
 
 const { t, locale } = useI18n();
@@ -146,11 +147,29 @@ async function saveScale(client: ScaledClient, rawValue: number) {
       emit('toast', { tone: 'ok', message: t('devices.scaleSaved', { name: client.name || client.uuid }) });
       await loadClients();
     } else {
-      emit('toast', { tone: 'danger', message: res?.message || t('devices.scaleFailed') });
+      scaleFailed(client, scale, res?.message || undefined);
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('devices.scaleFailed') });
+    scaleFailed(client, scale, err instanceof ApiError ? err.message : undefined);
   }
+}
+
+/** Shows the scale that is really in effect again. The one that was not saved stays one click away. */
+function scaleFailed(client: ScaledClient, wanted: number, reason = t('common.noAnswer')) {
+  Object.assign(client, deriveScaleChoice(client.scale));
+  emit('toast', {
+    tone: 'danger',
+    message: t('devices.scaleFailed', { name: client.name || client.uuid, reason }),
+    action: {
+      label: t('common.retry'),
+      run: () => {
+        const current = clients.value.find((c) => c.uuid === client.uuid);
+        if (!current) return;
+        Object.assign(current, deriveScaleChoice(wanted));
+        void saveScale(current, wanted);
+      },
+    },
+  });
 }
 
 function onScaleSelect(client: ScaledClient) {

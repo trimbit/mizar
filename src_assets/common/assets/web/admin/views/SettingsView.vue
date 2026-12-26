@@ -60,6 +60,7 @@ import {
   type ConfigSchemaOption,
   type PrepCmdPair,
 } from '../lib/configSchema';
+import { runHostPower } from '../lib/hostPower';
 import { mizarBridge } from '../lib/mizarBridge';
 import type { AdminRouteName } from '../lib/router';
 import type { ToastInput } from '../lib/toasts';
@@ -533,7 +534,11 @@ async function toggleLoginItem(enabled: boolean) {
     loginItem.value = next;
     emit('toast', { tone: 'ok', message: t('settings.loginItemUpdated') });
   } catch (_) {
-    emit('toast', { tone: 'danger', message: t('settings.loginItemFailed') });
+    emit('toast', {
+      tone: 'danger',
+      message: t('settings.loginItemFailed'),
+      action: { label: t('common.retry'), run: () => void toggleLoginItem(enabled) },
+    });
   } finally {
     loginItemBusy.value = false;
   }
@@ -566,9 +571,11 @@ async function save(andRestart = false) {
     }
     if (andRestart) {
       original.value = JSON.parse(JSON.stringify(combinedDraft.value));
-      emit('toast', { tone: 'ok', message: t('settings.restartingToast') });
-      if (props.isNative && (await mizarBridge.restartEngine())) return;
-      await api.restart();
+      const restarting = await runHostPower('restart', {
+        t, toast: (toast) => emit('toast', toast), done: 'settings.restartingToast', failed: 'settings.restartFailed',
+      });
+      // Without a restart the page goes on, and has to show which settings still wait for one.
+      if (!restarting) await loadConfig();
     } else {
       emit('toast', { tone: 'ok', message: t('settings.savedToast') });
       edits.value = {};
