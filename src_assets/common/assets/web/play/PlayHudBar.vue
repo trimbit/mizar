@@ -2374,12 +2374,16 @@ watch(
   }
 
   .play-hud-sep {
-    margin-inline: calc(2px * var(--hud-scale, 1));
+    margin-inline: calc(1px * var(--hud-scale, 1));
+  }
+
+  .play-hud-track :deep(.play-hud-btn:not(.play-hud-btn-text, .play-hud-btn-caret):last-child) {
+    --hud-trim-end: var(--hud-trim);
   }
 
   .play-hud-status {
-    gap: calc(5px * var(--hud-scale, 1));
-    padding-inline: 4px 3px;
+    gap: calc(4px * var(--hud-scale, 1));
+    padding-inline: 4px 2px;
     border-inline-start: 4px solid transparent;
     border-block: 4px solid transparent;
     background-clip: padding-box;
