@@ -19,7 +19,6 @@ namespace devices {
     int height = 0;
     int fps = 0;
     int max_kbps = 0;
-    std::optional<bool> virtual_display;
     std::optional<bool> host_audio;
 
     int bitrate_limit(int host_limit) const {

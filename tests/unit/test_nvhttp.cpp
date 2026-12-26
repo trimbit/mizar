@@ -368,7 +368,7 @@ TEST_F(ClientAuthorizationTest, DeviceProfileIsValidatedAndRetainedWithoutChangi
   const auto uuid = nvhttp::test_support::add_client("device", credentials.x509);
   const nlohmann::json profile {
     {"fps", 90}, {"width", 1920}, {"height", 1080}, {"maxKbps", 24000},
-    {"keyboard", false}, {"files", false}, {"hostAudio", false}, {"virtualDisplay", true},
+    {"keyboard", false}, {"files", false}, {"hostAudio", false},
   };
   const nlohmann::json update {{"uuid", uuid}, {"name", "Desk"}, {"profile", profile}};
   EXPECT_TRUE(nvhttp::update_client(update));

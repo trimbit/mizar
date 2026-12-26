@@ -109,7 +109,6 @@ namespace nvhttp {
         {"keyboard", p.input.keyboard}, {"mouse", p.input.mouse}, {"controller", p.input.controller},
         {"clipboard", p.clipboard}, {"files", p.files},
       };
-      if (p.virtual_display) out["virtualDisplay"] = *p.virtual_display;
       if (p.host_audio) out["hostAudio"] = *p.host_audio;
       return out;
     }
@@ -135,7 +134,6 @@ namespace nvhttp {
         p.input.controller = json.value("controller", true);
         p.clipboard = json.value("clipboard", true);
         p.files = json.value("files", true);
-        if (json.contains("virtualDisplay")) p.virtual_display = json.at("virtualDisplay").get<bool>();
         if (json.contains("hostAudio")) p.host_audio = json.at("hostAudio").get<bool>();
       } catch (const nlohmann::json::exception &) {
         return std::nullopt;
