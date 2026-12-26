@@ -406,7 +406,7 @@ namespace mizar_diagnostics {
     out = redact_home_path(out);
     // Keep the useful prefix, but never guess where a quoted value or header ends.
     static const std::regex secret(
-      R"((password|passwd|secret|token|authorization|cookie|credential|api[_-]?key|pkey|private[_-]?key|salt|mizar_session|webrtc_ice_servers)["']?\s*[:=]|\bbearer\s+|\b(https?://|turns?:|stun:)[^\s/]*@)",
+      R"((password|passwd|secret|token|authorization|cookie|credential|api[_-]?key|pkey|private[_-]?key|salt|mizar_session|webrtc_ice_servers)["']?\s*[:=]|\bbearer\s+|\b(https?://|(?:stun|turn)s?:)[^\s/]*@)",
       std::regex::ECMAScript | std::regex::icase
     );
     std::smatch match;

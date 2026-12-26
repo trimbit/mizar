@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <boost/algorithm/string/replace.hpp>
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 
@@ -72,13 +73,11 @@ namespace confighttp::local_auth_token {
         return false;
       }
 
-      const mode_t old_umask = ::umask(0177);
       const int fd = ::open(
         temporary.c_str(),
         O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW,
         S_IRUSR | S_IWUSR
       );
-      ::umask(old_umask);
       if (fd < 0) {
         return false;
       }
@@ -222,29 +221,11 @@ namespace confighttp::local_auth_token {
   }
 
   std::string redact(const std::string_view text) {
-    std::string token_copy;
-    {
-      std::lock_guard lock(g_token_mutex);
-      token_copy = g_current_token;
+    std::string out {text};
+    std::lock_guard lock(g_token_mutex);
+    if (!g_current_token.empty()) {
+      boost::algorithm::replace_all(out, g_current_token, "[REDACTED]"sv);
     }
-    if (token_copy.empty() || text.find(token_copy) == std::string_view::npos) {
-      return std::string {text};
-    }
-
-    std::string out;
-    out.reserve(text.size());
-    std::size_t pos = 0;
-    while (pos < text.size()) {
-      const auto found = text.find(token_copy, pos);
-      if (found == std::string_view::npos) {
-        out.append(text.substr(pos));
-        break;
-      }
-      out.append(text.substr(pos, found - pos));
-      out.append("[REDACTED]"sv);
-      pos = found + token_copy.size();
-    }
-    OPENSSL_cleanse(token_copy.data(), token_copy.size());
     return out;
   }
 

@@ -4303,7 +4303,7 @@ namespace confighttp {
   }
 
   /**
-   * @brief Get the logs from the log file (plain text by default; supports ?tail=N and ?format=json).
+   * @brief Get the redacted log file (plain text by default; supports ?tail=N and ?format=json).
    * @param response The HTTP response object.
    * @param request The HTTP request object.
    *
@@ -4319,34 +4319,23 @@ namespace confighttp {
     const auto query = request->parse_query_string();
     const auto format_it = query.find("format");
     const bool wants_json = (format_it != query.end() && boost::iequals(format_it->second, "json"));
-    const bool has_tail = (query.find("tail") != query.end());
+    const bool whole_file = !wants_json && query.find("tail") == query.end();
 
+    auto lines = read_log_lines_tail(
+      config::sunshine.log_file,
+      whole_file ? std::numeric_limits<std::size_t>::max() : parse_tail_param(query, kDefaultJsonLogTail)
+    );
+    for (auto &line : lines) line = redact_diagnostic_text(line);
     if (wants_json) {
-      const std::size_t tail = parse_tail_param(query, kDefaultJsonLogTail);
-      auto lines = read_log_lines_tail(config::sunshine.log_file, tail);
-      for (auto &line : lines) line = redact_diagnostic_text(line);
       nlohmann::json out {
         {"redacted", true},
         {"lines", std::move(lines)},
-        {"logPath", config::sunshine.log_file},
+        {"logPath", redact_home_path(config::sunshine.log_file)},
       };
-      response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
+      response->write(SimpleWeb::StatusCode::success_ok, to_json_text(out), make_json_security_headers());
       return;
     }
-
-    std::string content;
-    if (has_tail) {
-      const std::size_t tail = parse_tail_param(query, kDefaultJsonLogTail);
-      const auto lines = read_log_lines_tail(config::sunshine.log_file, tail);
-      for (std::size_t i = 0; i < lines.size(); ++i) {
-        if (i > 0) {
-          content.push_back('\n');
-        }
-        content.append(lines[i]);
-      }
-    } else {
-      content = file_handler::read_file(config::sunshine.log_file.c_str());
-    }
+    const std::string content = boost::algorithm::join(lines, "\n");
 
     SimpleWeb::CaseInsensitiveMultimap headers;
     headers.emplace("Content-Type", "text/plain; charset=utf-8");

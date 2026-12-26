@@ -1906,12 +1906,19 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     const std::string plain_body = plain->content.string();
     EXPECT_EQ(plain_body.find("line 1"), std::string::npos);
     EXPECT_NE(plain_body.find("line 4"), std::string::npos);
+    EXPECT_EQ(plain_body.find("deadbeef"), std::string::npos);
+
+    const auto whole_file = client->request("GET", "/api/logs", "", token_hdr)->content.string();
+    EXPECT_NE(whole_file.find("line 1"), std::string::npos);
+    EXPECT_NE(whole_file.find("line 4"), std::string::npos);
+    EXPECT_EQ(whole_file.find("sensitive-fixture-value"), std::string::npos);
+    EXPECT_EQ(whole_file.find(token), std::string::npos);
 
     const auto js = client->request("GET", "/api/logs?format=json&tail=2", "", token_hdr);
     ASSERT_EQ(js->status_code, "200 OK");
     const auto body = json::parse(js->content.string());
     ASSERT_EQ(body.at("lines").size(), 2u);
-    EXPECT_EQ(body.at("logPath").get<std::string>(), tmp_log.string());
+    EXPECT_EQ(body.at("logPath").get<std::string>(), mizar_diagnostics::redact_home_path(tmp_log.string()));
     EXPECT_TRUE(body.at("redacted").get<bool>());
     const auto full = client->request("GET", "/api/logs?format=json&tail=50", "", token_hdr);
     const auto safe_lines = json::parse(full->content.string()).at("lines").dump();
