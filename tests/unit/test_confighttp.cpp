@@ -2068,6 +2068,51 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     const auto safe_lines = json::parse(full->content.string()).at("lines").dump();
     EXPECT_EQ(safe_lines.find("sensitive-fixture-value"), std::string::npos);
     EXPECT_NE(safe_lines.find("[REDACTED]"), std::string::npos);
+
+    // ?from=&until= returns what was written in that period, in local time like the log itself.
+    std::tm local {};
+    local.tm_year = 2026 - 1900;
+    local.tm_mon = 11;
+    local.tm_mday = 20;
+    local.tm_hour = 18;
+    local.tm_isdst = -1;
+    const auto start_ms = static_cast<std::int64_t>(std::mktime(&local)) * 1000;
+    const auto period = [&](std::int64_t from, std::int64_t until) {
+      const auto resp = client->request("GET", std::format("/api/logs?format=json&from={}&until={}", from, until), "", token_hdr);
+      return json::parse(resp->content.string()).at("lines");
+    };
+    const auto first_two = period(start_ms, start_ms + 1000);
+    ASSERT_EQ(first_two.size(), 2u);
+    EXPECT_NE(first_two[0].get<std::string>().find("line 1"), std::string::npos);
+    EXPECT_EQ(first_two.dump().find(token), std::string::npos);
+    EXPECT_TRUE(period(start_ms - 60'000, start_ms - 1).empty());
+    EXPECT_TRUE(period(start_ms + 1000, start_ms).empty());
+    // Anything that is not a time is ignored, like an invalid tail.
+    const auto invalid = client->request("GET", "/api/logs?format=json&tail=2&from=x&until=99999999999999999999", "", token_hdr);
+    EXPECT_EQ(json::parse(invalid->content.string()).at("lines").size(), 2u);
+  }
+
+  // A long period keeps its beginning and its end.
+  {
+    const auto long_log = test_dir / "mizar_long_period.log";
+    std::ofstream out(long_log);
+    for (int i = 0; i < 20; ++i) {
+      out << std::format("[2026-12-20 18:00:00.{:03}]: Info: entry {}\n", i, i) << "  detail\n";
+    }
+    out.close();
+    std::tm local {};
+    local.tm_year = 2026 - 1900;
+    local.tm_mon = 11;
+    local.tm_mday = 20;
+    local.tm_hour = 18;
+    local.tm_isdst = -1;
+    const auto start_ms = static_cast<std::int64_t>(std::mktime(&local)) * 1000;
+    const auto lines = mizar_diagnostics::read_log_lines_between(long_log.string(), start_ms, start_ms + 999, 11);
+    ASSERT_EQ(lines.size(), 11u);
+    EXPECT_NE(lines.front().find("entry 0"), std::string::npos);
+    EXPECT_EQ(lines[5], "... 30 lines left out ...");
+    EXPECT_EQ(lines.back(), "  detail");
+    EXPECT_NE(lines[9].find("entry 19"), std::string::npos);
   }
 
   // SPA routes serve 200 without forced redirect to /login or /welcome even when unconfigured/unauthenticated.

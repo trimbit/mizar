@@ -111,7 +111,7 @@ Changes apply live and are remembered by this browser for future connections. Ho
 All runtime files live in `~/Library/Application Support/Mizar/`:
 - `mizar.conf` — Host configuration
 - `mizar_state.json` — Paired Moonlight clients and TLS state
-- `mizar.log` — Engine log file
+- `mizar.log` — Engine log file, kept across restarts (the newest 16 MB)
 - `session-history.json` — Local stream history and retention preferences (owner only)
 - `mizar.lock` — Single-instance lock
 - `local-auth.token` — Owner-only (`0600`) loopback token for the native console

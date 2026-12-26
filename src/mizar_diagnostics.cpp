@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <format>
@@ -385,6 +386,58 @@ namespace mizar_diagnostics {
       }
     }
     out.assign(std::make_move_iterator(ring.begin()), std::make_move_iterator(ring.end()));
+    return out;
+  }
+
+  std::vector<std::string> read_log_lines_between(const std::string &path, std::int64_t from_ms, std::int64_t until_ms, std::size_t max_lines) {
+    // Log lines start with "[2026-12-31 23:59:59.999]" in local time, which sorts as text.
+    const auto stamp = [](std::int64_t ms) {
+      const auto seconds = static_cast<std::time_t>(ms / 1000);
+      std::tm local {};
+      localtime_r(&seconds, &local);
+      char text[32] {};
+      std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &local);
+      return std::format("{}.{:03}", text, ms % 1000);
+    };
+    if (from_ms < 0 || until_ms < from_ms || max_lines < 3) {
+      return {};
+    }
+    const auto from = stamp(from_ms);
+    const auto until = stamp(until_ms);
+    // How a stream started and how it ended matter most, so a long one loses its middle.
+    const std::size_t head_size = max_lines / 2;
+    const std::size_t tail_size = max_lines - head_size - 1;
+    std::vector<std::string> out;
+    std::deque<std::string> tail;
+    std::size_t omitted = 0;
+    std::ifstream file(path, std::ios::binary);
+    std::string line;
+    bool inside = false;
+    while (std::getline(file, line)) {
+      if (line.size() > 24 && line[0] == '[' && line[24] == ']') {
+        const auto time = std::string_view(line).substr(1, 23);
+        inside = time >= from && time <= until;
+      }
+      if (!inside) {
+        continue;
+      }
+      if (line.ends_with('\r')) {
+        line.pop_back();
+      }
+      if (out.size() < head_size) {
+        out.push_back(std::move(line));
+        continue;
+      }
+      tail.push_back(std::move(line));
+      if (tail.size() > tail_size) {
+        tail.pop_front();
+        ++omitted;
+      }
+    }
+    if (omitted) {
+      out.push_back(std::format("... {} lines left out ...", omitted));
+    }
+    out.insert(out.end(), std::make_move_iterator(tail.begin()), std::make_move_iterator(tail.end()));
     return out;
   }
 

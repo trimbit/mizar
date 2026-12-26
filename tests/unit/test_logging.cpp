@@ -5,7 +5,10 @@
 #include "../tests_common.h"
 #include "../tests_log_checker.h"
 
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <random>
 #include <src/logging.h>
 
@@ -44,4 +47,22 @@ TEST_P(LogLevelsTest, PutMessage) {
   BOOST_LOG(logger) << test_message;
 
   ASSERT_TRUE(log_checker::line_contains(log_file, test_message));
+}
+
+TEST(LogFileTests, KeepsTheNewestCompleteLines) {
+  const auto path = (std::filesystem::temp_directory_path() / "mizar_trim_test.log").string();
+  std::ofstream(path) << "first line\nsecond line\nthird line\n";
+
+  const auto read = [&]() {
+    std::ifstream in(path);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  };
+  logging::trim_log_file(path, 100);
+  EXPECT_EQ(read(), "first line\nsecond line\nthird line\n");
+  logging::trim_log_file(path, 20);
+  EXPECT_EQ(read(), "third line\n");
+
+  std::filesystem::remove(path);
+  logging::trim_log_file(path, 20);
+  EXPECT_FALSE(std::filesystem::exists(path));
 }

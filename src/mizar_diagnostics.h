@@ -18,6 +18,13 @@
 namespace mizar_diagnostics {
   nlohmann::json discover_endpoints(std::uint16_t web_port);
   std::vector<std::string> read_log_lines_tail(const std::string &path, std::size_t max_lines);
+
+  /**
+   * @brief Log lines written in a period, for example during one stream.
+   * @param from_ms,until_ms Unix time in milliseconds, both included.
+   * @param max_lines When there are more, lines in the middle are replaced by one that says how many.
+   */
+  std::vector<std::string> read_log_lines_between(const std::string &path, std::int64_t from_ms, std::int64_t until_ms, std::size_t max_lines);
   std::string redact_home_path(std::string_view text);
   std::string redact_diagnostic_text(std::string_view text);
   bool is_sensitive_diagnostic_config_key(std::string_view key);

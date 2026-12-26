@@ -3880,6 +3880,21 @@ namespace confighttp {
       return std::min(parsed, kMaxLogTail);
     }
 
+    /// Unix time in milliseconds, up to the year 5138, which every conversion here can handle.
+    std::optional<std::int64_t> parse_time_param(const SimpleWeb::CaseInsensitiveMultimap &query, const std::string &name) {
+      const auto it = query.find(name);
+      if (it == query.end()) {
+        return std::nullopt;
+      }
+      std::int64_t parsed = 0;
+      const auto &raw = it->second;
+      const auto [end, ec] = std::from_chars(raw.data(), raw.data() + raw.size(), parsed);
+      if (ec != std::errc {} || end != raw.data() + raw.size() || parsed < 0 || parsed > 99'999'999'999'999) {
+        return std::nullopt;
+      }
+      return parsed;
+    }
+
     std::vector<std::string> read_log_lines_tail(const std::string &path, std::size_t max_lines) {
       return mizar_diagnostics::read_log_lines_tail(path, max_lines);
     }
@@ -4270,10 +4285,14 @@ namespace confighttp {
     const bool wants_json = (format_it != query.end() && boost::iequals(format_it->second, "json"));
     const bool whole_file = !wants_json && query.find("tail") == query.end();
 
-    auto lines = read_log_lines_tail(
-      config::sunshine.log_file,
-      whole_file ? std::numeric_limits<std::size_t>::max() : parse_tail_param(query, kDefaultJsonLogTail)
-    );
+    const auto from_ms = parse_time_param(query, "from");
+    const auto until_ms = parse_time_param(query, "until");
+    auto lines = from_ms && until_ms ?
+                   mizar_diagnostics::read_log_lines_between(config::sunshine.log_file, *from_ms, *until_ms, kMaxLogTail) :
+                   read_log_lines_tail(
+                     config::sunshine.log_file,
+                     whole_file ? std::numeric_limits<std::size_t>::max() : parse_tail_param(query, kDefaultJsonLogTail)
+                   );
     for (auto &line : lines) line = redact_diagnostic_text(line);
     if (wants_json) {
       nlohmann::json out {

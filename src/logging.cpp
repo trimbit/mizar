@@ -146,6 +146,23 @@ namespace logging {
   };
 #endif
 
+  void trim_log_file(const std::string &path, std::uintmax_t max_bytes) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size <= max_bytes) {
+      return;
+    }
+    std::string kept;
+    {
+      std::ifstream in(path, std::ios::binary);
+      in.seekg(static_cast<std::streamoff>(size - max_bytes));
+      std::string cut_line;
+      std::getline(in, cut_line);
+      kept.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << kept;
+  }
+
   [[nodiscard]] std::unique_ptr<deinit_t> init(int min_log_level, const std::string &log_file) {
     if (sink) {
       // Deinitialize the logging system before reinitializing it. This can probably only ever be hit in tests.
@@ -163,7 +180,8 @@ namespace logging {
     sink->locked_backend()->add_stream(stream);
 #endif
 
-    auto log_stream = boost::make_shared<std::ofstream>(log_file);
+    trim_log_file(log_file, MAX_KEPT_LOG_BYTES);
+    auto log_stream = boost::make_shared<std::ofstream>(log_file, std::ios::app);
     sink->locked_backend()->add_stream(log_stream);
     {
       std::error_code perm_ec;

@@ -77,7 +77,7 @@ make deploy
 所有运行时文件均存放在 `~/Library/Application Support/Mizar/`：
 - `mizar.conf`：主配置文件
 - `mizar_state.json`：已配对 Moonlight 客户端与 TLS 状态
-- `mizar.log`：运行日志
+- `mizar.log`：运行日志，重启后保留最近 16 MB
 - `mizar.lock`：单实例锁文件
 - `local-auth.token`：原生控制台专用本机回环令牌（`0600` 权限）
 
