@@ -814,7 +814,9 @@ function setActiveDrawer(next, { restoreFocus = true } = {}) {
   if (next === null && restoreFocus) {
     restoreFocusAfterDrawerClose();
   }
-  if (next === 'files') nextTick(() => fileDrawerRef.value?.focus());
+  // Quick settings leave the focus alone: while streaming, the keyboard stays with the host.
+  const panelRef = { files: fileDrawerRef, hud: hudCustomizerRef }[next];
+  if (panelRef) nextTick(() => panelRef.value?.focus());
 }
 
 function toggleActiveDrawer(name) {

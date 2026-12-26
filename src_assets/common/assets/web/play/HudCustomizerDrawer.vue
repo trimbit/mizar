@@ -71,5 +71,6 @@ function containsNode(node) {
 
 defineExpose({
   containsNode,
+  focus: () => drawerRef.value?.focus(),
 });
 </script>
