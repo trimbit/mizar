@@ -90,6 +90,7 @@ function applyTarget(target: PageTarget | undefined) {
 }
 async function showStream(entry: HistoryEntry | undefined) {
   stream.value = entry;
+  from.value = until.value = '';
   rawLines.value = [];
   following.value = !entry;
   await fetchLogs();
@@ -279,7 +280,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="log-filters">
+      <div class="log-filters" :class="{ 'one-stream': stream }">
         <label>{{ t('logs.module') }}
           <select v-model="moduleFilter" class="mz-select">
             <option value="">{{ t('logs.allModules') }}</option>
@@ -293,13 +294,16 @@ onBeforeUnmount(() => {
             <option v-for="entry in streams" :key="entry.id" :value="entry.id">{{ streamLabel(entry) }}</option>
           </select>
         </label>
-        <label>{{ t('logs.lines') }}
-          <select v-model.number="tailCount" class="mz-select tabular" :disabled="!!stream" @change="fetchLogs()">
-            <option v-for="count in [100, 300, 800, 2000]" :key="count" :value="count">{{ count }}</option>
-          </select>
-        </label>
-        <label>{{ t('logs.startTime') }}<input v-model="from" type="datetime-local" class="mz-input" /></label>
-        <label>{{ t('logs.until') }}<input v-model="until" type="datetime-local" class="mz-input" /></label>
+        <!-- A stream is always read as a whole. -->
+        <template v-if="!stream">
+          <label>{{ t('logs.lines') }}
+            <select v-model.number="tailCount" class="mz-select tabular" @change="fetchLogs()">
+              <option v-for="count in [100, 300, 800, 2000]" :key="count" :value="count">{{ count }}</option>
+            </select>
+          </label>
+          <label>{{ t('logs.startTime') }}<input v-model="from" type="datetime-local" class="mz-input" /></label>
+          <label>{{ t('logs.until') }}<input v-model="until" type="datetime-local" class="mz-input" /></label>
+        </template>
       </div>
       <div v-if="invalidTime" class="mz-hint" role="alert">{{ t('logs.invalidTime') }}</div>
       <div ref="viewer" class="mz-log-viewer" role="region" :aria-label="t('nav.logs')" tabindex="0" @scroll.passive="stream || follower.onScroll()">
@@ -415,7 +419,10 @@ onBeforeUnmount(() => {
 .log-tools, .log-filters { margin-bottom: 12px; }
 .follow { gap: 6px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
 .log-filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
-@media (min-width: 1000px) { .log-filters { grid-template-columns: 1fr 1.7fr .7fr 1.2fr 1.2fr; } }
+@media (min-width: 1000px) {
+  .log-filters { grid-template-columns: 1fr 1.7fr .7fr 1.2fr 1.2fr; }
+  .log-filters.one-stream { grid-template-columns: 1fr 4.8fr; }
+}
 .log-filters label { min-width: 0; display: grid; gap: 5px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
 .log-filters :is(select, input) { width: 100%; min-width: 0; }
 </style>

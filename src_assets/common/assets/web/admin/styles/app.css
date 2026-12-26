@@ -568,6 +568,11 @@ code {
   flex-shrink: 0;
 }
 
+/* The row scrolls, so it would cut off an outline outside the button */
+.mz-tabs .mz-btn:focus-visible {
+  outline-offset: -2px;
+}
+
 .mz-tab-mark {
   width: 6px;
   height: 6px;

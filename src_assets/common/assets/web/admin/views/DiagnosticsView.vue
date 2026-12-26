@@ -46,9 +46,12 @@ const networkFacts = computed(() => {
   const net = network.value;
   if (!net) return [];
   const { stun, turn, authenticated, udpRange } = net.ice;
-  const kinds: Record<string, string> = { lan: t('diagnostics.lan'), loopback: t('diagnostics.local') };
+  const kinds: Record<string, string> = {
+    lan: t('diagnostics.lan'), loopback: t('diagnostics.local'),
+    tailscale: t('overview.endpointTailscale'), vpn: t('overview.endpointVpn'), ipv6: 'IPv6',
+  };
   return [
-    ...net.interfaces.map((ep) => ({ label: kinds[ep.kind] ?? ep.kind.toUpperCase(), hint: ep.name, value: ep.address })),
+    ...net.interfaces.map((ep) => ({ label: kinds[ep.kind] ?? ep.kind, hint: ep.name, value: ep.address })),
     { label: t('diagnostics.bind'), hint: '', value: net.bind },
     { label: t('diagnostics.iceServers'), hint: turn ? t('diagnostics.turnAuth', { count: authenticated }) : '', value: `STUN ${stun} · TURN ${turn}` },
     { label: t('diagnostics.udpRange'), hint: '',

@@ -613,13 +613,13 @@ body.play-streaming-active {
 }
 
 /* Spinner buttons eat half the width of a short number field */
-.play-ui-input[type='number'] {
+:is(.play-ui-input, .play-bitrate-number)[type='number'] {
   -moz-appearance: textfield;
   appearance: textfield;
 }
 
-.play-ui-input[type='number']::-webkit-inner-spin-button,
-.play-ui-input[type='number']::-webkit-outer-spin-button {
+:is(.play-ui-input, .play-bitrate-number)[type='number']::-webkit-inner-spin-button,
+:is(.play-ui-input, .play-bitrate-number)[type='number']::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
