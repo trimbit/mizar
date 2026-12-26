@@ -1,4 +1,4 @@
-![Mizar，明明两台，只见一台。](brand/visual/banner-zh.jpg)
+![Mizar](brand/visual/banner.jpg)
 
 # Mizar
 

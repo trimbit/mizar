@@ -1,4 +1,4 @@
-![Mizar. Two machines, seen as one.](brand/visual/banner-en.jpg)
+![Mizar](brand/visual/banner.jpg)
 
 # Mizar
 

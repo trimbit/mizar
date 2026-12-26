@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- New Mizar identity in `brand/`: logo, wordmark, app icon, palette, key visual, wallpapers, logo animation and an interactive bilingual guide. The shapes are contours of equal light computed from the real brightness ratio of Mizar and Alcor.
+- New Mizar identity in `brand/`: logo, wordmark, app icon, palette, wallpapers, logo animation and a bilingual guide. The dial follows contours of equal light computed from the real brightness ratio of Mizar and Alcor.
 - Group web logins by browser profile, show device and activity details, and support optional names, administrator aliases, and separate login revocation and stream disconnection.
 
 - The menu bar shows engine activity, current clients and pairing requests. Optional local notifications cover pairing, streams, interruptions and automatic core recovery.
@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The app icon, web console, PWA and favicon use the new identity. Menu bar glyphs show the core state as two stars that are dark, lit or joined. The remaining Sunshine artwork is removed.
+- The app icon, web console, PWA and favicon use the new identity. The web console is black, silver and warm white, so colour only marks status. Menu bar glyphs show the core state as two stars that are dark, lit or joined. The remaining Sunshine artwork is removed.
 - Changing resolution, orientation or HiDPI scale while streaming, and reconnecting with a different resolution, now reshapes the existing virtual display instead of recreating it. New virtual displays query ScreenCaptureKit once instead of twice, and rotating a device no longer waits out the window-drag delay or reshapes the display twice when iOS settles its portrait height late.
 - The default `/play` toolbar shows stream status, latency and a few everyday buttons instead of every control. Saved layouts are untouched; use Reset to defaults or the Suggested preset to switch. The old layout remains as the Full preset.
 - Redesign the `/play` toolbar with larger, quieter icon buttons, tooltips that include shortcuts, 44 px touch targets, hand-drawn sliders, a visible keyboard focus ring and reduced-motion support. Accent color is reserved for active and primary controls.
