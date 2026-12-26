@@ -4405,6 +4405,7 @@ namespace stream {
 #endif
 
     void attach_webrtc(session_t &session, std::shared_ptr<webrtc::session_sink_t> sink) {
+      session.config.monitor.idle_updates = std::make_shared<safe::event_t<video::idle_fps_config_t>>();
       session.webrtc = std::move(sink);
     }
 
@@ -4416,6 +4417,17 @@ namespace stream {
       if (session.video.idr_events) {
         session.video.idr_events->raise(true);
       }
+    }
+
+    bool set_idle_fps(session_t &session, const video::idle_fps_config_t &policy) {
+      const auto &updates = session.config.monitor.idle_updates;
+      // The control channel may open while the host is still preparing its display.
+      // The per-session event is created at attach time and retains the latest policy.
+      if (!updates || session.state.load(std::memory_order_acquire) == state_e::STOPPING) {
+        return false;
+      }
+      updates->raise(policy);
+      return true;
     }
 
     bool set_fps_cap(session_t &session, int max_fps) {

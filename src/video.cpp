@@ -214,6 +214,16 @@ namespace video {
     return stage_timeout;
   }
 
+  void duplicate_frame_pacer_t::set_idle_pacing(min_fps_pacing_t pacing) {
+    _pacing = pacing;
+    _next_allowed_duplicate.reset();
+    _last_active_time = std::chrono::steady_clock::now();
+    _recent_motion_frames.clear();
+    _consecutive_small_pframes = 0;
+    _small_pframe_streak_start.reset();
+    _bitstream_micro_idle = false;
+  }
+
   void duplicate_frame_pacer_t::set_fps_cap(double max_fps) noexcept {
     if (!std::isfinite(max_fps) || max_fps <= 0.0 || max_fps >= _pacing.target_fps) {
       _fps_cap_fps = 0.0;
@@ -315,7 +325,7 @@ namespace video {
     bool dirty_was_micro
   ) {
     constexpr std::size_t kSmallPframeConfirmCount = 6;
-    if (input_active || dirty_was_micro || micro_threshold_bytes == 0) {
+    if (!_pacing.idle_enabled || input_active || dirty_was_micro || micro_threshold_bytes == 0) {
       _consecutive_small_pframes = 0;
       _small_pframe_streak_start.reset();
       _bitstream_micro_idle = false;
@@ -2085,7 +2095,18 @@ namespace video {
     return nullptr;
   }
 
+  idle_fps_config_t host_idle_fps_config() {
+    return {
+      config::video.idle_fps_enabled,
+      config::video.idle_stage1_delay,
+      config::video.idle_stage1_fps,
+      config::video.idle_stage2_delay,
+      config::video.idle_stage2_fps,
+    };
+  }
+
   void encode_run(
+    idle_fps_config_t &idle_cfg,
     int &frame_nr,  // Store progress of the frame number
     safe::mail_t mail,
     img_event_t images,
@@ -2102,14 +2123,7 @@ namespace video {
     }
 
     // set max frame time based on client-requested target framerate.
-    const idle_fps_config_t idle_cfg {
-      config::video.idle_fps_enabled,
-      config::video.idle_stage1_delay,
-      config::video.idle_stage1_fps,
-      config::video.idle_stage2_delay,
-      config::video.idle_stage2_fps,
-    };
-    const auto pacing = compute_min_fps_pacing(idle_cfg, config.framerate, config.framerateX100);
+    auto pacing = compute_min_fps_pacing(idle_cfg, config.framerate, config.framerateX100);
     duplicate_frame_pacer_t pacer {pacing};
     BOOST_LOG(info) << "Minimum FPS pacing: active ~"sv << pacing.active_min_fps
                     << "fps ("sv << pacing.active_timeout.count() << "ms) -> "sv
@@ -2244,6 +2258,14 @@ namespace video {
         }
       }
 
+      if (config.idle_updates && config.idle_updates->peek()) {
+        if (auto update = config.idle_updates->pop(0ms)) {
+          idle_cfg = *update;
+          pacing = compute_min_fps_pacing(idle_cfg, config.framerate, config.framerateX100);
+          pacer.set_idle_pacing(pacing);
+        }
+      }
+
       if (fps_cap_events->peek()) {
         if (auto new_fps_cap = fps_cap_events->pop(0ms)) {
           const bool was_capped = pacer.has_fps_cap();
@@ -2287,9 +2309,9 @@ namespace video {
       auto wait_timeout = (waiting_for_first_real_frame && !dummy_frame_sent) ?
                             std::chrono::duration<double, std::milli> {1000.0} :
                             pacer.next_wait_timeout(now, deferred_micro_img != nullptr, deferred_by_fps_cap);
-      const bool chunked_cap_wait = !waiting_for_first_real_frame && pacer.has_fps_cap() &&
+      const bool chunked_control_wait = !waiting_for_first_real_frame && (pacer.has_fps_cap() || config.idle_updates) &&
                                     wait_timeout > std::chrono::duration<double, std::milli> {50.0};
-      const auto pop_timeout = chunked_cap_wait ? std::chrono::duration<double, std::milli> {50.0} : wait_timeout;
+      const auto pop_timeout = chunked_control_wait ? std::chrono::duration<double, std::milli> {50.0} : wait_timeout;
 
       // Encode at a minimum FPS to avoid image quality issues with static content,
       // while throttling idle micro-updates (e.g. a small sidebar spinner) when user input is idle.
@@ -2343,7 +2365,7 @@ namespace video {
           deferred_micro_img.reset();
           deferred_by_fps_cap = false;
           break;
-        } else if (chunked_cap_wait &&
+        } else if (chunked_control_wait &&
                    pacer.next_wait_timeout(std::chrono::steady_clock::now(), deferred_micro_img != nullptr, deferred_by_fps_cap) >
                      std::chrono::duration<double, std::milli> {0.0}) {
           continue;
@@ -2520,6 +2542,7 @@ namespace video {
       return;
     }
 
+    auto idle_cfg = host_idle_fps_config();
     int frame_nr = 1;
 
     auto touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
@@ -2575,6 +2598,7 @@ namespace video {
       hdr_event->raise(std::move(hdr_info));
 
       encode_run(
+        idle_cfg,
         frame_nr,
         mail,
         images,
