@@ -8,6 +8,7 @@
 #include "src/crypto.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
+#include "src/utf8.h"
 
 #include <algorithm>
 #include <array>
@@ -40,56 +41,6 @@ namespace web_files {
   namespace {
     constexpr std::string_view kTempPrefix = ".mizar_upload_";
     constexpr std::string_view kTempSuffix = ".part";
-
-    bool
-    is_valid_utf8(std::string_view s) {
-      std::size_t i = 0;
-      const std::size_t n = s.size();
-      while (i < n) {
-        const auto c = static_cast<unsigned char>(s[i]);
-        if (c <= 0x7F) {
-          ++i;
-        }
-        else if ((c & 0xE0) == 0xC0) {
-          if (i + 1 >= n || (static_cast<unsigned char>(s[i + 1]) & 0xC0) != 0x80 || c < 0xC2) {
-            return false;
-          }
-          i += 2;
-        }
-        else if ((c & 0xF0) == 0xE0) {
-          if (i + 2 >= n) {
-            return false;
-          }
-          const auto c1 = static_cast<unsigned char>(s[i + 1]);
-          const auto c2 = static_cast<unsigned char>(s[i + 2]);
-          if ((c1 & 0xC0) != 0x80 || (c2 & 0xC0) != 0x80 ||
-              (c == 0xE0 && c1 < 0xA0) ||
-              (c == 0xED && c1 >= 0xA0)) {
-            return false;
-          }
-          i += 3;
-        }
-        else if ((c & 0xF8) == 0xF0) {
-          if (i + 3 >= n) {
-            return false;
-          }
-          const auto c1 = static_cast<unsigned char>(s[i + 1]);
-          const auto c2 = static_cast<unsigned char>(s[i + 2]);
-          const auto c3 = static_cast<unsigned char>(s[i + 3]);
-          if ((c1 & 0xC0) != 0x80 || (c2 & 0xC0) != 0x80 || (c3 & 0xC0) != 0x80 ||
-              (c == 0xF0 && c1 < 0x90) ||
-              (c == 0xF4 && c1 > 0x8F) ||
-              c > 0xF4) {
-            return false;
-          }
-          i += 4;
-        }
-        else {
-          return false;
-        }
-      }
-      return true;
-    }
 
     std::string
     utf8_from_path(const fs::path &p) {
@@ -311,7 +262,7 @@ namespace web_files {
       int &out_status,
       std::string &out_error
     ) {
-      if (!is_valid_utf8(raw)) {
+      if (!utf8::valid(raw)) {
         out_status = 400;
         out_error = "Invalid UTF-8 path";
         return false;
@@ -721,7 +672,7 @@ namespace web_files {
 
   fs::path
   path_from_utf8(std::string_view s) {
-    if (s.empty() || !is_valid_utf8(s)) {
+    if (s.empty() || !utf8::valid(s)) {
       return {};
     }
 #ifdef _WIN32
@@ -900,7 +851,7 @@ namespace web_files {
     if (filename.starts_with(kTempPrefix)) {
       return false;
     }
-    if (!is_valid_utf8(filename)) {
+    if (!utf8::valid(filename)) {
       return false;
     }
     for (unsigned char c : filename) {
@@ -1444,7 +1395,7 @@ namespace web_files {
       const auto entry_path = dir_entry.path();
       const auto filename_part = entry_path.filename();
       const auto name = utf8_from_path(filename_part);
-      if (name.empty() || !is_valid_utf8(name) || is_temp_part_name(name)) {
+      if (name.empty() || !utf8::valid(name) || is_temp_part_name(name)) {
         continue;
       }
       if (!include_hidden && name.front() == '.') {
@@ -1504,7 +1455,7 @@ namespace web_files {
 #endif
 
       const auto canonical_entry_str = utf8_from_path(canonical_entry);
-      if (!is_valid_utf8(canonical_entry_str)) {
+      if (!utf8::valid(canonical_entry_str)) {
         continue;
       }
       const auto rel_entry = relative_within_root(root_dir, canonical_entry);

@@ -259,6 +259,11 @@ namespace confighttp {
     BOOST_LOG(debug) << " [--] "sv;
   }
 
+  /// Log lines and names can hold bytes that are not UTF-8. Replace them instead of losing the response.
+  std::string to_json_text(const nlohmann::json &value) {
+    return value.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  }
+
   /**
    * @brief Send a response.
    * @param response The HTTP response object.
@@ -269,7 +274,7 @@ namespace confighttp {
     headers.emplace("Content-Type", "application/json");
     headers.emplace("X-Frame-Options", "DENY");
     headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
-    response->write(output_tree.dump(), headers);
+    response->write(to_json_text(output_tree), headers);
   }
 
   bool check_same_origin(resp_https_t response, req_https_t request);
@@ -4261,7 +4266,7 @@ namespace confighttp {
         {"lines", std::move(log_lines)},
       }},
     };
-    response->write(SimpleWeb::StatusCode::success_ok, out.dump(), make_json_security_headers());
+    response->write(SimpleWeb::StatusCode::success_ok, to_json_text(out), make_json_security_headers());
   }
 
   namespace {
@@ -4655,7 +4660,7 @@ namespace confighttp {
   void send_file_transfer_result(resp_https_t response, const web_files::api_result_t &result) {
     response->write(
       status_code_from_int(result.http_status),
-      result.body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
+      to_json_text(result.body),
       make_json_security_headers()
     );
   }

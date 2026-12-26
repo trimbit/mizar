@@ -58,6 +58,7 @@
 #include "rtsp.h"
 #include "stream.h"
 #include "system_tray.h"
+#include "utf8.h"
 #include "utility.h"
 #include "uuid.h"
 #include "video.h"
@@ -206,6 +207,12 @@ namespace nvhttp {
       throw std::out_of_range(name);
     }
     return it->second;
+  }
+
+  /// Peer-supplied text ends up in JSON, so only well-formed UTF-8 is accepted.
+  std::string get_text_arg(const args_t &args, const char *name, const char *default_value) {
+    auto value = get_arg(args, name, default_value);
+    return utf8::valid(value) ? value : std::string(default_value);
   }
 
   bool save_state() {
@@ -590,7 +597,7 @@ namespace nvhttp {
       }
       x++;
     }
-    launch_session->unique_id = (get_arg(args, "uniqueid", "unknown"));
+    launch_session->unique_id = get_text_arg(args, "uniqueid", "unknown");
     launch_session->appid = (int) util::from_view(get_arg(args, "appid", "unknown"));
     launch_session->enable_sops = util::from_view(get_arg(args, "sops", "0"));
     launch_session->surround_info = (int) util::from_view(get_arg(args, "surroundAudioInfo", "196610"));
@@ -916,14 +923,13 @@ namespace nvhttp {
     });
 
     auto args = request->parse_query_string();
-    if (args.find("uniqueid"s) == std::end(args)) {
+    const auto uniqID = get_text_arg(args, "uniqueid", "");
+    if (uniqID.empty()) {
       tree.put("root.<xmlattr>.status_code", 400);
       tree.put("root.<xmlattr>.status_message", "Missing uniqueid parameter");
 
       return;
     }
-
-    auto uniqID {get_arg(args, "uniqueid")};
 
     args_t::const_iterator it;
     if (it = args.find("phrase"); it != std::end(args)) {
@@ -937,10 +943,7 @@ namespace nvhttp {
             return {};
           }
           const auto last = raw.find_last_not_of(" \t");
-          raw = raw.substr(first, last - first + 1);
-          if (raw.size() > 48) {
-            raw.resize(48);
-          }
+          raw = std::string(utf8::prefix(std::string_view(raw).substr(first, last - first + 1), 48));
           std::string lower = raw;
           std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char ch) {
             return static_cast<char>(std::tolower(ch));
@@ -956,9 +959,9 @@ namespace nvhttp {
           fresh_sess.client.uniqueID = uniqID;
           fresh_sess.client.cert = util::from_hex_vec(get_arg(args, "clientcert"), true);
           fresh_sess.async_insert_pin.salt = get_arg(args, "salt");
-          std::string reported = sanitize_client_name(get_arg(args, "clientname", ""));
+          std::string reported = sanitize_client_name(get_text_arg(args, "clientname", ""));
           if (reported.empty()) {
-            reported = sanitize_client_name(get_arg(args, "devicename", ""));
+            reported = sanitize_client_name(get_text_arg(args, "devicename", ""));
           }
           fresh_sess.client.name = std::move(reported);
           BOOST_LOG(debug) << fresh_sess.client.cert;

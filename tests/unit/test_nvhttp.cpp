@@ -293,6 +293,34 @@ TEST_F(PairingRetryHttpTest, RetriedGetservercertReplacesAbandonedHandshakeAndPr
   retry_thread.join();
 }
 
+TEST_F(PairingRetryHttpTest, ReportedNamesStayValidUtf8) {
+  const auto suggested_name = [this](const std::string &unique_id, const std::string &encoded_name) {
+    std::thread pairing {[&, target = server_certificate_target(unique_id) + "&clientname=" + encoded_name]() {
+      request(target);
+    }};
+    wait_for_pairing_session(unique_id);
+    const auto name = nvhttp::suggested_pairing_name();
+    EXPECT_TRUE(nvhttp::pin("0000", ""));
+    pairing.join();
+    return name;
+  };
+
+  // The 48-byte limit falls inside the 16th three-byte character.
+  std::string encoded = "a";
+  std::string expected = "a";
+  for (int i = 0; i < 20; ++i) {
+    encoded += "%E6%98%9F";
+    if (i < 15) {
+      expected += "\xE6\x98\x9F";
+    }
+  }
+  EXPECT_EQ(suggested_name("long-name", encoded), expected);
+
+  // Bytes that are not UTF-8 are dropped in favour of the generated name.
+  EXPECT_TRUE(suggested_name("invalid-name", "%FF%E6%98").starts_with("Moonlight"));
+  EXPECT_NE(request(server_certificate_target("%FF")).find("status_code=\"400\""), std::string::npos);
+}
+
 TEST_F(ClientAuthorizationTest, CanonicalizesCertificatesAndFailsClosedOnDuplicates) {
   const auto paired_credentials = crypto::gen_creds("Sunshine Paired Client", 2048);
   const auto uuid = nvhttp::test_support::add_client("paired", to_crlf_pem(paired_credentials.x509));

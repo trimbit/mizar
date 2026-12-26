@@ -66,6 +66,7 @@ set(SUNSHINE_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/clipboard_file_offer.h"
         "${CMAKE_SOURCE_DIR}/src/clipboard_file_pull.cpp"
         "${CMAKE_SOURCE_DIR}/src/clipboard_file_pull.h"
+        "${CMAKE_SOURCE_DIR}/src/utf8.h"
         "${CMAKE_SOURCE_DIR}/src/video_fec.cpp"
         "${CMAKE_SOURCE_DIR}/src/video_fec.h"
         "${CMAKE_SOURCE_DIR}/src/utility.h"
