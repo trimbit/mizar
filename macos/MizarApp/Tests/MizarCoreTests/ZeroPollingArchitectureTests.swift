@@ -625,6 +625,8 @@ final class ZeroPollingArchitectureTests: XCTestCase {
         XCTAssertEqual(readyProvider.probeCount, 3)
 
         // Core pushes permissionRevoked -> immediately updates permissions & MenuBarPresence!
+        // The permission UI is closed, because its next check would read "granted" from the provider again.
+        engineReady.setPermissionUIVisible(false)
         engineReady.start()
         let stream = try! XCTUnwrap(getStreamsReady().first)
         let proc = try! XCTUnwrap(getProcsReady().first)
@@ -642,7 +644,6 @@ final class ZeroPollingArchitectureTests: XCTestCase {
             !engineReady.permissions.screenRecording && engineReady.menuBarPresence.state.hasAlert && revokedEvents.count == 1
         }
         XCTAssertTrue(revokedApplied)
-        engineReady.setPermissionUIVisible(false)
         engineReady.stop()
 
         // Case B: coreReady == false -> zero polling while UI closed, gentle backoff while UI open, stops immediately once granted!

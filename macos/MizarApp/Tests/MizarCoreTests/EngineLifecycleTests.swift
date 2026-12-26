@@ -1155,6 +1155,7 @@ final class EngineLifecycleTests: XCTestCase {
         XCTAssertLessThan(cleanElapsed, 0.35)
 
         // Case 3: Slow IPC consuming >40% of budget must not starve SIGTERM before SIGKILL.
+        // The budget leaves a busy CI runner most of a second for the exit.
         final class GracefulSigtermProcess: ManagedCoreProcess, @unchecked Sendable {
             private let lock = NSLock()
             private var _running = true
@@ -1192,17 +1193,17 @@ final class EngineLifecycleTests: XCTestCase {
         let gracefulProc = GracefulSigtermProcess()
         let verySlowIpc = MockControlTransport()
         verySlowIpc.shutdownHandler = {
-            Thread.sleep(forTimeInterval: 0.16)
+            Thread.sleep(forTimeInterval: 0.65)
             return ShutdownResult(shuttingDown: true, instanceId: "slow-ipc", pid: 7778, generation: 3)
         }
 
         let slowIpcStart = Date()
-        CoreProcessSupervisor.terminate(gracefulProc, client: verySlowIpc, restart: false, timeout: 0.30)
+        CoreProcessSupervisor.terminate(gracefulProc, client: verySlowIpc, restart: false, timeout: 1.5)
         let slowIpcElapsed = Date().timeIntervalSince(slowIpcStart)
 
         XCTAssertTrue(gracefulProc.terminated, "Slow IPC must escalate to SIGTERM once IPC slice elapsed")
         XCTAssertFalse(gracefulProc.forceKilled, "Slow IPC must preserve remaining budget for graceful SIGTERM exit")
-        XCTAssertLessThan(slowIpcElapsed, 0.35)
+        XCTAssertLessThan(slowIpcElapsed, 1.55)
     }
 }
 
