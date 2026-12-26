@@ -2055,8 +2055,8 @@ watch(
   justify-content: flex-start;
   flex-wrap: nowrap;
   overflow: hidden;
-  gap: calc(1px * var(--hud-scale, 1));
-  padding: calc(2px * var(--hud-scale, 1)) calc(4px * var(--hud-scale, 1));
+  gap: calc(2px * var(--hud-scale, 1));
+  padding: 0 calc(2px * var(--hud-scale, 1));
   border-radius: var(--play-radius-pill);
   background: var(--play-surface-bar);
   backdrop-filter: var(--play-blur-bar);
@@ -2064,7 +2064,7 @@ watch(
   border: 1px solid var(--play-border);
   color: var(--play-text);
   font-size: calc(var(--play-hud-font) * var(--hud-scale, 1));
-  box-shadow: var(--play-shadow-bar);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
   opacity: var(--hud-opacity, 0.95);
   max-width: 100%;
   min-width: 0;
@@ -2134,10 +2134,10 @@ watch(
   display: inline-flex;
   align-items: center;
   flex: 0 1 auto;
-  gap: calc(6px * var(--hud-scale, 1));
+  gap: calc(9px * var(--hud-scale, 1));
   min-width: 0;
   min-height: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
-  padding: 0 calc(6px * var(--hud-scale, 1));
+  padding: 0 calc(8px * var(--hud-scale, 1));
   border: none;
   border-radius: var(--play-radius-pill);
   background: transparent;
@@ -2156,12 +2156,12 @@ watch(
 
 @media (hover: hover) {
   .play-hud-status:hover {
-    background: var(--play-surface-control);
+    background-color: var(--play-surface-control);
   }
 }
 
 .play-hud-status.active {
-  background: var(--play-surface-control-hover);
+  background-color: var(--play-surface-control-hover);
 }
 
 .play-hud-status-text {
@@ -2184,7 +2184,7 @@ watch(
   width: 1px;
   height: calc(16px * var(--hud-scale, 1));
   background: var(--play-border-strong);
-  margin: 0 calc(3px * var(--hud-scale, 1));
+  margin: 0 calc(5px * var(--hud-scale, 1));
   flex-shrink: 0;
 }
 
@@ -2340,15 +2340,46 @@ watch(
   .play-hud-wrapper.play-hud-autohide-top:not(.play-hud-wrapper-custom) {
     top: env(safe-area-inset-top, 0px);
   }
+
+  .play-hud-pill {
+    gap: 0;
+  }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
+  /* Draw the shell inside the transparent touch margins without shrinking hit targets. */
   .play-hud-pill {
-    gap: 0;
-    padding: 0 calc(4px * var(--hud-scale, 1));
-    max-width: 100%;
-    border-radius: var(--play-radius-pill);
-    font-size: calc(var(--play-hud-font) * var(--hud-scale, 1));
+    position: relative;
+    isolation: isolate;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .play-hud-pill::before {
+    content: '';
+    position: absolute;
+    inset: 4px 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    border: 1px solid var(--play-border);
+    background: var(--play-surface-bar);
+    backdrop-filter: var(--play-blur-bar);
+    -webkit-backdrop-filter: var(--play-blur-bar);
+  }
+
+  .play-hud-pill.play-hud-dragging::before {
+    border-color: var(--play-border-accent-strong);
+  }
+
+  .play-hud-status {
+    border-block: 4px solid transparent;
+    background-clip: padding-box;
+    box-sizing: border-box;
   }
 
   .play-hud-edge-handle-top.play-hud-edge-handle-visible,

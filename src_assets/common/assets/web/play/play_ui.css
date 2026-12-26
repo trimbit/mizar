@@ -54,9 +54,9 @@
   --play-hud-font: 13px;
   --play-hud-badge-font: 12px;
   --play-hud-btn-text-font: 13px;
-  --play-hud-btn-size: 30px;
+  --play-hud-btn-size: 32px;
   --play-hud-icon-size: 17px;
-  --play-hud-fab-size: 34px;
+  --play-hud-fab-size: 36px;
   --play-hud-fab-icon-size: 17px;
 
   /* Blur & Elevation (blur disabled by default for zero GPU overlay penalty; enabled dynamically when backdropBlur=true) */
@@ -684,9 +684,9 @@ body.play-streaming-active {
 
 @media (max-width: 768px), (pointer: coarse) {
   :root {
-    --play-hud-btn-size: 40px;
+    --play-hud-btn-size: 44px;
     --play-hud-icon-size: 19px;
-    --play-hud-fab-size: 40px;
+    --play-hud-fab-size: 44px;
   }
 }
 
