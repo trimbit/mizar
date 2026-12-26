@@ -15,23 +15,35 @@ struct ConsoleWindowView: View {
     @State private var webLoaded = false
     @State private var showLogsSheet = false
     @State private var reloadTrigger = 0
+    @State private var pageTarget: ConsolePageTarget?
 
-    private var showWebView: Bool {
-        engine.lifecycle.isReady && engine.tokenReady && engine.currentLocalAuthToken != nil && webLoadError == nil
+    private var nextPageTarget: ConsolePageTarget? {
+        ConsolePageTarget.next(
+            current: pageTarget,
+            lifecycle: engine.lifecycle,
+            tokenReady: engine.tokenReady,
+            webPort: engine.webPort,
+            tokenGeneration: engine.tokenGeneration
+        )
     }
 
-    private var canShowFallback: Bool {
-        !showWebView || !webLoaded
+    private var surface: ConsoleSurface {
+        ConsoleSurface.resolve(
+            lifecycle: engine.lifecycle,
+            pageLoaded: webLoaded && webLoadError == nil && pageTarget == nextPageTarget
+        )
     }
 
     var body: some View {
-        ZStack {
-            if engine.lifecycle.isReady && engine.tokenReady, engine.currentLocalAuthToken != nil {
+        ZStack(alignment: .top) {
+            // Once created, the web view stays for the life of the window: removing it loses unsaved edits.
+            if let pageTarget {
                 MizarWKWebView(
                     engine: engine,
-                    webPort: engine.webPort,
-                    tokenGeneration: engine.tokenGeneration,
+                    webPort: pageTarget.webPort,
+                    tokenGeneration: pageTarget.tokenGeneration,
                     reloadTrigger: reloadTrigger,
+                    isCovered: surface == .fallback,
                     openQRCode: openQRCode,
                     onLoadStarted: {
                         webLoadError = nil
@@ -45,30 +57,39 @@ struct ConsoleWindowView: View {
                         webLoadError = message
                     }
                 )
-                .opacity(webLoaded && webLoadError == nil ? 1 : 0)
+                .opacity(surface == .fallback ? 0 : 1)
+                .allowsHitTesting(surface != .fallback)
+                .accessibilityHidden(surface == .fallback)
             }
 
-            if canShowFallback {
+            switch surface {
+            case .page:
+                EmptyView()
+            case .pageWithNotice(let detail):
+                degradedNotice(detail)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            case .fallback:
                 fallbackOverlay
                     .transition(.opacity)
             }
         }
+        .animation(.easeOut(duration: 0.18), value: surface)
         .frame(minWidth: 600, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
         .onReceive(NotificationCenter.default.publisher(for: .mizarReloadConsole)) { _ in
             triggerRetry()
         }
-        .onChange(of: engine.tokenGeneration) { _, _ in
+        .onChange(of: nextPageTarget, initial: true) { _, next in
+            guard let next, next != pageTarget else { return }
+            // A new port or token always loads a new page.
+            pageTarget = next
             webLoaded = false
             webLoadError = nil
         }
-        .onChange(of: engine.currentGeneration) { _, _ in
-            webLoaded = false
-            webLoadError = nil
-        }
-        .onChange(of: engine.lifecycle) { _, next in
-            if !next.isReady {
-                webLoaded = false
+        .onChange(of: engine.lifecycle.isReady) { _, ready in
+            // The page failed to load while the core was away. It is back, so try again.
+            if ready && webLoadError != nil {
+                reloadPage()
             }
         }
         .sheet(isPresented: $showLogsSheet) {
@@ -76,10 +97,40 @@ struct ConsoleWindowView: View {
         }
     }
 
+    /// While the core is away its own state explains the problem better than the failed page load.
+    private var visibleLoadError: String? {
+        engine.lifecycle.isReady ? webLoadError : nil
+    }
+
+    private func degradedNotice(_ detail: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text(engine.consecutivePollFailures > 0
+                ? MizarStrings.text("Lost contact with the core. Reconnecting…")
+                : detail)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Button(MizarStrings.text("Reconnect")) {
+                engine.pollNow()
+            }
+            .buttonStyle(.link)
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(.separator))
+        .padding(.horizontal, 24)
+        .padding(.top, 6)
+        .help(detail)
+    }
+
     @ViewBuilder
     private var fallbackOverlay: some View {
         let isError = {
-            if webLoadError != nil { return true }
+            if visibleLoadError != nil { return true }
             switch engine.lifecycle {
             case .error, .degraded, .unresponsive:
                 return true
@@ -144,8 +195,6 @@ struct ConsoleWindowView: View {
                 }
 
                 Button(MizarStrings.text("Restart Core")) {
-                    webLoadError = nil
-                    webLoaded = false
                     engine.restart()
                 }
                 .buttonStyle(.bordered)
@@ -189,7 +238,7 @@ struct ConsoleWindowView: View {
     }
 
     private var fallbackTitle: String {
-        if let _ = webLoadError {
+        if visibleLoadError != nil {
             return MizarStrings.text("Couldn’t load the console")
         }
         switch engine.lifecycle {
@@ -212,7 +261,7 @@ struct ConsoleWindowView: View {
     }
 
     private var fallbackSubtitle: String {
-        if let err = webLoadError {
+        if let err = visibleLoadError {
             return err
         }
         if let detail = engine.lifecycle.detailMessage {
@@ -241,8 +290,6 @@ struct ConsoleWindowView: View {
     }
 
     private func triggerRetry() {
-        webLoadError = nil
-        webLoaded = false
         if !engine.lifecycle.isActive {
             engine.start()
             return
@@ -252,6 +299,12 @@ struct ConsoleWindowView: View {
             engine.pollNow()
             return
         }
+        reloadPage()
+    }
+
+    private func reloadPage() {
+        webLoadError = nil
+        webLoaded = false
         reloadTrigger += 1
     }
 }

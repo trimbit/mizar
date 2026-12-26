@@ -37,6 +37,7 @@ public final class EngineController: ObservableObject {
     public private(set) var currentLocalAuthToken: String?
     private var lastLoadedTokenPath: String?
     private var lastLoadedTokenGeneration: UInt64?
+    private var lastPublishedToken: String?
 
     public let hostEvents = PassthroughSubject<MizarHostEvent, Never>()
     public var onHostNotice: ((HostNotice) -> Void)?
@@ -976,7 +977,10 @@ public final class EngineController: ObservableObject {
             setIfChanged(\.tokenLoadError, nil)
             lastLoadedTokenPath = tokenPath
             lastLoadedTokenGeneration = payload.localAuthTokenGeneration
-            if currentLocalAuthToken != loaded {
+            // A failed read clears the token. Getting the same one back is not a rotation, and the console page
+            // must not be reloaded for it.
+            if lastPublishedToken != loaded {
+                lastPublishedToken = loaded
                 currentLocalAuthToken = loaded
                 setIfChanged(\.tokenReady, true)
                 setIfChanged(\.tokenGeneration, tokenGeneration + 1)
@@ -987,6 +991,7 @@ public final class EngineController: ObservableObject {
                     "webPort": payload.webPort
                 ])
             } else {
+                currentLocalAuthToken = loaded
                 setIfChanged(\.tokenReady, true)
             }
         } catch {
