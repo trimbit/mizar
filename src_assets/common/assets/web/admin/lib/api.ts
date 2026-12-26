@@ -266,8 +266,8 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<{
 }
 
 export const api = {
-  async getAuthStatus(): Promise<AuthStatus> {
-    const { data } = await requestJson<AuthStatus>('/api/auth/status', { headers: { 'X-Mizar-Browser-ID': browserKey() } });
+  async getAuthStatus(signal?: AbortSignal): Promise<AuthStatus> {
+    const { data } = await requestJson<AuthStatus>('/api/auth/status', { headers: { 'X-Mizar-Browser-ID': browserKey() }, signal });
     return data;
   },
   async login(
@@ -282,8 +282,8 @@ export const api = {
     });
     return data;
   },
-  async logout(): Promise<{ status: boolean }> {
-    const { data } = await requestJson<{ status: boolean }>('/api/logout', { method: 'POST' });
+  async logout(signal?: AbortSignal): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/logout', { method: 'POST', signal });
     return data;
   },
   async revokeAllSessions(): Promise<{ status: boolean }> {

@@ -224,6 +224,24 @@ export function getChangedKeys(
   return changed;
 }
 
+/** Unsaved values by key. They can outlive the page and be laid over a freshly loaded config. */
+export function pickEdits(
+  draft: Record<string, unknown>,
+  original: Record<string, unknown>,
+  schema: ConfigSchema,
+): Record<string, unknown> {
+  return Object.fromEntries(getChangedKeys(draft, original, schema).map((key) => [key, draft[key]]));
+}
+
+export function restoreEdits(
+  original: Record<string, unknown>,
+  edits: Record<string, unknown>,
+  schema: ConfigSchema,
+): { draft: Record<string, unknown>; prepCmds: PrepCmdPair[] } {
+  const draft = { ...buildDefaultsMap(schema), ...JSON.parse(JSON.stringify({ ...original, ...edits })) };
+  return { draft, prepCmds: parsePrepCmds(draft.global_prep_cmd) };
+}
+
 export function countConfigChanges(
   draft: Record<string, unknown>,
   original: Record<string, unknown>,

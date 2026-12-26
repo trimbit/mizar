@@ -44,6 +44,8 @@ import {
   changesRequireRestart,
   countConfigChanges,
   isFieldVisible,
+  pickEdits,
+  restoreEdits,
 } from '../../src_assets/common/assets/web/admin/lib/configSchema.ts';
 import { encodeQrMatrix, qrToSvgData } from '../../src_assets/common/assets/web/admin/lib/qr.ts';
 import {
@@ -340,6 +342,30 @@ test('schema-driven config payload omits defaults and round-trips stably', () =>
   assert.deepEqual(reloaded, existing);
   assert.deepEqual(buildConfigPayload(reloaded, reloaded, SAMPLE_SCHEMA), saved);
   assert.equal(buildConfigPayload({ ...existing, web_file_transfer_dir: '' }, existing, SAMPLE_SCHEMA).web_file_transfer_dir, '');
+});
+
+test('unsaved settings survive the page being replaced and the config being loaded again', () => {
+  const schema = {
+    ...SAMPLE_SCHEMA,
+    fields: [...SAMPLE_SCHEMA.fields, { key: 'global_prep_cmd', group: 'general', type: 'prep_cmds', default: '' }],
+  };
+  const saved = { port: '47989', global_prep_cmd: [{ do: 'a', undo: 'b' }], webrtc_turn_password: '********' };
+  const page = restoreEdits(saved, {}, schema);
+  assert.deepEqual(pickEdits({ ...page.draft, global_prep_cmd: page.prepCmds }, saved, schema), {});
+
+  // The user edits two fields, then the login expires and the page is gone.
+  page.draft.port = '48089';
+  page.prepCmds.push({ do: 'c', undo: '' });
+  const edits = pickEdits({ ...page.draft, global_prep_cmd: page.prepCmds }, saved, schema);
+  assert.deepEqual(Object.keys(edits).sort(), ['global_prep_cmd', 'port']);
+
+  // Meanwhile another field changed on the host. Only the edited fields differ from it afterwards.
+  const newer = { ...saved, webrtc_port_range: '48100-48120' };
+  const reopened = restoreEdits(newer, edits, schema);
+  assert.equal(reopened.draft.port, '48089');
+  assert.equal(reopened.draft.webrtc_port_range, '48100-48120');
+  assert.deepEqual(reopened.prepCmds, [{ do: 'a', undo: 'b' }, { do: 'c', undo: '' }]);
+  assert.deepEqual(pickEdits({ ...reopened.draft, global_prep_cmd: reopened.prepCmds }, newer, schema), edits);
 });
 
 test('schema-driven helpers preserve masked secrets, dependencies, and restart detection', () => {

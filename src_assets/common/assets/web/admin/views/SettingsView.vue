@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Activity,
@@ -49,10 +49,11 @@ import { api, ApiError, type ActiveSession, type HostDisplaysSnapshot } from '..
 import {
   buildConfigPayload,
   buildDefaultsMap,
-  getChangedKeys,
   isFieldVisible,
   normalizeToggleValue,
   parsePrepCmds,
+  pickEdits,
+  restoreEdits,
   type ConfigSchema,
   type ConfigSchemaField,
   type ConfigSchemaOption,
@@ -72,11 +73,13 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: 'dirty', value: boolean): void;
   (e: 'navigate', route: AdminRouteName): void;
   (e: 'credentials-updated'): void;
   (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
 }>();
+
+/** Unsaved values by key. The app keeps them, so they survive this page being replaced by the login screen. */
+const edits = defineModel<Record<string, unknown>>('edits', { required: true });
 
 const { t, te } = useI18n();
 const schema = ref<ConfigSchema>({ groups: [], fields: [] });
@@ -152,7 +155,8 @@ const renamePresetInput = ref<HTMLInputElement>();
 const confirmingRestart = ref(false);
 const loadFailed = ref(false);
 const networkGroup = (group: string) => group === 'network' || group === 'security';
-const changeKeys = computed(() => getChangedKeys(combinedDraft.value, original.value, schema.value));
+const unsaved = computed(() => pickEdits(combinedDraft.value, original.value, schema.value));
+const changeKeys = computed(() => Object.keys(unsaved.value));
 const changed = computed(() => schema.value.fields.filter((field) => changeKeys.value.includes(field.key)));
 const pendingChanges = computed(() => changeKeys.value.length);
 const needsRestart = computed(() => changed.value.some((f) => f.requiresRestart));
@@ -195,8 +199,7 @@ watch(() => props.network, (network) => {
   active.value = network ? 'network' : 'general';
   query.value = '';
 });
-watch(pendingChanges, (n) => emit('dirty', n > 0));
-onBeforeUnmount(() => emit('dirty', false));
+watch(unsaved, (value) => { edits.value = value; });
 
 function matches(field: ConfigSchemaField) {
   if (!search.value) return true;
@@ -444,13 +447,12 @@ async function loadConfig() {
     delete cleaned.version;
     delete cleaned.schema;
 
-    const parsedPrep = parsePrepCmds(cleaned.global_prep_cmd);
-    prepCmds.value = parsedPrep;
-    cleaned.global_prep_cmd = JSON.parse(JSON.stringify(parsedPrep));
+    cleaned.global_prep_cmd = parsePrepCmds(cleaned.global_prep_cmd);
 
-    const defs = buildDefaultsMap(schema.value);
     original.value = JSON.parse(JSON.stringify(cleaned));
-    draft.value = { ...defs, ...JSON.parse(JSON.stringify(cleaned)) };
+    const restored = restoreEdits(cleaned, edits.value, rawSchema);
+    draft.value = restored.draft;
+    prepCmds.value = restored.prepCmds;
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
     loadFailed.value = true;
@@ -547,6 +549,7 @@ async function save(andRestart = false) {
       await api.restart();
     } else {
       emit('toast', { tone: 'ok', message: t('settings.savedToast') });
+      edits.value = {};
       await loadConfig();
       void loadDisplays();
     }

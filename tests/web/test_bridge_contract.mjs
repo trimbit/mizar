@@ -191,7 +191,8 @@ test('Swift EngineController host events align with Admin Vue subscriptions (lif
   }
 
   assert.ok(appVueSrc.includes("'tokenRotated'"), 'App.vue must subscribe to tokenRotated');
-  assert.ok(appVueSrc.includes("'lifecycleChanged'"), 'App.vue must subscribe to lifecycleChanged');
+  // It fires for every stream that starts or stops, and must not touch a page with unsaved edits.
+  assert.ok(!appVueSrc.includes('lifecycleChanged'), 'App.vue must not react to lifecycleChanged');
   assert.ok(appVueSrc.includes("'endpointsChanged'"), 'App.vue must subscribe to endpointsChanged');
   assert.ok(setupVueSrc.includes("'permissionsChanged'"), 'SetupView.vue must subscribe to permissionsChanged');
   assert.ok(setupVueSrc.includes("'lifecycleChanged'"), 'SetupView.vue must subscribe to lifecycleChanged');

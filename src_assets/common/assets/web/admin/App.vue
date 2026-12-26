@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppShell from './components/AppShell.vue';
 import QrModal from './components/QrModal.vue';
@@ -14,9 +14,11 @@ import AppsView from './views/AppsView.vue';
 import SettingsView from './views/SettingsView.vue';
 import DiagnosticsView from './views/DiagnosticsView.vue';
 import LogsView from './views/LogsView.vue';
+import UnreachableView from './views/UnreachableView.vue';
 
 const PlayApp = defineAsyncComponent(() => import('../play/PlayApp.vue'));
-import { api, type AuthStatus, type HostEndpoint } from './lib/api';
+import { api, ApiError, type HostEndpoint } from './lib/api';
+import { createAuthSession } from './lib/authSession';
 import { useHostStatus } from './lib/useHostStatus';
 import { mizarBridge } from './lib/mizarBridge';
 import {
@@ -31,8 +33,8 @@ const { t, locale } = useI18n();
 
 const currentRoute = ref<AdminRouteName>(matchRoute(window.location.pathname));
 const playStreaming = ref(false);
-const auth = ref<AuthStatus | null>(null);
-const authLoading = ref(true);
+const session = createAuthSession({ fetchStatus: (signal) => api.getAuthStatus(signal) });
+const { auth, phase: authPhase, checking: authChecking, error: authError } = session;
 const remoteSetupDeferred = ref(readRemoteSetupDeferred());
 const nativeEndpoints = ref<HostEndpoint[]>([]);
 
@@ -57,9 +59,9 @@ const credentialsConfigured = computed(() => Boolean(auth.value?.credentialsConf
 const remoteAccessEnabled = computed(() => gate.value.remoteAccessReady);
 
 const monitorEnabled = computed(() =>
-  !authLoading.value && !!auth.value?.authenticated && gate.value.view === 'console' && !playStreaming.value,
+  !!auth.value?.authenticated && gate.value.view === 'console' && !playStreaming.value,
 );
-const { status, samples, stale, refreshing, refresh } = useHostStatus(monitorEnabled, checkAuth);
+const { status, samples, stale, refreshing, refresh } = useHostStatus(monitorEnabled, () => void session.refresh());
 
 const allEndpoints = computed<HostEndpoint[]>(() => {
   const map = new Map<string, HostEndpoint>();
@@ -81,7 +83,9 @@ function dismissToast(id: number) {
   toasts.value = toasts.value.filter((item) => item.id !== id);
 }
 
-const settingsDirty = ref(false);
+// Unsaved settings live here, not in the settings page, so an expired login does not throw them away.
+const settingsEdits = shallowRef<Record<string, unknown>>({});
+const settingsDirty = computed(() => Object.keys(settingsEdits.value).length > 0);
 const repairGroup = ref<string>();
 function openRepair(group: string) {
   navigate(['network', 'security'].includes(group) ? 'network' : 'settings');
@@ -92,7 +96,7 @@ const isSettings = (route: AdminRouteName) => route === 'settings' || route === 
 function confirmLeave() {
   const target = leaveTarget.value;
   leaveTarget.value = undefined;
-  settingsDirty.value = false;
+  settingsEdits.value = {};
   if (target === 'logout') void onSignOut();
   else if (target) navigate(target);
 }
@@ -174,30 +178,37 @@ async function refreshNativeEndpoints() {
   }
 }
 
-async function checkAuth() {
-  authLoading.value = true;
-  try {
-    const st = await api.getAuthStatus();
-    auth.value = st;
-    if (st.credentialsConfigured && remoteSetupDeferred.value) {
-      remoteSetupDeferred.value = false;
-      setRemoteSetupDeferred(false);
+// Where to return after a login that was only needed because the old one expired.
+let resumeRoute: AdminRouteName | undefined;
+const signOutUnconfirmed = ref(false);
+
+// Applied before the next render, so a route never shows up without a page for it.
+watch(
+  () => (authPhase.value === 'settled' ? gate.value.redirectRoute : null),
+  (target) => {
+    if (!target) return;
+    const from = currentRoute.value;
+    if (target === 'login' && from !== 'login' && from !== 'setup') resumeRoute = from;
+    if (target === 'overview' && from === 'login') {
+      target = resumeRoute ?? target;
+      resumeRoute = undefined;
     }
-    const resolution = resolveAdminGate({
-      auth: st,
-      isNative: isNative.value,
-      currentRoute: currentRoute.value,
-      remoteSetupDeferred: remoteSetupDeferred.value,
-    });
-    if (resolution.redirectRoute) {
-      navigate(resolution.redirectRoute, true);
-    }
-  } catch (_) {
-    // Fallback cleanly to login view if auth status endpoint is temporarily unreachable.
-    if (!isNative.value) navigate('login', true);
-  } finally {
-    authLoading.value = false;
+    navigate(target, true);
+  },
+  { flush: 'sync' },
+);
+
+watch(auth, (st) => {
+  if (st?.authenticated) signOutUnconfirmed.value = false;
+  if (st?.credentialsConfigured && remoteSetupDeferred.value) {
+    remoteSetupDeferred.value = false;
+    setRemoteSetupDeferred(false);
   }
+});
+
+/** For checks the user asked for. Background checks fail silently. */
+async function refreshAuth() {
+  if (!(await session.refresh())) pushToast({ tone: 'danger', message: t('auth.stillUnreachable') });
 }
 
 function onDeferRemoteSetup() {
@@ -210,17 +221,27 @@ function onDeferRemoteSetup() {
 async function onCredentialsUpdated() {
   remoteSetupDeferred.value = false;
   setRemoteSetupDeferred(false);
-  await checkAuth();
+  await refreshAuth();
 }
 
 async function onSignOut() {
   if (settingsDirty.value) { leaveTarget.value = 'logout'; return; }
+  // Sign out here first. The host may never answer, and the page must not depend on that.
+  session.clear();
+  resumeRoute = undefined;
+  signOutUnconfirmed.value = false;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
   try {
-    await api.logout();
-  } catch (_) {
-    // Still navigate to login.
+    await api.logout(controller.signal);
+  } catch (err) {
+    // 401 means the login was already gone.
+    signOutUnconfirmed.value = !(err instanceof ApiError && err.status === 401);
+  } finally {
+    window.clearTimeout(timeout);
   }
-  await checkAuth();
+  // The old cookie may still work. Asking the host now would sign the user straight back in.
+  if (!signOutUnconfirmed.value) await session.refresh();
 }
 
 function onPopState() {
@@ -239,13 +260,13 @@ onMounted(() => {
   window.addEventListener('popstate', onPopState);
   window.addEventListener('beforeunload', onBeforeUnload);
   refreshNativeEndpoints();
-  checkAuth();
+  void session.refresh();
   if (isNative.value) {
     unsubHostEvent = mizarBridge.onHostEvent((event) => {
       if (event?.type === 'endpoints' || event?.type === 'endpointsChanged') {
         refreshNativeEndpoints();
-      } else if (event?.type === 'tokenRotated' || event?.type === 'lifecycleChanged' || event?.type === 'lifecycle') {
-        checkAuth();
+      } else if (event?.type === 'tokenRotated') {
+        void session.refresh();
       }
     });
   }
@@ -254,15 +275,24 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', onPopState);
   window.removeEventListener('beforeunload', onBeforeUnload);
+  session.dispose();
   if (unsubHostEvent) unsubHostEvent();
 });
 </script>
 
 <template>
-  <div v-if="authLoading" class="mz-auth-page" style="gap: 14px;">
+  <div v-if="authPhase === 'loading'" class="mz-auth-page" style="gap: 14px;">
     <MizarLogo :size="56" loading />
     <div class="mz-hint">{{ t('common.loading') }}</div>
   </div>
+
+  <UnreachableView
+    v-else-if="authPhase === 'unreachable'"
+    :is-native="isNative"
+    :checking="authChecking"
+    :detail="authError"
+    @retry="session.refresh()"
+  />
 
   <SetupView
     v-else-if="gate.view === 'setup' || gate.view === 'remote-disabled'"
@@ -273,15 +303,16 @@ onBeforeUnmount(() => {
     @toggle-locale="toggleLocale"
     @complete="onCredentialsUpdated"
     @defer-remote="onDeferRemoteSetup"
-    @refresh-auth="checkAuth"
+    @refresh-auth="refreshAuth"
   />
 
   <LoginView
     v-else-if="gate.view === 'login'"
     :locale="currentLocale"
     :play-session-only="gate.playSessionOnly"
+    :notice="signOutUnconfirmed ? t('auth.signOutUnconfirmed', { page: t('nav.devices') }) : ''"
     @toggle-locale="toggleLocale"
-    @authenticated="checkAuth"
+    @authenticated="refreshAuth"
   />
 
   <AppShell
@@ -326,7 +357,7 @@ onBeforeUnmount(() => {
       :initial-group="repairGroup"
       :network="currentRoute === 'network'"
       :sessions="stale ? [] : status?.activeSessions ?? []"
-      @dirty="settingsDirty = $event"
+      v-model:edits="settingsEdits"
       :is-native="isNative"
       :credentials-configured="credentialsConfigured"
       :admin-username="status?.adminUsername || auth?.adminUsername || ''"
