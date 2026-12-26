@@ -9,12 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Notifications in the console stay above every dialog. Errors stay until they are closed and offer a retry where one makes sense, and deleting or overwriting a stream preset can be undone.
+- Until the first frame arrives, `/play` says that it is waiting for the picture instead of showing a smooth stream. After five seconds it names the likely causes and offers to wake the display, refresh or disconnect.
+- Folders and files in the `/play` file panel can be opened and downloaded from the keyboard, and Backspace goes to the parent folder. Dock handles and the button editor respond to Tab, Enter and Space.
 - New Mizar identity in `brand/`: logo, wordmark, app icon, palette, wallpapers, logo animation and a bilingual guide. The dial follows contours of equal light computed from the real brightness ratio of Mizar and Alcor.
 - Group web logins by browser profile, show device and activity details, and support optional names, administrator aliases, and separate login revocation and stream disconnection.
 
 - The menu bar shows engine activity, current clients and pairing requests. Optional local notifications cover pairing, streams, interruptions and automatic core recovery.
 - Local stream history supports retention controls, per-session log lookup and last connection details for paired devices and browsers.
-- Diagnostics prioritize failures and show local sockets, interfaces and WebRTC configuration. The log viewer can pause, filter by time, module and session, and export redacted results.
+- Diagnostics prioritize failures and show local sockets, interfaces and WebRTC configuration. The log viewer follows the newest line, filters by time, module and session, and exports redacted results.
 - The app library supports native Mac app selection, manual ordering, duplication, test launch and restart. The stop action identifies the running app.
 - The host console shows recent CPU, GPU, memory and network activity alongside measured stream performance, connection shortcuts and live status across pages.
 - Administrators can edit Moonlight device names, display and input profiles, review pending pairing requests, and revoke individual browser logins.
@@ -28,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Destroying the virtual display and resetting display persistence ask first. These dialogs, and those for restarting, quitting and disconnecting everyone, list the devices that are streaming.
+- The app editor and the `/play` button editor ask before Escape or a click outside throws away changes. Abandoned button edits can be restored from the message that follows.
+- One switch follows the newest log line. Scrolling up pauses it, returning to the end continues, and the log box uses the height of the window.
+- Status text, danger buttons and log lines have a contrast of at least 4.5:1 in both themes, and native controls and scrollbars follow the theme.
+- The console and `/play` load about 33 kB less compressed script, because the unused Vue template compiler is gone.
 - The app icon, web console, PWA and favicon use the new identity. The web console is black, silver and warm white, so colour only marks status. Menu bar glyphs show the core state as two stars that are dark, lit or joined. The remaining Sunshine artwork is removed.
 - Changing resolution, orientation or HiDPI scale while streaming, and reconnecting with a different resolution, now reshapes the existing virtual display instead of recreating it. New virtual displays query ScreenCaptureKit once instead of twice, and rotating a device no longer waits out the window-drag delay or reshapes the display twice when iOS settles its portrait height late.
 - The default `/play` toolbar shows stream status, latency and a few everyday buttons instead of every control. Saved layouts are untouched; use Reset to defaults or the Suggested preset to switch. The old layout remains as the Full preset.
@@ -64,6 +72,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The console no longer disappears while the app loses contact with the core for a moment. It stays loaded with a small notice, and only a new port or token reloads it.
+- Unsaved settings survive a lost login, a password change and a short interruption. Signing out without a connection shows the login page right away and says that the session on the host may still be valid. A host that cannot be reached at startup gets its own page that keeps retrying.
+- Restarting and quitting are announced only after the host accepted them, otherwise the reason is shown. A display scale that could not be saved goes back to the value in effect.
+- The page has the saved theme and the matching browser bar color from the first paint.
+- Closing or leaving `/play` right after changing a setting no longer loses the change.
 - Unpairing a Moonlight client also ends its active streams. Revoking a web login, signing out or changing the password ends the streams started with the affected logins. Unpairing, signing out and revoking logins report an error when the change cannot be saved, instead of appearing to work until the next restart.
 - A login that races an administrator password change no longer stays valid. When the limit of 32 web logins is reached, the least recently used one is removed instead of the oldest.
 - A Moonlight device name with a multi-byte character at the length limit, or with invalid text, no longer breaks the client list. A malformed request on the control socket no longer ends the core.
