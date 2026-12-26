@@ -817,31 +817,6 @@ TEST_F(ConfigHttpTest, FailedConfigCommitLeavesLiveSettingsUnchanged) {
   EXPECT_EQ(config::stream.web_file_transfer_dir, dir);
 }
 
-TEST_F(ConfigHttpTest, SaveShowCursorPersistsAtomicallyWithoutLosingKeys) {
-  const auto original = config::sunshine.config_file;
-  auto restore = util::fail_guard([&] {
-    config::sunshine.config_file = original;
-  });
-  const auto file = test_dir / "cursor.conf";
-  std::ofstream(file) << "max_bitrate = 50000\n";
-  config::sunshine.config_file = file.string();
-
-  const auto read_all = [&] {
-    std::ifstream in(file);
-    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-  };
-
-  config::save_show_cursor(false);
-  auto vars = config::parse_config(read_all());
-  EXPECT_EQ(vars["max_bitrate"], "50000");
-  EXPECT_EQ(vars["show_cursor"], "false");
-
-  config::save_show_cursor(true);
-  vars = config::parse_config(read_all());
-  EXPECT_EQ(vars["max_bitrate"], "50000");
-  EXPECT_EQ(vars["show_cursor"], "true");
-}
-
 TEST_F(ConfigHttpTest, SaveConfigHotUpdatesMaxBitrateForTrimmedOverflowAndFloatValues) {
   using nlohmann::json;
   const std::string saved_config_file = config::sunshine.config_file;

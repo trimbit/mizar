@@ -117,7 +117,6 @@ protected:
       "file_apps",         // Internal apps.json storage path
       "file_state",        // Internal mizar_state.json paired client state path
       "log_path",          // Internal mizar.log output path
-      "show_cursor",       // Persisted by runtime cursor toggle hotkey, not exposed in settings UI
     };
     return kInternal;
   }

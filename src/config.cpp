@@ -141,7 +141,6 @@ namespace config {
     "enabled"s,  // virtual_display
     1.0,  // virtual_display_scale
     {},  // virtual_display_scale_overrides
-    true,  // show_cursor
 
     0,  // max_bitrate
     true,  // idle_fps_enabled
@@ -1006,7 +1005,6 @@ namespace config {
     virtual_display_scale_overrides_f(vars, video.virtual_display_scale_overrides);
     BOOST_LOG(info) << "Virtual display UI scale: " << display_runtime_config().virtual_display_scale
                     << ", per-client overrides: " << virtual_display_scale_override_count();
-    bool_f(vars, "show_cursor", video.show_cursor);
 
     int_f(vars, "max_bitrate", video.max_bitrate, parse_max_bitrate);
     bool_f(vars, "idle_fps_enabled", video.idle_fps_enabled);
@@ -1260,36 +1258,5 @@ namespace config {
   std::mutex &config_file_mutex() {
     static std::mutex mutex;
     return mutex;
-  }
-
-  void save_show_cursor(bool show_cursor) {
-    std::lock_guard<std::mutex> lock(config_file_mutex());
-    auto &path = sunshine.config_file;
-    auto content = file_handler::read_file(path.c_str());
-
-    std::string search = "show_cursor = ";
-    auto pos = content.find(search);
-
-    std::string new_value = std::string(search) + (show_cursor ? "true" : "false");
-
-    if (pos != std::string::npos) {
-      // Find end of line after the found position
-      auto line_end = content.find('\n', pos);
-      if (line_end == std::string::npos) line_end = content.size();
-      // Replace existing line
-      content.replace(pos, line_end - pos, new_value);
-    } else {
-      // Add new line at end
-      if (!content.empty() && content.back() != '\n') {
-        content += '\n';
-      }
-      content += new_value + '\n';
-    }
-
-    try {
-      file_handler::write_file_atomic(path, content);
-    } catch (const std::exception &e) {
-      BOOST_LOG(error) << "Failed to persist show_cursor setting: "sv << e.what();
-    }
   }
 }  // namespace config
