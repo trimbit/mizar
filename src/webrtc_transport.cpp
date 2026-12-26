@@ -106,6 +106,7 @@ namespace webrtc {
 
     struct managed_session_t {
       std::string session_id;
+      std::string login_id;
       std::string scale_override_key;
       std::shared_ptr<stream::session_t> stream_session;
       std::shared_ptr<webrtc_session_sink_t> sink;
@@ -3785,6 +3786,7 @@ namespace webrtc {
     const std::string remote_addr = !req.remote_address.empty() ? req.remote_address : "127.0.0.1";
     auto managed = std::make_shared<managed_session_t>();
     managed->session_id = session_id;
+    managed->login_id = req.login_id;
     managed->scale_override_key = scale_override_key;
     managed->stream_session = stream_session;
     managed->sink = sink;
@@ -3937,7 +3939,7 @@ namespace webrtc {
     return resp;
   }
 
-  bool stop_session(const std::string &session_id) {
+  bool stop_session(const std::string &session_id, std::optional<session_history::end_reason> reason) {
     std::shared_ptr<managed_session_t> managed;
     {
       std::lock_guard lg {g_sessions_mutex};
@@ -3974,8 +3976,8 @@ namespace webrtc {
     }
 
     if (managed->stream_session && managed->stream_started.load(std::memory_order_acquire)) {
-      stream::session::stop(*managed->stream_session,
-        managed->sink ? managed->sink->end_reason() : session_history::end_reason::ended);
+      const auto observed = managed->sink ? managed->sink->end_reason() : session_history::end_reason::ended;
+      stream::session::stop(*managed->stream_session, reason.value_or(observed));
       stream::session::join(*managed->stream_session);
     }
     managed->host_prepared.store(false, std::memory_order_release);
@@ -3999,4 +4001,32 @@ namespace webrtc {
       stop_session(id);
     }
   }
+
+  void terminate_login_sessions(
+    const std::function<bool(const std::string &login_id)> &matches,
+    session_history::end_reason reason
+  ) {
+    std::vector<std::string> ids;
+    {
+      std::lock_guard lg {g_sessions_mutex};
+      for (const auto &[id, managed] : g_sessions) {
+        if (!managed->login_id.empty() && matches(managed->login_id)) {
+          ids.push_back(id);
+        }
+      }
+    }
+    for (const auto &id : ids) {
+      stop_session(id, reason);
+    }
+  }
+
+#ifdef SUNSHINE_TESTS
+  void test_support::insert_session(const std::string &session_id, const std::string &login_id) {
+    auto managed = std::make_shared<managed_session_t>();
+    managed->session_id = session_id;
+    managed->login_id = login_id;
+    std::lock_guard lg {g_sessions_mutex};
+    g_sessions.emplace(session_id, std::move(managed));
+  }
+#endif
 }  // namespace webrtc

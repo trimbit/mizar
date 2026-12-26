@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,6 +19,7 @@
 // local includes
 #include "abr.h"
 #include "clipboard.h"
+#include "session_history.h"
 #include "webrtc/webrtc_host.h"
 #include "webrtc/webrtc_protocol.h"
 #include "webrtc/webrtc_rtp.h"
@@ -48,6 +50,7 @@ namespace webrtc {
   }
 
   struct offer_request_t {
+    std::string login_id;  // Web login that sent the offer. Empty for the native console.
     std::string browser_id;
     std::string sdp;
     std::string type = "offer";
@@ -401,11 +404,26 @@ namespace webrtc {
 
   /**
    * @brief Stop and clean up a WebRTC session by ID.
+   * @param reason Recorded in the history instead of the reason the transport observed.
    */
-  bool stop_session(const std::string &session_id);
+  bool stop_session(const std::string &session_id, std::optional<session_history::end_reason> reason = std::nullopt);
 
   /**
    * @brief Terminate all active WebRTC sessions.
    */
   void terminate_sessions();
+
+  /**
+   * @brief Terminate the sessions, including ones still starting, whose web login matches.
+   */
+  void terminate_login_sessions(
+    const std::function<bool(const std::string &login_id)> &matches,
+    session_history::end_reason reason
+  );
+
+#ifdef SUNSHINE_TESTS
+  namespace test_support {
+    void insert_session(const std::string &session_id, const std::string &login_id);
+  }  // namespace test_support
+#endif
 }  // namespace webrtc

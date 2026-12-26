@@ -62,6 +62,7 @@ security model centers on three explicit boundaries:
   - Session cookies (`mizar_session`, `HttpOnly; Secure; SameSite=Lax`) are bound
     to the credential fingerprint and revoked **immediately** upon `POST /api/logout`,
     credential rotation (`POST /api/password`), or `POST /api/auth/revoke-sessions`.
+    Revocation also ends the WebRTC streams started with the revoked logins.
 
 ### 2. Browser `/play` Streaming Session Isolation from Admin Routes
 - Port `47990` serves both `/play` WebRTC streaming and administrative APIs over

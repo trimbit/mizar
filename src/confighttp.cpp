@@ -654,13 +654,19 @@ namespace confighttp {
         return rows;
       }
 
-      std::string device_for_session(std::string_view token) {
+      struct login_t {
+        std::string id;
+        std::string device_id;
+      };
+
+      /// The login that a session cookie belongs to. Both IDs are empty if there is none.
+      login_t login_for_session(std::string_view token) {
         const auto hash = util::hex(crypto::hash(token)).to_string();
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
         for (const auto &entry : sessions_) {
           if (constant_time_equals(entry.token_hash, hash)) {
-            return device_id(entry);
+            return {entry.public_id, device_id(entry)};
           }
         }
         return {};
@@ -2008,7 +2014,9 @@ namespace confighttp {
 
     webrtc::offer_request_t offer_req {};
     if (const auto token = extract_cookie(request, SESSION_COOKIE_NAME)) {
-      offer_req.browser_id = web_session_store().device_for_session(*token);
+      auto login = web_session_store().login_for_session(*token);
+      offer_req.login_id = std::move(login.id);
+      offer_req.browser_id = std::move(login.device_id);
     }
     try {
       offer_req.sdp = body.value("sdp", std::string {});
@@ -2094,6 +2102,13 @@ namespace confighttp {
         {"Content-Security-Policy", "frame-ancestors 'none';"},
       };
       response->write(status, err.dump(), headers);
+      return;
+    }
+
+    // Revoking a login ends the sessions it finds. Catch a login revoked before this one was registered.
+    if (inspect_request_auth(request, offer_req.remote_address).result != auth_check_result_e::ok) {
+      webrtc::stop_session(result.session_id, session_history::end_reason::administrator);
+      send_unauthorized(response, request, false);
       return;
     }
 
@@ -2485,12 +2500,15 @@ namespace confighttp {
   }
 
   /**
-   * @brief Revoke the current session cookie and clear it from the browser.
+   * @brief Revoke the current session cookie, end its streams and clear it from the browser.
    */
   void postLogout(resp_https_t response, req_https_t request) {
-    const auto session_token = extract_cookie(request, SESSION_COOKIE_NAME);
-    if (session_token && web_session_store().revoke_session(*session_token) == grant_update_e::write_failed) {
-      return grant_write_failed(response);
+    if (const auto session_token = extract_cookie(request, SESSION_COOKIE_NAME)) {
+      const auto current = web_session_store().login_for_session(*session_token).id;
+      if (web_session_store().revoke_session(*session_token) == grant_update_e::write_failed) {
+        return grant_write_failed(response);
+      }
+      webrtc::terminate_login_sessions([&](const auto &login) { return login == current; }, session_history::end_reason::ended);
     }
 
     nlohmann::json ok {
@@ -2527,10 +2545,12 @@ namespace confighttp {
     const auto address = net::addr_to_normalized_string(request->remote_endpoint().address());
     const auto auth = inspect_request_auth(request, address);
     const auto token = extract_cookie(request, SESSION_COOKIE_NAME).value_or("");
+    const auto current = web_session_store().login_for_session(token).id;
     std::size_t count = 0;
     const auto result = web_session_store().revoke_others(token, auth.method == auth_method_e::local_token, count);
     if (result == grant_update_e::write_failed) return grant_write_failed(response);
     if (result == grant_update_e::missing) return bad_request(response, request, "Current browser session required");
+    webrtc::terminate_login_sessions([&](const auto &login) { return login != current; }, session_history::end_reason::administrator);
     send_response(response, {{"status", true}, {"revoked", count}});
   }
 
@@ -2545,6 +2565,7 @@ namespace confighttp {
     if (result == grant_update_e::missing) {
       return not_found(response, request, "Browser session not found");
     }
+    webrtc::terminate_login_sessions([&](const auto &login) { return login == id; }, session_history::end_reason::administrator);
     response->write(SimpleWeb::StatusCode::success_ok, R"({"status":true})", make_json_security_headers());
   }
 
@@ -2553,6 +2574,7 @@ namespace confighttp {
     if (web_session_store().clear_all() == grant_update_e::write_failed) {
       return grant_write_failed(response);
     }
+    webrtc::terminate_login_sessions([](const auto &) { return true; }, session_history::end_reason::administrator);
     nlohmann::json ok {
       {"status", true},
     };
@@ -4348,6 +4370,7 @@ namespace confighttp {
             } else {
               // The new fingerprint already rejects every earlier login. This only tidies the store.
               web_session_store().clear_all();
+              webrtc::terminate_login_sessions([](const auto &) { return true; }, session_history::end_reason::administrator);
               output_tree["status"] = true;
             }
           }

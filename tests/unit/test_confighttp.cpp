@@ -55,6 +55,7 @@
 #include <src/utility.h>
 #include <src/uuid.h>
 #include <src/video.h>
+#include <src/webrtc_transport.h>
 
 namespace confighttp {
   void register_routes(SimpleWeb::Server<SimpleWeb::HTTPS> &server);
@@ -1368,6 +1369,97 @@ TEST_F(ConfigHttpTest, FailedLogoutAndRevocationKeepLoginsAndReportTheError) {
   std::filesystem::remove(store);
   EXPECT_EQ(client->request("POST", "/api/logout", "", session)->status_code, "200 OK");
   EXPECT_EQ(client->request("GET", "/api/config", "", session)->status_code, "401 Unauthorized");
+}
+
+TEST_F(ConfigHttpTest, RevokingALoginEndsOnlyItsStreams) {
+  const auto origin = std::format("https://localhost:{}", port);
+  const auto headers = [&](const std::string &cookie) {
+    return SimpleWeb::CaseInsensitiveMultimap {
+      {"Cookie", cookie},
+      {"Content-Type", "application/json"},
+      {"Origin", origin},
+    };
+  };
+  struct login_t {
+    std::string cookie;
+    std::string id;
+  };
+  const auto login = [&]() {
+    const auto resp = client->request(
+      "POST",
+      "/api/login",
+      R"({"username":"testuser","password":"testpass"})",
+      {{"Content-Type", "application/json"}, {"Origin", origin}}
+    );
+    const auto set_cookie = resp->header.find("Set-Cookie")->second;
+    const auto doc = nlohmann::json::parse(std::ifstream(test_dir / "web_sessions.json"));
+    return login_t {set_cookie.substr(0, set_cookie.find(';')), doc.at("sessions").back().at("public_id")};
+  };
+  const auto post = [&](const std::string &path, const std::string &body, const login_t &as) {
+    return client->request("POST", path, body, headers(as.cookie))->status_code;
+  };
+  // Stopping reports whether the stream was still there.
+  const auto was_running = [](const std::string &stream) {
+    return webrtc::stop_session(stream);
+  };
+  auto cleanup = util::fail_guard([]() {
+    webrtc::terminate_sessions();
+  });
+
+  const auto admin = login();
+  const auto phone = login();
+  const auto tablet = login();
+  const auto start = [&]() {
+    webrtc::test_support::insert_session("console", "");
+    webrtc::test_support::insert_session("admin", admin.id);
+    webrtc::test_support::insert_session("phone", phone.id);
+    webrtc::test_support::insert_session("tablet", tablet.id);
+  };
+
+  start();
+  const auto revoke_phone = nlohmann::json {{"id", phone.id}}.dump();
+  {
+    // Replacing a directory with the saved file must fail. The login stays, and so does its stream.
+    const auto store = test_dir / "web_sessions.json";
+    std::filesystem::remove(store);
+    std::filesystem::create_directory(store);
+    auto restore = util::fail_guard([&]() {
+      std::filesystem::remove(store);
+    });
+    EXPECT_EQ(post("/api/auth/revoke-session", revoke_phone, admin), "500 Internal Server Error");
+    EXPECT_TRUE(was_running("phone"));
+    webrtc::test_support::insert_session("phone", phone.id);
+  }
+  EXPECT_EQ(post("/api/auth/revoke-session", revoke_phone, admin), "200 OK");
+  EXPECT_FALSE(was_running("phone"));
+  EXPECT_TRUE(was_running("tablet"));
+  EXPECT_TRUE(was_running("admin"));
+  EXPECT_TRUE(was_running("console"));
+
+  start();
+  EXPECT_EQ(post("/api/auth/revoke-others", "{}", admin), "200 OK");
+  EXPECT_FALSE(was_running("tablet"));
+  EXPECT_TRUE(was_running("admin"));
+  EXPECT_TRUE(was_running("console"));
+
+  webrtc::terminate_sessions();
+  start();
+  EXPECT_EQ(post("/api/logout", "", admin), "200 OK");
+  EXPECT_FALSE(was_running("admin"));
+  EXPECT_TRUE(was_running("tablet"));
+  EXPECT_TRUE(was_running("console"));
+
+  for (const auto &[path, body] : {
+         std::pair {"/api/auth/revoke-sessions", ""},
+         std::pair {"/api/password", R"({"currentUsername":"testuser","currentPassword":"testpass","newUsername":"testuser","newPassword":"newpass123","confirmNewPassword":"newpass123"})"},
+       }) {
+    const auto last = login();
+    webrtc::test_support::insert_session("last", last.id);
+    webrtc::test_support::insert_session("console", "");
+    EXPECT_EQ(post(path, body, last), "200 OK") << path;
+    EXPECT_FALSE(was_running("last")) << path;
+    EXPECT_TRUE(was_running("console")) << path;
+  }
 }
 
 TEST_F(ConfigHttpTest, LoginLimitEvictsTheLeastRecentlyUsedLogin) {

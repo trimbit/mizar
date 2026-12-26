@@ -64,7 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Unpairing a Moonlight client also ends its active streams. Unpairing, signing out and revoking logins report an error when the change cannot be saved, instead of appearing to work until the next restart.
+- Unpairing a Moonlight client also ends its active streams. Revoking a web login, signing out or changing the password ends the streams started with the affected logins. Unpairing, signing out and revoking logins report an error when the change cannot be saved, instead of appearing to work until the next restart.
 - A login that races an administrator password change no longer stays valid. When the limit of 32 web logins is reached, the least recently used one is removed instead of the oldest.
 - A Moonlight device name with a multi-byte character at the length limit, or with invalid text, no longer breaks the client list. A malformed request on the control socket no longer ends the core.
 - Saving settings checks everything first and changes nothing when a value is rejected. A live setting restored to its default takes effect at once, and a changed display, audio device or bind address is marked as waiting for a restart.
