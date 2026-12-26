@@ -177,7 +177,6 @@ def write_isolated_conf(home_dir: Path, base_port: int) -> Path:
     conf_path.write_text(
         f"port = {base_port}\n"
         "upnp = disabled\n"
-        "system_tray = disabled\n"
         "clipboard_sync = disabled\n"
         "address_family = ipv4\n"
         "min_log_level = info\n",
@@ -475,7 +474,7 @@ def run_positive_smoke() -> list[str]:
             observer = pool.submit(observe_policy)
             for enabled in (True, False, True, False):
                 changes = {
-                    "port": str(base_port), "upnp": "disabled", "system_tray": "disabled",
+                    "port": str(base_port), "upnp": "disabled",
                     "clipboard_sync": "enabled" if enabled else "disabled",
                     "web_file_transfer": "enabled" if enabled else "disabled",
                 }
@@ -579,7 +578,7 @@ def verify_local_only_states() -> None:
         port = pick_free_base_port()
         (cfg / "mizar.conf").write_text(
             f"port = {port}\nbind_address = {bind}\norigin_web_ui_allowed = {policy}\n"
-            "upnp = disabled\nsystem_tray = disabled\nclipboard_sync = disabled\n",
+            "upnp = disabled\nclipboard_sync = disabled\n",
             encoding="utf-8",
         )
         proc = start_core(standalone_app, home, sock, log)
