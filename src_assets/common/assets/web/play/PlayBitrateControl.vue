@@ -1,5 +1,5 @@
 <template>
-  <div class="play-bitrate" :class="`play-bitrate-${variant}`">
+  <div class="play-bitrate" :class="[`play-bitrate-${variant}`, { 'mz-form-row': variant === 'form' }]">
     <div class="play-bitrate-head">
       <label :for="numberId" :class="variant === 'form' ? 'mz-label' : 'play-ui-card-title'">
         {{ $t('play.bitrate') }}
@@ -9,7 +9,8 @@
           :id="numberId"
           type="number"
           inputmode="numeric"
-          class="play-ui-input play-bitrate-number"
+          class="play-bitrate-number tabular"
+          :class="variant === 'form' ? 'mz-input' : 'play-ui-input'"
           :min="effectiveMin"
           :max="effectiveMax"
           step="1"
@@ -156,11 +157,25 @@ function onNumericCommit(event) {
   pointer-events: none;
 }
 
-/* The connect page follows the admin theme, which may be light */
-.play-bitrate-form .play-bitrate-number {
-  border-color: var(--mz-border-strong);
-  background: var(--mz-surface);
-  color: var(--mz-text);
+/* On the connect page this is a setting row: name, slider with its scale, exact value.
+ * The two parts on the right are as wide as .mz-form-row-control.wide. */
+.play-bitrate-form.mz-form-row {
+  display: grid;
+  grid-template: 'name range value' auto '. scale .' auto / minmax(0, 1fr) 268px 104px;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.play-bitrate-form .play-bitrate-head {
+  display: contents;
+}
+
+.play-bitrate-form .mz-label {
+  grid-area: name;
+}
+
+.play-bitrate-form .play-bitrate-field {
+  grid-area: value;
 }
 
 .play-bitrate-form .play-bitrate-unit {
@@ -168,12 +183,14 @@ function onNumericCommit(event) {
 }
 
 .play-bitrate-form .play-bitrate-range {
+  grid-area: range;
   --range-accent: var(--mz-accent);
   --range-track: var(--mz-border-strong);
 }
 
 .play-bitrate-scale {
   position: relative;
+  grid-area: scale;
   height: 16px;
   color: var(--mz-text-muted);
   font-size: var(--play-font-note);
@@ -184,5 +201,11 @@ function onNumericCommit(event) {
   position: absolute;
   left: calc(8px + (100% - 16px) * var(--at));
   transform: translateX(-50%);
+}
+
+@media (max-width: 860px) {
+  .play-bitrate-form.mz-form-row {
+    grid-template: 'name value' auto 'range range' auto 'scale scale' auto / minmax(0, 1fr) 104px;
+  }
 }
 </style>

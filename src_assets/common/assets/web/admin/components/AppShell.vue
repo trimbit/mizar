@@ -168,9 +168,9 @@ watch(() => props.route, closeDrawer);
 .nav-group + .nav-group { margin-top: 16px; }
 .mz-nav-item svg { flex: none; }
 .mz-nav-item .nav-text:first-of-type { flex: 1; }
-.count { border-radius: 6px; padding: 1px 6px; font-size: 11px; background: var(--mz-accent-soft); color: var(--mz-accent); }
+.count { border-radius: 6px; padding: 1px 6px; font-size: var(--mz-font-note); background: var(--mz-accent-soft); color: var(--mz-accent); }
 .appearance { inset: 44px 16px auto auto; width: 220px; }
-.appearance strong { display: block; font-size: 12px; color: var(--mz-text-secondary); padding: 6px 8px; }
+.appearance strong { display: block; font-size: var(--mz-font-note); color: var(--mz-text-secondary); padding: 6px 8px; }
 .appearance .mz-seg { display: flex; margin: 2px 6px 10px; }
 .appearance .mz-seg-btn { flex: 1; }
 .mz-brand .nav-text { flex: 1; }

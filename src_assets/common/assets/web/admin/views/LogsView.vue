@@ -257,7 +257,7 @@ onBeforeUnmount(() => {
       <div v-if="invalidTime" class="mz-hint" role="alert">{{ t('logs.invalidTime') }}</div>
       <div class="mz-row-between" style="margin: 10px 0">
         <div class="mz-row">
-          <label class="mz-row" style="gap: 6px; font-size: 12.5px; color: var(--mz-text-secondary);" :title="t('logs.followHint')">
+          <label class="mz-row" style="gap: 6px; font-size: var(--mz-font-note); color: var(--mz-text-secondary);" :title="t('logs.followHint')">
             <ToggleSwitch :model-value="following" :label="t('logs.follow')" @update:model-value="follower.set" />
             <span>{{ t('logs.follow') }}</span>
           </label>
@@ -303,7 +303,7 @@ onBeforeUnmount(() => {
       <div class="mz-stack-sm">
         <div class="mz-list-item">
           <div>
-            <div style="font-weight: 620;">{{ t('logs.resetDisplay') }}</div>
+            <div style="font-weight: 600;">{{ t('logs.resetDisplay') }}</div>
             <div class="mz-hint">{{ t('logs.resetDisplayDesc') }}</div>
           </div>
           <button type="button" class="mz-btn mz-btn-sm" @click="confirmResetDisplay = true">
@@ -314,7 +314,7 @@ onBeforeUnmount(() => {
 
         <div class="mz-list-item">
           <div>
-            <div style="font-weight: 620;">{{ t('logs.restartEngine') }}</div>
+            <div style="font-weight: 600;">{{ t('logs.restartEngine') }}</div>
             <div class="mz-hint">{{ t('logs.restartEngineDesc') }}</div>
           </div>
           <button type="button" class="mz-btn mz-btn-sm" @click="confirmRestart = true">
@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
 
         <div v-if="isNative" class="mz-list-item">
           <div>
-            <div style="font-weight: 620;">{{ t('logs.quitApp') }}</div>
+            <div style="font-weight: 600;">{{ t('logs.quitApp') }}</div>
             <div class="mz-hint">{{ t('logs.quitAppDesc') }}</div>
           </div>
           <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="confirmQuit = true">
@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
 
         <div v-if="canSignOut" class="mz-list-item">
           <div>
-            <div style="font-weight: 620;">{{ t('common.signOut') }}</div>
+            <div style="font-weight: 600;">{{ t('common.signOut') }}</div>
             <div class="mz-hint">{{ t('logs.signOutDesc') }}</div>
           </div>
           <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="emit('sign-out')">
@@ -386,6 +386,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .log-filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); }
-.log-filters label { min-width: 0; display: grid; gap: 5px; font-size: 12px; color: var(--mz-text-secondary); }
-.log-filters :is(select, input) { width: 100%; min-width: 0; font-size: 12px; min-height: 34px; }
+.log-filters label { min-width: 0; display: grid; gap: 5px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
+.log-filters :is(select, input) { width: 100%; min-width: 0; font-size: var(--mz-font-note); min-height: 34px; }
 </style>

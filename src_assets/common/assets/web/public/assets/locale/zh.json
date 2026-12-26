@@ -26,7 +26,7 @@
     "resolution": "分辨率",
     "scale": "HiDPI 缩放",
     "sync_clipboard": "同步剪贴板到主机",
-    "title": "网页串流",
+    "settings_sections": "设置分类",
     "section_video": "画面与码率",
     "section_codec_color": "编码与色彩",
     "section_display_render": "显示与渲染",

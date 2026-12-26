@@ -365,8 +365,8 @@ onMounted(() => {
 }
 
 .mz-pin-input {
-  font-size: 20px;
-  font-weight: 650;
+  font-size: var(--mz-font-hero);
+  font-weight: 600;
   letter-spacing: 0.28em;
   text-align: center;
   padding: 6px 10px;

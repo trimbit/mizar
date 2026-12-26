@@ -1,6 +1,5 @@
 <template>
-  <div class="mz-field">
-    <label :for="id" class="mz-label">{{ label }}</label>
+  <PlayFormRow :id="id" :label="label" :hint="note">
     <select
       :id="id"
       v-model="value"
@@ -12,12 +11,12 @@
         {{ opt.label }}
       </option>
     </select>
-    <div v-if="note" :id="`${id}-hint`" class="mz-hint">{{ note }}</div>
-  </div>
+  </PlayFormRow>
 </template>
 
 <script setup>
 import { computed } from 'vue';
+import PlayFormRow from './PlayFormRow.vue';
 
 /** Connect-page dropdown that explains the option currently chosen. */
 const props = defineProps({

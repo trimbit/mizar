@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `/play` connect page and the settings pages share one layout: tabs, one card per category, and rows with the name and explanation on the left and the control on the right. The host, app, presets and connect button stay together at the top. If a value on another tab is out of range, connecting opens that tab and points at the field.
+- The console uses one type scale and one height for buttons, fields and dropdowns, the same as the player. On touch screens they are larger.
 - Destroying the virtual display and resetting display persistence ask first. These dialogs, and those for restarting, quitting and disconnecting everyone, list the devices that are streaming.
 - The app editor and the `/play` button editor ask before Escape or a click outside throws away changes. Abandoned button edits can be restored from the message that follows.
 - One switch follows the newest log line. Scrolling up pauses it, returning to the end continues, and the log box uses the height of the window.

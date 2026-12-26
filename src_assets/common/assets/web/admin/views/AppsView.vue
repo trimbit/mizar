@@ -484,7 +484,7 @@ onBeforeUnmount(() => {
         <div v-if="editorOpen" class="mz-modal-backdrop" role="dialog" aria-modal="true" @click.self="editorGuard.requestClose()">
           <div class="mz-modal mz-modal-lg">
             <div class="mz-row-between">
-              <h3 style="margin: 0; font-size: 17px; font-weight: 650;">
+              <h3 style="margin: 0; font-size: var(--mz-font-display); font-weight: 600;">
                 {{ editingIndex === -1 ? t('apps.addApp') : t('apps.editApp') }}
               </h3>
               <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon" :disabled="saving || uploadingCover" @click="editorGuard.requestClose()">
@@ -658,7 +658,7 @@ onBeforeUnmount(() => {
 .mz-app-poster img { width: 100%; height: 136px; object-fit: contain; }
 .mz-app-body { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 14px; }
 .app-meta { flex: 1; min-width: 0; }
-.app-name { font-size: 14px; font-weight: 640; margin-bottom: 4px; }
+.app-name { font-size: var(--mz-font-title); font-weight: 600; margin-bottom: 4px; }
 .app-actions { flex-wrap: wrap; gap: 6px; }
 .app-actions > :first-child { flex: 1; }
 .app-order { position: absolute; top: 7px; right: 7px; padding: 2px; background: var(--mz-surface); border: 1px solid var(--mz-border); border-radius: 9px; gap: 0; }

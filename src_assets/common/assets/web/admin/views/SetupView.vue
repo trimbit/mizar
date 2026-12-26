@@ -143,15 +143,15 @@ onBeforeUnmount(() => {
         <MizarLogo :size="48" />
         <StatusPill tone="warn" dot>{{ t('auth.remoteDisabledBadge') }}</StatusPill>
         <div>
-          <h2 style="margin: 0 0 8px; font-size: 21px; font-weight: 680; letter-spacing: -0.02em;">
+          <h2 style="margin: 0 0 8px; font-size: var(--mz-font-hero); font-weight: 600; letter-spacing: -0.02em;">
             {{ t('auth.remoteDisabledTitle') }}
           </h2>
-          <p style="margin: 0; color: var(--mz-text-secondary); font-size: 14px; line-height: 1.6; max-width: 460px;">
+          <p style="margin: 0; color: var(--mz-text-secondary); font-size: var(--mz-font-title); line-height: 1.6; max-width: 460px;">
             {{ t('auth.remoteDisabledDesc') }}
           </p>
         </div>
         <div class="mz-card mz-card-tight" style="width: 100%; text-align: left; background: var(--mz-surface-subtle);">
-          <div class="mz-row" style="gap: 8px; margin-bottom: 6px; font-weight: 620; font-size: 13.5px;">
+          <div class="mz-row" style="gap: 8px; margin-bottom: 6px; font-weight: 600; font-size: var(--mz-font-body);">
             <Lock :size="15" style="color: var(--mz-accent);" />
             {{ t('auth.remoteDisabledHowTitle') }}
           </div>
@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
         <div class="mz-row" style="gap: 12px;">
           <MizarLogo :size="38" />
           <div>
-            <div style="font-size: 18px; font-weight: 660; letter-spacing: -0.02em;">{{ t('brand.name') }}</div>
+            <div style="font-size: var(--mz-font-display); font-weight: 600; letter-spacing: -0.02em;">{{ t('brand.name') }}</div>
             <div class="mz-card-sub" style="margin-top: 0;">{{ t('auth.setupBadge') }}</div>
           </div>
         </div>
@@ -185,17 +185,17 @@ onBeforeUnmount(() => {
 
       <div v-if="step === 'welcome'" class="mz-stack">
         <div>
-          <h2 style="margin: 0 0 6px; font-size: 22px; font-weight: 680; letter-spacing: -0.025em;">
+          <h2 style="margin: 0 0 6px; font-size: var(--mz-font-hero); font-weight: 600; letter-spacing: -0.025em;">
             {{ t('auth.setupWelcomeTitle') }}
           </h2>
-          <p style="margin: 0; color: var(--mz-text-secondary); font-size: 14px; line-height: 1.55;">
+          <p style="margin: 0; color: var(--mz-text-secondary); font-size: var(--mz-font-title); line-height: 1.55;">
             {{ t('auth.setupWelcomeDesc') }}
           </p>
         </div>
 
         <div class="mz-card mz-card-tight" style="background: var(--mz-surface-subtle);">
           <div class="mz-row-between" style="gap: 8px;">
-            <div class="mz-row" style="gap: 8px; font-weight: 620; font-size: 13.5px;">
+            <div class="mz-row" style="gap: 8px; font-weight: 600; font-size: var(--mz-font-body);">
               <Lock :size="15" style="color: var(--mz-ok);" />
               {{ t('auth.setupLocalReadyTitle') }}
             </div>
@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
           <p class="mz-hint" style="margin: 0 0 12px;">{{ t('auth.setupPermsDesc') }}</p>
           <div class="mz-stack-sm">
             <div v-for="perm in permissionRows" :key="perm.key" class="mz-row-between" style="padding: 8px 10px; border-radius: 9px; background: var(--mz-surface); border: 1px solid var(--mz-border);">
-              <span style="font-weight: 560; font-size: 13px;">{{ perm.label }}</span>
+              <span style="font-weight: 500; font-size: var(--mz-font-body);">{{ perm.label }}</span>
               <div class="mz-row" style="gap: 8px;">
                 <StatusPill :tone="perm.status === 'granted' ? 'ok' : perm.status === 'denied' ? 'warn' : 'neutral'" dot>
                   {{ t(`status.${perm.status}`) }}
@@ -244,12 +244,12 @@ onBeforeUnmount(() => {
       <form v-else-if="step === 'creds'" class="mz-stack" @submit.prevent="submitCreds">
         <div>
           <div class="mz-row-between" style="margin-bottom: 6px;">
-            <h2 style="margin: 0; font-size: 20px; font-weight: 660; letter-spacing: -0.02em;">
+            <h2 style="margin: 0; font-size: var(--mz-font-hero); font-weight: 600; letter-spacing: -0.02em;">
               {{ t('auth.setupCredsTitle') }}
             </h2>
             <StatusPill tone="neutral">{{ t('auth.setupOptionalBadge') }}</StatusPill>
           </div>
-          <p style="margin: 0; color: var(--mz-text-secondary); font-size: 13.5px; line-height: 1.5;">
+          <p style="margin: 0; color: var(--mz-text-secondary); font-size: var(--mz-font-body); line-height: 1.5;">
             {{ t('auth.setupCredsDesc') }}
           </p>
         </div>
@@ -293,7 +293,7 @@ onBeforeUnmount(() => {
       <div v-else class="mz-stack" style="align-items: center; text-align: center; padding: 14px 0;">
         <CheckCircle2 :size="48" style="color: var(--mz-ok);" />
         <div>
-          <h2 style="margin: 0 0 6px; font-size: 22px; font-weight: 680;">{{ t('auth.setupDoneTitle') }}</h2>
+          <h2 style="margin: 0 0 6px; font-size: var(--mz-font-hero); font-weight: 600;">{{ t('auth.setupDoneTitle') }}</h2>
           <p style="margin: 0; color: var(--mz-text-secondary);">{{ t('auth.setupDoneDesc') }}</p>
         </div>
         <button type="button" class="mz-btn mz-btn-primary" @click="emit('complete')">

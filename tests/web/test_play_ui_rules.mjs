@@ -196,6 +196,18 @@ test('the renderer is a choice between two named renderers in both places', asyn
   assert.match(connect, /id="play-renderer"[\s\S]{0,120}playOptions\(\$t, 'renderer'\)/);
 });
 
+test('settings on the connect page are the same rows as on the settings page', () => {
+  const connect = fs.readFileSync(path.join(PLAY_DIR, 'PlayConnectForm.vue'), 'utf8');
+  const sections = connect.slice(connect.indexOf('data-section="video"'), connect.indexOf('</form>'));
+  assert.equal(count(sections, 'data-section='), 6);
+  assert.equal(count(sections, 'mz-field'), 0);
+  // v-if would drop the fields of the other sections from the check the browser runs before connecting.
+  assert.equal(count(connect, 'v-show="activeSection ==='), 6);
+  for (const file of ['PlayFormSelect.vue', 'PlayFormSwitch.vue']) {
+    assert.match(fs.readFileSync(path.join(PLAY_DIR, file), 'utf8'), /<PlayFormRow /, file);
+  }
+});
+
 test('built-in layout texts have an English version and typed texts stay as they are', () => {
   const src = fs.readFileSync(path.join(PLAY_DIR, 'custom_buttons.js'), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
   const seeds = new Set([...src.matchAll(/'([^'\n]*[\u4e00-\u9fff][^'\n]*)'/g)].map((m) => m[1]));

@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="kb-editor">
-    <div v-if="!pairs.length" class="mz-hint kb-empty">{{ t('settings.keybindings.empty') }}</div>
+    <div v-if="!pairs.length" class="mz-hint">{{ t('settings.keybindings.empty') }}</div>
 
     <div v-for="(pair, idx) in pairs" :key="idx" class="kb-row">
       <div class="kb-slot">
@@ -252,7 +252,7 @@ onBeforeUnmount(() => {
         </select>
         <button
           type="button"
-          class="mz-btn mz-btn-sm kb-rec"
+          class="mz-btn kb-rec"
           :class="{ active: recording?.idx === idx && recording?.side === 'from' }"
           :title="t('settings.keybindings.recordHint')"
           @click="toggleRecord(idx, 'from')"
@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
         </select>
         <button
           type="button"
-          class="mz-btn mz-btn-sm kb-rec"
+          class="mz-btn kb-rec"
           :class="{ active: recording?.idx === idx && recording?.side === 'to' }"
           :title="t('settings.keybindings.recordHint')"
           @click="toggleRecord(idx, 'to')"
@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <button type="button" class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon" :title="t('common.delete')" @click="removePair(idx)">
+      <button type="button" class="mz-btn mz-btn-danger mz-btn-icon" :title="t('common.delete')" @click="removePair(idx)">
         <Trash2 :size="14" />
       </button>
     </div>
@@ -303,8 +303,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.kb-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
-.kb-empty { font-size: 12px; }
+.kb-editor { display: flex; flex-direction: column; gap: 8px; }
 .kb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .kb-slot { display: flex; align-items: center; gap: 6px; flex: 1 1 200px; min-width: 0; }
 .kb-slot .mz-select { flex: 1; min-width: 120px; }

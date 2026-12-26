@@ -26,7 +26,7 @@
     "resolution": "Resolution",
     "scale": "HiDPI scale",
     "sync_clipboard": "Sync clipboard to host",
-    "title": "Web Play",
+    "settings_sections": "Setting categories",
     "section_video": "Video & bitrate",
     "section_codec_color": "Codec & color",
     "section_display_render": "Display & rendering",

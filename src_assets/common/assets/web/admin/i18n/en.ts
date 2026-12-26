@@ -71,11 +71,11 @@ export default {
     codecUnavailable: "Not available in probe",
     codec8bit: "8-bit available",
     codec10bit: "10-bit available",
-    probe_pending: "Encoder detection is pending.",
+    probe_pending: "Encoder detection is pending",
     probe_display: "No active display. Check the display and Screen Recording permission.",
     probe_failed: "No usable display or encoder. Open Permissions & diagnostics.",
     search: "Search in English, Chinese or by key",
-    unavailable: "The host didn’t return a valid settings list.",
+    unavailable: "The host didn’t return a valid settings list",
     network: "Network & security",
     noResults: "No matching settings",
     reset: "Reset to default",
@@ -109,7 +109,7 @@ export default {
     pending: "Saved · restart required",
     live: "Applied",
     running: "Active stream",
-    engineIdle: "The active encoder and codec appear when a stream starts.",
+    engineIdle: "The active encoder and codec appear when a stream starts",
     backup: "Backup & restore",
     snapshot: "Save local snapshot",
     download: "Export JSON",
@@ -122,16 +122,16 @@ export default {
     backupFailed: "Couldn’t create snapshot. Check settings and browser storage.",
     loaded: "Loaded into the draft. Review before saving.",
     leaveTitle: "Discard unsaved changes?",
-    leaveBody: "Leaving will discard the current draft.",
+    leaveBody: "Leaving will discard the current draft",
     leave: "Discard and leave",
-    invalid: "Check the format or range for “{label}”.",
+    invalid: "Check the format or range for “{label}”",
     changed: "Edited",
     restart: "Restart required",
     applyNow: "Live",
     matches: "{count} results",
     selectGroup: "Choose group",
     expand: "Expand",
-    runAfter: "Saving and restarting will disconnect all current streams.",
+    runAfter: "Saving and restarting will disconnect all current streams",
     restartSettings: "Save and restart the engine?",
     restoreConfirm: "Restore defaults for non-sensitive settings in this group. Save to apply.",
   },
@@ -550,7 +550,7 @@ export default {
   },
   settings: {
     loginItemTitle: 'Launch at Login',
-    loginItemSub: 'Automatically start Mizar in the menu bar when you sign in to macOS.',
+    loginItemSub: 'Automatically start Mizar in the menu bar when you sign in to macOS',
     loginItemUpdated: 'Launch at login updated',
     loginItemFailed: 'Unable to update launch at login',
     sectionAdvanced: 'Advanced',
@@ -563,35 +563,35 @@ export default {
     groups: {
       general: {
         title: 'General',
-        sub: 'Host identity, startup behavior, and global lifecycle commands.',
+        sub: 'Host identity, startup behavior, and global lifecycle commands',
       },
       display: {
         title: 'Display',
-        sub: 'Virtual display, default scaling, HDR capture, and idle frame pacing.',
+        sub: 'Virtual display, default scaling, HDR capture, and idle frame pacing',
       },
       encoding: {
         title: 'Encoding',
-        sub: 'VideoToolbox hardware encoding, bitrate cap, HEVC/AV1 policies, and software fallback.',
+        sub: 'VideoToolbox hardware encoding, bitrate cap, HEVC/AV1 policies, and software fallback',
       },
       audio: {
         title: 'Audio',
-        sub: 'System audio capture and client microphone passthrough.',
+        sub: 'System audio capture and client microphone passthrough',
       },
       input: {
         title: 'Input',
-        sub: 'Keyboard, mouse, controller, touch, and clipboard permissions.',
+        sub: 'Keyboard, mouse, controller, touch, and clipboard permissions',
       },
       transfer: {
         title: 'Transfer',
-        sub: 'Web Play file transfer switch and sandbox directory policy.',
+        sub: 'Web Play file transfer switch and sandbox directory policy',
       },
       network: {
         title: 'Network',
-        sub: 'Ports, WebRTC traversal, and Moonlight transport tuning.',
+        sub: 'Ports, WebRTC traversal, and Moonlight transport tuning',
       },
       security: {
         title: 'Security',
-        sub: 'Console origin policy, remote admin credentials, and stream encryption.',
+        sub: 'Console origin policy, remote admin credentials, and stream encryption',
       },
     },
     options: {
@@ -624,7 +624,7 @@ export default {
       end: 'End port',
     },
     keybindings: {
-      empty: 'No custom keybindings configured.',
+      empty: 'No custom keybindings configured',
       from: 'Source key',
       to: 'Target key',
       add: 'Add Keybinding',
@@ -659,19 +659,19 @@ export default {
     schema: {
       sunshine_name: {
         label: 'Host Name',
-        desc: 'Name advertised to Moonlight clients and Web Play.',
+        desc: 'Name advertised to Moonlight clients and Web Play',
       },
       min_log_level: {
         label: 'Minimum Log Level',
-        desc: 'Lower levels produce more verbose output.',
+        desc: 'Lower levels produce more verbose output',
       },
       global_prep_cmd: {
         label: 'Global Prep / Undo Commands',
-        desc: 'Commands executed on the host before a stream starts and after it ends.',
+        desc: 'Commands executed on the host before a stream starts and after it ends',
       },
       virtual_display: {
         label: 'Default to Virtual Display',
-        desc: 'Automatically create a virtual display matching client resolution (applies immediately; clients can override or hot-switch live).',
+        desc: 'Automatically create a virtual display matching client resolution (applies immediately; clients can override or hot-switch live)',
       },
       virtual_display_scale: {
         label: 'Default Virtual Display Scale',
@@ -679,175 +679,175 @@ export default {
       },
       capture_dynamic_range_macos: {
         label: 'HDR Dynamic Range',
-        desc: 'Auto captures canonical Rec.2100 HDR whenever a client negotiates HDR while keeping SDR untouched.',
+        desc: 'Auto captures canonical Rec.2100 HDR whenever a client negotiates HDR while keeping SDR untouched',
       },
       idle_fps_enabled: {
         label: 'Static Screen Power Saving',
-        desc: 'Automatically step down framerate in two stages when the screen is idle, waking instantly on input or motion.',
+        desc: 'Automatically step down framerate in two stages when the screen is idle, waking instantly on input or motion',
       },
       idle_stage1_delay: {
         label: 'Light Idle Delay (s)',
-        desc: 'Seconds of inactivity before entering stage 1 framerate (default 2s).',
+        desc: 'Seconds of inactivity before entering stage 1 framerate (default 2s)',
       },
       idle_stage1_fps: {
         label: 'Light Idle FPS',
-        desc: 'Minimum framerate during stage 1 idle (default 5 FPS).',
+        desc: 'Minimum framerate during stage 1 idle (default 5 FPS)',
       },
       idle_stage2_delay: {
         label: 'Deep Idle Delay (s)',
-        desc: 'Seconds of inactivity before entering deep idle (default 10s).',
+        desc: 'Seconds of inactivity before entering deep idle (default 10s)',
       },
       idle_stage2_fps: {
         label: 'Deep Idle Floor FPS',
-        desc: 'Minimum framerate during deep idle (default 0.25 FPS).',
+        desc: 'Minimum framerate during deep idle (default 0.25 FPS)',
       },
       output_name: {
         label: 'Default Physical Display',
-        desc: 'Physical display captured when virtual display default is off; Auto uses the main physical display (applies immediately).',
+        desc: 'Physical display captured when virtual display default is off; Auto uses the main physical display (applies immediately)',
       },
       hdr_max_luminance_macos: {
         label: 'HDR Max Luminance (nits)',
-        desc: 'Leave blank to derive automatically from display EDR headroom.',
+        desc: 'Leave blank to derive automatically from display EDR headroom',
       },
       hdr_min_luminance_macos: {
         label: 'HDR Min Luminance (nits)',
-        desc: 'Leave blank for the default 0.005 nits.',
+        desc: 'Leave blank for the default 0.005 nits',
       },
       hdr_max_cll_macos: {
         label: 'HDR MaxCLL (nits)',
-        desc: 'Leave blank to follow max luminance; 0 omits MaxCLL.',
+        desc: 'Leave blank to follow max luminance; 0 omits MaxCLL',
       },
       hdr_max_fall_macos: {
         label: 'HDR MaxFALL (nits)',
-        desc: 'Leave blank or 0 to omit MaxFALL.',
+        desc: 'Leave blank or 0 to omit MaxFALL',
       },
       encoder: {
         label: 'Video Encoder',
-        desc: 'Defaults to VideoToolbox hardware encoding on macOS; choose CPU Software only when needed.',
+        desc: 'Defaults to VideoToolbox hardware encoding on macOS; choose CPU Software only when needed',
       },
       hevc_mode: {
         label: 'HEVC (H.265) Policy',
-        desc: 'Controls whether H.265 and 10-bit HDR are advertised to clients.',
+        desc: 'Controls whether H.265 and 10-bit HDR are advertised to clients',
       },
       av1_mode: {
         label: 'AV1 Policy',
-        desc: 'Controls whether AV1 and 10-bit HDR are advertised to clients.',
+        desc: 'Controls whether AV1 and 10-bit HDR are advertised to clients',
       },
       vt_coder: {
         label: 'VideoToolbox Entropy Coder',
-        desc: 'Applies to H.264 VideoToolbox encoding.',
+        desc: 'Applies to H.264 VideoToolbox encoding',
       },
       vt_software: {
         label: 'VideoToolbox Software Fallback',
-        desc: 'Controls whether VideoToolbox may or must fall back to software encoding.',
+        desc: 'Controls whether VideoToolbox may or must fall back to software encoding',
       },
       min_threads: {
         label: 'Software Min Threads',
-        desc: 'Minimum threads/slices used by CPU software encoders.',
+        desc: 'Minimum threads/slices used by CPU software encoders',
       },
       sw_preset: {
         label: 'Software Preset',
-        desc: 'Speed preset for x264 / x265 / SVT-AV1 software encoders.',
+        desc: 'Speed preset for x264 / x265 / SVT-AV1 software encoders',
       },
       sw_tune: {
         label: 'Software Tune',
-        desc: 'Tuning profile for x264 / x265 software encoders.',
+        desc: 'Tuning profile for x264 / x265 software encoders',
       },
       stream_audio: {
         label: 'Stream System Audio',
-        desc: 'Disable to mute desktop audio for all clients.',
+        desc: 'Disable to mute desktop audio for all clients',
       },
       stream_mic: {
         label: 'Stream Microphone',
-        desc: 'Allow clients to forward microphone audio to the host.',
+        desc: 'Allow clients to forward microphone audio to the host',
       },
       audio_sink: {
         label: 'Audio Capture Device',
-        desc: 'Defaults to native Core Audio system tap, or select another input device.',
+        desc: 'Defaults to native Core Audio system tap, or select another input device',
       },
       virtual_sink: {
         label: 'Virtual Audio Device',
-        desc: 'Virtual audio device used for client microphone passthrough (e.g. BlackHole 2ch).',
+        desc: 'Virtual audio device used for client microphone passthrough (e.g. BlackHole 2ch)',
       },
       keyboard: {
         label: 'Keyboard Input',
-        desc: 'Allow remote keyboard input.',
+        desc: 'Allow remote keyboard input',
       },
       mouse: {
         label: 'Mouse Input',
-        desc: 'Allow remote mouse movement and clicks.',
+        desc: 'Allow remote mouse movement and clicks',
       },
       mouse_confine_to_stream_display: {
         label: 'Confine Pointer to Stream Display',
-        desc: 'Keep the remote cursor inside the active stream display (applies immediately; disable to move across monitors).',
+        desc: 'Keep the remote cursor inside the active stream display (applies immediately; disable to move across monitors)',
       },
       controller: {
         label: 'Gamepad Input',
-        desc: 'Allow remote controller input.',
+        desc: 'Allow remote controller input',
       },
       clipboard_sync: {
         label: 'Bidirectional Clipboard Sync',
-        desc: 'Sync text, images, and files between host and clients (applies immediately).',
+        desc: 'Sync text, images, and files between host and clients (applies immediately)',
       },
       high_resolution_scrolling: {
         label: 'High-Resolution Scrolling',
-        desc: 'Disable to accumulate scroll ticks before forwarding.',
+        desc: 'Disable to accumulate scroll ticks before forwarding',
       },
       native_pen_touch: {
         label: 'Native Pen / Touch',
-        desc: 'Advertise native pen and touch input support to clients.',
+        desc: 'Advertise native pen and touch input support to clients',
       },
       key_rightalt_to_key_win: {
         label: 'Map Right Alt to Command',
-        desc: 'Helpful when controlling macOS from a Windows keyboard.',
+        desc: 'Helpful when controlling macOS from a Windows keyboard',
       },
       keybindings: {
         label: 'Custom Keybindings',
-        desc: 'Remap incoming remote keys to different target keys using the picker or key recorder.',
+        desc: 'Remap incoming remote keys to different target keys using the picker or key recorder',
       },
       key_repeat_delay: {
         label: 'Key Repeat Delay (ms)',
-        desc: 'Delay before a held key begins repeating (default 500).',
+        desc: 'Delay before a held key begins repeating (default 500)',
       },
       key_repeat_frequency: {
         label: 'Key Repeat Frequency (/s)',
-        desc: 'Repeat rate while holding a key (default 24.9).',
+        desc: 'Repeat rate while holding a key (default 24.9)',
       },
       back_button_timeout: {
         label: 'Back Hold to Guide/Home (ms)',
-        desc: 'Enable to emulate Guide/Home when holding Back/Select for the configured duration.',
+        desc: 'Enable to emulate Guide/Home when holding Back/Select for the configured duration',
       },
       web_file_transfer: {
         label: 'Web Play File Transfer (/play)',
-        desc: 'Disabling immediately rejects /api/files/* requests and aborts active uploads.',
+        desc: 'Disabling immediately rejects /api/files/* requests and aborts active uploads',
       },
       web_file_transfer_dir: {
         label: 'File Transfer Directory',
-        desc: 'Leave blank for the default ~/Downloads/Mizar sandbox.',
+        desc: 'Leave blank for the default ~/Downloads/Mizar sandbox',
       },
       web_files_allow_home: {
         label: 'Allow Full Home Directory ($HOME)',
-        desc: 'Expands Web Play browsing from ~/Downloads/Mizar to your home folder (applies immediately).',
+        desc: 'Expands Web Play browsing from ~/Downloads/Mizar to your home folder (applies immediately)',
       },
       port: {
         label: 'Base Port',
-        desc: 'Console listens on Base Port + 1 (default 47990).',
+        desc: 'Console listens on Base Port + 1 (default 47990)',
       },
       upnp: {
         label: 'Enable UPnP Port Mapping',
-        desc: 'Attempt automatic router port forwarding.',
+        desc: 'Attempt automatic router port forwarding',
       },
       max_bitrate: {
         label: 'Max Bitrate Cap (kbps)',
-        desc: '0 means unlimited (applies immediately).',
+        desc: '0 means unlimited (applies immediately)',
       },
       webrtc_port_range: {
         label: 'WebRTC Port Range',
-        desc: 'e.g. 48100-48120 for firewall forwarding.',
+        desc: 'e.g. 48100-48120 for firewall forwarding',
       },
       webrtc_ice_servers: {
         label: 'WebRTC ICE / TURN Servers',
-        desc: 'Comma-separated STUN / TURN server URLs.',
+        desc: 'Comma-separated STUN / TURN server URLs',
       },
       webrtc_turn_username: {
         label: 'TURN Username',
@@ -860,50 +860,50 @@ export default {
       },
       bind_address: {
         label: 'Bind Address',
-        desc: 'Defaults to listening on all interfaces, or select a specific host IP.',
+        desc: 'Defaults to listening on all interfaces, or select a specific host IP',
       },
       external_ip: {
         label: 'External IP / Hostname',
-        desc: 'Public address advertised for remote connections.',
+        desc: 'Public address advertised for remote connections',
       },
       address_family: {
         label: 'Address Family',
       },
       dscp_tagging: {
         label: 'DSCP Priority Tagging',
-        desc: 'Tag audio and video traffic for QoS priority.',
+        desc: 'Tag audio and video traffic for QoS priority',
       },
       auto_bitrate: {
         label: 'Auto Bitrate',
-        desc: 'Dynamically adjust Moonlight bitrate (Web Play uses its own ABR toggle in /play).',
+        desc: 'Dynamically adjust Moonlight bitrate (Web Play uses its own ABR toggle in /play)',
       },
       auto_fec: {
         label: 'Auto FEC',
-        desc: 'Dynamically adjust Moonlight UDP forward error correction based on packet loss.',
+        desc: 'Dynamically adjust Moonlight UDP forward error correction based on packet loss',
       },
       fec_percentage: {
         label: 'FEC Percentage (%)',
-        desc: 'Moonlight UDP FEC parity percentage (default 20).',
+        desc: 'Moonlight UDP FEC parity percentage (default 20)',
       },
       video_pacing_threshold: {
         label: 'UDP Video Pacing Threshold (bytes)',
-        desc: 'Spread encoded frames larger than this across the frame interval (default 65536, 0 disables).',
+        desc: 'Spread encoded frames larger than this across the frame interval (default 65536, 0 disables)',
       },
       ping_timeout: {
         label: 'Ping Timeout (ms)',
-        desc: 'Moonlight session timeout before disconnecting (default 10000).',
+        desc: 'Moonlight session timeout before disconnecting (default 10000)',
       },
       origin_web_ui_allowed: {
         label: 'Allowed Console Origins',
-        desc: 'Controls which network origins can reach the admin UI and /play.',
+        desc: 'Controls which network origins can reach the admin UI and /play',
       },
       lan_encryption_mode: {
         label: 'LAN Video Encryption',
-        desc: 'Applies to Moonlight UDP streams (WebRTC always encrypts via DTLS-SRTP).',
+        desc: 'Applies to Moonlight UDP streams (WebRTC always encrypts via DTLS-SRTP)',
       },
       wan_encryption_mode: {
         label: 'WAN Video Encryption',
-        desc: 'Applies to Moonlight UDP streams.',
+        desc: 'Applies to Moonlight UDP streams',
       },
     },
     password: {
@@ -915,7 +915,7 @@ export default {
       currentPass: 'Current Password',
       currentRequired: 'Enter your current password to verify your identity',
       newUser: 'New Username',
-      newUserHint: 'Leave unchanged to keep the current username.',
+      newUserHint: 'Leave unchanged to keep the current username',
       newPass: 'New Password',
       confirmPass: 'Confirm New Password',
       toggleVisibility: 'Toggle password visibility',

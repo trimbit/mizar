@@ -14,7 +14,6 @@ import {
   FolderOpen,
   FolderUp,
   Gamepad2,
-  KeyRound,
   Monitor,
   Network,
   Pencil,
@@ -689,7 +688,7 @@ onMounted(() => {
         </button>
         <SettingsBackup :schema="schema" :values="draft" @restore="restore" @toast="emit('toast', $event)" />
       </div>
-      <nav v-if="!search" :aria-label="t('prefs.selectGroup')" class="category-tabs">
+      <nav v-if="!search" :aria-label="t('prefs.selectGroup')" class="mz-tabs">
         <button v-for="tab in categories" :key="tab.id" class="mz-btn mz-btn-sm mz-btn-ghost" :aria-pressed="active === tab.id"
           :class="{ selected: active === tab.id }" @click="active = tab.id">
           <component :is="tab.icon" :size="14" />{{ groupTitle(tab.id) }}
@@ -706,27 +705,29 @@ onMounted(() => {
       <div class="mz-card-head">
         <div>
           <h3 class="mz-card-title">
-            <component :is="group.icon" :size="16" style="color: var(--mz-accent);" />
+            <component :is="group.icon" :size="16" />
             {{ groupTitle(group.id) }}
           </h3>
           <p v-if="groupSubtitle(group.id)" class="mz-card-sub">{{ groupSubtitle(group.id) }}</p>
         </div>
-        <button v-if="!search" class="mz-btn mz-btn-ghost mz-btn-sm" :title="t('prefs.restoreConfirm')" @click="resetGroup(group.id)"><RotateCcw :size="13" />{{ t('prefs.resetGroup') }}</button>
-        <StatusPill v-if="group.id === 'security'" :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
-          {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
-        </StatusPill>
+        <div class="mz-row">
+          <StatusPill v-if="group.id === 'security'" :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
+            {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
+          </StatusPill>
+          <button v-if="!search" class="mz-btn mz-btn-ghost mz-btn-sm" :title="t('prefs.restoreConfirm')" @click="resetGroup(group.id)"><RotateCcw :size="13" />{{ t('prefs.resetGroup') }}</button>
+        </div>
       </div>
 
-      <div v-if="group.id === 'display' && hostDisplays" class="mz-stack-sm encoder-info display-info">
-        <div class="mz-row-between" style="gap: 8px; flex-wrap: wrap;">
-          <div class="mz-row" style="gap: 8px; flex-wrap: wrap;">
+      <div v-if="group.id === 'display' && hostDisplays" class="mz-stack-sm group-status">
+        <div class="mz-row-between">
+          <div class="mz-row">
             <strong>{{ t('prefs.hostDisplays') }}</strong>
             <span class="mz-pill" :class="hostDisplays.hasVirtualDisplay ? 'ok' : 'neutral'">
               {{ hostDisplays.hasVirtualDisplay ? t('prefs.virtualDisplayActive') : t('prefs.virtualDisplayInactive') }}
               <template v-if="activeDisplayIsVirtual"> · {{ t('prefs.capturingBadge') }}</template>
             </span>
           </div>
-          <div class="mz-row" style="gap: 6px;">
+          <div class="mz-row">
             <button
               v-if="hostDisplays.hasVirtualDisplay"
               type="button"
@@ -735,7 +736,7 @@ onMounted(() => {
               :title="hostDisplays.activeSessions > 1 ? t('prefs.virtualDisplayMultiSessionHint') : ''"
               @click="confirmingDestroy = true"
             >
-              <Trash2 :size="12" />{{ t('prefs.destroyVirtualDisplay') }}
+              <Trash2 :size="13" />{{ t('prefs.destroyVirtualDisplay') }}
             </button>
             <button
               type="button"
@@ -743,11 +744,11 @@ onMounted(() => {
               :disabled="displaysLoading"
               @click="loadDisplays(true)"
             >
-              <RefreshCw :size="12" :class="{ 'mz-spin': displaysLoading }" />{{ t('common.refresh') }}
+              <RefreshCw :size="13" :class="{ 'mz-spin': displaysLoading }" />{{ t('common.refresh') }}
             </button>
           </div>
         </div>
-        <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
+        <div class="mz-row">
           <template v-if="physicalHostDisplays.length">
             <span v-for="d in physicalHostDisplays" :key="d.id || d.name || d.index" class="mz-pill neutral">
               {{ d.label || d.name }}
@@ -759,7 +760,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="group.id === 'encoding'" class="mz-stack-sm encoder-info">
+      <div v-if="group.id === 'encoding'" class="mz-stack-sm group-status">
         <div v-if="encoder?.state === 'ready'" class="mz-row">
           <strong>{{ t('prefs.probedEncoder') }} · {{ encoder.name }}</strong>
           <span>H.264 · {{ t('common.enabled') }}</span>
@@ -791,9 +792,9 @@ onMounted(() => {
         <template v-if="section === 'primaryFields' || search || advancedOpen[group.id]">
           <template v-for="field in group[section]" :key="field.key">
             <!-- Prep Commands List -->
-            <div v-if="field.type === 'prep_cmds'" class="mz-field" style="padding: 10px 0;">
-              <div class="mz-row-between" style="margin-bottom: 6px;">
-                <div>
+            <div v-if="field.type === 'prep_cmds'" class="mz-form-row stacked">
+              <div class="mz-row-between">
+                <div class="mz-form-row-meta">
                   <div class="mz-label">{{ fieldLabel(field.key) }}</div>
                   <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
                 </div>
@@ -802,33 +803,35 @@ onMounted(() => {
                   {{ t('common.add') }}
                 </button>
               </div>
-              <div v-for="(pair, idx) in prepCmds" :key="idx" class="mz-row" style="gap: 8px; margin-top: 6px;">
-                <input v-model="pair.do" class="mz-input mono" style="flex: 1;" :placeholder="t('apps.doCmd')" />
-                <input v-model="pair.undo" class="mz-input mono" style="flex: 1;" :placeholder="t('apps.undoCmd')" />
-                <button type="button" class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon" @click="prepCmds.splice(idx, 1)">
+              <div v-for="(pair, idx) in prepCmds" :key="idx" class="prep-pair">
+                <input v-model="pair.do" class="mz-input mono" :placeholder="t('apps.doCmd')" />
+                <input v-model="pair.undo" class="mz-input mono" :placeholder="t('apps.undoCmd')" />
+                <button type="button" class="mz-btn mz-btn-danger mz-btn-icon" :aria-label="t('common.delete')" @click="prepCmds.splice(idx, 1)">
                   <Trash2 :size="14" />
                 </button>
               </div>
             </div>
 
             <!-- Keybindings Visual Editor -->
-            <div v-else-if="field.type === 'keybindings'" class="mz-field" style="padding: 10px 0;">
-              <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
-                <span class="mz-label">{{ fieldLabel(field.key) }}</span>
-                <i v-if="changeKeys.includes(field.key)" class="edited" :title="t('prefs.changed')" />
-                <span v-if="pendingRestart.has(field.key)" class="mz-pill warn">{{ t('prefs.restart') }}</span>
-                <button v-if="str(field.key) !== field.default" type="button" class="reset"
-                  :title="t('prefs.reset')" :aria-label="t('prefs.reset') + ' ' + fieldLabel(field.key)" @click="resetField(field)">
-                  <RotateCcw :size="12" />
-                </button>
+            <div v-else-if="field.type === 'keybindings'" class="mz-form-row stacked">
+              <div class="mz-form-row-meta">
+                <div class="mz-form-row-label">
+                  <span class="mz-label">{{ fieldLabel(field.key) }}</span>
+                  <i v-if="changeKeys.includes(field.key)" class="edited" :title="t('prefs.changed')" />
+                  <span v-if="pendingRestart.has(field.key)" class="mz-pill warn">{{ t('prefs.restart') }}</span>
+                  <button v-if="str(field.key) !== field.default" type="button" class="reset"
+                    :title="t('prefs.reset')" :aria-label="t('prefs.reset') + ' ' + fieldLabel(field.key)" @click="resetField(field)">
+                    <RotateCcw :size="12" />
+                  </button>
+                </div>
+                <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
               </div>
-              <div v-if="fieldDesc(field.key)" class="mz-hint">{{ fieldDesc(field.key) }}</div>
               <KeybindingsEditor :model-value="str(field.key)" @update:model-value="setStr(field.key, $event)" />
             </div>
 
             <div v-else class="mz-form-row">
               <div class="mz-form-row-meta">
-                <div class="mz-row" style="gap: 6px; flex-wrap: wrap;">
+                <div class="mz-form-row-label">
                   <span class="mz-label">{{ fieldLabel(field.key) }}</span>
                   <i v-if="changeKeys.includes(field.key)" class="edited" :title="t('prefs.changed')" />
                   <span v-if="pendingRestart.has(field.key)" class="mz-pill warn">{{ t('prefs.restart') }}</span>
@@ -836,18 +839,17 @@ onMounted(() => {
                     :title="t('prefs.reset')" :aria-label="t('prefs.reset') + ' ' + fieldLabel(field.key)" @click="resetField(field)">
                     <RotateCcw :size="12" />
                   </button>
-                  <span v-if="scopeBadge(field.scope)" class="mz-pill neutral" style="font-size: 10.5px; padding: 1px 7px;">
+                  <span v-if="scopeBadge(field.scope)" class="mz-pill neutral">
                     {{ scopeBadge(field.scope) }}
                   </span>
                   <button
                     v-if="field.linkRoute"
                     type="button"
-                    class="mz-btn mz-btn-ghost mz-btn-sm"
-                    style="padding: 1px 6px; font-size: 11.5px; height: auto;"
+                    class="mz-btn mz-btn-ghost mz-btn-sm mz-btn-inline"
                     @click="emit('navigate', field.linkRoute as AdminRouteName)"
                   >
                     <span>{{ linkLabel(field.linkRoute) }}</span>
-                    <ArrowRight :size="11" />
+                    <ArrowRight :size="12" />
                   </button>
                 </div>
                 <code v-if="search">{{ field.key }}</code>
@@ -876,7 +878,7 @@ onMounted(() => {
                 </select>
               </div>
 
-              <div v-else-if="field.key === 'back_button_timeout'" class="mz-form-row-control back-hold-ctl">
+              <div v-else-if="field.key === 'back_button_timeout'" class="mz-form-row-control">
                 <ToggleSwitch
                   :label="fieldLabel(field.key)"
                   :model-value="backHoldEnabled()"
@@ -885,7 +887,7 @@ onMounted(() => {
                 <input
                   v-if="backHoldEnabled()"
                   type="number"
-                  class="mz-input tabular back-hold-ms"
+                  class="mz-input tabular"
                   min="100"
                   max="10000"
                   step="100"
@@ -895,7 +897,7 @@ onMounted(() => {
                 />
               </div>
 
-              <div v-else-if="field.type === 'port_range'" class="mz-form-row-control port-range-ctl">
+              <div v-else-if="field.type === 'port_range'" class="mz-form-row-control">
                 <input
                   type="number"
                   class="mz-input tabular"
@@ -932,7 +934,7 @@ onMounted(() => {
                 />
               </div>
 
-              <div v-else-if="field.type === 'directory'" class="mz-form-row-control" style="max-width: 360px; width: 100%;">
+              <div v-else-if="field.type === 'directory'" class="mz-form-row-control wide">
                 <div class="mz-input-group">
                   <input
                     class="mz-input mono"
@@ -940,7 +942,7 @@ onMounted(() => {
                     :aria-label="fieldLabel(field.key)" :value="str(field.key)"
                     @input="setStr(field.key, ($event.target as HTMLInputElement).value)"
                   />
-                  <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" @click="pickDirectory(field)">
+                  <button v-if="isNative" type="button" class="mz-btn" @click="pickDirectory(field)">
                     <FolderOpen :size="14" />
                     {{ t('common.browseDir') }}
                   </button>
@@ -964,17 +966,12 @@ onMounted(() => {
 
       <!-- Admin Credentials inside Security -->
       <div v-if="group.id === 'security' && !search" class="mz-security-block">
-        <div class="mz-row-between" style="gap: 12px; flex-wrap: wrap;">
-          <div>
-            <div class="mz-card-title" style="font-size: 13.5px;">
-              <KeyRound :size="15" style="color: var(--mz-accent);" />
-              {{ credentialsConfigured ? t('settings.securityTitle') : t('settings.securitySetupTitle') }}
-            </div>
-            <p class="mz-card-sub" style="margin-top: 3px;">
-              {{ credentialsConfigured ? t('settings.securitySub') : t('settings.securitySetupSub') }}
-            </p>
+        <div class="mz-form-row">
+          <div class="mz-form-row-meta">
+            <div class="mz-label">{{ credentialsConfigured ? t('settings.securityTitle') : t('settings.securitySetupTitle') }}</div>
+            <div class="mz-hint">{{ credentialsConfigured ? t('settings.securitySub') : t('settings.securitySetupSub') }}</div>
           </div>
-          <div v-if="credentialsConfigured && !pwEditing" class="mz-row" style="gap: 10px;">
+          <div v-if="credentialsConfigured && !pwEditing" class="mz-row">
             <span v-if="adminUsername" class="mz-pill neutral">{{ t('settings.password.accountBadge', { user: adminUsername }) }}</span>
             <button type="button" class="mz-btn mz-btn-sm" @click="openPasswordEditor">
               {{ t('settings.password.changeBtn') }}
@@ -1030,11 +1027,11 @@ onMounted(() => {
             </div>
           </div>
 
-          <div class="mz-row" style="justify-content: flex-end; gap: 8px;">
-            <button v-if="credentialsConfigured" type="button" class="mz-btn mz-btn-sm" :disabled="pwBusy" @click="closePasswordEditor">
+          <div class="mz-row pw-actions">
+            <button v-if="credentialsConfigured" type="button" class="mz-btn" :disabled="pwBusy" @click="closePasswordEditor">
               {{ t('common.cancel') }}
             </button>
-            <button type="submit" class="mz-btn mz-btn-primary mz-btn-sm" :disabled="pwBusy">
+            <button type="submit" class="mz-btn mz-btn-primary" :disabled="pwBusy">
               {{ credentialsConfigured ? t('settings.password.updateBtn') : t('settings.password.enableBtn') }}
             </button>
           </div>
@@ -1048,7 +1045,7 @@ onMounted(() => {
         <h3 class="mz-card-title" id="preset-title"><WandSparkles :size="16" />{{ t('prefs.preset') }}</h3>
         <button class="mz-btn mz-btn-icon mz-btn-ghost" :aria-label="t('common.close')" @click="presetDialog?.close()"><X :size="16" /></button>
       </div>
-      <div class="category-tabs">
+      <div class="mz-tabs">
         <button
           v-for="preset in streamPresets"
           :key="preset.id"
@@ -1153,12 +1150,12 @@ onMounted(() => {
       @confirm="destroyVirtualDisplay" @cancel="confirmingDestroy = false" />
 
     <div v-if="pendingChanges > 0" class="mz-save-bar">
-      <div class="mz-row" style="gap: 8px;">
-        <Activity :size="16" style="color: var(--mz-accent);" />
-        <span style="font-weight: 580;">{{ t('settings.unsavedCount', { count: pendingChanges }) }}</span>
-        <span v-if="!needsRestart" class="mz-pill ok" style="font-size: 11px;">{{ t('settings.hotApplyHint') }}</span>
+      <div class="mz-row">
+        <Activity :size="16" />
+        <span class="mz-label">{{ t('settings.unsavedCount', { count: pendingChanges }) }}</span>
+        <span v-if="!needsRestart" class="mz-pill ok">{{ t('settings.hotApplyHint') }}</span>
       </div>
-      <div class="mz-row" style="gap: 8px;">
+      <div class="mz-row">
         <button class="mz-btn mz-btn-ghost mz-btn-sm" @click="review?.showModal()">{{ t('prefs.preview') }}</button>
         <button type="button" class="mz-btn mz-btn-sm" :disabled="saving" @click="discard">{{ t('settings.discard') }}</button>
         <button
@@ -1181,48 +1178,40 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.encoder-info { padding-bottom: 12px; font-size: 12px; color: var(--mz-text-secondary); }
-.encoder-info strong { color: var(--mz-text); }
-.prefs-tools, .category-tabs, .mz-save-bar .mz-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.group-status { padding-bottom: 12px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
+.group-status strong { font-weight: 500; color: var(--mz-text); }
+.prefs-tools, .mz-save-bar .mz-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .prefs-tools { justify-content: flex-end; }
 .search { position: relative; flex: 1; min-width: min(240px,100%); }
 .search svg { position: absolute; top: 50%; transform: translateY(-50%); left: 11px; color: var(--mz-text-muted); }
 .search input { padding-left: 34px; }
-.category-tabs { gap: 5px; }
-.category-tabs .mz-btn { padding: 6px 12px; }
-.category-tabs .selected { background: var(--mz-accent-soft); color: var(--mz-accent); }
 .restart { margin: 0; }
 .restart span { flex: 1; min-width: min(240px,100%); overflow-wrap: anywhere; }
-.mz-section-adv-toggle { display: flex; width: 100%; cursor: pointer; align-items: center; justify-content: space-between; color: var(--mz-text-muted); background: none; border: 0; }
 .edited { width: 6px; height: 6px; display: inline-block; border-radius: 50%; background: var(--mz-accent); }
 .reset { padding: 2px; line-height: 0; border: 0; color: var(--mz-text-muted); cursor: pointer; background: none; }
 .reset:hover { color: var(--mz-accent); }
-.diff { display: grid; grid-template-columns: 1.55fr 1fr 1fr; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--mz-divider); font-size: 13px; overflow-wrap: anywhere; }
+.diff { display: grid; grid-template-columns: 1.55fr 1fr 1fr; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--mz-divider); font-size: var(--mz-font-body); overflow-wrap: anywhere; }
 .diff:not(.captions) span:last-child { color: var(--mz-accent); }
 .preset-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mz-divider); }
 .preset-toolbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .preset-notice { align-items: center; justify-content: space-between; margin-top: 10px; }
 .preset-inline-form { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .preset-inline-form-grow { flex: 1; min-width: 180px; margin-top: 0; }
-.preset-inline-form .mz-input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 13px; }
+.preset-inline-form .mz-input { flex: 1; min-width: 0; }
 .preset-delete-btn:hover { color: var(--mz-danger, #ef4444); }
 .preset-restore-btn { margin-left: auto; }
-.captions, .diff small { font-size: 11px; color: var(--mz-text-muted); }
+.captions, .diff small { font-size: var(--mz-font-note); color: var(--mz-text-muted); }
 .diff small { display: block; }
 .apply { display: flex; margin: 16px 0 0 auto; }
-.mz-form-row-meta { min-width: 0; overflow-wrap: anywhere; }
-.mz-form-row-control { min-width: 0; }
-.back-hold-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-.back-hold-ms { width: 112px; }
-.port-range-ctl { display: flex; align-items: center; gap: 6px; max-width: 240px; }
-.port-range-ctl .mz-input { width: 104px; min-width: 0; }
-.pw-form { margin-top: 14px; gap: 12px; max-width: 520px; }
+.prep-pair { display: flex; align-items: center; gap: 8px; }
+.prep-pair .mz-input { flex: 1; min-width: 0; }
+.pw-form { padding: 4px 0 2px; gap: 12px; max-width: 520px; }
 .pw-input-wrap { position: relative; display: flex; align-items: center; }
 .pw-input-wrap .mz-input { width: 100%; padding-right: 36px; }
-.pw-eye { position: absolute; right: 4px; width: 28px; height: 28px; padding: 0; }
+.pw-eye { position: absolute; right: 3px; width: 28px; height: 28px; min-height: 0; }
+.pw-actions { justify-content: flex-end; }
 @media(max-width: 540px) {
   .search { flex-basis: 100%; }
-  .category-tabs .mz-btn { padding-inline: 8px; }
   .mz-save-bar { bottom: 6px; padding: 10px; gap: 6px; }
 }
 </style>

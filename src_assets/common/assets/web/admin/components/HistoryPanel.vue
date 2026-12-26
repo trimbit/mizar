@@ -105,11 +105,11 @@ onMounted(() => load());
 </template>
 
 <style scoped>
-.history-prefs { font-size: 13px; margin-bottom: 12px; }
+.history-prefs { font-size: var(--mz-font-body); margin-bottom: 12px; }
 .history-prefs input[type="number"] { width: 74px; }
 .history-prefs input[type="search"] { margin-left: auto; width: min(100%, 180px); }
 .history-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(95px, auto) auto; align-items: center;
-  gap: 12px; border-top: 1px solid var(--mz-border); padding: 12px 0; font-size: 13px; overflow-wrap: anywhere; }
+  gap: 12px; border-top: 1px solid var(--mz-border); padding: 12px 0; font-size: var(--mz-font-body); overflow-wrap: anywhere; }
 .history-row .mz-row { justify-content: flex-end; }
 @media (max-width: 720px) {
   .history-row { grid-template-columns: 1fr auto; gap: 7px; }

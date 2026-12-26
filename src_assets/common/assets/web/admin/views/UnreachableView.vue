@@ -29,7 +29,7 @@ const { t } = useI18n();
 
 <style scoped>
 .unreachable { gap: 12px; text-align: center; }
-h1 { margin: 6px 0 0; font-size: 20px; font-weight: 640; }
-p { margin: 0; max-width: 440px; font-size: 13.5px; line-height: 1.55; color: var(--mz-text-secondary); }
+h1 { margin: 6px 0 0; font-size: var(--mz-font-hero); font-weight: 600; }
+p { margin: 0; max-width: 440px; font-size: var(--mz-font-body); line-height: 1.55; color: var(--mz-text-secondary); }
 .detail { overflow-wrap: anywhere; }
 </style>

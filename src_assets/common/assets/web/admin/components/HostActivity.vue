@@ -47,16 +47,16 @@ const gb = (bytes?: number) => metric(bytes == null ? undefined : bytes / 2 ** 3
 
 <style scoped>
 .mz-card-head { margin-bottom: 10px; }
-.legend, .label { font-size: 12px; color: var(--mz-text-muted); display: flex; align-items: center; gap: 4px; }
+.legend, .label { font-size: var(--mz-font-note); color: var(--mz-text-muted); display: flex; align-items: center; gap: 4px; }
 .readings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; }
 .reading { padding-inline: clamp(8px, 1.4vw, 22px); border-left: 1px solid var(--mz-divider); }
 .reading:first-child { border-left: 0; padding-left: 0; }
 .reading:last-child { padding-right: 0; }
-.number { font-weight: 600; font-size: 20px; letter-spacing: -.02em; margin-top: 2px; }
-.number span { font-size: 11px; font-weight: 450; color: var(--mz-text-muted); }
+.number { font-weight: 600; font-size: var(--mz-font-hero); letter-spacing: -.02em; margin-top: 2px; }
+.number span { font-size: var(--mz-font-note); font-weight: 400; color: var(--mz-text-muted); }
 .trend { color: var(--color); }
 .mz-card-sub { margin-top: 12px; }
-@media (max-width: 650px) { .number { font-size: 16px; } .number span { font-size: 10px; } }
+@media (max-width: 650px) { .number { font-size: var(--mz-font-display); } .number span { font-size: var(--mz-font-note); } }
 @media (max-width: 550px) {
   .readings { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 12px; }
   .reading { grid-column: span 2; padding-inline: 12px; }

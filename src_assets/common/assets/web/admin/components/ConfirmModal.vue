@@ -51,8 +51,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
       <div v-if="open" class="mz-modal-backdrop" role="dialog" aria-modal="true" @click.self="emit('cancel')">
         <div class="mz-modal">
           <div>
-            <h3 style="margin: 0 0 6px; font-size: 16.5px; font-weight: 640;">{{ title }}</h3>
-            <p style="margin: 0; color: var(--mz-text-secondary); font-size: 13.5px; line-height: 1.55;">
+            <h3 style="margin: 0 0 6px; font-size: var(--mz-font-display); font-weight: 600;">{{ title }}</h3>
+            <p style="margin: 0; color: var(--mz-text-secondary); font-size: var(--mz-font-body); line-height: 1.55;">
               {{ body }}
             </p>
             <p v-if="sessions?.length" class="mz-confirm-streams">

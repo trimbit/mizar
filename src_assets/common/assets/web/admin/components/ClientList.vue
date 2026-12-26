@@ -252,7 +252,7 @@ async function apply() {
 </template>
 
 <style scoped>
-.clients { font-size: 13px; overflow-wrap: anywhere; }
+.clients { font-size: var(--mz-font-body); overflow-wrap: anywhere; }
 .line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .between { justify-content: space-between; }
 header { padding-bottom: 14px; }
@@ -262,7 +262,7 @@ article, .bulk, .grant { border-top: 1px solid var(--mz-divider); }
 .client-row:focus-visible { outline: 2px solid var(--mz-accent); border-radius: 6px; }
 .icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--mz-accent-soft); color: var(--mz-accent); }
 .identity, .activity { display: grid; gap: 4px; min-width: 0; }
-.identity strong { font-size: 14px; }
+.identity strong { font-size: var(--mz-font-title); }
 .activity { justify-items: end; text-align: right; }
 .number { font: 11px ui-monospace, monospace; }
 .chevron, code, .number { color: var(--mz-text-muted); }
@@ -270,7 +270,7 @@ article, .bulk, .grant { border-top: 1px solid var(--mz-divider); }
 .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; background: var(--mz-bg); padding: 14px; border-radius: 12px; margin-bottom: 14px; }
 .grant { padding-top: 10px; }
 form .mz-input { flex: 1 1 180px; min-width: 0; }
-.bulk summary { cursor: pointer; font-size: 12px; color: var(--mz-text-muted); padding: 14px 0 0; }
+.bulk summary { cursor: pointer; font-size: var(--mz-font-note); color: var(--mz-text-muted); padding: 14px 0 0; }
 .bulk[open] summary { margin-bottom: 12px; }
 @media (max-width: 720px) {
   .client-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }

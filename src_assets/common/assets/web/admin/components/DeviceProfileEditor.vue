@@ -105,7 +105,7 @@ async function save() {
 dialog.mz-modal { width: min(560px, calc(100vw - 32px)); max-width: none; color: var(--mz-text); margin: auto; max-height: 90dvh; overflow-y: auto; padding: 18px; }
 dialog::backdrop { background: var(--mz-backdrop); }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px 20px; margin-top: 12px; }
-.permission, .size, footer { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.permission, .size, footer { display: flex; align-items: center; gap: 8px; font-size: var(--mz-font-body); }
 .permission { justify-content: space-between; }
 .size { align-self: end; }
 .size input { min-width: 0; }

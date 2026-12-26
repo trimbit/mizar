@@ -11,7 +11,7 @@
       ref="triggerRef"
       type="button"
       class="mz-btn mz-btn-sm"
-      :class="{ 'mz-btn-danger': danger, 'mz-btn-icon': iconOnly }"
+      :class="{ 'mz-btn-danger': danger, 'mz-btn-ghost': ghost, 'mz-btn-icon': iconOnly }"
       :title="hint || undefined"
       :aria-label="iconOnly ? action : undefined"
       :disabled="disabled"
@@ -31,6 +31,7 @@ defineProps({
   action: { type: String, required: true },
   hint: { type: String, default: '' },
   danger: { type: Boolean, default: false },
+  ghost: { type: Boolean, default: false },
   iconOnly: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
 });

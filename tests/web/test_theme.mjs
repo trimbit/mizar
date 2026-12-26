@@ -133,3 +133,29 @@ test('the first paint already has the theme that the app applies later', (t) => 
     }
   }
 });
+
+test('the console uses the shared type scale and three weights', () => {
+  const offenders = [];
+  const files = fs.readdirSync(path.join(WEB, 'admin'), { recursive: true }).filter((name) => /\.(vue|css)$/.test(name));
+  assert.ok(files.length > 20);
+  for (const file of files) {
+    for (const line of read(`admin/${file}`).split('\n')) {
+      // The letter that stands in for a missing app cover is a picture, not text.
+      const sizes = line.includes('mz-app-poster') ? [] : [...line.matchAll(/font-size:\s*([^;"}]+)/g)];
+      for (const [decl, value] of sizes) {
+        if (!/^(var\(--mz-font-[a-z]+\)|inherit)$/.test(value.trim())) offenders.push(`${file}: ${decl}`);
+      }
+      for (const [decl, value] of line.matchAll(/font-weight:\s*([^;"}]+)/g)) {
+        if (!/^(400|500|600|inherit)$/.test(value.trim())) offenders.push(`${file}: ${decl}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('the console and the player share one type scale', () => {
+  const player = rule(read('play/play_ui.css'), ':root');
+  for (const name of ['display', 'title', 'body', 'note']) {
+    assert.equal(light[`--mz-font-${name}`], player[`--play-font-${name}`], name);
+  }
+});

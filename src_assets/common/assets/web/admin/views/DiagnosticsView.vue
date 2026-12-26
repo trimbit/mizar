@@ -211,10 +211,10 @@ onMounted(() => {
           <div style="min-width: 0; flex: 1;">
             <div class="mz-row" style="gap: 8px; margin-bottom: 3px;">
               <StatusPill :tone="check.status === 'pass' ? 'ok' : check.status" dot>{{ t(`status.${check.status}`) }}</StatusPill>
-              <span style="font-weight: 630;">{{ check.title }}</span>
-              <span class="mz-pill neutral" style="font-size: 10.75px; padding: 1px 7px;">{{ check.category }}</span>
+              <span style="font-weight: 600;">{{ check.title }}</span>
+              <span class="mz-pill neutral" style="font-size: var(--mz-font-note); padding: 1px 7px;">{{ check.category }}</span>
             </div>
-            <div style="font-size: 13px; color: var(--mz-text-secondary);">{{ check.detail }}</div>
+            <div style="font-size: var(--mz-font-body); color: var(--mz-text-secondary);">{{ check.detail }}</div>
             <div v-if="check.remediation && check.status !== 'pass'" class="mz-hint" style="margin-top: 5px; color: var(--mz-warn-text);">
               <strong>{{ t('diagnostics.remediation') }}:</strong> {{ check.remediation }}
             </div>
@@ -285,7 +285,7 @@ onMounted(() => {
           <div style="min-width: 0; flex: 1;">
             <div class="mz-row" style="gap: 8px; margin-bottom: 4px;">
               <component :is="perm.icon" :size="16" style="color: var(--mz-accent);" />
-              <span style="font-weight: 630;">{{ perm.title }}</span>
+              <span style="font-weight: 600;">{{ perm.title }}</span>
               <StatusPill :tone="perm.status === 'granted' ? 'ok' : perm.status === 'denied' ? 'warn' : 'neutral'" dot>
                 {{ t(`status.${perm.status}`) }}
               </StatusPill>
@@ -327,9 +327,9 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.network-facts { display: flex; gap: 8px 16px; flex-wrap: wrap; padding-block: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.network-facts { display: flex; gap: 8px 16px; flex-wrap: wrap; padding-block: 8px; font-size: var(--mz-font-body); overflow-wrap: anywhere; }
 .network-facts code { margin-left: 4px; }
-summary { cursor: pointer; color: var(--mz-accent); font-weight: 560; font-size: 13px; }
-.listener { display: grid; align-items: center; grid-template-columns: 1fr 100px 1fr auto; gap: 8px; padding: 8px 0; font-size: 13px; border-top: 1px solid var(--mz-border); overflow-wrap: anywhere; }
+summary { cursor: pointer; color: var(--mz-accent); font-weight: 500; font-size: var(--mz-font-body); }
+.listener { display: grid; align-items: center; grid-template-columns: 1fr 100px 1fr auto; gap: 8px; padding: 8px 0; font-size: var(--mz-font-body); border-top: 1px solid var(--mz-border); overflow-wrap: anywhere; }
 @media (max-width: 650px) { .listener { grid-template-columns: minmax(0, 1fr) auto; } }
 </style>

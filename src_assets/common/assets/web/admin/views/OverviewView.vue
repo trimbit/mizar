@@ -199,10 +199,10 @@ async function confirmAction() {
 .machine { width: 50px; height: 50px; display: grid; place-items: center; flex: none; color: var(--mz-accent); background: var(--mz-accent-soft); border-radius: 14px; }
 .identity { min-width: 0; flex: 1; }
 .title { flex-wrap: wrap; gap: 4px 14px; }
-h2 { font-size: 23px; font-weight: 650; letter-spacing: -.04em; margin: 0; overflow-wrap: anywhere; line-height: 1.35; }
-.state { color: var(--mz-ok-text); font-weight: 550; font-size: 12px; }
+h2 { font-size: var(--mz-font-hero); font-weight: 600; letter-spacing: -.04em; margin: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.state { color: var(--mz-ok-text); font-weight: 500; font-size: var(--mz-font-note); }
 .state.offline { color: var(--mz-danger-text); }
-.metadata { color: var(--mz-text-muted); font-size: 12px; margin-top: 4px; }
+.metadata { color: var(--mz-text-muted); font-size: var(--mz-font-note); margin-top: 4px; }
 .actions { position: relative; }
 .actions summary::-webkit-details-marker { display: none; }
 .actions .mz-popover { position: absolute; right: 0; top: calc(100% + 6px); z-index: 4; width: max-content; min-width: 165px; }
@@ -210,8 +210,8 @@ h2 { font-size: 23px; font-weight: 650; letter-spacing: -.04em; margin: 0; overf
 .mz-card-head { margin-bottom: 10px; }
 .address-row { flex-wrap: wrap; }
 .address { position: relative; padding: 8px 12px; background: var(--mz-surface-subtle); border: 1px solid var(--mz-border); border-radius: var(--mz-radius-sm); flex: 1; min-width: 205px; }
-.address span { font-size: 11px; color: var(--mz-text-secondary); }
-.address strong { font-weight: 550; font-size: 14px; overflow-wrap: anywhere; flex: 1; }
+.address span { font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
+.address strong { font-weight: 500; font-size: var(--mz-font-title); overflow-wrap: anywhere; flex: 1; }
 .address:focus-within { outline: 2px solid var(--mz-accent); }
 .address select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .remote { justify-content: space-between; flex-wrap: wrap; margin-top: 8px; }
@@ -219,14 +219,14 @@ h2 { font-size: 23px; font-weight: 650; letter-spacing: -.04em; margin: 0; overf
 .connection p { margin-top: 9px; }
 .after { order: 1; }
 .links { order: 2; flex-wrap: wrap; justify-content: space-between; margin: -3px 0 0; }
-.links button { padding: 7px 10px; cursor: pointer; border: 0; border-radius: 7px; background: transparent; color: var(--mz-text-secondary); font-size: 12px; }
+.links button { padding: 7px 10px; cursor: pointer; border: 0; border-radius: 7px; background: transparent; color: var(--mz-text-secondary); font-size: var(--mz-font-note); }
 .links button:hover { background: var(--mz-surface-active); }
 .links button svg:last-child { color: var(--mz-text-muted); }
 .ok { color: var(--mz-ok-text); }
 @media (max-width: 700px) {
   .machine { display: none; }
-  h2 { font-size: 20px; }
-  .metadata { font-size: 11px; }
+  h2 { font-size: var(--mz-font-hero); }
+  .metadata { font-size: var(--mz-font-note); }
   .address { flex-basis: 100%; }
 }
 @media (max-width: 520px) {

@@ -76,10 +76,10 @@ async function submit() {
         <StatusPill v-if="isPlayLogin" tone="info" dot style="margin-top: 12px;">
           {{ t('auth.playScopeBadge') }}
         </StatusPill>
-        <h1 style="font-size: 22px; font-weight: 680; letter-spacing: -0.025em;">
+        <h1 style="font-size: var(--mz-font-hero); font-weight: 600; letter-spacing: -0.025em;">
           {{ isPlayLogin ? t('auth.playLoginTitle') : t('auth.loginTitle') }}
         </h1>
-        <p style="margin: 0; font-size: 13.5px; color: var(--mz-text-muted); line-height: 1.5;">
+        <p style="margin: 0; font-size: var(--mz-font-body); color: var(--mz-text-muted); line-height: 1.5;">
           {{ isPlayLogin ? t('auth.playLoginSubtitle') : t('auth.loginSubtitle') }}
         </p>
       </div>
