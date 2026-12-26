@@ -1,3 +1,5 @@
+![Mizar，明明两台，只见一台。](brand/visual/banner-zh.jpg)
+
 # Mizar
 
 [![Platform](https://img.shields.io/badge/macOS-15%2B%20Apple%20Silicon-000000?logo=apple)](https://github.com/trimbit/mizar)
