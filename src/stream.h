@@ -152,6 +152,8 @@ namespace stream {
 
     std::vector<running_session_summary_t> list_running_sessions();
     bool disconnect(std::string_view id);
+    /// Stop every running stream of a paired Moonlight client.
+    void disconnect_client(std::string_view client_uuid);
     void report_network(session_t &session, double rtt_ms, double loss_pct);
 
     std::optional<active_session_info_t> find_running_session_by_address(const std::string &normalized_address);

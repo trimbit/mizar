@@ -321,6 +321,24 @@ TEST_F(PairingRetryHttpTest, ReportedNamesStayValidUtf8) {
   EXPECT_NE(request(server_certificate_target("%FF")).find("status_code=\"400\""), std::string::npos);
 }
 
+TEST_F(ClientAuthorizationTest, FailedRevocationKeepsThePairingAndReportsIt) {
+  const auto credentials = crypto::gen_creds("Mizar Unwritable Client", 2048);
+  const auto uuid = nvhttp::test_support::add_client("device", credentials.x509);
+  ASSERT_FALSE(uuid.empty());
+
+  // A state path that is a directory cannot be read or replaced.
+  const auto state_file = std::exchange(config::nvhttp.file_state, state_dir.string());
+  EXPECT_FALSE(nvhttp::unpair_client(uuid));
+  EXPECT_FALSE(nvhttp::erase_all_clients());
+  EXPECT_FALSE(nvhttp::set_client_scale(uuid, 1.5));
+  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
+  EXPECT_EQ(nvhttp::get_all_clients().at(0).at("scale"), 0.0);
+
+  config::nvhttp.file_state = state_file;
+  EXPECT_TRUE(nvhttp::erase_all_clients());
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
+}
+
 TEST_F(ClientAuthorizationTest, CanonicalizesCertificatesAndFailsClosedOnDuplicates) {
   const auto paired_credentials = crypto::gen_creds("Sunshine Paired Client", 2048);
   const auto uuid = nvhttp::test_support::add_client("paired", to_crlf_pem(paired_credentials.x509));

@@ -3834,20 +3834,32 @@ namespace stream {
       session.metrics.network(rtt_ms, loss_pct, std::chrono::steady_clock::now());
     }
 
-    bool disconnect(std::string_view id) {
-      // Keep the selected session alive without holding the registry lock during
+    template<class Match>
+    static bool disconnect_matching(Match &&matches) {
+      // Keep the selected sessions alive without holding the registry lock during
       // transport shutdown. Never resolve a stale selection by address or index.
-      std::shared_ptr<session_t> selected;
+      std::vector<std::shared_ptr<session_t>> selected;
       {
         std::lock_guard lg {g_active_sessions_mutex};
         for (auto *session : g_active_sessions) {
-          if (session && session->admin_id == id) {
-            selected = session->shared_from_this();
-            break;
+          if (session && matches(*session)) {
+            selected.push_back(session->shared_from_this());
           }
         }
       }
-      return selected && begin_stop(*selected, session_history::end_reason::administrator);
+      bool stopped = false;
+      for (const auto &session : selected) {
+        stopped |= begin_stop(*session, session_history::end_reason::administrator);
+      }
+      return stopped;
+    }
+
+    bool disconnect(std::string_view id) {
+      return disconnect_matching([&](const session_t &session) { return session.admin_id == id; });
+    }
+
+    void disconnect_client(std::string_view client_uuid) {
+      disconnect_matching([&](const session_t &session) { return session.client_uuid == client_uuid; });
     }
 
     void join(session_t &session) {

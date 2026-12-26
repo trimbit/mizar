@@ -3201,12 +3201,13 @@ namespace confighttp {
   void unpairAll(resp_https_t response, req_https_t request) {
     print_req(request);
 
-    nvhttp::erase_all_clients();
+    if (!nvhttp::erase_all_clients()) {
+      response->write(SimpleWeb::StatusCode::server_error_internal_server_error,
+                      R"({"error":"Failed to save paired devices"})", make_json_security_headers());
+      return;
+    }
     terminate_all_host_sessions();
-
-    nlohmann::json output_tree;
-    output_tree["status"] = true;
-    send_response(response, output_tree);
+    send_response(response, {{"status", true}});
   }
 
   namespace {

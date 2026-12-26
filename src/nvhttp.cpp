@@ -215,7 +215,7 @@ namespace nvhttp {
     return utf8::valid(value) ? value : std::string(default_value);
   }
 
-  bool save_state() {
+  bool write_state_file() {
     std::lock_guard lock {client_auth_mutex()};
     pt::ptree root;
 
@@ -301,10 +301,15 @@ namespace nvhttp {
       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
       return false;
     }
+    return true;
+  }
+
+  bool save_state() {
+    const bool saved = config::sunshine.flags[config::flag::FRESH_STATE] || write_state_file();
 #ifdef __APPLE__
     local_control::notify_state_changed();
 #endif
-    return true;
+    return saved;
   }
 
   /**
@@ -565,10 +570,7 @@ namespace nvhttp {
     });
     client_root.named_devices.emplace_back(std::move(named_cert));
     rebuild_client_cert_chain();
-
-    if (!config::sunshine.flags[config::flag::FRESH_STATE]) {
-      save_state();
-    }
+    save_state();
     return uuid;
   }
 
@@ -1008,6 +1010,8 @@ namespace nvhttp {
           ptr->second.async_insert_pin.response = std::move(response);
 #ifdef __APPLE__
           local_control::notify_state_changed();
+          // An unanswered request expires without any other event, so report that too.
+          task_pool.pushDelayed(local_control::notify_state_changed, PAIR_SESSION_TTL);
 #endif
 
           fg.disable();
@@ -1290,7 +1294,7 @@ namespace nvhttp {
       const auto old_profile = dev.profile;
       dev.name = name;
       dev.profile = *profile;
-      if (!config::sunshine.flags[config::flag::FRESH_STATE] && !save_state()) {
+      if (!save_state()) {
         dev.name = old_name;
         dev.profile = old_profile;
         return false;
@@ -1314,7 +1318,11 @@ namespace nvhttp {
     client_t &client = client_root;
     for (auto &named_cert : client.named_devices) {
       if (named_cert.uuid == uuid) {
-        named_cert.scale = scale;
+        const auto old_scale = std::exchange(named_cert.scale, scale);
+        if (!save_state()) {
+          named_cert.scale = old_scale;
+          return false;
+        }
 
         if (scale >= 1.0 && scale <= 2.0) {
           config::set_virtual_display_scale_override(named_cert.uuid, scale);
@@ -1326,7 +1334,6 @@ namespace nvhttp {
           config::erase_virtual_display_scale_override(named_cert.unique_id);
         }
 
-        save_state();
         BOOST_LOG(info) << "Updated client [" << named_cert.name << " (" << named_cert.uuid
                         << ")] virtual display UI scale to " << scale;
         return true;
@@ -2455,28 +2462,32 @@ namespace nvhttp {
     tcp.join();
   }
 
-  void erase_all_clients() {
+  bool erase_all_clients() {
     std::lock_guard lock {client_auth_mutex()};
-    client_root = {};
+    auto previous = std::exchange(client_root, {});
+    if (!save_state()) {
+      client_root = std::move(previous);
+      return false;
+    }
     cert_chain.clear();
-    save_state();
+    return true;
   }
 
   bool unpair_client(const std::string_view uuid) {
-    std::lock_guard lock {client_auth_mutex()};
-    bool removed = false;
-    for (auto it = client_root.named_devices.begin(); it != client_root.named_devices.end();) {
-      if ((*it).uuid == uuid) {
-        it = client_root.named_devices.erase(it);
-        removed = true;
-      } else {
-        ++it;
+    {
+      std::lock_guard lock {client_auth_mutex()};
+      auto previous = client_root.named_devices;
+      if (std::erase_if(client_root.named_devices, [&](const auto &device) { return device.uuid == uuid; }) == 0) {
+        return false;
       }
+      if (!save_state()) {
+        client_root.named_devices = std::move(previous);
+        return false;
+      }
+      rebuild_client_cert_chain();
     }
-
-    rebuild_client_cert_chain();
-    save_state();
-    return removed;
+    stream::session::disconnect_client(uuid);
+    return true;
   }
 
 #ifdef SUNSHINE_TESTS
@@ -2528,9 +2539,7 @@ namespace nvhttp {
       duplicate.uuid = uuid_util::uuid_t::generate().string();
       client_root.named_devices.emplace_back(std::move(duplicate));
       rebuild_client_cert_chain();
-      if (!config::sunshine.flags[config::flag::FRESH_STATE]) {
-        save_state();
-      }
+      save_state();
       return true;
     }
 
