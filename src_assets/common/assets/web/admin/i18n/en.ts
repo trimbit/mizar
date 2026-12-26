@@ -431,7 +431,7 @@ export default {
     scaleFailed: 'Failed to update scale',
     unpairAll: "Unpair all Moonlight clients",
     unpairConfirmTitle: 'Unpair device?',
-    unpairConfirmBody: 'Remove trust for "{name}"? You will need to pair again with a PIN.',
+    unpairConfirmBody: 'Remove trust for "{name}" and end its active streams? You will need to pair again with a PIN.',
     unpairAllConfirmTitle: "Unpair all Moonlight clients and stop all streams?",
     unpairAllConfirmBody: "This removes all Moonlight pairings, ends all streams including web streams, and stops the streaming app. Web logins remain authorized.",
     unpairedToast: 'Device unpaired',

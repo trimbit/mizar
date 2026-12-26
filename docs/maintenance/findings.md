@@ -136,7 +136,7 @@ Lumax [438188ce](https://github.com/saxlamen/Lumax/commit/438188ce9f33611b7dc83b
 
 ### 13　round_robin 头文件
 
-**候选 · 阶段 2 · 低**　[round_robin.h](../../src/round_robin.h) 约 191 行，导入即存在。Sunshine 的 Linux KMS 和 Wayland 仍使用，Lumax 有对应单测。Mizar 未找到实际包含它的源文件，仍在 [CMake 清单](../../cmake/compile_definitions/common.cmake#L142) 中。检查生成源码和所有本地目标，删除后干净编译，避免带入 Linux 专用替代品。
+**候选 · 阶段 2 · 低**　`src/round_robin.h`（已在 `ab4e453` 删除）约 191 行，导入即存在。Sunshine 的 Linux KMS 和 Wayland 仍使用，Lumax 有对应单测。Mizar 未找到实际包含它的源文件，仍在 [CMake 清单](../../cmake/compile_definitions/common.cmake#L142) 中。检查生成源码和所有本地目标，删除后干净编译，避免带入 Linux 专用替代品。
 
 ### 14　直接依赖和锁文件残留
 
@@ -275,7 +275,7 @@ Sunshine [d23336dc](https://github.com/SunshineStream/Sunshine/commit/d23336dc4d
 | [中文 README](../../README.zh-CN.md)、[英文 README](../../README.md)、[架构](../architecture.md) | `4e72c3b`、`8a1c9b5` 等描述 AV1；以第 28 项的编码探测为准 |
 | 架构音频图和 microphone.mm 文件头 | `c701110` 等历史说明与 `de5a965` 后的实际回退不同；按第 12 项复核 |
 | 架构 Web 技术栈 | `6b1a6ef` 合并入口未带来 Play 全量检查；以实际类型检查文件为准 |
-| [双平台契约](../dual-platform-sync.md) | 按第 01 项决策随旧同步机制一并弃用；运行时能力契约见 [Web 模块设计](web-module.md) 与 [能力响应](../../src/confighttp.cpp#L1901) |
+| 双平台契约 `docs/dual-platform-sync.md`（已在 `fc6fbf7` 删除） | 按第 01 项决策随旧同步机制一并弃用；运行时能力契约见 [Web 模块设计](web-module.md) 与 [能力响应](../../src/confighttp.cpp#L1901) |
 | [贡献指南](../../CONTRIBUTING.md) | `4e72c3b` 后各门禁变化；按第 26 项列明差异 |
 | NOTICE 和配置测试注释 | 新管理端与 Schema 已替代部分消费者；按第 14、16、24 项核实清单 |
 

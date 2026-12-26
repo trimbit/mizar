@@ -431,7 +431,7 @@ export default {
     scaleFailed: '更新缩放倍率失败',
     unpairAll: "取消全部 Moonlight 配对",
     unpairConfirmTitle: '取消配对设备？',
-    unpairConfirmBody: '将移除「{name}」的信任证书，之后需要重新输入 PIN 配对。',
+    unpairConfirmBody: '将移除「{name}」的信任证书并结束其正在进行的串流，之后需要重新输入 PIN 配对。',
     unpairAllConfirmTitle: "取消全部 Moonlight 配对并断开所有串流？",
     unpairAllConfirmBody: "将移除全部 Moonlight 配对，结束所有串流（包括网页串流），并停止当前串流应用。网页登录授权会保留。",
     unpairedToast: '已取消配对',

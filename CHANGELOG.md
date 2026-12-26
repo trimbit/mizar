@@ -58,7 +58,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Full Product Rebrand to Mizar**: Migrated runtime data directory to `~/Library/Application Support/Mizar/` (`mizar.conf`, `mizar_state.json`, `mizar.lock`, `mizar.log`), file transfer default directory to `~/Downloads/Mizar`, session cookie to `mizar_session`, and core binary to `mizar-core`.
 - **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
 
+### Removed
+
+- The settings `max_stream_resolution`, `minimum_fps_target` and `virtual_display_scale_clients`. Set a Moonlight device's display mode and scale under Clients, and use `idle_fps_enabled` with the `idle_stage1_*` and `idle_stage2_*` settings for idle frame rates. A leftover line in `mizar.conf` has no effect and is reported at startup as an unrecognized option.
+
 ### Fixed
+
+- Unpairing a Moonlight client also ends its active streams. Unpairing, signing out and revoking logins report an error when the change cannot be saved, instead of appearing to work until the next restart.
+- A login that races an administrator password change no longer stays valid. When the limit of 32 web logins is reached, the least recently used one is removed instead of the oldest.
+- A Moonlight device name with a multi-byte character at the length limit, or with invalid text, no longer breaks the client list. A malformed request on the control socket no longer ends the core.
+- Saving settings checks everything first and changes nothing when a value is rejected. A live setting restored to its default takes effect at once, and a changed display, audio device or bind address is marked as waiting for a restart.
+- The log download hides tokens, credentials and the home folder like the diagnostics export does.
+- `/play` offers HDR only when the host's encoder supports it.
+- Adaptive bitrate stays under a device's own limit, also after the host limit changes.
+- Switching, creating or removing a display from `/play` no longer holds up input and other clients.
+- A stream of the virtual display follows it when it has to be recreated, instead of showing the main display. A cursor change made during such a change is no longer lost.
+- The app reports a core that hangs while starting instead of showing Starting forever, and Reconnect works while the core is not ready. An expired pairing request clears its badge, and the next one notifies again.
+- Saving an app after the list changed elsewhere reloads the list and keeps the draft, so it can be saved again.
 - If the `/play` button editor cannot be loaded, for example in a tab left open across an update, the page says so and asks for a refresh instead of doing nothing.
 - The `/play` toolbar can be dragged from anywhere on it, including its buttons and stats. When it is too narrow for its content on a touch screen, swipe sideways to scroll the buttons and up or down to move the toolbar. The separate drag grip and its setting are gone; reset the position from the toolbar customizer.
 - The `/play` speaker button shows sound as off when the browser blocks autoplay or the volume is zero, and turning it on always brings sound back. On iPhone and iPad, where pages cannot change the volume, the slider is replaced by a hint.
