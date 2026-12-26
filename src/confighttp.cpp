@@ -2575,16 +2575,13 @@ namespace confighttp {
     serve_spa_index(std::move(response), std::move(request));
   }
 
-  /**
-   * @brief Get the favicon image.
-   * @param response The HTTP response object.
-   * @param request The HTTP request object.
-   * @todo combine function with getSunshineLogoImage and possibly getNodeModules
-   * @todo use mime_types map
-   */
   bool isChildPath(fs::path const &base, fs::path const &query);
 
-  void serve_image_file(resp_https_t response, req_https_t request, const std::string &filename, const std::vector<std::string> &fallbacks = {}) {
+  /**
+   * @brief Serve a file from the Web UI images directory.
+   */
+  void getImageAsset(resp_https_t response, req_https_t request) {
+    const std::string filename = request->path_match.size() >= 2 ? request->path_match[1].str() : std::string {};
     if (!check_origin_web_ui_allowed(response, request)) {
       return;
     }
@@ -2603,13 +2600,13 @@ namespace confighttp {
       ec.clear();
     }
 
-    auto try_candidate = [&](const std::string &candidate) -> std::optional<fs::path> {
-      if (candidate.empty() || candidate.find('/') != std::string::npos ||
-          candidate.find('\\') != std::string::npos || candidate.find("..") != std::string::npos) {
+    const auto resolve = [&]() -> std::optional<fs::path> {
+      if (filename.empty() || filename.find('/') != std::string::npos ||
+          filename.find('\\') != std::string::npos || filename.find("..") != std::string::npos) {
         return std::nullopt;
       }
       std::error_code cand_ec;
-      const auto resolved = fs::weakly_canonical(imagesDirPath / candidate, cand_ec);
+      const auto resolved = fs::weakly_canonical(imagesDirPath / filename, cand_ec);
       if (cand_ec || !isChildPath(resolved, imagesDirPath)) {
         return std::nullopt;
       }
@@ -2619,15 +2616,7 @@ namespace confighttp {
       return resolved;
     };
 
-    std::optional<fs::path> target = try_candidate(filename);
-    if (!target) {
-      for (const auto &fb : fallbacks) {
-        target = try_candidate(fb);
-        if (target) {
-          break;
-        }
-      }
-    }
+    const std::optional<fs::path> target = resolve();
     if (!target) {
       not_found(response, request);
       return;
@@ -2662,27 +2651,6 @@ namespace confighttp {
     headers.emplace("X-Frame-Options", "DENY");
     headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
     response->write(SimpleWeb::StatusCode::success_ok, in, headers);
-  }
-
-  void getImageAsset(resp_https_t response, req_https_t request) {
-    const std::string filename = request->path_match.size() >= 2 ? request->path_match[1].str() : std::string {};
-    serve_image_file(std::move(response), std::move(request), filename);
-  }
-
-  void getFaviconImage(resp_https_t response, req_https_t request) {
-    serve_image_file(std::move(response), std::move(request), "sunshine.ico", {"mizar.ico", "mizar-logo.svg", "mizar-icon.svg"});
-  }
-
-  void getSunshineLogoImage(resp_https_t response, req_https_t request) {
-    serve_image_file(std::move(response), std::move(request), "logo-sunshine-45.png", {"mizar-logo.png", "mizar-logo.svg", "mizar-icon.svg"});
-  }
-
-  void getSunshinePlayingSvg(resp_https_t response, req_https_t request) {
-    serve_image_file(std::move(response), std::move(request), "sunshine-playing.svg", {"mizar-playing.svg", "mizar-logo.svg"});
-  }
-
-  void getSunshinePlayingPng(resp_https_t response, req_https_t request) {
-    serve_image_file(std::move(response), std::move(request), "sunshine-playing.png", {"mizar-playing.png", "mizar-logo.png", "mizar-logo.svg"});
   }
 
   /**
@@ -5150,10 +5118,6 @@ namespace confighttp {
     server.resource["^/api/files/upload/finish$"]["POST"] = with_route_guard(kPlaySmallJsonMutate, finishFileUpload);
     server.resource["^/api/files/upload/abort$"]["POST"] = with_route_guard(kPlaySmallJsonMutate, abortFileUpload);
 
-    server.resource["^/images/sunshine.ico$"]["GET"] = getFaviconImage;
-    server.resource["^/images/logo-sunshine-45.png$"]["GET"] = getSunshineLogoImage;
-    server.resource["^/images/sunshine-playing.svg$"]["GET"] = getSunshinePlayingSvg;
-    server.resource["^/images/sunshine-playing.png$"]["GET"] = getSunshinePlayingPng;
     server.resource["^/images/([A-Za-z0-9._-]+)$"]["GET"] = getImageAsset;
     server.resource["^/assets\\/.+$"]["GET"] = getNodeModules;
   }
