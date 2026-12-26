@@ -13,6 +13,15 @@ export const ADMIN_ROUTES = [
 
 export type AdminRouteName = (typeof ADMIN_ROUTES)[number];
 
+/** Where to go inside a page: its tab, an element to show, or what to look for in its content. */
+export interface PageTarget {
+  tab?: string;
+  focus?: string;
+  query?: string;
+  session?: string;
+}
+export interface RouteTarget extends PageTarget { route: AdminRouteName }
+
 export const ROUTE_PATHS: Record<AdminRouteName, string> = {
   overview: '/',
   play: '/play',

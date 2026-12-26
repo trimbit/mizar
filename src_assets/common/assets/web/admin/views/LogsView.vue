@@ -12,20 +12,24 @@ import {
   RotateCcw,
   RotateCw,
   ScrollText,
-  Search,
+  Wrench,
 } from 'lucide-vue-next';
+import PageTabs from '../../PageTabs.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
-import HistoryPanel from '../components/HistoryPanel.vue';
+import FilterChip from '../components/FilterChip.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, type ActiveSession } from '../lib/api';
 import { errorText } from '../lib/errorText';
 import { runHostPower } from '../lib/hostPower';
 import { createLogFollower } from '../lib/logFollower';
 import { mizarBridge } from '../lib/mizarBridge';
+import type { PageTarget } from '../lib/router';
 import type { ToastInput } from '../lib/toasts';
+import { usePageTab } from '../lib/usePageTab';
 import { filterLogs, parseLogPayload, type LogLevel, type ParsedLogLine } from '../lib/validators';
 
 const props = defineProps<{
+  target?: PageTarget;
   isNative: boolean;
   canSignOut: boolean;
   activeSessions: ActiveSession[];
@@ -38,10 +42,12 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const { tabs, tab } = usePageTab(() => 'logs', () => props.target);
 const rawLines = ref<ParsedLogLine[]>([]);
 const logPath = ref('');
 const tailCount = ref(300);
 const levelFilter = ref<'ALL' | LogLevel>('ALL');
+/** Set by the search in the top bar */
 const query = ref('');
 const loading = ref(false);
 const viewer = ref<HTMLDivElement>();
@@ -68,14 +74,21 @@ let timer: number | null = null;
 const filtered = computed(() => filterLogs(rawLines.value, levelFilter.value, query.value, {
   module: moduleFilter.value, session: sessionFilter.value, from: from.value, until: until.value,
 }));
-function showSession(id: string) {
-  follower.pauseAt(() => viewer.value?.scrollTo(0, 0));
+/** Lines of one stream, or lines with a text the user searched for. Looks further back than the usual tail. */
+function applyTarget(target: PageTarget | undefined) {
+  if (!target?.session && !target?.query) return;
   clearFilters();
-  sessionFilter.value = id;
+  sessionFilter.value = target.session ?? '';
+  query.value = target.query ?? '';
   tailCount.value = 2000;
-  void fetchLogs();
-  viewer.value?.scrollIntoView({ block: 'center' });
+  if (target.session) follower.pauseAt(() => viewer.value?.scrollTo(0, 0));
 }
+// The log box cannot scroll while another tab is open.
+watch(tab, () => void nextTick(follower.refresh));
+watch(() => props.target, (target) => {
+  applyTarget(target);
+  void fetchLogs();
+});
 function clearFilters() {
   query.value = moduleFilter.value = sessionFilter.value = from.value = until.value = '';
   levelFilter.value = 'ALL';
@@ -177,6 +190,7 @@ async function runQuit() {
 }
 
 onMounted(() => {
+  applyTarget(props.target);
   fetchLogs();
   timer = window.setInterval(() => fetchLogs(true), 4000);
 });
@@ -189,52 +203,51 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="mz-stack">
-    <section class="mz-card">
+    <PageTabs v-model="tab" :tabs="tabs" :label="t('tabs.label')">
+      <template v-if="tab === 'engine'">
+        <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.refresh')" :disabled="loading" @click="fetchLogs()">
+          <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
+        </button>
+        <button type="button" class="mz-btn mz-btn-sm" :disabled="!filtered.length" @click="copyFiltered">
+          <Copy :size="14" />{{ t('logs.copyFiltered') }}
+        </button>
+        <button type="button" class="mz-btn mz-btn-sm" :disabled="!redacted || !filtered.length || exporting" @click="exportFiltered">
+          <Download :size="14" />{{ t('logs.export') }}
+        </button>
+      </template>
+    </PageTabs>
+    <section v-show="tab === 'engine'" class="mz-card">
       <div class="mz-card-head">
         <div>
           <h2 class="mz-card-title">
-            <ScrollText :size="16" style="color: var(--mz-accent);" />
-            {{ t('logs.title') }}
+            <ScrollText :size="16" />
+            {{ t('tabs.engine') }}
           </h2>
           <p class="mz-card-sub">{{ t('logs.subtitle') }}</p>
         </div>
 
-        <div class="mz-row" style="gap: 10px;">
-          <select v-model.number="tailCount" class="mz-select tabular" style="width: 104px; padding: 5px 8px;" @change="fetchLogs()">
-            <option :value="100">100</option>
-            <option :value="300">300</option>
-            <option :value="800">800</option>
-            <option :value="2000">2000</option>
-          </select>
-          <button type="button" class="mz-btn mz-btn-sm" :disabled="loading" @click="fetchLogs()">
-            <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
-            {{ t('common.refresh') }}
-          </button>
-        </div>
+        <FilterChip v-if="query" :text="query" @clear="query = ''" />
       </div>
 
-      <div class="mz-row-between" style="margin-bottom: 12px; gap: 10px;">
+      <div class="mz-row-between log-tools">
         <div class="mz-seg">
           <button v-for="lvl in (['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const)" :key="lvl" type="button" class="mz-seg-btn" :class="{ active: levelFilter === lvl }" @click="levelFilter = lvl; activeHitIndex = -1">
             {{ lvl === 'ALL' ? t('logs.filterAll') : lvl }}
           </button>
         </div>
-
-        <div class="mz-row" style="flex: 1; justify-content: flex-end; min-width: 240px;">
-          <div class="mz-input-group" style="max-width: 280px; width: 100%;">
-            <Search :size="14" style="color: var(--mz-text-muted);" />
-            <input v-model="query" class="mz-input" style="padding: 6px 9px;" :placeholder="t('logs.searchPlaceholder')" />
-          </div>
-          <button type="button" class="mz-btn mz-btn-sm" :disabled="issueIndices.length === 0" :title="t('logs.prevIssue')" @click="jumpIssue('prev')">
+        <div class="mz-row">
+          <span class="mz-hint tabular">{{ filtered.length }} / {{ rawLines.length }}</span>
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :disabled="issueIndices.length === 0" :title="t('logs.prevIssue')" @click="jumpIssue('prev')">
             <ChevronUp :size="14" />
           </button>
-          <button type="button" class="mz-btn mz-btn-sm" :disabled="issueIndices.length === 0" :title="t('logs.nextIssue')" @click="jumpIssue('next')">
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :disabled="issueIndices.length === 0" :title="t('logs.nextIssue')" @click="jumpIssue('next')">
             <ChevronDown :size="14" />
           </button>
-          <button type="button" class="mz-btn mz-btn-sm" @click="copyFiltered">
-            <Copy :size="13" />
-            {{ t('logs.copyFiltered') }}
-          </button>
+          <button type="button" class="mz-btn mz-btn-sm" @click="clearFilters">{{ t('logs.clearFilters') }}</button>
+          <label class="mz-row follow" :title="t('logs.followHint')">
+            <span>{{ t('logs.follow') }}</span>
+            <ToggleSwitch :model-value="following" :label="t('logs.follow')" @update:model-value="follower.set" />
+          </label>
         </div>
       </div>
 
@@ -251,23 +264,15 @@ onBeforeUnmount(() => {
             <option v-for="id in sessions" :key="id">{{ id }}</option>
           </select>
         </label>
+        <label>{{ t('logs.lines') }}
+          <select v-model.number="tailCount" class="mz-select tabular" @change="fetchLogs()">
+            <option v-for="count in [100, 300, 800, 2000]" :key="count" :value="count">{{ count }}</option>
+          </select>
+        </label>
         <label>{{ t('logs.startTime') }}<input v-model="from" type="datetime-local" class="mz-input" /></label>
         <label>{{ t('logs.until') }}<input v-model="until" type="datetime-local" class="mz-input" /></label>
       </div>
       <div v-if="invalidTime" class="mz-hint" role="alert">{{ t('logs.invalidTime') }}</div>
-      <div class="mz-row-between" style="margin: 10px 0">
-        <div class="mz-row">
-          <label class="mz-row" style="gap: 6px; font-size: var(--mz-font-note); color: var(--mz-text-secondary);" :title="t('logs.followHint')">
-            <ToggleSwitch :model-value="following" :label="t('logs.follow')" @update:model-value="follower.set" />
-            <span>{{ t('logs.follow') }}</span>
-          </label>
-          <span class="mz-hint tabular">{{ filtered.length }} / {{ rawLines.length }}</span>
-          <button type="button" class="mz-btn mz-btn-sm mz-btn-ghost" @click="clearFilters">{{ t('logs.clearFilters') }}</button>
-        </div>
-        <button type="button" class="mz-btn mz-btn-sm" :disabled="!redacted || !filtered.length || exporting" @click="exportFiltered">
-          <Download :size="13" />{{ t('logs.export') }}
-        </button>
-      </div>
       <div ref="viewer" class="mz-log-viewer" role="region" :aria-label="t('nav.logs')" tabindex="0" @scroll.passive="follower.onScroll">
         <div v-if="filtered.length === 0" style="padding: 36px 16px; text-align: center; color: #8496af;">
           {{ t(sessionFilter ? 'logs.sessionEmpty' : 'logs.empty') }}
@@ -289,61 +294,54 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <HistoryPanel @toast="emit('toast', $event)" @session="showSession" />
-
     <!-- Maintenance Actions -->
-    <section class="mz-card">
+    <section v-if="tab === 'maintenance'" class="mz-card">
       <div class="mz-card-head">
         <div>
-          <h3 class="mz-card-title">{{ t('logs.maintenanceTitle') }}</h3>
+          <h2 class="mz-card-title"><Wrench :size="16" />{{ t('tabs.maintenance') }}</h2>
           <p class="mz-card-sub">{{ t('logs.maintenanceSub') }}</p>
         </div>
       </div>
 
-      <div class="mz-stack-sm">
-        <div class="mz-list-item">
-          <div>
-            <div style="font-weight: 600;">{{ t('logs.resetDisplay') }}</div>
-            <div class="mz-hint">{{ t('logs.resetDisplayDesc') }}</div>
-          </div>
-          <button type="button" class="mz-btn mz-btn-sm" @click="confirmResetDisplay = true">
-            <RotateCcw :size="14" />
-            {{ t('common.reset') }}
-          </button>
+      <div id="reset-display" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('logs.resetDisplay') }}</div>
+          <div class="mz-hint">{{ t('logs.resetDisplayDesc') }}</div>
         </div>
-
-        <div class="mz-list-item">
-          <div>
-            <div style="font-weight: 600;">{{ t('logs.restartEngine') }}</div>
-            <div class="mz-hint">{{ t('logs.restartEngineDesc') }}</div>
-          </div>
-          <button type="button" class="mz-btn mz-btn-sm" @click="confirmRestart = true">
-            <RotateCw :size="14" />
-            {{ t('logs.restartEngine') }}
-          </button>
+        <button type="button" class="mz-btn mz-btn-sm" @click="confirmResetDisplay = true">
+          <RotateCcw :size="14" />
+          {{ t('common.reset') }}
+        </button>
+      </div>
+      <div id="restart-engine" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('logs.restartEngine') }}</div>
+          <div class="mz-hint">{{ t('logs.restartEngineDesc') }}</div>
         </div>
-
-        <div v-if="isNative" class="mz-list-item">
-          <div>
-            <div style="font-weight: 600;">{{ t('logs.quitApp') }}</div>
-            <div class="mz-hint">{{ t('logs.quitAppDesc') }}</div>
-          </div>
-          <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="confirmQuit = true">
-            <Power :size="14" />
-            {{ t('logs.quitApp') }}
-          </button>
+        <button type="button" class="mz-btn mz-btn-sm" @click="confirmRestart = true">
+          <RotateCw :size="14" />
+          {{ t('logs.restartEngine') }}
+        </button>
+      </div>
+      <div v-if="isNative" id="quit-app" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('logs.quitApp') }}</div>
+          <div class="mz-hint">{{ t('logs.quitAppDesc') }}</div>
         </div>
-
-        <div v-if="canSignOut" class="mz-list-item">
-          <div>
-            <div style="font-weight: 600;">{{ t('common.signOut') }}</div>
-            <div class="mz-hint">{{ t('logs.signOutDesc') }}</div>
-          </div>
-          <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="emit('sign-out')">
-            <LogOut :size="14" />
-            {{ t('common.signOut') }}
-          </button>
+        <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="confirmQuit = true">
+          <Power :size="14" />
+          {{ t('logs.quitApp') }}
+        </button>
+      </div>
+      <div v-if="canSignOut" id="sign-out" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('common.signOut') }}</div>
+          <div class="mz-hint">{{ t('logs.signOutDesc') }}</div>
         </div>
+        <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="emit('sign-out')">
+          <LogOut :size="14" />
+          {{ t('common.signOut') }}
+        </button>
       </div>
     </section>
 
@@ -385,7 +383,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.log-filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); }
+.log-tools, .log-filters { margin-bottom: 12px; }
+.follow { gap: 6px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
+.log-filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
 .log-filters label { min-width: 0; display: grid; gap: 5px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
-.log-filters :is(select, input) { width: 100%; min-width: 0; font-size: var(--mz-font-note); min-height: 34px; }
+.log-filters :is(select, input) { width: 100%; min-width: 0; }
 </style>

@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { History, RefreshCw, ScrollText } from 'lucide-vue-next';
+import { History, ScrollText } from 'lucide-vue-next';
 import { api, type SessionHistory } from '../lib/api';
+import type { PageTarget } from '../lib/router';
 import { formatUptime } from '../lib/validators';
 import ConfirmModal from './ConfirmModal.vue';
+import FilterChip from './FilterChip.vue';
 import ToggleSwitch from './ToggleSwitch.vue';
 
+const props = defineProps<{ target?: PageTarget }>();
 const emit = defineEmits<{
   (e: 'toast', payload: { tone: 'ok' | 'danger'; message: string }): void;
   (e: 'session', id: string): void;
@@ -17,7 +20,9 @@ const enabled = ref(false);
 const days = ref(7);
 const busy = ref(false);
 const confirm = ref(false);
-const query = ref('');
+/** Set by the search in the top bar */
+const query = ref(props.target?.query ?? '');
+watch(() => props.target, (target) => { if (target) query.value = target.query ?? ''; });
 const limit = ref(10);
 const dirty = computed(() => data.value && (enabled.value !== data.value.enabled || days.value !== data.value.retentionDays));
 const filtered = computed(() => {
@@ -52,20 +57,25 @@ function submit() {
   else void load(true);
 }
 onMounted(() => load());
+defineExpose({
+  load: () => load(),
+  /** Loading again would throw away changes that are not saved yet. */
+  locked: computed(() => busy.value || !!dirty.value),
+});
 </script>
 
 <template>
   <section class="mz-card">
     <div class="mz-card-head">
       <div>
-        <h2 class="mz-card-title"><History :size="16" /> {{ t('history.title') }}</h2>
+        <h2 class="mz-card-title"><History :size="16" /> {{ t('tabs.history') }}</h2>
         <p class="mz-card-sub">{{ t('history.hint') }}</p>
       </div>
-      <button type="button" class="mz-btn mz-btn-sm" :disabled="busy || dirty" @click="load()">
-        <RefreshCw :size="14" :class="{ 'mz-spin': busy }" />{{ t(data ? 'common.refresh' : 'common.retry') }}
-      </button>
+      <FilterChip v-if="query" :text="query" @clear="query = ''" />
     </div>
-    <div v-if="!data && !busy" class="mz-hint" role="alert">{{ t('history.failed') }}</div>
+    <div v-if="!data && !busy" class="mz-row-between" role="alert">
+      {{ t('history.failed') }}<button type="button" class="mz-btn mz-btn-sm" @click="load()">{{ t('common.retry') }}</button>
+    </div>
     <template v-if="data">
       <form class="mz-row history-prefs" @submit.prevent="submit">
         <label class="mz-row">{{ t('history.enabled') }} <ToggleSwitch v-model="enabled" :disabled="busy" /></label>
@@ -73,7 +83,6 @@ onMounted(() => load());
           <input v-model.number="days" class="mz-input" type="number" required min="1" max="90" :disabled="busy || !enabled" />
         </label>
         <button class="mz-btn mz-btn-sm" type="submit" :disabled="busy || !dirty">{{ t('common.save') }}</button>
-        <input v-if="data.entries.length" v-model="query" class="mz-input" type="search" :placeholder="t('history.filter')" />
       </form>
       <p v-if="!filtered.length" class="mz-hint">{{ t(!data.enabled ? 'history.off' : query.trim() ? 'history.noMatch' : 'history.empty') }}</p>
       <div v-for="entry in filtered.slice(0, limit)" :key="entry.id" class="history-row">
@@ -82,11 +91,11 @@ onMounted(() => load());
           <span class="mz-hint"> · {{ entry.transport === 'webrtc' ? 'WebRTC' : 'Moonlight' }} · {{ entry.width }}×{{ entry.height }}</span>
           <div class="mz-hint tabular">{{ date(entry.startedAt) }} – {{ date(entry.endedAt) }}</div>
         </div>
-        <div class="tabular">
+        <div class="tabular length">
           {{ formatUptime(entry.durationMs / 1000, locale) }}
           <div class="mz-hint" :title="t('history.rate')">{{ entry.averageKbps == null ? '—' : (entry.averageKbps / 1000).toFixed(2) + ' Mbps' }}</div>
         </div>
-        <div class="mz-row">
+        <div class="mz-row outcome">
           <span :class="['mz-pill', ['transport', 'timeout', 'protocol'].includes(entry.reason) ? 'warn' : 'neutral']">
             {{ t('history.' + entry.reason) }}
           </span>
@@ -107,12 +116,13 @@ onMounted(() => load());
 <style scoped>
 .history-prefs { font-size: var(--mz-font-body); margin-bottom: 12px; }
 .history-prefs input[type="number"] { width: 74px; }
-.history-prefs input[type="search"] { margin-left: auto; width: min(100%, 180px); }
-.history-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(95px, auto) auto; align-items: center;
+.history-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 150px; align-items: center;
   gap: 12px; border-top: 1px solid var(--mz-border); padding: 12px 0; font-size: var(--mz-font-body); overflow-wrap: anywhere; }
-.history-row .mz-row { justify-content: flex-end; }
+.length { text-align: right; }
+.outcome { justify-content: flex-end; }
 @media (max-width: 720px) {
   .history-row { grid-template-columns: 1fr auto; gap: 7px; }
   .history-row > :first-child { grid-column: 1 / -1; }
+  .length { text-align: left; }
 }
 </style>

@@ -5,7 +5,7 @@ import {
   Activity,
   ArrowRight,
   Check,
-  RotateCcw, Search, X, WandSparkles,
+  RotateCcw, X, WandSparkles,
   ChevronDown,
   ChevronUp,
   Cpu,
@@ -27,6 +27,7 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-vue-next';
+import PageTabs from '../../PageTabs.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import KeybindingsEditor from '../components/KeybindingsEditor.vue';
 import SettingsBackup from '../components/SettingsBackup.vue';
@@ -63,12 +64,14 @@ import { errorText } from '../lib/errorText';
 import { hostReasonText } from '../lib/hostErrors';
 import { runHostPower } from '../lib/hostPower';
 import { mizarBridge } from '../lib/mizarBridge';
-import type { AdminRouteName } from '../lib/router';
+import type { AdminRouteName, PageTarget, RouteTarget } from '../lib/router';
+import { settingElementId } from '../lib/searchIndex';
+import { usePageTab } from '../lib/usePageTab';
 import type { ToastInput } from '../lib/toasts';
 
 const props = defineProps<{
   network: boolean;
-  initialGroup?: string;
+  target?: PageTarget;
   sessions: ActiveSession[];
   isNative: boolean;
   credentialsConfigured: boolean;
@@ -77,7 +80,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: 'navigate', route: AdminRouteName): void;
+  (e: 'navigate', to: AdminRouteName | RouteTarget): void;
   (e: 'credentials-updated'): void;
   (e: 'toast', payload: ToastInput): void;
 }>();
@@ -128,7 +131,7 @@ const orderedGroups = computed(() => {
   const sorted = [...schema.value.groups].sort((a, b) => a.order - b.order);
   return sorted.map((group) => {
     const groupFields = schema.value.fields.filter(
-      (f) => f.group === group.id && matches(f) && isFieldVisible(f, draft.value, defaults.value),
+      (f) => f.group === group.id && isFieldVisible(f, draft.value, defaults.value),
     );
     return {
       ...group,
@@ -144,8 +147,7 @@ const combinedDraft = computed<Record<string, unknown>>(() => ({
   global_prep_cmd: prepCmds.value,
 }));
 
-const query = ref('');
-const active = ref(props.initialGroup || (props.network ? 'network' : 'general'));
+const { tabs, tab: active } = usePageTab(() => props.network ? 'network' : 'settings', () => props.target);
 const review = ref<HTMLDialogElement>();
 const presetDialog = ref<HTMLDialogElement>();
 const streamPresets = ref<StreamPreset[]>(loadStreamPresets());
@@ -159,7 +161,6 @@ const renamePresetInput = ref<HTMLInputElement>();
 const confirmingRestart = ref(false);
 const confirmingDestroy = ref(false);
 const loadFailed = ref(false);
-const networkGroup = (group: string) => group === 'network' || group === 'security';
 const unsaved = computed(() => pickEdits(combinedDraft.value, original.value, schema.value));
 const changeKeys = computed(() => Object.keys(unsaved.value));
 const changed = computed(() => schema.value.fields.filter((field) => changeKeys.value.includes(field.key)));
@@ -194,24 +195,17 @@ watch(
   },
   { immediate: true },
 );
-const search = computed(() => query.value.trim().toLowerCase());
-const categories = computed(() => orderedGroups.value.filter((group) => networkGroup(group.id) === props.network));
-const shownGroups = computed(() => {
-  if (!search.value) return categories.value.filter((g) => g.id === active.value);
-  return orderedGroups.value.filter((g) => g.primaryFields.length || g.advancedFields.length);
-});
-watch(() => props.network, (network) => {
-  active.value = network ? 'network' : 'general';
-  query.value = '';
+const markedTabs = computed(() => tabs.value.map((tab) => ({
+  ...tab, mark: changed.value.some((f) => f.group === tab.id) ? t('prefs.changed') : undefined,
+})));
+const shownGroups = computed(() => orderedGroups.value.filter((group) => group.id === active.value));
+/** A setting the user asked for may be under "advanced". The list of settings arrives after the page. */
+watch([() => props.target, loading], ([target]) => {
+  const group = orderedGroups.value.find((g) => g.advancedFields.some((f) => settingElementId(f.key) === target?.focus));
+  if (group) advancedOpen[group.id] = true;
 });
 watch(unsaved, (value) => { edits.value = value; });
 
-function matches(field: ConfigSchemaField) {
-  if (!search.value) return true;
-  const keys = ['settings.schema.' + field.key + '.label', 'settings.groups.' + field.group + '.title'];
-  const labels = keys.flatMap((key) => ['zh', 'en'].map((lang) => te(key, lang) ? t(key, {}, { locale: lang }) : ''));
-  return [field.key, fieldDesc(field.key), ...labels].some((v) => v.toLowerCase().includes(search.value));
-}
 function resetField(field: ConfigSchemaField) {
   if (field.type === 'prep_cmds') prepCmds.value = [];
   else draft.value[field.key] = field.default;
@@ -671,6 +665,12 @@ onMounted(() => {
 
 <template>
   <div class="mz-stack">
+    <PageTabs v-model="active" :tabs="markedTabs" :label="t('tabs.label')">
+      <button v-if="!network" type="button" class="mz-btn mz-btn-sm" :disabled="!schema.fields.length" @click="openPresetDialog">
+        <WandSparkles :size="14" /><span class="preset-name">{{ t('prefs.preset') }} · {{ currentPresetLabel }}</span>
+      </button>
+      <SettingsBackup :schema="schema" :values="draft" @restore="restore" @toast="emit('toast', $event)" />
+    </PageTabs>
     <div v-if="loading && orderedGroups.length === 0" class="mz-card">
       <div class="mz-hint">{{ t('common.loading') }}</div>
     </div>
@@ -678,29 +678,10 @@ onMounted(() => {
     <div v-if="loadFailed" class="mz-status-banner" role="alert">
       {{ t('prefs.unavailable') }}<button class="mz-btn mz-btn-sm" @click="loadConfig">{{ t('common.retry') }}</button>
     </div>
-    <template v-if="!loadFailed && schema.fields.length">
-      <div class="prefs-tools">
-        <label class="search">
-          <Search :size="15" /><input v-model="query" class="mz-input" type="search" :placeholder="t('prefs.search')" :aria-label="t('prefs.search')" />
-        </label>
-        <button class="mz-btn mz-btn-sm" @click="openPresetDialog">
-          <WandSparkles :size="14" />{{ t('prefs.preset') }} · {{ currentPresetLabel }}
-        </button>
-        <SettingsBackup :schema="schema" :values="draft" @restore="restore" @toast="emit('toast', $event)" />
-      </div>
-      <nav v-if="!search" :aria-label="t('prefs.selectGroup')" class="mz-tabs">
-        <button v-for="tab in categories" :key="tab.id" class="mz-btn mz-btn-sm mz-btn-ghost" :aria-pressed="active === tab.id"
-          :class="{ selected: active === tab.id }" @click="active = tab.id">
-          <component :is="tab.icon" :size="14" />{{ groupTitle(tab.id) }}
-          <i v-if="changed.some((f) => f.group === tab.id)" class="edited" :title="t('prefs.changed')" />
-        </button>
-      </nav>
-      <div v-else class="mz-hint">{{ shownGroups.length ? t('prefs.matches', { count: shownGroups.reduce((n, g) => n + g.primaryFields.length + g.advancedFields.length, 0) }) : t('prefs.noResults') }}</div>
-      <div v-if="pendingRestart.size" class="mz-status-banner restart">
-        <span><RotateCw :size="14" /> {{ t('prefs.pending') }} · {{ [...pendingRestart].map(fieldLabel).join('、') }}</span>
-        <button class="mz-btn mz-btn-sm" @click="emit('navigate', 'logs')">{{ t('nav.logs') }}</button>
-      </div>
-    </template>
+    <div v-if="!loadFailed && pendingRestart.size" class="mz-status-banner restart">
+      <span><RotateCw :size="14" /> {{ t('prefs.pending') }} · {{ [...pendingRestart].map(fieldLabel).join('、') }}</span>
+      <button class="mz-btn mz-btn-sm" @click="emit('navigate', { route: 'logs', tab: 'maintenance', focus: 'restart-engine' })">{{ t('logs.restartEngine') }}</button>
+    </div>
     <section v-for="group in shownGroups" v-show="!loadFailed" :key="group.id" class="mz-card">
       <div class="mz-card-head">
         <div>
@@ -714,7 +695,7 @@ onMounted(() => {
           <StatusPill v-if="group.id === 'security'" :tone="remoteAccessEnabled ? 'ok' : 'warn'" dot>
             {{ remoteAccessEnabled ? t('overview.remoteAccessOn') : t('overview.remoteAccessOff') }}
           </StatusPill>
-          <button v-if="!search" class="mz-btn mz-btn-ghost mz-btn-sm" :title="t('prefs.restoreConfirm')" @click="resetGroup(group.id)"><RotateCcw :size="13" />{{ t('prefs.resetGroup') }}</button>
+          <button class="mz-btn mz-btn-sm" :title="t('prefs.restoreConfirm')" @click="resetGroup(group.id)"><RotateCcw :size="13" />{{ t('prefs.resetGroup') }}</button>
         </div>
       </div>
 
@@ -774,7 +755,7 @@ onMounted(() => {
       </div>
 
       <!-- Native Launch at Login inside General -->
-      <div v-if="group.id === 'general' && !search && isNative && loginItem !== null" class="mz-form-row">
+      <div v-if="group.id === 'general' && isNative && loginItem !== null" id="login-item" class="mz-form-row">
         <div class="mz-form-row-meta">
           <div class="mz-label">{{ t('settings.loginItemTitle') }}</div>
           <div class="mz-hint">{{ t('settings.loginItemSub') }}</div>
@@ -783,16 +764,16 @@ onMounted(() => {
       </div>
 
       <template v-for="section in (['primaryFields','advancedFields'] as const)" :key="section">
-        <div v-if="section === 'advancedFields' && group.advancedFields.length && !search" class="mz-section-adv">
+        <div v-if="section === 'advancedFields' && group.advancedFields.length" class="mz-section-adv">
           <button type="button" class="mz-section-adv-toggle" :aria-expanded="!!advancedOpen[group.id]" @click="toggleAdvanced(group.id)">
             <span class="mz-row"><Sliders :size="14" />{{ t('settings.sectionAdvanced') }} · {{ group.advancedFields.length }}</span>
             <ChevronUp v-if="advancedOpen[group.id]" :size="16" /><ChevronDown v-else :size="16" />
           </button>
         </div>
-        <template v-if="section === 'primaryFields' || search || advancedOpen[group.id]">
+        <template v-if="section === 'primaryFields' || advancedOpen[group.id]">
           <template v-for="field in group[section]" :key="field.key">
             <!-- Prep Commands List -->
-            <div v-if="field.type === 'prep_cmds'" class="mz-form-row stacked">
+            <div v-if="field.type === 'prep_cmds'" :id="settingElementId(field.key)" class="mz-form-row stacked">
               <div class="mz-row-between">
                 <div class="mz-form-row-meta">
                   <div class="mz-label">{{ fieldLabel(field.key) }}</div>
@@ -813,7 +794,7 @@ onMounted(() => {
             </div>
 
             <!-- Keybindings Visual Editor -->
-            <div v-else-if="field.type === 'keybindings'" class="mz-form-row stacked">
+            <div v-else-if="field.type === 'keybindings'" :id="settingElementId(field.key)" class="mz-form-row stacked">
               <div class="mz-form-row-meta">
                 <div class="mz-form-row-label">
                   <span class="mz-label">{{ fieldLabel(field.key) }}</span>
@@ -829,7 +810,7 @@ onMounted(() => {
               <KeybindingsEditor :model-value="str(field.key)" @update:model-value="setStr(field.key, $event)" />
             </div>
 
-            <div v-else class="mz-form-row">
+            <div v-else :id="settingElementId(field.key)" class="mz-form-row">
               <div class="mz-form-row-meta">
                 <div class="mz-form-row-label">
                   <span class="mz-label">{{ fieldLabel(field.key) }}</span>
@@ -852,7 +833,6 @@ onMounted(() => {
                     <ArrowRight :size="12" />
                   </button>
                 </div>
-                <code v-if="search">{{ field.key }}</code>
                 <div v-if="pendingRestart.has(field.key) && schema.startupValues?.[field.key] != null && !privateField(field)" class="mz-hint">
                   {{ t('prefs.atStartup', { value: display(field, schema.startupValues[field.key]) }) }}
                   · {{ t('prefs.savedValue', { value: display(field, original[field.key]) }) }}
@@ -965,8 +945,8 @@ onMounted(() => {
       </template>
 
       <!-- Admin Credentials inside Security -->
-      <div v-if="group.id === 'security' && !search" class="mz-security-block">
-        <div class="mz-form-row">
+      <div v-if="group.id === 'security'" class="mz-security-block">
+        <div id="admin-account" class="mz-form-row">
           <div class="mz-form-row-meta">
             <div class="mz-label">{{ credentialsConfigured ? t('settings.securityTitle') : t('settings.securitySetupTitle') }}</div>
             <div class="mz-hint">{{ credentialsConfigured ? t('settings.securitySub') : t('settings.securitySetupSub') }}</div>
@@ -1178,13 +1158,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.preset-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-status { padding-bottom: 12px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
 .group-status strong { font-weight: 500; color: var(--mz-text); }
-.prefs-tools, .mz-save-bar .mz-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.prefs-tools { justify-content: flex-end; }
-.search { position: relative; flex: 1; min-width: min(240px,100%); }
-.search svg { position: absolute; top: 50%; transform: translateY(-50%); left: 11px; color: var(--mz-text-muted); }
-.search input { padding-left: 34px; }
+.mz-save-bar .mz-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .restart { margin: 0; }
 .restart span { flex: 1; min-width: min(240px,100%); overflow-wrap: anywhere; }
 .edited { width: 6px; height: 6px; display: inline-block; border-radius: 50%; background: var(--mz-accent); }
@@ -1211,7 +1188,6 @@ onMounted(() => {
 .pw-eye { position: absolute; right: 3px; width: 28px; height: 28px; min-height: 0; }
 .pw-actions { justify-content: flex-end; }
 @media(max-width: 540px) {
-  .search { flex-basis: 100%; }
   .mz-save-bar { bottom: 6px; padding: 10px; gap: 6px; }
 }
 </style>

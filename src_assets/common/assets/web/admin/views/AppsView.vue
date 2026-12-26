@@ -10,12 +10,12 @@ import {
   Layers,
   Plus,
   RefreshCw,
-  Search,
   Square,
   Terminal,
   Trash2,
   X,
 } from 'lucide-vue-next';
+import PageTabs from '../../PageTabs.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError, type ServerStatus, type StreamApp } from '../lib/api';
@@ -23,8 +23,12 @@ import { createDraftGuard } from '../lib/draftGuard';
 import { errorText } from '../lib/errorText';
 import { hostReasonText } from '../lib/hostErrors';
 import { mizarBridge } from '../lib/mizarBridge';
+import type { PageTarget } from '../lib/router';
+import { appElementId } from '../lib/searchIndex';
+import { usePageTab } from '../lib/usePageTab';
 
 const props = defineProps<{
+  target?: PageTarget;
   isNative: boolean;
   status?: ServerStatus | null;
 }>();
@@ -37,7 +41,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const apps = ref<StreamApp[]>([]);
 const etag = ref<string | null>(null);
-const query = ref('');
+const { tabs, tab } = usePageTab(() => 'apps', () => props.target);
 const loading = ref(true);
 const loadFailed = ref(false);
 const failedCovers = ref<Record<number, boolean>>({});
@@ -74,7 +78,7 @@ const listLayout = ref(localStorage.getItem('mizar.apps.layout') === 'list');
 const dragging = ref<number | null>(null);
 const reordering = ref(false);
 const catalogBusy = computed(() => loading.value || loadFailed.value || reordering.value);
-const canOrder = computed(() => !!etag.value && !catalogBusy.value && !query.value.trim());
+const canOrder = computed(() => !!etag.value && !catalogBusy.value && tab.value === 'all');
 const running = computed(() => {
   const id = props.status?.runningAppId;
   return id ? { id, name: props.status?.runningAppName || apps.value[appIds.value.indexOf(id)]?.name || id } : null;
@@ -147,18 +151,11 @@ function startDrag(event: DragEvent, index: number) {
 }
 const busyModal = ref(false);
 
+/** Shows the desktop and starts nothing of its own */
+const isDesktop = (app: StreamApp) => !app.cmd && !app.detached?.length;
 const filteredApps = computed(() => {
-  const q = query.value.trim().toLowerCase();
-  return apps.value
-    .map((app, index) => ({ app, index }))
-    .filter(({ app }) => {
-      if (!q) return true;
-      return (
-        String(app.name || '').toLowerCase().includes(q) ||
-        String(app.cmd || '').toLowerCase().includes(q) ||
-        String(app.output || '').toLowerCase().includes(q)
-      );
-    });
+  const all = apps.value.map((app, index) => ({ app, index }));
+  return tab.value === 'all' ? all : all.filter(({ app }) => isDesktop(app) === (tab.value === 'desktop'));
 });
 
 async function loadApps() {
@@ -388,31 +385,22 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="mz-stack">
-    <section class="mz-card mz-card-tight mz-stack">
-      <div class="mz-row-between">
-        <div class="mz-input-group app-search">
-          <Search :size="15" />
-          <input v-model="query" class="mz-input" type="search" :placeholder="t('apps.searchPlaceholder')" />
-        </div>
-        <div class="mz-row">
-          <div class="app-layout">
-            <button v-for="list in [false, true]" :key="String(list)" type="button" class="mz-btn mz-btn-icon mz-btn-sm"
-              :aria-pressed="listLayout === list" :title="t(list ? 'apps.list' : 'apps.grid')" @click="selectLayout(list)">
-              <component :is="list ? List : Grid2X2" :size="15" />
-            </button>
-          </div>
-          <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :disabled="loading || reordering"
-            :title="t('common.refresh')" @click="loadApps(); emit('refresh')">
-            <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
-          </button>
-          <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" :disabled="catalogBusy || uploadingCover" @click="chooseApplication">
-            <FolderOpen :size="14" /> {{ t('apps.chooseApp') }}
-          </button>
-          <button type="button" class="mz-btn mz-btn-primary mz-btn-sm" :disabled="catalogBusy" @click="openAdd">
-            <Plus :size="15" /> {{ t('apps.addApp') }}
-          </button>
-        </div>
-      </div>
+    <PageTabs v-model="tab" :tabs="tabs" :label="t('tabs.label')">
+      <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :disabled="loading || reordering"
+        :title="t('common.refresh')" @click="loadApps(); emit('refresh')">
+        <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
+      </button>
+      <button type="button" class="mz-btn mz-btn-icon mz-btn-sm" :title="t(listLayout ? 'apps.grid' : 'apps.list')" @click="selectLayout(!listLayout)">
+        <component :is="listLayout ? Grid2X2 : List" :size="15" />
+      </button>
+      <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" :disabled="catalogBusy || uploadingCover" @click="chooseApplication">
+        <FolderOpen :size="14" /> {{ t('apps.chooseApp') }}
+      </button>
+      <button type="button" class="mz-btn mz-btn-primary mz-btn-sm" :disabled="catalogBusy" @click="openAdd">
+        <Plus :size="14" /> {{ t('apps.addApp') }}
+      </button>
+    </PageTabs>
+    <section v-if="running || status?.activeSessions.length" class="mz-card mz-card-tight mz-stack-sm">
       <div v-if="running" class="mz-row-between running-app">
         <span><strong>{{ t('apps.running') }}</strong> · {{ running.name }}</span>
         <button type="button" class="mz-btn mz-btn-sm" @click="closeTarget = running">
@@ -427,17 +415,17 @@ onBeforeUnmount(() => {
     </div>
     <div v-else-if="!filteredApps.length && !loading" class="mz-card mz-empty">
       <Layers :size="30" />
-      <span>{{ t(query.trim() ? 'apps.noMatches' : 'apps.empty') }}</span>
+      <span>{{ t('apps.empty') }}</span>
     </div>
     <div v-else class="app-catalog" :class="{ 'as-list': listLayout }">
-      <article v-for="{ app, index } in filteredApps" :key="appIds[index] || index" class="mz-app-card"
+      <article v-for="{ app, index } in filteredApps" :id="appElementId(index)" :key="appIds[index] || index" class="mz-app-card"
         :class="{ moving: dragging === index, running: isRunning(index) }"
         @dragover.prevent @drop.prevent="move(dragging, index)">
         <div class="mz-app-poster">
           <img v-if="app['image-path'] && !failedCovers[index]" :draggable="false"
             :src="`/api/covers/${index}?v=${encodeURIComponent(etag || '')}`" :alt="app.name"
             @error="failedCovers[index] = true" />
-          <Monitor v-else-if="!app.cmd && !app.detached?.length" :size="42" :stroke-width="1.45" />
+          <Monitor v-else-if="isDesktop(app)" :size="42" :stroke-width="1.45" />
           <span v-else>{{ String(app.name || '?').charAt(0).toUpperCase() }}</span>
         </div>
         <div class="mz-app-body">
@@ -466,7 +454,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <div v-if="apps.length > 1 && !query.trim()" class="app-order">
+        <div v-if="apps.length > 1 && tab === 'all'" class="app-order">
           <span class="drag-handle" :draggable="canOrder" :title="t('apps.drag')"
             @dragstart="startDrag($event, index)" @dragend="dragging = null"><GripVertical :size="16" /></span>
           <button v-for="step in [-1, 1]" :key="step" type="button" class="mz-btn mz-btn-sm mz-btn-ghost mz-btn-icon"
@@ -645,10 +633,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.app-search { flex: 1 1 180px; max-width: 380px; min-width: 0; color: var(--mz-text-muted); }
-.app-layout, .app-actions, .app-order { display: flex; align-items: center; gap: 4px; }
-.app-layout [aria-pressed="true"] { color: var(--mz-accent); background: var(--mz-accent-soft); border-color: var(--mz-accent-border); }
-.running-app { border-top: 1px solid var(--mz-border); padding-top: 12px; overflow-wrap: anywhere; }
+.app-actions, .app-order { display: flex; align-items: center; gap: 4px; }
+.running-app { overflow-wrap: anywhere; }
 .running-app strong, .is-running { color: var(--mz-ok-text); }
 .app-catalog { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 242px), 1fr)); }
 .mz-app-card { min-width: 0; position: relative; border: 1px solid var(--mz-border); border-radius: 14px; background: var(--mz-surface); overflow: hidden; }

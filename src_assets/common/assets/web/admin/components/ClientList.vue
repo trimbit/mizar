@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ChevronDown, Globe, Monitor, MonitorSmartphone, Plus, RefreshCw, Smartphone, Tablet, Unplug } from 'lucide-vue-next';
+import { ChevronDown, Globe, KeyRound, Monitor, MonitorSmartphone, Plus, Smartphone, Tablet, Unplug } from 'lucide-vue-next';
 import { api, type BrowserSession, type HistoryEntry, type PairedClient, type ServerStatus } from '../lib/api';
 import { clientRows, type ScaledClient } from '../lib/browserClients';
 import { errorText } from '../lib/errorText';
+import { clientElementId } from '../lib/searchIndex';
 import ConfirmModal from './ConfirmModal.vue';
 
 const props = defineProps<{
+  /** The clients one by one, or actions on many of them */
+  section: 'clients' | 'access';
   sessions: BrowserSession[];
   loading: boolean;
   status?: ServerStatus;
@@ -15,7 +18,6 @@ const props = defineProps<{
   date: (ms: number) => string;
   paired: ScaledClient[];
   failed: boolean;
-  pairingOpen: boolean;
   history: Map<string, HistoryEntry>;
   historyState: 'none' | 'off' | 'failed';
 }>();
@@ -23,7 +25,6 @@ const emit = defineEmits<{
   update: [sessions: BrowserSession[]];
   refresh: [];
   pair: [];
-  reload: [];
   edit: [device: PairedClient];
   unpair: [device: PairedClient];
   unpairAll: [];
@@ -38,7 +39,6 @@ const title = (row: Row) => {
 };
 const online = computed(() => clients.value.filter(c => c.live.length).length);
 const expanded = ref('');
-const options = ref(false);
 function toggle(key: string) {
   expanded.value = expanded.value === key ? '' : key;
   editing.value = '';
@@ -90,7 +90,7 @@ async function reload() {
   }
 }
 function tick() {
-  if (!document.hidden && !busy.value && !props.loading && !pending.value && !editing.value && !options.value) void reload();
+  if (!document.hidden && !busy.value && !props.loading && !pending.value && !editing.value) void reload();
 }
 onMounted(() => {
   timer = window.setInterval(tick, 30000);
@@ -150,102 +150,113 @@ async function apply() {
 
 <template>
   <section class="mz-card clients">
-    <header class="line between">
-      <div class="line">
-        <h2 class="mz-card-title"><MonitorSmartphone :size="17" />{{ t('devices.clients') }}</h2>
-        <span v-if="!loading && !failed && !props.failed" class="mz-hint">
-          {{ t('devices.total', { count: clients.length }) }}
-          <template v-if="status"> · {{ t('devices.streaming', { count: online }) }}</template>
-        </span>
+    <div v-if="section === 'access'">
+      <div class="mz-card-head">
+        <div>
+          <h2 class="mz-card-title"><KeyRound :size="16" />{{ t('tabs.access') }}</h2>
+          <p class="mz-card-sub">{{ t('devices.manageAccessSub') }}</p>
+        </div>
       </div>
-      <div class="line">
-        <button class="mz-btn mz-btn-sm" :disabled="busy || loading" @click="emit('reload')">
-          <RefreshCw :size="13" :class="{ 'mz-spin': loading }" />{{ t('common.refresh') }}
-        </button>
-        <button v-if="!pairingOpen" class="mz-btn mz-btn-sm mz-btn-primary" @click="emit('pair')">
-          <Plus :size="14" />{{ t('devices.pairTitle') }}
-        </button>
-      </div>
-    </header>
-    <p v-if="props.failed || failed" role="alert" class="mz-hint">{{ t('devices.loadFailed') }}</p>
-    <div v-else-if="!clients.length" class="mz-empty">{{ t(loading ? 'common.loading' : 'devices.empty') }}</div>
-
-    <article v-for="row in clients" :key="row.key" :class="{ expanded: expanded === row.key }">
-      <button class="client-row" :aria-expanded="expanded === row.key" :disabled="busy" @click="toggle(row.key)">
-        <span class="icon">
-          <component :is="row.paired ? MonitorSmartphone : row.web?.latest.kind === 'phone' ? Smartphone : row.web?.latest.kind === 'tablet' ? Tablet : row.web && !row.web.latest.kind ? Globe : Monitor" :size="18" />
-        </span>
-        <span class="identity">
-          <span class="line">
-            <strong><bdi>{{ title(row) }}</bdi></strong>
-            <span v-if="row.web && !row.web.latest.alias" class="number">#{{ row.id.slice(0, 8) }}</span>
-            <span v-if="row.current" class="mz-pill info">{{ t('devices.current') }}</span>
+      <p v-if="props.failed || failed" role="alert" class="mz-hint">{{ t('devices.loadFailed') }}</p>
+      <template v-else>
+        <div class="mz-form-row">
+          <div class="mz-form-row-meta">
+            <div class="mz-label">{{ t('devices.unpairAll') }}</div>
+            <div class="mz-hint">{{ t(paired.length ? 'devices.unpairAllHint' : 'devices.unpairAllNone') }}</div>
+          </div>
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-danger" :disabled="busy || loading || !paired.length" @click="emit('unpairAll')">{{ t('devices.unpairAllShort') }}</button>
+        </div>
+        <div v-if="hasCurrent || isNative" class="mz-form-row">
+          <div class="mz-form-row-meta">
+            <div class="mz-label">{{ t(hasCurrent ? 'webClients.others' : 'webClients.all') }}</div>
+            <div class="mz-hint">{{ t(others ? hasCurrent ? 'webClients.keep' : 'webClients.clear' : 'webClients.nothing', { count: others }) }}</div>
+          </div>
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-danger" :disabled="busy || loading || !others" @click="bulk">{{ t('webClients.revoke') }}</button>
+        </div>
+      </template>
+    </div>
+    <template v-else>
+      <div class="mz-card-head">
+        <h2 class="mz-card-title"><MonitorSmartphone :size="16" />{{ t('tabs.clients') }}</h2>
+          <span v-if="!loading && !failed && !props.failed" class="mz-hint">
+            {{ t('devices.total', { count: clients.length }) }}
+            <template v-if="status"> · {{ t('devices.streaming', { count: online }) }}</template>
           </span>
-          <span class="mz-hint">{{ identity(row) }}</span>
-          <span v-if="!row.live.length && row.last && spec(row.last)" class="mz-hint">{{ t('devices.lastSpec', { spec: spec(row.last) }) }}</span>
-        </span>
-        <span class="activity">
-          <span v-if="status" class="mz-pill" :class="{ ok: row.live.length }">{{ t(row.live.length ? 'devices.online' : 'devices.idle') }}</span>
-          <span class="mz-hint">{{ recent(row) }}</span>
-        </span>
-        <ChevronDown :size="16" class="chevron" />
-      </button>
-      <div v-if="expanded === row.key" class="panel">
-        <div class="line between">
-          <div class="line mz-hint">
-            <code>#{{ row.id.slice(0, 8) }}</code>
-            <span v-if="row.paired?.pairedAt">{{ t('devices.pairedAt', { time: date(row.paired.pairedAt) }) }}</span>
-            <template v-if="row.web">
-              <span v-if="row.web.latest.kind">{{ t('webClients.' + row.web.latest.kind) }}</span>
-              <span v-if="row.web.latest.alias && row.web.latest.name">{{ t('webClients.named', { name: row.web.latest.name }) }}</span>
-              <span v-if="!row.web.latest.browser && !row.web.latest.platform">{{ t('webClients.waiting') }}</span>
-            </template>
-          </div>
-          <button v-if="row.paired" class="mz-btn mz-btn-sm" @click="emit('edit', row.paired)">{{ t('devices.profile') }}</button>
-          <button v-else-if="row.web.latest.deviceId && editing !== row.id" class="mz-btn mz-btn-sm"
-            @click="editing = row.id; draft = row.web.latest.alias || ''">{{ t('webClients.rename') }}</button>
-        </div>
-        <form v-if="row.web && editing === row.id" class="line" @submit.prevent="apply" @keydown.esc="editing = ''">
-          <input v-model="draft" maxlength="48" class="mz-input" :aria-label="t('webClients.label')" :placeholder="t('webClients.reset')" />
-          <button class="mz-btn mz-btn-sm" :disabled="busy">{{ t('common.save') }}</button>
-          <button type="button" class="mz-btn mz-btn-sm" :disabled="busy" @click="editing = ''">{{ t('common.cancel') }}</button>
-        </form>
-        <div v-for="s in row.live" :key="s.id" class="line between">
-          <span>{{ [s.appName, spec(s), s.address].filter(Boolean).join(' · ') || t('devices.online') }}</span>
-          <button class="mz-btn mz-btn-sm" :disabled="busy" @click="disconnect(s.id, title(row))"><Unplug :size="13" />{{ t('live.disconnect') }}</button>
-        </div>
-        <div v-if="row.last" class="mz-hint">{{ t('history.last', { time: date(row.last.startedAt), size: spec(row.last) || '—' }) }}</div>
-        <div v-else-if="!row.live.length" class="mz-hint">{{ t('history.' + historyState) }}</div>
-
-        <div v-if="row.paired" class="line between grant">
-          <slot name="scale" :client="row.paired" />
-          <button class="mz-btn mz-btn-sm" :disabled="busy" @click="emit('unpair', row.paired)">{{ t('devices.remove') }}</button>
-        </div>
-        <template v-else>
-          <strong>{{ t('webClients.grants', { count: row.web.grants.length }) }}</strong>
-          <div v-for="grant in row.web.grants" :key="grant.id" class="line between grant">
-            <div>
-              <strong>{{ t('devices.' + grant.scope) }}</strong>
-              <div class="mz-hint">{{ t('devices.signedIn', { time: date(grant.createdAt) }) }}</div>
-              <div v-if="row.web.grants.length > 1" class="mz-hint">{{ grant.address }} <template v-if="grant.lastActiveAt">· {{ t('webClients.last', { time: date(grant.lastActiveAt) }) }}</template></div>
-            </div>
-            <span v-if="grant.current" class="mz-pill info">{{ t('devices.current') }}</span>
-            <button v-else class="mz-btn mz-btn-sm" :disabled="busy" @click="revoke(grant)">{{ t('devices.remove') }}</button>
-          </div>
-          <div class="mz-hint">{{ t('webClients.hint') }}</div>
-        </template>
       </div>
-    </article>
+      <p v-if="props.failed || failed" role="alert" class="mz-hint">{{ t('devices.loadFailed') }}</p>
+      <div v-else-if="!clients.length" class="mz-empty">
+        {{ t(loading ? 'common.loading' : 'devices.empty') }}
+        <button v-if="!loading" type="button" class="mz-btn mz-btn-sm" @click="emit('pair')"><Plus :size="14" />{{ t('tabs.pair') }}</button>
+      </div>
 
-    <details v-if="paired.length || (others && (hasCurrent || isNative))" class="bulk" @toggle="options = ($event.target as HTMLDetailsElement).open">
-      <summary>{{ t('devices.manageAccess') }}</summary>
-      <div class="line">
-        <button v-if="paired.length" class="mz-btn mz-btn-sm" :disabled="busy || loading" @click="emit('unpairAll')">{{ t('devices.unpairAll') }}</button>
-        <button v-if="others && (hasCurrent || isNative)" class="mz-btn mz-btn-sm" :disabled="busy || loading || failed || props.failed" @click="bulk">
-          {{ t(hasCurrent ? 'webClients.others' : 'webClients.all') }}
+      <article v-for="row in clients" :id="clientElementId(row.key)" :key="row.key" :class="{ expanded: expanded === row.key }">
+        <button class="client-row" :aria-expanded="expanded === row.key" :disabled="busy" @click="toggle(row.key)">
+          <span class="icon">
+            <component :is="row.paired ? MonitorSmartphone : row.web?.latest.kind === 'phone' ? Smartphone : row.web?.latest.kind === 'tablet' ? Tablet : row.web && !row.web.latest.kind ? Globe : Monitor" :size="18" />
+          </span>
+          <span class="identity">
+            <span class="line">
+              <strong><bdi>{{ title(row) }}</bdi></strong>
+              <span v-if="row.web && !row.web.latest.alias" class="number">#{{ row.id.slice(0, 8) }}</span>
+              <span v-if="row.current" class="mz-pill info">{{ t('devices.current') }}</span>
+            </span>
+            <span class="mz-hint">{{ identity(row) }}</span>
+            <span v-if="!row.live.length && row.last && spec(row.last)" class="mz-hint">{{ t('devices.lastSpec', { spec: spec(row.last) }) }}</span>
+          </span>
+          <span class="activity">
+            <span v-if="status" class="mz-pill" :class="{ ok: row.live.length }">{{ t(row.live.length ? 'devices.online' : 'devices.idle') }}</span>
+            <span class="mz-hint">{{ recent(row) }}</span>
+          </span>
+          <ChevronDown :size="16" class="chevron" />
         </button>
-      </div>
-    </details>
+        <div v-if="expanded === row.key" class="panel">
+          <div class="line between">
+            <div class="line mz-hint">
+              <code>#{{ row.id.slice(0, 8) }}</code>
+              <span v-if="row.paired?.pairedAt">{{ t('devices.pairedAt', { time: date(row.paired.pairedAt) }) }}</span>
+              <template v-if="row.web">
+                <span v-if="row.web.latest.kind">{{ t('webClients.' + row.web.latest.kind) }}</span>
+                <span v-if="row.web.latest.alias && row.web.latest.name">{{ t('webClients.named', { name: row.web.latest.name }) }}</span>
+                <span v-if="!row.web.latest.browser && !row.web.latest.platform">{{ t('webClients.waiting') }}</span>
+              </template>
+            </div>
+            <button v-if="row.paired" class="mz-btn mz-btn-sm" @click="emit('edit', row.paired)">{{ t('devices.profile') }}</button>
+            <button v-else-if="row.web.latest.deviceId && editing !== row.id" class="mz-btn mz-btn-sm"
+              @click="editing = row.id; draft = row.web.latest.alias || ''">{{ t('webClients.rename') }}</button>
+          </div>
+          <form v-if="row.web && editing === row.id" class="line" @submit.prevent="apply" @keydown.esc="editing = ''">
+            <input v-model="draft" maxlength="48" class="mz-input" :aria-label="t('webClients.label')" :placeholder="t('webClients.reset')" />
+            <button class="mz-btn mz-btn-sm" :disabled="busy">{{ t('common.save') }}</button>
+            <button type="button" class="mz-btn mz-btn-sm" :disabled="busy" @click="editing = ''">{{ t('common.cancel') }}</button>
+          </form>
+          <div v-for="s in row.live" :key="s.id" class="line between">
+            <span>{{ [s.appName, spec(s), s.address].filter(Boolean).join(' · ') || t('devices.online') }}</span>
+            <button class="mz-btn mz-btn-sm" :disabled="busy" @click="disconnect(s.id, title(row))"><Unplug :size="13" />{{ t('live.disconnect') }}</button>
+          </div>
+          <div v-if="row.last" class="mz-hint">{{ t('history.last', { time: date(row.last.startedAt), size: spec(row.last) || '—' }) }}</div>
+          <div v-else-if="!row.live.length" class="mz-hint">{{ t('history.' + historyState) }}</div>
+
+          <div v-if="row.paired" class="line between grant">
+            <slot name="scale" :client="row.paired" />
+            <button class="mz-btn mz-btn-sm" :disabled="busy" @click="emit('unpair', row.paired)">{{ t('devices.remove') }}</button>
+          </div>
+          <template v-else>
+            <strong>{{ t('webClients.grants', { count: row.web.grants.length }) }}</strong>
+            <div v-for="grant in row.web.grants" :key="grant.id" class="line between grant">
+              <div>
+                <strong>{{ t('devices.' + grant.scope) }}</strong>
+                <div class="mz-hint">{{ t('devices.signedIn', { time: date(grant.createdAt) }) }}</div>
+                <div v-if="row.web.grants.length > 1" class="mz-hint">{{ grant.address }} <template v-if="grant.lastActiveAt">· {{ t('webClients.last', { time: date(grant.lastActiveAt) }) }}</template></div>
+              </div>
+              <span v-if="grant.current" class="mz-pill info">{{ t('devices.current') }}</span>
+              <button v-else class="mz-btn mz-btn-sm" :disabled="busy" @click="revoke(grant)">{{ t('devices.remove') }}</button>
+            </div>
+            <div class="mz-hint">{{ t('webClients.hint') }}</div>
+          </template>
+        </div>
+      </article>
+
+    </template>
     <ConfirmModal :open="!!pending" :title="pending?.title || ''" :body="pending?.body || ''" :confirm-label="pending?.label"
       danger :busy="busy" @confirm="apply" @cancel="pending = undefined" />
   </section>
@@ -255,8 +266,7 @@ async function apply() {
 .clients { font-size: var(--mz-font-body); overflow-wrap: anywhere; }
 .line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
 .between { justify-content: space-between; }
-header { padding-bottom: 14px; }
-article, .bulk, .grant { border-top: 1px solid var(--mz-divider); }
+article, .grant { border-top: 1px solid var(--mz-divider); }
 .client-row { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) minmax(124px, auto) auto; align-items: center; gap: 12px; padding: 15px 2px; color: inherit; font: inherit; background: transparent; text-align: left; border: 0; cursor: pointer; }
 .client-row:hover strong, .expanded .chevron { color: var(--mz-accent); }
 .client-row:focus-visible { outline: 2px solid var(--mz-accent); border-radius: 6px; }
@@ -264,14 +274,12 @@ article, .bulk, .grant { border-top: 1px solid var(--mz-divider); }
 .identity, .activity { display: grid; gap: 4px; min-width: 0; }
 .identity strong { font-size: var(--mz-font-title); }
 .activity { justify-items: end; text-align: right; }
-.number { font: 11px ui-monospace, monospace; }
+.number { font-family: var(--mz-font-mono); font-size: var(--mz-font-note); }
 .chevron, code, .number { color: var(--mz-text-muted); }
 .expanded .chevron { transform: rotate(180deg); }
 .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; background: var(--mz-bg); padding: 14px; border-radius: 12px; margin-bottom: 14px; }
 .grant { padding-top: 10px; }
 form .mz-input { flex: 1 1 180px; min-width: 0; }
-.bulk summary { cursor: pointer; font-size: var(--mz-font-note); color: var(--mz-text-muted); padding: 14px 0 0; }
-.bulk[open] summary { margin-bottom: 12px; }
 @media (max-width: 720px) {
   .client-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }
   .activity { grid-column: 2; display: flex; text-align: left; align-items: center; gap: 6px; flex-wrap: wrap; }
