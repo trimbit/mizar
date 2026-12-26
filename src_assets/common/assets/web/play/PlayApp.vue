@@ -167,6 +167,7 @@
         :negotiated="negotiated"
         :stats="stats"
         :stream-quality="streamQuality"
+        :awaiting-picture="awaitingPicture"
         :adaptive-res-state="adaptiveResState"
         v-model:live-bitrate-mbps="liveBitrateMbps"
         :live-scale="liveScale"
@@ -338,6 +339,9 @@
         v-if="isStreaming"
         ref="statusOverlaysRef"
         :connection-lost="connectionLost"
+        :connection-state="connectionState"
+        :awaiting-picture="awaitingPicture"
+        :picture-overdue="pictureOverdue"
         :reconnecting="reconnecting"
         :reconnect-state="reconnectState"
         :stage-drag-active="stageDragActive"
@@ -346,6 +350,8 @@
         :clipboard-file-offer-countdown="clipboardFileOfferCountdown"
         @reconnect="reconnectStream"
         @disconnect="disconnectStream"
+        @wake-display="sendHostAction('wake_display')"
+        @request-idr="requestIdr"
         @download-file-offer="downloadClipboardFileOffer"
         @dismiss-file-offer="dismissClipboardFileOffer"
         @mute-file-offers="muteClipboardFileOffers"
@@ -509,7 +515,8 @@ let toastPriority = 0;
 let isUnmounted = false;
 
 const streamState = createStreamState();
-const { isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats, streamQuality } = streamState;
+const { isStreaming, connectionLost, awaitingPicture, pictureOverdue, multiSessionResizeLocked, negotiated, stats, streamQuality } =
+  streamState;
 
 watch(
   isStreaming,

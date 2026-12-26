@@ -111,10 +111,11 @@ export function createStreamQualityTracker() {
  * Merge connection state and stream quality into what the status area shows.
  * @param {string} connectionState
  * @param {{ level?: string, reason?: string, value?: number } | null} quality
- * @param {{ shownStats?: Record<string, boolean> }} [options] stats already visible next to the text
+ * @param {{ shownStats?: Record<string, boolean>, awaitingPicture?: boolean }} [options] stats already visible next
+ *   to the text, and whether the first frame is still missing
  * @returns {{ tone: 'ok' | 'warn' | 'err', labelKey: string, value: string, hintKey: string, degraded: boolean }}
  */
-export function describeStreamStatus(connectionState, quality, { shownStats = {} } = {}) {
+export function describeStreamStatus(connectionState, quality, { shownStats = {}, awaitingPicture = false } = {}) {
   if (connectionState === 'failed' || connectionState === 'closed') {
     return { tone: 'err', labelKey: 'play.status_offline', value: '', hintKey: '', degraded: true };
   }
@@ -123,6 +124,9 @@ export function describeStreamStatus(connectionState, quality, { shownStats = {}
   }
   if (connectionState !== 'connected') {
     return { tone: 'warn', labelKey: 'play.status_connecting', value: '', hintKey: '', degraded: true };
+  }
+  if (awaitingPicture) {
+    return { tone: 'warn', labelKey: 'play.status_waiting', value: '', hintKey: '', degraded: true };
   }
   const level = quality?.level || 'good';
   if (level === 'good') {

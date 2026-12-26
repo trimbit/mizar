@@ -46,6 +46,29 @@ function renderBar(overrides = {}) {
 
 const count = (html, needle) => html.split(needle).length - 1;
 
+test('without a picture the toolbar never says smooth and the stage explains why it is black', async () => {
+  const labelled = createDefaultHudConfig();
+  labelled.showStatusLabel = true;
+  assert.match(await renderBar({ hudConfig: labelled }), /流畅/);
+  const waitingBar = await renderBar({ hudConfig: labelled, awaitingPicture: true });
+  assert.doesNotMatch(waitingBar, /流畅|dot-ok|tone-ok/);
+  assert.match(waitingBar, /等待画面/);
+  assert.equal(describeStreamStatus('connected', { level: 'good' }, { awaitingPicture: true }).tone, 'warn');
+  assert.equal(describeStreamStatus('failed', null, { awaitingPicture: true }).labelKey, 'play.status_offline');
+
+  const stage = (props) =>
+    renderer.render('PlayStatusOverlays.vue', { reconnectState: { status: 'idle' }, connectionState: 'connected', ...props });
+  assert.doesNotMatch(await stage({}), /play-picture-wait/);
+  const waiting = await stage({ awaitingPicture: true });
+  assert.match(waiting, /正在等待主机画面/);
+  assert.doesNotMatch(waiting, /<button/);
+  assert.match(await stage({ awaitingPicture: true, connectionState: 'connecting' }), /正在建立连接/);
+  const overdue = await stage({ awaitingPicture: true, pictureOverdue: true });
+  for (const text of ['屏幕录制权限', '休眠', '唤醒屏幕', '刷新画面', '断开连接']) assert.match(overdue, new RegExp(text));
+  const lost = await stage({ awaitingPicture: true, connectionLost: true });
+  assert.doesNotMatch(lost, /play-picture-wait/, 'the reconnect card replaces it');
+});
+
 test('every configurable toolbar action has one definition and an icon or text label', async () => {
   const { HUD_ACTION_ICONS } = await renderer.load('hud_action_icons.js');
   for (const item of HUD_BUTTON_ITEMS) {

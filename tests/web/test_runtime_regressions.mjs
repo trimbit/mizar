@@ -9,7 +9,7 @@ import {
   createDefaultPlayForm,
   resolveHostStreamLimits,
 } from '../../src_assets/common/assets/web/play/play_settings.js';
-import { createStreamState, useStreamSession } from '../../src_assets/common/assets/web/play/use_stream_session.js';
+import { PICTURE_OVERDUE_MS, createStreamState, useStreamSession } from '../../src_assets/common/assets/web/play/use_stream_session.js';
 import { fileURLToPath } from 'node:url';
 import {
   CLIENT_ID_STORAGE_KEY,
@@ -487,7 +487,7 @@ test('stream readiness and background FPS follow host events, including a reject
   const session = stream.getSession();
   assert.equal(state.phase.value, 'waiting');
   session.callbacks.onStateChange('connected');
-  assert.equal(state.phase.value, 'streaming');
+  assert.equal(state.phase.value, 'waiting', 'connected is not the same as having a picture');
 
   const sent = [];
   session.sendControlJson = (msg) => { sent.push(msg); return true; };
@@ -513,7 +513,7 @@ test('stream readiness and background FPS follow host events, including a reject
   const reconnected = stream.getSession();
   reconnected.sendControlJson = (msg) => { sent.push(msg); return true; };
   reconnected.callbacks.onStateChange('connected');
-  assert.equal(state.phase.value, 'streaming');
+  assert.equal(state.phase.value, 'waiting');
   assert.equal(stream.reconnectState.attempt, 0);
   document.visibilityState = 'hidden';
   reconnected.callbacks.onChannelReady('control');
@@ -541,6 +541,51 @@ test('stream readiness and background FPS follow host events, including a reject
   assert.equal(state.phase.value, 'idle');
 });
 
+test('a connected stream without a picture says so, explains itself after five seconds and is not judged', async (t) => {
+  const { stream, state } = createTestStream(t);
+  t.mock.method(WebRtcStreamSession.prototype, 'connect', async () => ({ negotiated: { fps: 60 } }));
+  t.mock.method(StreamInputHandler.prototype, 'attach', () => {});
+  t.mock.method(StreamInputHandler.prototype, 'detach', () => {});
+  assert.equal((await stream.startStream()).ok, true);
+  const session = stream.getSession();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  // Still negotiating: a slow network must not be blamed on the host's screen permission.
+  assert.equal(state.awaitingPicture.value, true);
+  t.mock.timers.tick(PICTURE_OVERDUE_MS * 2);
+  assert.equal(state.pictureOverdue.value, false);
+
+  session.callbacks.onStateChange('connected');
+  assert.equal(state.awaitingPicture.value, true);
+  t.mock.timers.tick(PICTURE_OVERDUE_MS - 1);
+  assert.equal(state.pictureOverdue.value, false);
+  t.mock.timers.tick(1);
+  assert.equal(state.pictureOverdue.value, true);
+
+  const lossy = { bitrateMbps: 20, lossPct: 50 };
+  t.mock.method(performance, 'now', () => 0);
+  session.callbacks.onStats(lossy);
+  performance.now.mock.mockImplementation(() => 60_000);
+  session.callbacks.onStats(lossy);
+  assert.equal(state.streamQuality.value.level, 'good', 'no verdict without a picture');
+
+  // The picture counts even while the control channel is still closed.
+  session._firstFrameReady = true;
+  session.callbacks.onFirstFrame();
+  assert.equal(state.awaitingPicture.value, false);
+  assert.equal(state.pictureOverdue.value, false);
+  assert.equal(state.phase.value, 'streaming');
+  session.callbacks.onStats(lossy);
+  performance.now.mock.mockImplementation(() => 120_000);
+  session.callbacks.onStats(lossy);
+  assert.equal(state.streamQuality.value.reason, 'loss');
+
+  // A short network drop keeps the last picture on screen.
+  session.callbacks.onStateChange('disconnected');
+  session.callbacks.onStateChange('connected');
+  assert.equal(state.phase.value, 'streaming');
+});
+
 test('in-stream ICE disconnect error does not emit stale HUD toast and clears previous toasts on recovery/cleanup', async (t) => {
   const toasts = [];
   let clearCount = 0;
@@ -556,7 +601,7 @@ test('in-stream ICE disconnect error does not emit stale HUD toast and clears pr
   assert.equal(connected.ok, true, connected.error);
   const session = stream.getSession();
   session.callbacks.onStateChange('connected');
-  assert.equal(state.phase.value, 'streaming');
+  assert.equal(state.phase.value, 'waiting');
   assert.equal(clearCount, 1);
 
   session.callbacks.onError('WebRTC ICE connection failed');

@@ -359,6 +359,7 @@ const props = defineProps({
   negotiated: { type: Object, default: null },
   stats: { type: Object, required: true },
   streamQuality: { type: Object, default: () => ({ level: 'good', reason: '', value: 0 }) },
+  awaitingPicture: { type: Boolean, default: false },
   adaptiveResState: { type: Object, required: true },
   liveBitrateMbps: { type: Number, default: 20 },
   liveScale: { type: Number, default: 1.0 },
@@ -616,7 +617,10 @@ const actionLayout = computed(() => layoutHudActions(props.hudConfig, hudActionS
 const barActions = computed(() => actionLayout.value.bar);
 
 const streamStatus = computed(() =>
-  describeStreamStatus(props.connectionState, props.streamQuality, { shownStats: activeStatsConfig.value })
+  describeStreamStatus(props.connectionState, props.streamQuality, {
+    shownStats: activeStatsConfig.value,
+    awaitingPicture: props.awaitingPicture,
+  })
 );
 
 /** "Smooth" is opt-in; a problem always speaks up as long as the user keeps any status visible. */
