@@ -318,7 +318,10 @@ async function saveApp() {
     emit('toast', { tone: 'ok', message: t('apps.savedToast') });
     await loadApps();
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    const editedId = appIds.value[editingIndex.value];
+    await catalogError(err);
+    // The draft stays open. Reloading can move the edited app, and one that is gone is saved as a new entry.
+    if (editedId) editingIndex.value = appIds.value.indexOf(editedId);
   } finally {
     saving.value = false;
   }

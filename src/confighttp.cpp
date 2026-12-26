@@ -4052,23 +4052,27 @@ namespace confighttp {
   void launchApp(resp_https_t response, req_https_t request) {
     try {
       const auto body = nlohmann::json::parse(request->content.string());
-      std::lock_guard lock(apps_mutex);
-      const auto file = file_handler::read_file(config::stream.file_apps.c_str());
-      if (apps_changed(response, request, file)) return;
-      std::istringstream input(file);
-      auto catalog = proc::parse_catalog(input);
-      const auto index = body.at("index");
-      if (request->header.find("If-Match") == request->header.end() || !index.is_number_unsigned() ||
-          index >= catalog.apps.size() || !body.at("restart").is_boolean()) {
-        return bad_request(response, request, "Invalid application selection");
+      int id = 0;
+      {
+        std::lock_guard lock(apps_mutex);
+        const auto file = file_handler::read_file(config::stream.file_apps.c_str());
+        if (apps_changed(response, request, file)) return;
+        std::istringstream input(file);
+        auto catalog = proc::parse_catalog(input);
+        const auto index = body.at("index");
+        if (request->header.find("If-Match") == request->header.end() || !index.is_number_unsigned() ||
+            index >= catalog.apps.size() || !body.at("restart").is_boolean()) {
+          return bad_request(response, request, "Invalid application selection");
+        }
+        const auto &entry = catalog.apps[index.get<std::size_t>()];
+        id = std::stoi(entry.id);
+        if (entry.id != body.at("id").get<std::string>() || id <= 0) {
+          return bad_request(response, request, "Application ID changed");
+        }
+        // A manually edited apps.json can differ from the engine's in-memory catalog.
+        proc::proc.replace_catalog(std::move(catalog));
       }
-      const auto &entry = catalog.apps[index.get<std::size_t>()];
-      if (entry.id != body.at("id").get<std::string>() || std::stoi(entry.id) <= 0) {
-        return bad_request(response, request, "Application ID changed");
-      }
-      // A manually edited apps.json can differ from the engine's in-memory catalog.
-      const int id = std::stoi(entry.id);
-      proc::proc.replace_catalog(std::move(catalog));
+      // Launching runs the app's preparation commands, which can take a while.
       const int result = stream::test_launch_app(id, body.at("restart").get<bool>());
       if (result == 409) {
         return response->write(SimpleWeb::StatusCode::client_error_conflict, R"({"error":"busy"})", make_json_security_headers());
