@@ -101,11 +101,13 @@ namespace {
     }
 
     bool send_json(const nlohmann::json &obj) {
+      return send_text(obj.dump() + '\n');
+    }
+
+    bool send_text(const std::string &payload) {
       if (fd_ < 0) {
         return false;
       }
-      std::string payload = obj.dump();
-      payload.push_back('\n');
       std::size_t written = 0;
       while (written < payload.size()) {
         const ssize_t n = ::send(fd_, payload.data() + written, payload.size() - written, 0);
@@ -350,6 +352,61 @@ TEST(LocalControlTest, HandleRequestValidatesUnifiedContractAndDistinctLifecycle
   const auto invalid_res = local_control::handle_request(nlohmann::json::array(), cbs);
   EXPECT_FALSE(invalid_res.at("ok").get<bool>());
   EXPECT_EQ(invalid_res.at("error").at("code"), "invalid_request");
+}
+
+TEST(LocalControlTest, BadFieldsFailingCallbacksAndInvalidTextLeaveTheServerRunning) {
+  const auto socket_path = std::filesystem::temp_directory_path() / std::format("mizar-ctl-{}.sock", ::getpid());
+  std::atomic<bool> status_fails {false};
+  local_control::callbacks_t cbs;
+  cbs.status = [&]() -> nlohmann::json {
+    if (status_fails) {
+      throw std::runtime_error("status failed");
+    }
+    return {{"pairingName", "\xE6\x98"}, {"sessions", nlohmann::json::array()}};
+  };
+  cbs.pin = [](const std::string &, const std::string &) {
+    return true;
+  };
+  cbs.unpair = [](const std::string &) -> bool {
+    throw std::runtime_error("disk failed");
+  };
+  auto server = local_control::start(socket_path.string(), cbs, {});
+  ASSERT_NE(server, nullptr);
+  const auto send = [&](const std::string &line) {
+    return nlohmann::json::parse(roundtrip_unix_socket(socket_path.string(), line));
+  };
+
+  EXPECT_EQ(send(R"({"cmd":"pin","pin":1234})").at("error").at("code"), "invalid_argument");
+  EXPECT_EQ(send(R"({"cmd":"unpair","uuid":"x"})").at("error").at("code"), "internal_error");
+  EXPECT_EQ(send("{\"cmd\":\"\xFF\"}").at("error").at("code"), "invalid_json");
+  EXPECT_EQ(send(R"({"cmd":"status"})").at("data").at("pairingName"), "\uFFFD");
+
+  status_fails = true;
+  server->notify_state_changed();
+  EXPECT_EQ(send(R"({"cmd":"status"})").at("error").at("code"), "internal_error");
+  EXPECT_EQ(send(R"({"cmd":"subscribe"})").at("error").at("code"), "unavailable");
+  EXPECT_TRUE(send(R"({"cmd":"ping"})").at("ok").get<bool>());
+}
+
+TEST(LocalControlTest, OversizedRequestIsRejectedEvenAfterCompleteLines) {
+  const auto socket_path = std::filesystem::temp_directory_path() / std::format("mizar-ctl-{}.sock", ::getpid());
+  local_control::callbacks_t cbs;
+  cbs.status = []() -> nlohmann::json {
+    return {{"sessions", nlohmann::json::array()}};
+  };
+  auto server = local_control::start(socket_path.string(), cbs, {});
+  ASSERT_NE(server, nullptr);
+  ndjson_stream_client_t client(socket_path.string());
+  ASSERT_TRUE(client.send_json({{"cmd", "subscribe"}}));
+  ASSERT_TRUE(client.read_json().value().at("data").at("subscribed").get<bool>());
+  ASSERT_EQ(client.read_json().value().at("event"), "state");
+
+  // One write holds a complete request followed by a request that is too long.
+  ASSERT_TRUE(client.send_text(R"({"cmd":"ping"})"
+                               "\n" + std::string(9000, 'x')));
+  EXPECT_TRUE(client.read_json().value().at("data").at("pong").get<bool>());
+  EXPECT_EQ(client.read_json().value().at("error").at("code"), "invalid_request");
+  EXPECT_TRUE(client.wait_eof());
 }
 
 TEST(LocalControlTest, ResolveInstanceInfoUsesEnvAndGeneratesFallback) {

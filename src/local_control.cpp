@@ -111,7 +111,8 @@ namespace local_control {
     }
 
     std::string serialize_ndjson(const nlohmann::json &obj) {
-      std::string serialized = obj.dump();
+      // Status text can originate from peers or files. A stray byte must not end the control thread.
+      std::string serialized = obj.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
       serialized.push_back('\n');
       return serialized;
     }
@@ -614,7 +615,7 @@ namespace local_control {
        * @brief Evaluate callbacks_.status() safely. Updates baseline on first run.
        * If discrete state changed compared to baseline, bumps state_seq_ and optionally
        * broadcasts "state" to existing subscribers (excluding `skip_broadcast_client`).
-       * Returns the fresh status snapshot (or std::nullopt if callbacks_.status is unavailable).
+       * Returns the fresh status snapshot (or std::nullopt if callbacks_.status is unavailable or failed).
        */
       std::optional<nlohmann::json> refresh_status_and_maybe_broadcast_discrete(
         bool broadcast_if_changed,
@@ -623,7 +624,13 @@ namespace local_control {
         if (!callbacks_.status) {
           return std::nullopt;
         }
-        nlohmann::json fresh = callbacks_.status();
+        nlohmann::json fresh;
+        try {
+          fresh = callbacks_.status();
+        } catch (const std::exception &e) {
+          BOOST_LOG(error) << "Local control status failed: "sv << e.what();
+          return std::nullopt;
+        }
         nlohmann::json fresh_discrete = extract_discrete_state(fresh);
         nlohmann::json fresh_telemetry = extract_telemetry_payload(fresh);
 
@@ -922,7 +929,7 @@ namespace local_control {
 
       void handle_client_read(client_conn_t &client) {
         char buf[1024];
-        for (;;) {
+        while (!client.close_after_flush && !client.drop_now) {
           const ssize_t n = ::recv(client.fd, buf, sizeof(buf), 0);
           if (n < 0) {
             if (errno == EINTR) {
@@ -939,56 +946,39 @@ namespace local_control {
             break;
           }
           client.read_buf.append(buf, static_cast<std::size_t>(n));
-          if (client.read_buf.size() > kMaxRequestBytes &&
-              client.read_buf.find('\n') == std::string::npos) {
+          handle_buffered_lines(client);
+        }
+
+        if (client.peer_closed_read && !client.close_after_flush && !client.drop_now) {
+          if (!client.read_buf.empty()) {
+            client.read_buf.push_back('\n');
+            handle_buffered_lines(client);
+          }
+          client.close_after_flush = true;
+        }
+      }
+
+      /// Handle each complete line as it arrives, so the buffer never holds more than one unfinished request.
+      void handle_buffered_lines(client_conn_t &client) {
+        while (!client.close_after_flush && !client.drop_now) {
+          const auto nl = client.read_buf.find('\n');
+          if (std::min(nl, client.read_buf.size()) > kMaxRequestBytes) {
             (void) enqueue_frame(
               client,
               serialize_ndjson(make_error("invalid_request", "Request exceeds maximum line length"))
             );
-            client.read_buf.clear();
             client.close_after_flush = true;
             return;
           }
-        }
-
-        while (!client.close_after_flush && !client.drop_now) {
-          const auto nl = client.read_buf.find('\n');
           if (nl == std::string::npos) {
-            break;
+            return;
           }
           std::string line = client.read_buf.substr(0, nl);
           client.read_buf.erase(0, nl + 1);
           if (!line.empty() && line.back() == '\r') {
             line.pop_back();
           }
-          if (line.size() > kMaxRequestBytes) {
-            (void) enqueue_frame(
-              client,
-              serialize_ndjson(make_error("invalid_request", "Request exceeds maximum line length"))
-            );
-            client.close_after_flush = true;
-            return;
-          }
           handle_client_line(client, line);
-        }
-
-        if (client.peer_closed_read && !client.close_after_flush && !client.drop_now) {
-          if (!client.read_buf.empty()) {
-            std::string line = std::move(client.read_buf);
-            client.read_buf.clear();
-            if (!line.empty() && line.back() == '\r') {
-              line.pop_back();
-            }
-            if (line.size() > kMaxRequestBytes) {
-              (void) enqueue_frame(
-                client,
-                serialize_ndjson(make_error("invalid_request", "Request exceeds maximum line length"))
-              );
-            } else {
-              handle_client_line(client, line);
-            }
-          }
-          client.close_after_flush = true;
         }
       }
 
@@ -1197,11 +1187,9 @@ namespace local_control {
       addr.sun_family = AF_UNIX;
       std::memcpy(addr.sun_path, socket_path.c_str(), socket_path.size() + 1);
 
-      const mode_t old_umask = ::umask(0177);
-      const int bind_rc = ::bind(listen_fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr));
-      ::umask(old_umask);
-
-      if (bind_rc != 0) {
+      // Peers cannot connect before listen(), so the mode is set in between. The process umask is
+      // shared with file writes on other threads and stays untouched.
+      if (::bind(listen_fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) != 0) {
         BOOST_LOG(error) << "Failed to bind local control socket '"sv << socket_path << "': "sv << std::strerror(errno);
         ::close(listen_fd);
         ::close(wake_fds[0]);
@@ -1290,7 +1278,7 @@ namespace local_control {
     return info;
   }
 
-  nlohmann::json handle_request(const nlohmann::json &request, const callbacks_t &callbacks) {
+  static nlohmann::json dispatch_request(const nlohmann::json &request, const callbacks_t &callbacks) {
     if (!request.is_object()) {
       return make_error("invalid_request", "Request must be a JSON object");
     }
@@ -1395,6 +1383,17 @@ namespace local_control {
     }
 
     return make_error("unknown_command", "Unknown command: " + cmd);
+  }
+
+  nlohmann::json handle_request(const nlohmann::json &request, const callbacks_t &callbacks) {
+    try {
+      return dispatch_request(request, callbacks);
+    } catch (const nlohmann::json::type_error &e) {
+      return make_error("invalid_argument", e.what());
+    } catch (const std::exception &e) {
+      BOOST_LOG(error) << "Local control request failed: "sv << e.what();
+      return make_error("internal_error", "The request could not be completed");
+    }
   }
 
   std::unique_ptr<parent_watcher_t> start_parent_exit_watcher(
