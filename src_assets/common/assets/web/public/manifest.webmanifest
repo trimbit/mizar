@@ -6,8 +6,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b101b",
-  "theme_color": "#0f1738",
+  "background_color": "#0a0820",
+  "theme_color": "#0a0820",
   "icons": [
     {
       "src": "/images/mizar-icon.svg",
@@ -26,6 +26,12 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/images/mizar-icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/images/mizar-icon-64.png",

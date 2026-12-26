@@ -5,27 +5,27 @@
   --mz-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
   --mz-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --mz-bg: #f6f7f9;
-  --mz-sidebar: #edf0f4;
+  --mz-bg: #f6f6fc;
+  --mz-sidebar: #eeeef7;
   --mz-surface: #ffffff;
-  --mz-surface-subtle: #f8fafc;
-  --mz-surface-hover: #f1f5f9;
-  --mz-surface-active: #e2e8f0;
-  --mz-topbar: rgba(244, 246, 249, 0.82);
+  --mz-surface-subtle: #fafaff;
+  --mz-surface-hover: #f2f2fb;
+  --mz-surface-active: #e4e3f3;
+  --mz-topbar: rgba(246, 246, 252, 0.82);
 
-  --mz-border: rgba(15, 23, 42, 0.09);
-  --mz-border-strong: rgba(15, 23, 42, 0.16);
-  --mz-divider: rgba(15, 23, 42, 0.065);
+  --mz-border: rgba(23, 16, 90, 0.1);
+  --mz-border-strong: rgba(23, 16, 90, 0.18);
+  --mz-divider: rgba(23, 16, 90, 0.07);
 
-  --mz-text: #0f172a;
-  --mz-text-secondary: #475569;
-  --mz-text-muted: #64748b;
-  --mz-text-faint: #94a3b8;
+  --mz-text: #0a0820;
+  --mz-text-secondary: #454264;
+  --mz-text-muted: #625f80;
+  --mz-text-faint: #9593ae;
 
-  --mz-accent: #1d6fe2;
-  --mz-accent-hover: #155bc0;
-  --mz-accent-soft: rgba(29, 111, 226, 0.1);
-  --mz-accent-border: rgba(29, 111, 226, 0.28);
+  --mz-accent: #3d2bff;
+  --mz-accent-hover: #2a14c8;
+  --mz-accent-soft: rgba(61, 43, 255, 0.09);
+  --mz-accent-border: rgba(61, 43, 255, 0.28);
   --mz-accent-fg: #ffffff;
 
   --mz-ok: #059669;
@@ -41,15 +41,15 @@
   --mz-danger-soft: rgba(220, 38, 38, 0.09);
   --mz-danger-border: rgba(220, 38, 38, 0.24);
 
-  --mz-info: #0284c7;
-  --mz-info-soft: rgba(2, 132, 199, 0.1);
+  --mz-info: #0a7bc2;
+  --mz-info-soft: rgba(30, 139, 255, 0.1);
 
 
-  --mz-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --mz-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --mz-shadow-md: 0 10px 28px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.05);
-  --mz-shadow-lg: 0 24px 60px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
-  --mz-backdrop: rgba(15, 23, 42, 0.42);
+  --mz-shadow-xs: 0 1px 2px rgba(23, 16, 90, 0.04);
+  --mz-shadow-sm: 0 2px 6px rgba(23, 16, 90, 0.05), 0 1px 2px rgba(23, 16, 90, 0.04);
+  --mz-shadow-md: 0 10px 28px rgba(23, 16, 90, 0.09), 0 2px 6px rgba(23, 16, 90, 0.05);
+  --mz-shadow-lg: 0 24px 60px rgba(23, 16, 90, 0.18), 0 4px 12px rgba(23, 16, 90, 0.08);
+  --mz-backdrop: rgba(10, 8, 32, 0.42);
 
   --mz-radius-sm: 7px;
   --mz-radius-md: 9px;
@@ -64,28 +64,28 @@
 
 [data-theme="dark"],
 [data-bs-theme="dark"] {
-  --mz-bg: #0b101b;
-  --mz-sidebar: #0e1422;
-  --mz-surface: #121a2b;
-  --mz-surface-subtle: #162034;
-  --mz-surface-hover: #1c2840;
-  --mz-surface-active: #243351;
-  --mz-topbar: rgba(11, 16, 27, 0.8);
+  --mz-bg: #0a0820;
+  --mz-sidebar: #0e0b28;
+  --mz-surface: #151230;
+  --mz-surface-subtle: #1a173a;
+  --mz-surface-hover: #221e47;
+  --mz-surface-active: #2d2859;
+  --mz-topbar: rgba(10, 8, 32, 0.8);
 
   --mz-border: rgba(255, 255, 255, 0.08);
   --mz-border-strong: rgba(255, 255, 255, 0.15);
   --mz-divider: rgba(255, 255, 255, 0.06);
 
-  --mz-text: #f1f5f9;
-  --mz-text-secondary: #cbd5e1;
-  --mz-text-muted: #94a3b8;
-  --mz-text-faint: #64748b;
+  --mz-text: #f3f3fc;
+  --mz-text-secondary: #cdccdf;
+  --mz-text-muted: #9c9ab8;
+  --mz-text-faint: #6f6d8e;
 
-  --mz-accent: #4da8ff;
-  --mz-accent-hover: #6cb8ff;
-  --mz-accent-soft: rgba(77, 168, 255, 0.14);
-  --mz-accent-border: rgba(77, 168, 255, 0.34);
-  --mz-accent-fg: #071324;
+  --mz-accent: #9a95ff;
+  --mz-accent-hover: #b5b1ff;
+  --mz-accent-soft: rgba(143, 138, 255, 0.16);
+  --mz-accent-border: rgba(143, 138, 255, 0.36);
+  --mz-accent-fg: #0a0820;
 
   --mz-ok: #34d399;
   --mz-ok-soft: rgba(52, 211, 153, 0.13);
@@ -100,13 +100,13 @@
   --mz-danger-soft: rgba(248, 113, 113, 0.13);
   --mz-danger-border: rgba(248, 113, 113, 0.3);
 
-  --mz-info: #38bdf8;
-  --mz-info-soft: rgba(56, 189, 248, 0.13);
+  --mz-info: #3fe3ff;
+  --mz-info-soft: rgba(63, 227, 255, 0.12);
 
 
   --mz-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
   --mz-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
   --mz-shadow-md: 0 14px 36px rgba(0, 0, 0, 0.42);
   --mz-shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.6);
-  --mz-backdrop: rgba(2, 6, 16, 0.68);
+  --mz-backdrop: rgba(5, 3, 20, 0.7);
 }

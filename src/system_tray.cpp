@@ -54,22 +54,22 @@ namespace system_tray {
   }
 
   const char *tray_icon_default() {
-    static const std::string path = (confighttp::web_dir() / "images" / "logo-sunshine-16.png").string();
+    static const std::string path = (confighttp::web_dir() / "images" / "mizar-tray.png").string();
     return path.c_str();
   }
 
   const char *tray_icon_playing() {
-    static const std::string path = (confighttp::web_dir() / "images" / "sunshine-playing-16.png").string();
+    static const std::string path = (confighttp::web_dir() / "images" / "mizar-tray-streaming.png").string();
     return path.c_str();
   }
 
   const char *tray_icon_pausing() {
-    static const std::string path = (confighttp::web_dir() / "images" / "sunshine-pausing-16.png").string();
+    static const std::string path = (confighttp::web_dir() / "images" / "mizar-tray.png").string();
     return path.c_str();
   }
 
   const char *tray_icon_locked() {
-    static const std::string path = (confighttp::web_dir() / "images" / "sunshine-locked-16.png").string();
+    static const std::string path = (confighttp::web_dir() / "images" / "mizar-tray.png").string();
     return path.c_str();
   }
 

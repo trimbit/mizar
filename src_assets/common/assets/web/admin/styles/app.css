@@ -794,8 +794,8 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
 
 /* Logs */
 .mz-log-viewer {
-  background: #0b101b;
-  color: #dbe7f5;
+  background: #0a0820;
+  color: #e2e1f3;
   border: 1px solid var(--mz-border-strong);
   border-radius: var(--mz-radius-md);
   padding: 12px 14px;
@@ -816,7 +816,7 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
 }
 
 .mz-log-line.active-hit {
-  background: rgba(77, 168, 255, 0.22);
+  background: rgba(143, 138, 255, 0.26);
 }
 
 .mz-log-ln {
