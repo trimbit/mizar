@@ -122,6 +122,7 @@ include unit/contract tests in the same PR:
   `build/Mizar.app`, checks dylib closure, arm64 Mach-O `minos <= 15.0`,
   strict codesign, and runs the isolated standalone `scripts/smoke-test-app.sh`
   harness.
+- **Live streaming tests (any test with a real client, including the L3 streaming items):** follow [live-testing.zh-CN.md](live-testing.zh-CN.md). One client at a time, every automatic frame rate and quality reduction off, fixed motion content.
 - **L3 Hardware Regression Checklist (before every GitHub Release tag — record results in [release-verification-record.md](release-verification-record.md)):**
   - [ ] Fresh install from DMG into `/Applications/Mizar.app` with the signing mode and Gatekeeper outcome recorded
   - [ ] First-run onboarding: Screen Recording + Accessibility permissions detected and persisted

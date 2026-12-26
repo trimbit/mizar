@@ -113,3 +113,8 @@ conventions covering:
    `--recurse-submodules`**.
 5. **NEVER omit `-DBUILD_DOCS=OFF`** in manual CMake invocations.
 6. **NEVER open GUI popups or block on interactive prompts** in scripts or CI.
+7. **NEVER run a live streaming test outside
+   [docs/live-testing.zh-CN.md](docs/live-testing.zh-CN.md)**: agree on the test
+   sheet with the user first, connect one client at a time with all others fully
+   closed, and turn off every automatic frame rate, bitrate and resolution
+   reduction. Results from runs that break these rules are void.
