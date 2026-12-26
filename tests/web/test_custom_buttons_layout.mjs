@@ -47,6 +47,9 @@ import {
   rectsOverlapPx,
   resolveButtonGeometryForOrientation,
   resolveDockVisualEdge,
+  computeButtonsBox,
+  computeSelectionBarPlacement,
+  resolveEditorDodge,
   resolveEditorLayoutMode,
   resolveFabPositionForOrientation,
   resolveLandscapeSideDockAfterDrag,
@@ -850,4 +853,56 @@ test('mobile editor layout mode classification, portrait sheet resize/flip/colla
     resolveLandscapeSideDockAfterDrag({ currentDock: 'right', windowCenterX: 200, viewportW: 844, deltaX: -10 }),
     'right'
   );
+});
+
+test('phone editor panel keeps clear of the selected button', () => {
+  const portrait = { mode: 'mobile-portrait', viewportW: 390, viewportH: 844 };
+  const boxAt = (xPct, yPct, vw, vh) => computeButtonsBox([{ xPct, yPct, width: 54, height: 42 }], vw, vh);
+
+  // Visible: stays put. Hidden: moves to the other side, from either side
+  assert.deepEqual(
+    resolveEditorDodge({ ...portrait, dock: 'bottom', heightPct: 44, box: boxAt(50, 20, 390, 844) }),
+    { dock: 'bottom', heightPct: 44 }
+  );
+  assert.equal(resolveEditorDodge({ ...portrait, dock: 'bottom', heightPct: 44, box: boxAt(12, 90, 390, 844) }).dock, 'top');
+  assert.equal(resolveEditorDodge({ ...portrait, dock: 'top', heightPct: 44, box: boxAt(12, 10, 390, 844) }).dock, 'bottom');
+
+  // A tall sheet and a button in the middle: the sheet gets shorter instead of covering it
+  const box = boxAt(50, 45, 390, 844);
+  const tall = resolveEditorDodge({ ...portrait, dock: 'top', heightPct: 76, box });
+  assert.equal(tall.dock, 'bottom');
+  assert.ok(844 - (tall.heightPct / 100) * 844 >= box.bottom);
+
+  const landscape = { mode: 'mobile-landscape', viewportW: 844, viewportH: 390 };
+  assert.equal(resolveEditorDodge({ ...landscape, dock: 'right', box: boxAt(90, 50, 844, 390) }).dock, 'left');
+  assert.equal(resolveEditorDodge({ ...landscape, dock: 'right', box: boxAt(9, 89, 844, 390) }).dock, 'right');
+
+  // Desktop windows are placed by the user
+  assert.equal(
+    resolveEditorDodge({ mode: 'desktop', dock: 'right', viewportW: 1440, viewportH: 900, box: boxAt(95, 50, 1440, 900) }).dock,
+    'right'
+  );
+});
+
+test('selection toolbar stays on screen and off the buttons and the top bar', () => {
+  assert.equal(computeButtonsBox([], 390, 844), null);
+  const topBar = { left: 30, top: 60, right: 360, bottom: 114 };
+  for (const [viewportW, viewportH, obstacle] of [
+    [390, 844, topBar],
+    [320, 568, { left: 8, top: 60, right: 312, bottom: 114 }],
+    [844, 390, { left: 262, top: 10, right: 583, bottom: 64 }],
+  ]) {
+    const barW = Math.min(viewportW - 16, 290);
+    for (let xPct = 0; xPct <= 100; xPct += 10) {
+      for (let yPct = 0; yPct <= 100; yPct += 5) {
+        const box = computeButtonsBox([{ xPct, yPct, width: 54, height: 42 }], viewportW, viewportH);
+        const { x, y } = computeSelectionBarPlacement({ box, barW, barH: 56, viewportW, viewportH, obstacle });
+        const hits = (r) => x < r.right && x + barW > r.left && y < r.bottom && y + 56 > r.top;
+        const where = `${viewportW}x${viewportH} button at ${xPct}%, ${yPct}%`;
+        assert.ok(x >= 8 && y >= 8 && x + barW <= viewportW - 8 && y + 56 <= viewportH - 8, `off screen: ${where}`);
+        assert.ok(!hits(box), `covers the button: ${where}`);
+        assert.ok(!hits(obstacle), `covers the top bar: ${where}`);
+      }
+    }
+  }
 });

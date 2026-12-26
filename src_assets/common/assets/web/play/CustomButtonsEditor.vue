@@ -1,6 +1,19 @@
 <template>
   <!-- Unified Single Draggable & Collapsible CustomButtons Editor Window -->
   <div class="cb-editor-shell" data-play-ui-surface="custom-buttons-editor">
+    <CustomButtonsSelectionBar
+      v-if="showSelectionBar && selectionBarPos"
+      :key="selectionBarKey"
+      :count="selectedCount"
+      :width="selectionBarWidth"
+      :geometry="singleSelectedGeometry"
+      :style="{ left: `${selectionBarPos.x}px`, top: `${selectionBarPos.y}px` }"
+      @change-action="openSelectedSettings('action')"
+      @more="openSelectedSettings()"
+      @resize="emit('resize-selected', $event)"
+      @duplicate="emit('duplicate-selected')"
+      @delete="emit('delete-selected')"
+    />
     <aside
       ref="windowRef"
       class="cb-editor-window"
@@ -43,25 +56,35 @@
       <!-- Unified Draggable Header (single source of Undo / Redo / Collapse / Cancel / Save) -->
       <header class="cb-win-header" @pointerdown="onHeaderPointerDown">
         <div class="cb-win-head-left">
-          <span class="cb-bar-grip" :title="$t('play.drag_hud_hint')">
+          <span v-if="!isMobilePortraitExpanded" class="cb-bar-grip" :title="$t('play.drag_hud_hint')">
             <GripVertical :size="14" />
           </span>
           <button
+            v-if="isCompactBar"
+            type="button"
+            class="cb-tbtn cb-tbtn-plain"
+            :title="$t('play.custom_cancel_edit_hint')"
+            @click="emit('cancel-editing')"
+          >
+            {{ $t('play.custom_cancel_edit') }}
+          </button>
+          <button
+            v-if="!isCompact"
             type="button"
             class="cb-tbtn cb-tbtn-plain cb-win-collapse-btn"
             :title="collapsed ? $t('play.custom_expand_editor') : $t('play.custom_collapse_editor')"
             :aria-label="collapsed ? $t('play.custom_expand_editor') : $t('play.custom_collapse_editor')"
             @click="emit('update:collapsed', !collapsed)"
           >
-            <ChevronDown v-if="collapsed || (isMobilePortraitExpanded && portraitDock === 'bottom')" :size="14" />
+            <ChevronDown v-if="collapsed" :size="14" />
             <ChevronUp v-else :size="14" />
           </button>
-          <span class="cb-win-title">{{ headerTitle }}</span>
+          <span v-if="!isCompactBar" class="cb-win-title">{{ headerTitle }}</span>
         </div>
 
         <div class="cb-win-head-actions">
           <button
-            v-if="collapsed"
+            v-if="collapsed && !isCompact"
             type="button"
             class="cb-tbtn cb-tbtn-accent"
             :title="$t('play.custom_tab_add')"
@@ -113,9 +136,31 @@
             <Redo2 :size="14" />
           </button>
 
-          <span class="cb-bar-sep"></span>
+          <template v-if="isCompactBar">
+            <button
+              type="button"
+              class="cb-tbtn cb-tbtn-plain"
+              :title="$t('play.custom_tab_add')"
+              :aria-label="$t('play.custom_tab_add')"
+              @click="openAddTab"
+            >
+              <Plus :size="18" />
+            </button>
+            <button
+              type="button"
+              class="cb-tbtn cb-tbtn-plain"
+              :title="$t('play.custom_layout_settings')"
+              :aria-label="$t('play.custom_layout_settings')"
+              @click="openLayoutSettings"
+            >
+              <Ellipsis :size="18" />
+            </button>
+          </template>
+
+          <span v-if="!isCompact" class="cb-bar-sep"></span>
 
           <button
+            v-if="!isCompact"
             type="button"
             class="cb-tbtn cb-tbtn-plain"
             :title="$t('play.custom_cancel_edit_hint')"
@@ -125,14 +170,24 @@
             <X :size="14" />
           </button>
           <button
+            v-if="isCompact && !collapsed"
+            type="button"
+            class="cb-tbtn cb-tbtn-accent"
+            :title="$t('play.custom_back_to_buttons')"
+            @click="emit('update:collapsed', true)"
+          >
+            {{ $t('play.custom_panel_done') }}
+          </button>
+          <button
+            v-else
             type="button"
             class="cb-tbtn cb-tbtn-done"
             :title="$t('play.custom_save_edit')"
             :aria-label="$t('play.custom_save_edit')"
             @click="emit('finish-editing')"
           >
-            <Check :size="14" />
-            <span class="cb-save-text">{{ $t('play.custom_save_edit') }}</span>
+            <Check v-if="!isCompact" :size="14" />
+            <span>{{ $t('play.custom_save_edit') }}</span>
           </button>
         </div>
       </header>
@@ -176,7 +231,7 @@
       </div>
 
       <!-- Unified Scrollable Body -->
-      <div v-if="!collapsed" class="cb-win-body play-ui-scroll">
+      <div v-if="!collapsed" ref="bodyRef" class="cb-win-body play-ui-scroll">
         <!-- TAB 1: EDIT (adapts cleanly to Single Selection / Multi Selection / Canvas Global Settings) -->
         <template v-if="activeTab === 'edit'">
           <!-- Case A: Single Button Selected -->
@@ -467,6 +522,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Ellipsis,
   FolderCog,
   GripVertical,
   LayoutGrid,
@@ -484,13 +540,17 @@ import { useLayoutText } from './custom_buttons_text.js';
 import CustomButtonsInspector from './CustomButtonsInspector.vue';
 import CustomButtonsPaletteDrawer from './CustomButtonsPaletteDrawer.vue';
 import CustomButtonsProfilePanel from './CustomButtonsProfilePanel.vue';
+import CustomButtonsSelectionBar from './CustomButtonsSelectionBar.vue';
 import CustomButtonsTransferModal from './CustomButtonsTransferModal.vue';
 import PlayChoice from './PlayChoice.vue';
 import PlaySliderRow from './PlaySliderRow.vue';
 import PlaySwitchRow from './PlaySwitchRow.vue';
 import {
   EDITOR_SHEET_HEIGHT_BOUNDS,
+  SELECTION_BAR_HEIGHT,
   computePortraitSheetDragPreview,
+  computeSelectionBarPlacement,
+  resolveEditorDodge,
   resolveEditorLayoutMode,
   resolveLandscapeSideDockAfterDrag,
   resolvePortraitSheetGestureEnd,
@@ -515,6 +575,7 @@ const props = defineProps({
   isOrientationPreview: { type: Boolean, default: false },
   hasButtons: { type: Boolean, default: false },
   canvasInteracting: { type: Boolean, default: false },
+  selectionBox: { type: /** @type {import('vue').PropType<import('./custom_buttons_layout.js').Box | null>} */ (Object), default: null },
 });
 
 const emit = defineEmits([
@@ -566,6 +627,7 @@ const emit = defineEmits([
   'delete-profile',
   'toggle-show-floating-ball',
   'reset-presets',
+  'resize-selected',
   'toast',
 ]);
 
@@ -573,6 +635,7 @@ const { t } = useI18n();
 const { layoutLabel } = useLayoutText();
 
 const windowRef = ref(null);
+const bodyRef = ref(null);
 const dragging = ref(false);
 const windowPos = ref(null); // { x, y } in px once user drags window (desktop)
 const pillPos = ref(null); // { x, y } in px once user drags collapsed pill (mobile)
@@ -606,6 +669,9 @@ function readViewportMetrics() {
 const viewport = ref(readViewportMetrics());
 
 const layoutMode = computed(() => resolveEditorLayoutMode(viewport.value));
+const isCompact = computed(() => layoutMode.value !== 'desktop');
+/** Phones: the slim bar that is left when the panel is closed */
+const isCompactBar = computed(() => isCompact.value && props.collapsed);
 const isMobilePortraitExpanded = computed(
   () => layoutMode.value === 'mobile-portrait' && !props.collapsed
 );
@@ -770,7 +836,7 @@ function onHeaderPointerDown(e) {
     origY: rect.top,
     width: rect.width,
     height: rect.height,
-    tapToExpand: props.collapsed,
+    tapToExpand: props.collapsed && !isCompact.value,
     moved: false,
   });
 }
@@ -881,6 +947,85 @@ function toggleLandscapeDock() {
   landscapeDock.value = landscapeDock.value === 'right' ? 'left' : 'right';
 }
 
+/* ---------- Phones: toolbar at the selected buttons, and a panel that keeps clear of them ---------- */
+
+const showSelectionBar = computed(
+  () => isCompactBar.value && props.selectedCount > 0 && Boolean(props.selectionBox)
+);
+const selectionBarKey = computed(() => props.singleSelectedButton?.id || `multi-${props.selectedCount}`);
+const selectionBarWidth = computed(() =>
+  Math.min(viewport.value.viewportW - 16, (props.selectedCount > 1 ? 4 : 5) * 56 + 10)
+);
+const selectionBarPos = ref(/** @type {{ x: number, y: number } | null} */ (null));
+
+function placeSelectionBar() {
+  if (!showSelectionBar.value) {
+    selectionBarPos.value = null;
+    return;
+  }
+  selectionBarPos.value = computeSelectionBarPlacement({
+    box: props.selectionBox,
+    barW: selectionBarWidth.value,
+    barH: SELECTION_BAR_HEIGHT,
+    viewportW: viewport.value.viewportW,
+    viewportH: viewport.value.viewportH,
+    obstacle: windowRef.value?.getBoundingClientRect() || null,
+  });
+}
+
+// After the DOM update, so the bar is measured where it ends up
+watch([showSelectionBar, () => props.selectionBox, selectionBarWidth, pillPos, viewport], placeSelectionBar, {
+  flush: 'post',
+});
+
+watch(
+  [() => props.collapsed, () => props.activeTab, () => props.singleSelectedButton?.id, () => props.selectionBox],
+  ([collapsed, tab, id, box], [wasCollapsed, prevTab, prevId, prevBox]) => {
+    if (collapsed || tab !== 'edit' || !id || !box) return;
+    // While a setting in the panel changes the button, only move once the button is really hidden:
+    // the control being used should not jump away for a few pixels
+    const editedInPlace = !wasCollapsed && prevTab === tab && prevId === id && prevBox;
+    const cx = (box.left + box.right) / 2;
+    const cy = (box.top + box.bottom) / 2;
+    const target = editedInPlace ? { left: cx, right: cx, top: cy, bottom: cy } : box;
+    const portrait = layoutMode.value === 'mobile-portrait';
+    const next = resolveEditorDodge({
+      mode: layoutMode.value,
+      dock: portrait ? portraitDock.value : landscapeDock.value,
+      heightPct: portraitHeightPct.value,
+      box: target,
+      viewportW: viewport.value.viewportW,
+      viewportH: viewport.value.viewportH,
+    });
+    if (portrait) {
+      portraitDock.value = next.dock;
+      portraitHeightPct.value = next.heightPct;
+    } else {
+      landscapeDock.value = next.dock;
+    }
+  }
+);
+
+/** @param {'action' | ''} [section] scroll straight to what the button does */
+function openSelectedSettings(section = '') {
+  selectTab('edit');
+  emit('update:collapsed', false);
+  nextTick(() => {
+    const body = bodyRef.value;
+    const target = section && body?.querySelector(`[data-cb-section="${section}"]`);
+    if (!body) return;
+    body.scrollTop = target
+      ? target.getBoundingClientRect().top - body.getBoundingClientRect().top - 8
+      : 0;
+  });
+}
+
+function openLayoutSettings() {
+  emit('clear-selection');
+  selectTab('edit');
+  emit('update:collapsed', false);
+}
+
 function openAddTab() {
   selectTab('add');
   if (props.collapsed) {
@@ -891,6 +1036,7 @@ function openAddTab() {
 onMounted(() => {
   window.addEventListener('resize', onViewportResize);
   window.addEventListener('orientationchange', onViewportResize);
+  placeSelectionBar();
 });
 
 onBeforeUnmount(() => {
@@ -1265,13 +1411,17 @@ function onGlobalOpacityInput(value) {
   transform: translateX(-50%);
 }
 
-.cb-editor-window.cb-mode-mobile-portrait .cb-win-title {
-  max-width: 96px;
-}
+/* The slim bar has to fit the narrowest phones */
+@media (max-width: 374px) {
+  .cb-editor-window-collapsed .cb-tbtn {
+    min-width: 36px;
+    padding: 0 var(--play-space-2);
+  }
 
-.cb-editor-window.cb-mode-mobile-portrait.cb-editor-window-collapsed .cb-save-text,
-.cb-editor-window.cb-mode-mobile-landscape.cb-editor-window-collapsed .cb-save-text {
-  display: none;
+  .cb-editor-window-collapsed .cb-win-header,
+  .cb-editor-window-collapsed .cb-win-head-actions {
+    gap: 0;
+  }
 }
 
 /* Mobile Landscape: Compact side-docked panel (left/right switchable & draggable) */
@@ -1305,10 +1455,6 @@ function onGlobalOpacityInput(value) {
   padding: 5px 8px;
 }
 
-.cb-editor-window.cb-mode-mobile-landscape .cb-win-title {
-  max-width: 82px;
-}
-
 .cb-editor-window.cb-mode-mobile-landscape .cb-win-tabs {
   padding: 4px 7px;
 }
@@ -1323,9 +1469,5 @@ function onGlobalOpacityInput(value) {
 .cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row > .cb-seg) {
   flex-basis: 126px;
   width: 126px;
-}
-
-.cb-editor-window.cb-mode-mobile-landscape .cb-save-text {
-  display: none;
 }
 </style>

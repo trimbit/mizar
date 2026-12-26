@@ -1252,3 +1252,131 @@ export function resolveLandscapeSideDockAfterDrag({
   }
   return Number(windowCenterX) < vw * 0.5 ? 'left' : 'right';
 }
+
+/**
+ * @typedef {{ left: number, top: number, right: number, bottom: number }} Box
+ */
+
+/**
+ * Bounding box in viewport px of the given button geometries, using the same
+ * edge clamping as computeButtonStyle.
+ * @param {Array<{ xPct: number, yPct: number, width: number, height: number }>} geoms
+ * @param {number} viewportW
+ * @param {number} viewportH
+ * @returns {Box | null}
+ */
+export function computeButtonsBox(geoms, viewportW, viewportH) {
+  if (!Array.isArray(geoms) || geoms.length === 0) return null;
+  const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (const g of geoms) {
+    const halfW = Math.ceil(g.width / 2) + 6;
+    const halfH = Math.ceil(g.height / 2) + 6;
+    const cx = clampNumber((g.xPct / 100) * viewportW, halfW, Math.max(halfW, viewportW - halfW));
+    const cy = clampNumber((g.yPct / 100) * viewportH, halfH, Math.max(halfH, viewportH - halfH));
+    box.left = Math.min(box.left, cx - g.width / 2);
+    box.right = Math.max(box.right, cx + g.width / 2);
+    box.top = Math.min(box.top, cy - g.height / 2);
+    box.bottom = Math.max(box.bottom, cy + g.height / 2);
+  }
+  return box;
+}
+
+/**
+ * Keep the phone editor panel off the button being edited. The panel stays where
+ * it is while the button is visible, otherwise it moves to the opposite side. If
+ * neither side is free it takes the roomier one and gets shorter.
+ * @param {{
+ *   mode: string,
+ *   dock: string,
+ *   heightPct?: number,
+ *   box: Box | null,
+ *   viewportW: number,
+ *   viewportH: number,
+ *   gap?: number,
+ * }} options
+ * @returns {{ dock: string, heightPct: number }}
+ */
+export function resolveEditorDodge({
+  mode,
+  dock,
+  heightPct = EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct,
+  box,
+  viewportW,
+  viewportH,
+  gap = 8,
+}) {
+  if (!box || (mode !== 'mobile-portrait' && mode !== 'mobile-landscape')) return { dock, heightPct };
+  const portrait = mode === 'mobile-portrait';
+  const [startDock, endDock] = portrait ? ['top', 'bottom'] : ['left', 'right'];
+  const panelSize = portrait ? (heightPct / 100) * viewportH : Math.min(276, viewportW * 0.44) + 8;
+  const startRoom = (portrait ? box.top : box.left) - gap;
+  const endRoom = (portrait ? viewportH - box.bottom : viewportW - box.right) - gap;
+  const roomAt = (/** @type {string} */ side) => (side === startDock ? startRoom : endRoom);
+
+  if (roomAt(dock) >= panelSize) return { dock, heightPct };
+  const other = dock === startDock ? endDock : startDock;
+  if (roomAt(other) >= panelSize) return { dock: other, heightPct };
+
+  const best = startRoom > endRoom ? startDock : endDock;
+  return {
+    dock: best,
+    heightPct: portrait
+      ? Math.min(heightPct, clampEditorSheetHeightPct((roomAt(best) / viewportH) * 100))
+      : heightPct,
+  };
+}
+
+export const SELECTION_BAR_HEIGHT = 56;
+
+/**
+ * Place the selection toolbar next to the selected buttons: above, below, then
+ * beside them, skipping spots that leave the screen or hit the top bar.
+ * @param {{
+ *   box: Box,
+ *   barW: number,
+ *   barH: number,
+ *   viewportW: number,
+ *   viewportH: number,
+ *   obstacle?: Box | null,
+ *   gap?: number,
+ *   pad?: number,
+ * }} options
+ * @returns {{ x: number, y: number }}
+ */
+export function computeSelectionBarPlacement({
+  box,
+  barW,
+  barH,
+  viewportW,
+  viewportH,
+  obstacle = null,
+  gap = 14,
+  pad = 8,
+}) {
+  const maxX = Math.max(pad, viewportW - barW - pad);
+  const maxY = Math.max(pad, viewportH - barH - pad);
+  const centerX = clampNumber((box.left + box.right) / 2 - barW / 2, pad, maxX);
+  const centerY = clampNumber((box.top + box.bottom) / 2 - barH / 2, pad, maxY);
+  const spots = [
+    { x: centerX, y: box.top - gap - barH },
+    { x: centerX, y: box.bottom + gap },
+    { x: box.left - gap - barW, y: centerY },
+    { x: box.right + gap, y: centerY },
+  ];
+  const free = spots.find(
+    ({ x, y }) =>
+      x >= pad &&
+      x <= maxX &&
+      y >= pad &&
+      y <= maxY &&
+      !(
+        obstacle &&
+        x < obstacle.right &&
+        x + barW > obstacle.left &&
+        y < obstacle.bottom &&
+        y + barH > obstacle.top
+      )
+  );
+  const spot = free || { x: centerX, y: maxY };
+  return { x: Math.round(spot.x), y: Math.round(spot.y) };
+}

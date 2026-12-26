@@ -70,7 +70,7 @@
         </button>
       </div>
 
-      <div class="cb-ins-section">
+      <div class="cb-ins-section" data-cb-section="action">
         <div class="cb-ins-label">{{ $t('play.custom_action_type') }}</div>
         <div class="cb-seg cb-seg-wrap">
           <button

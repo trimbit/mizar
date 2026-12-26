@@ -197,6 +197,7 @@
         :is-orientation-preview="isOrientationPreview"
         :has-buttons="activeButtons.length > 0"
         :canvas-interacting="isCanvasInteracting"
+        :selection-box="selectionBox"
         @select-profile="selectProfile"
         @toggle-edit-orientation="toggleEditOrientation"
         @auto-arrange-orientation="autoArrangeActiveOrientation"
@@ -233,6 +234,7 @@
         @set-sync-orientation-size="setSelectedSyncOrientationSize"
         @push-undo="pushProfileUndoSnapshot()"
         @nudge="nudgeSelected"
+        @resize-selected="resizeSelectedStep"
         @move-layer="moveButtonLayer"
         @add-blank="addBlankCustomButton"
         @add-template="addButtonFromTemplate"
@@ -350,6 +352,7 @@ import {
   computeAlignedPositions,
   computeButtonAnchor as computeButtonAnchorGeometry,
   computeButtonStyle,
+  computeButtonsBox,
   computeDistributedPositions,
   computeDraggedButtonPosition,
   computeDraggedDockPosition,
@@ -374,7 +377,15 @@ import { createCustomButtonsRuntime } from './custom_buttons_runtime.js';
 import { useLayoutText } from './custom_buttons_text.js';
 import { useEscapeKey } from './use_escape_stack.js';
 
-const CustomButtonsEditor = defineAsyncComponent(() => import('./CustomButtonsEditor.vue'));
+const CustomButtonsEditor = defineAsyncComponent({
+  loader: () => import('./CustomButtonsEditor.vue'),
+  // A tab left open across an update asks for a file that no longer exists. Leave edit mode and say so
+  onError: (_error, _retry, fail) => {
+    emit('update:editing', false);
+    emit('toast', t('play.custom_editor_load_failed'), { durationMs: 6000, priority: 1 });
+    fail();
+  },
+});
 
 const MAX_UNDO_HISTORY = 40;
 const RIGHT_HOLD_EDIT_MS = 380;
@@ -450,6 +461,17 @@ const layoutViewport = computed(() => {
 function orientationDisplayName(orient) {
   return orient === 'portrait' ? t('play.custom_orient_portrait') : t('play.custom_orient_landscape');
 }
+
+/** Phones edit on the canvas itself: a slim bar and a toolbar at the button instead of an open panel. */
+const isCompactEditor = computed(
+  () =>
+    resolveEditorLayoutMode({
+      viewportW: effectiveViewport.value.width,
+      viewportH: effectiveViewport.value.height,
+      coarsePointer:
+        typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches),
+    }) !== 'desktop'
+);
 
 const rootRef = ref(null);
 const selectedIds = reactive(new Set());
@@ -704,6 +726,17 @@ const singleSelectedGeometry = computed(() =>
   singleSelectedButton.value ? getButtonGeom(singleSelectedButton.value) : null
 );
 
+/** Where the selected buttons are on screen; null while they are being moved or resized. */
+const selectionBox = computed(() => {
+  if (!props.editing || dragState.value || isResizingButton.value || draggingDockId.value) return null;
+  const selected = visibleCanvasButtons.value.filter((b) => selectedIds.has(b.id));
+  return computeButtonsBox(
+    selected.map((b) => getButtonGeom(b)),
+    effectiveViewport.value.width,
+    effectiveViewport.value.height
+  );
+});
+
 const allButtonsLocked = computed(() => {
   return activeButtons.value.length > 0 && activeButtons.value.every((b) => b.locked);
 });
@@ -873,14 +906,7 @@ function initEditModeSession() {
   pendingControlUndoSnapshot = null;
   editSessionBaseline = snapshotFullEditState();
   transferModal.open = false;
-  const isCompactEditorViewport =
-    resolveEditorLayoutMode({
-      viewportW: effectiveViewport.value.width,
-      viewportH: effectiveViewport.value.height,
-      coarsePointer:
-        typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches),
-    }) !== 'desktop';
-  editorCollapsed.value = isCompactEditorViewport && !pendingInspectBtnId && !pendingOpenAction;
+  editorCollapsed.value = isCompactEditor.value && !pendingOpenAction;
   editorTab.value = 'edit';
 
   if (pendingInspectBtnId) {
@@ -1418,7 +1444,12 @@ function onButtonDblClick(btn) {
 
 function onBackdropPointerDown() {
   if (!props.editing) return;
+  if (isCompactEditor.value && !editorCollapsed.value) {
+    editorCollapsed.value = true;
+    return;
+  }
   clearSelection();
+  if (isCompactEditor.value) multiSelectMode.value = false;
 }
 
 /* ---------- Multi-Dock Handle Drag & Tap Interactions ---------- */
@@ -1626,6 +1657,10 @@ function toggleMultiSelectMode() {
     selectedIds.clear();
     if (first) selectedIds.add(first);
   }
+  if (multiSelectMode.value && isCompactEditor.value) {
+    editorCollapsed.value = true;
+    emit('toast', t('play.custom_multi_select_hint'));
+  }
 }
 
 function selectProfile(id) {
@@ -1649,6 +1684,8 @@ function addButtonFromTemplate(tpl) {
   activeProfile.value.buttons.push(btn);
   selectedIds.clear();
   selectedIds.add(btn.id);
+  // The panel would cover the new button
+  if (isCompactEditor.value) editorCollapsed.value = true;
 }
 
 function addBlankCustomButton() {
@@ -1663,7 +1700,7 @@ function addBlankCustomButton() {
   });
   transferModal.open = false;
   editorTab.value = 'edit';
-  editorCollapsed.value = false;
+  editorCollapsed.value = isCompactEditor.value;
 }
 
 function toggleLockAll() {
@@ -1789,6 +1826,7 @@ function deleteSelectedButtons() {
     }
   }
   pruneSelection();
+  if (isCompactEditor.value) editorCollapsed.value = true;
 }
 
 function getSelectedMovable() {
@@ -1822,6 +1860,27 @@ function distributeSelected(axis) {
 
 function matchSizeSelected() {
   const patches = computeMatchedSizes(getSelectedMovable());
+  if (!patches.length) return;
+  pushProfileUndoSnapshot();
+  applyButtonPatches(patches);
+}
+
+/** One tap on "smaller" (-1) or "larger" (1): 4 px in both directions, kept within the size limits. */
+function resizeSelectedStep(dir) {
+  const patches = getSelectedMovable()
+    .map((b) => ({
+      id: b.id,
+      from: b,
+      ...computeResizedDimensions({
+        origW: b.width,
+        origH: b.height,
+        dxPx: dir * 2,
+        dyPx: dir * 2,
+        shape: b.shape,
+      }),
+    }))
+    .filter((p) => p.width !== p.from.width || p.height !== p.from.height)
+    .map(({ id, width, height }) => ({ id, width, height }));
   if (!patches.length) return;
   pushProfileUndoSnapshot();
   applyButtonPatches(patches);
@@ -2015,6 +2074,8 @@ useEscapeKey(
     if (isEditableEl(e.target)) return false;
     if (transferModal.open) {
       transferModal.open = false;
+    } else if (isCompactEditor.value && !editorCollapsed.value) {
+      editorCollapsed.value = true;
     } else if (selectedIds.size > 0) {
       clearSelection();
     } else {

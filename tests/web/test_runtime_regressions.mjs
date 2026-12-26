@@ -1121,6 +1121,13 @@ test('PlayHudBar floats attachments out-of-flow for bottom flip-up and CustomBut
   );
 });
 
+test('A button editor that fails to load leaves edit mode and tells the user to refresh', () => {
+  const overlaySrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsOverlay.vue'), 'utf8');
+  const onError = overlaySrc.match(/onError: \([^)]*\) => \{([\s\S]*?)\n  \},/)?.[1] || '';
+  assert.match(onError, /emit\('update:editing', false\)/);
+  assert.match(onError, /emit\('toast', t\('play\.custom_editor_load_failed'\)/);
+});
+
 test('Custom buttons editor and streaming stage block accidental browser page zoom', () => {
   const overlaySrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsOverlay.vue'), 'utf8');
   assert.match(

@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/play` can fit the host resolution to the window once with Fit now, or keep following the window with a separate switch. Picture size combines fit, crop, stretch and actual size in one choice.
 - Every non-obvious `/play` setting now says what it does, including the gaming and desktop mouse modes. The connect page and quick settings use the same names and explanations.
 - Name `/play` settings by their technical terms, such as jitter buffer, video renderer, adaptive bitrate (ABR) and silence suppression (DTX), and describe the exact behavior below them. The video renderer is a choice between browser native and WebGL2, and the background frame rate limit says when it applies. Punctuation follows one rule in both languages.
+- On phones, the `/play` button editor now works on the buttons themselves. It opens as a slim bar, tapping a button shows a small toolbar next to it to change, resize, copy or delete it, and the settings panel moves out of the way of the button being edited.
 - The English `/play` interface translates the built-in button layouts, side docks, key labels and button library, which used to stay in Chinese. Saved layouts are not changed, and names you typed are shown as they are.
 - Lock, screen off, sleep, removing the virtual display and disconnecting everyone are red in `/play` and ask for a second click. Disconnecting only this page stays a single click with a mouse and asks again on touch screens. Resetting settings and deleting presets also ask first.
 - Replace the `/play` bitrate presets with one slider that is finer at low rates, plus a field for an exact value.
@@ -55,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
 
 ### Fixed
+- If the `/play` button editor cannot be loaded, for example in a tab left open across an update, the page says so and asks for a refresh instead of doing nothing.
 - The `/play` toolbar can be dragged from anywhere on it, including its buttons and stats. When it is too narrow for its content on a touch screen, swipe sideways to scroll the buttons and up or down to move the toolbar. The separate drag grip and its setting are gone; reset the position from the toolbar customizer.
 - The `/play` speaker button shows sound as off when the browser blocks autoplay or the volume is zero, and turning it on always brings sound back. On iPhone and iPad, where pages cannot change the volume, the slider is replaced by a hint.
 - Switching the microphone off in `/play` stops recording at once instead of at the next reconnect. If the browser refuses the microphone, the panel says so and offers a retry.

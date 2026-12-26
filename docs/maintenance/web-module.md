@@ -120,14 +120,14 @@ Web 串流公共实现 ─ 协议、媒体发送、可选扩展
 
 补查 `src/webrtc_transport.*`、`tests/unit/test_webrtc_transport.cpp`、[构建目标](../../cmake/compile_definitions/common.cmake#L109)和依赖选项。它们不在上述清单里。传输拆分按调用关系逐步进行。基地版已有可用后端时，可先接入播放器和兼容接口，无需强制换后端。
 
-### 65 个播放器文件
+### 66 个播放器文件
 
-源目录为 [play/](../../src_assets/common/assets/web/play)。当前 35 个 Vue 组件、28 个 JS 文件和 2 个 CSS 文件按下表移入播放器，保留宿主可注入的登录、导航、请求头和主题。
+源目录为 [play/](../../src_assets/common/assets/web/play)。当前 36 个 Vue 组件、28 个 JS 文件和 2 个 CSS 文件按下表移入播放器，保留宿主可注入的登录、导航、请求头和主题。
 
 | 组 | 文件 | 迁移时重点 |
 |---|---|---|
 | 入口及连接 7 | `PlayApp.vue`、`PlayConfirmButton.vue`、`PlayConnectForm.vue`、`PlayDrawer.vue`、`PlayFormSelect.vue`、`PlayFormSwitch.vue`、`PlayStatusOverlays.vue` | 独立挂载、入口和卸载。保留 Mac SPA 懒加载 |
-| 按键编辑与执行 6 | `CustomButtonsEditor.vue`、`CustomButtonsInspector.vue`、`CustomButtonsOverlay.vue`、`CustomButtonsPaletteDrawer.vue`、`CustomButtonsProfilePanel.vue`、`CustomButtonsTransferModal.vue` | 编辑与运行分开，导入不能覆盖用户布局 |
+| 按键编辑与执行 7 | `CustomButtonsEditor.vue`、`CustomButtonsInspector.vue`、`CustomButtonsOverlay.vue`、`CustomButtonsPaletteDrawer.vue`、`CustomButtonsProfilePanel.vue`、`CustomButtonsSelectionBar.vue`、`CustomButtonsTransferModal.vue` | 编辑与运行分开，导入不能覆盖用户布局 |
 | HUD 与参数 21 | `HudCustomizerBody.vue`、`HudCustomizerDrawer.vue`、`PlayBitrateControl.vue`、`PlayChoice.vue`、`PlayCollapseCard.vue`、`PlayDangerRow.vue`、`PlayHudAction.vue`、`PlayHudBar.vue`、`PlayHudPopovers.vue`、`PlayHudPreview.vue`、`PlayHudStats.vue`、`PlayOptionList.vue`、`PlayPerfOverlay.vue`、`PlayQuickSettingsDrawer.vue`、`PlayRange.vue`、`PlayResolutionPicker.vue`、`PlayRow.vue`、`PlaySliderRow.vue`、`PlaySoundRow.vue`、`PlaySwitchRow.vue`、`PlayTouchModePicker.vue` | 能力控制和单位转换，降低高频状态刷新范围 |
 | 文件视图 1 | `FileTransferDrawer.vue` | 可独立关闭，后台任务有明确所有者 |
 | 会话与通信 5 | `stream_quality.js`、`webrtc_session.js`、`use_stream_session.js`、`reconnect_controller.js`、`play_http.js` | 接口类型化、取消、旧连接迟到回调、宿主 HTTP |
