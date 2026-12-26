@@ -70,6 +70,7 @@ function toggle() {
 }
 
 .mz-switch.on .mz-switch-thumb {
+  background: var(--mz-accent-fg);
   transform: translateX(17px);
 }
 </style>

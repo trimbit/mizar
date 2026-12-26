@@ -755,10 +755,7 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   align-items: center;
   justify-content: center;
   padding: 28px 18px;
-  background:
-    radial-gradient(640px 360px at 18% 12%, var(--mz-accent-soft), transparent 70%),
-    radial-gradient(520px 320px at 86% 88%, var(--mz-info-soft), transparent 72%),
-    var(--mz-bg);
+  background: radial-gradient(900px 520px at 50% 0%, var(--mz-surface), transparent 72%), var(--mz-bg);
 }
 
 .mz-auth-card {
@@ -794,8 +791,8 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
 
 /* Logs */
 .mz-log-viewer {
-  background: #0a0820;
-  color: #e2e1f3;
+  background: #0b0b0d;
+  color: #e3e2de;
   border: 1px solid var(--mz-border-strong);
   border-radius: var(--mz-radius-md);
   padding: 12px 14px;
@@ -816,7 +813,7 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
 }
 
 .mz-log-line.active-hit {
-  background: rgba(143, 138, 255, 0.26);
+  background: rgba(245, 241, 232, 0.2);
 }
 
 .mz-log-ln {
