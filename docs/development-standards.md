@@ -103,7 +103,9 @@ include unit/contract tests in the same PR:
    permissions (`0600`, no symlinks, owner-only).
 2. **WKWebView ↔ Vue Admin SPA (`ConsoleWebView.swift` ↔ `admin/lib/mizarBridge.ts`):**
    Strict loopback origin enforcement (`127.0.0.1`/`localhost`), explicit RPC
-   method allowlist, and in-memory-only local auth token injection.
+   method allowlist, and in-memory-only local auth token injection. Lifecycle
+   changes only update status: the page stays loaded unless the port or token
+   changes, and only `tokenRotated` checks the login again.
 3. **`mizar-core` ↔ `vd_helper` (`src/platform/macos/virtual_display*` ↔ `vd_helper.m`):**
    Stable virtual display serial assignment, backing-pixel geometry reporting,
    and clean subprocess teardown.

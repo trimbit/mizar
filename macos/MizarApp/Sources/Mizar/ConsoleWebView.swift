@@ -22,6 +22,7 @@ struct MizarWKWebView: NSViewRepresentable {
     let webPort: Int
     let tokenGeneration: Int
     let reloadTrigger: Int
+    let isCovered: Bool
     let openQRCode: () -> Void
     let onLoadStarted: () -> Void
     let onLoadFinished: () -> Void
@@ -69,6 +70,11 @@ struct MizarWKWebView: NSViewRepresentable {
         context.coordinator.onLoadStarted = onLoadStarted
         context.coordinator.onLoadFinished = onLoadFinished
         context.coordinator.onLoadFailed = onLoadFailed
+        // A covered page must not keep receiving key presses.
+        if isCovered, let window = webView.window,
+           let responder = window.firstResponder as? NSView, responder.isDescendant(of: webView) {
+            window.makeFirstResponder(nil)
+        }
         context.coordinator.syncConfigurationAndLoad(
             webPort: webPort,
             tokenGeneration: tokenGeneration,
@@ -140,6 +146,8 @@ struct MizarWKWebView: NSViewRepresentable {
             let needsReinject = (tokenGeneration != lastLoadedGeneration) || (webPort != lastLoadedPort)
             let needsReload = (reloadTrigger != lastReloadTrigger)
             guard needsReinject || needsReload else { return }
+            // The token can be cleared between two view updates. Wait for the next one instead of loading without it.
+            guard !needsReinject || token != nil else { return }
 
             expectedPort = webPort
             lastLoadedGeneration = tokenGeneration

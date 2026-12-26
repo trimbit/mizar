@@ -30,11 +30,6 @@ function rewriteCookieForHttpDev(cookie) {
 }
 
 export default defineConfig(async ({ command }) => ({
-  resolve: {
-    alias: {
-      vue: 'vue/dist/vue.esm-bundler.js',
-    },
-  },
   base: command === 'serve' ? '/' : './',
   plugins: [vue(), ...(command === 'serve' && process.env.VITE_MIZAR_TOOLBOX === '1'
     ? [(await import('./tools/toolbox/server.mjs')).toolbox(devPort)] : [])],

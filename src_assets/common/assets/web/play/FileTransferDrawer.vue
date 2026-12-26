@@ -15,6 +15,9 @@
     @dragover.prevent.stop="onDragOver"
     @dragleave.prevent.stop="onDragLeave"
     @drop.prevent.stop="onDrop"
+    @keydown.backspace.exact="onBackspace"
+    @keydown.down.exact="onArrow($event, 1)"
+    @keydown.up.exact="onArrow($event, -1)"
   >
     <template #icon>
       <FolderUp :size="16" />
@@ -198,7 +201,7 @@
           <ArrowUp :size="14" />
         </button>
         <div class="ft-breadcrumb" :title="currentPath">
-          <span class="ft-crumb-root" @click="navigateTo(rootPath)">{{ rootPath }}</span>
+          <button type="button" class="ft-crumb-root" @click="navigateTo(rootPath)">{{ rootPath }}</button>
           <template v-for="(seg, idx) in breadcrumbs" :key="seg.path">
             <span class="ft-crumb-sep">/</span>
             <button
@@ -226,6 +229,7 @@
       <div class="ft-search-row">
         <Search :size="14" class="ft-search-icon" />
         <input
+          ref="searchInputRef"
           v-model="searchQuery"
           type="text"
           class="ft-search-input"
@@ -255,7 +259,7 @@
     </div>
 
     <!-- Entries List -->
-    <div class="ft-list play-ui-scroll">
+    <div ref="listRef" class="ft-list play-ui-scroll" tabindex="-1">
       <div v-if="loading && entries.length === 0" class="ft-empty">
         {{ $t('play.ft_loading') }}
       </div>
@@ -270,29 +274,32 @@
           :class="{ 'ft-entry-dir': entry.isDir }"
           @click="onEntryClick(entry)"
         >
-          <div class="ft-entry-icon">
-            <Folder v-if="entry.isDir" :size="16" class="ft-icon-folder" />
-            <FileImage v-else-if="isImageFile(entry.name)" :size="16" class="ft-icon-img" />
-            <FileSpreadsheet v-else-if="isSheetFile(entry.name)" :size="16" class="ft-icon-sheet" />
-            <FileArchive v-else-if="isArchiveFile(entry.name)" :size="16" class="ft-icon-archive" />
-            <FileText v-else-if="isDocFile(entry.name)" :size="16" class="ft-icon-doc" />
-            <File v-else :size="16" class="ft-icon-file" />
-          </div>
-          <div class="ft-entry-info">
-            <div class="ft-entry-name" :title="entry.name">{{ entry.name }}</div>
-            <div class="ft-entry-sub">
-              <span v-if="!entry.isDir">{{ formatFileSize(entry.size) }}</span>
-              <span v-else>{{ $t('play.ft_folder') }}</span>
-              <span v-if="entry.mtimeMs" class="ft-dot">·</span>
-              <span v-if="entry.mtimeMs">{{ formatModifiedTime(entry.mtimeMs, locale) }}</span>
-            </div>
-          </div>
+          <button type="button" class="ft-entry-main" :data-path="entry.path">
+            <span class="ft-entry-icon">
+              <Folder v-if="entry.isDir" :size="16" class="ft-icon-folder" />
+              <FileImage v-else-if="isImageFile(entry.name)" :size="16" class="ft-icon-img" />
+              <FileSpreadsheet v-else-if="isSheetFile(entry.name)" :size="16" class="ft-icon-sheet" />
+              <FileArchive v-else-if="isArchiveFile(entry.name)" :size="16" class="ft-icon-archive" />
+              <FileText v-else-if="isDocFile(entry.name)" :size="16" class="ft-icon-doc" />
+              <File v-else :size="16" class="ft-icon-file" />
+            </span>
+            <span class="ft-entry-info">
+              <span class="ft-entry-name" :title="entry.name">{{ entry.name }}</span>
+              <span class="ft-entry-sub">
+                <span v-if="!entry.isDir">{{ formatFileSize(entry.size) }}</span>
+                <span v-else>{{ $t('play.ft_folder') }}</span>
+                <span v-if="entry.mtimeMs" class="ft-dot">·</span>
+                <span v-if="entry.mtimeMs">{{ formatModifiedTime(entry.mtimeMs, locale) }}</span>
+              </span>
+            </span>
+          </button>
           <a
             v-if="!entry.isDir"
             :href="buildDownloadUrl(entry.path)"
             :download="entry.name"
             class="play-ui-icon-btn"
             :title="$t('play.ft_download')" :aria-label="$t('play.ft_download')"
+            tabindex="-1"
             @click.stop
           >
             <Download :size="14" />
@@ -321,10 +328,11 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import PlayChoice from './PlayChoice.vue';
 import PlayDrawer from './PlayDrawer.vue';
+import { nextRowIndex } from './drawer_focus.js';
 import {
   AlertCircle,
   ArrowUp,
@@ -376,6 +384,9 @@ const emit = defineEmits(['close', 'toast', 'queue-change', 'default-dir-change'
 const { t, locale } = useI18n();
 
 const drawerRef = ref(null);
+/** @type {import('vue').Ref<HTMLElement | null>} */
+const listRef = ref(null);
+const searchInputRef = ref(null);
 const fileInputRef = ref(null);
 
 const loading = ref(false);
@@ -510,6 +521,8 @@ async function navigateTo(targetPath = '') {
   try {
     const data = await listFiles(targetPath, { includeHidden: showHidden.value });
     if (seq !== navSeq) return;
+    const cameFrom = currentPath.value;
+    const focusInList = Boolean(listRef.value?.contains(document.activeElement));
     rootPath.value = data.root || '';
     currentPath.value = data.path || '';
     relPath.value = data.relPath || '';
@@ -526,6 +539,10 @@ async function navigateTo(targetPath = '') {
     shortcuts.value = Array.isArray(data.shortcuts) ? data.shortcuts : [];
     entries.value = Array.isArray(data.entries) ? data.entries : [];
     searchQuery.value = '';
+    if (focusInList) {
+      await nextTick();
+      focusEntry(cameFrom);
+    }
   } catch (err) {
     if (seq !== navSeq) return;
     errorMsg.value = err?.message || t('play.ft_load_failed');
@@ -534,6 +551,33 @@ async function navigateTo(targetPath = '') {
       loading.value = false;
     }
   }
+}
+
+/** The focused row is gone after opening a folder. Going up lands on the folder just left. */
+function focusEntry(path) {
+  const rows = listRows();
+  (rows.find((row) => row.dataset.path === path) || rows[0] || listRef.value)?.focus();
+}
+
+function listRows() {
+  /** @type {NodeListOf<HTMLElement> | undefined} */
+  const found = listRef.value?.querySelectorAll('.ft-entry-main');
+  return [...(found || [])];
+}
+
+function onArrow(e, step) {
+  if (e.target instanceof HTMLInputElement && e.target !== searchInputRef.value) return;
+  const rows = listRows();
+  const next = nextRowIndex({ current: rows.indexOf(e.target), count: rows.length, step });
+  if (next === null) return;
+  e.preventDefault();
+  rows[next].focus();
+}
+
+function onBackspace(e) {
+  if (e.target instanceof HTMLInputElement || !parentPath.value || loading.value) return;
+  e.preventDefault();
+  navigateTo(parentPath.value);
 }
 
 function refresh() {
@@ -820,6 +864,7 @@ onBeforeUnmount(() => {
 defineExpose({
   enqueueFiles,
   containsNode,
+  focus: () => drawerRef.value?.focus(),
   refresh,
 });
 </script>
@@ -1086,6 +1131,25 @@ defineExpose({
   background: var(--play-surface-control);
 }
 
+.ft-entry-main {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: var(--play-space-4);
+  /* Keeps the focus ring off the icon without moving it. */
+  margin-left: calc(-1 * var(--play-space-2));
+  padding: 0 var(--play-space-2);
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .ft-entry-icon {
   flex-shrink: 0;
   display: flex;
@@ -1119,6 +1183,8 @@ defineExpose({
 
 .ft-entry-info {
   flex: 1;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 

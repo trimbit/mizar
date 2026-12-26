@@ -162,11 +162,14 @@
         :hud-pos="hudPos"
         :hud-keys-open="hudKeysOpen"
         :hud-toast="hudToast"
+        :hud-toast-action="hudToastAction?.label"
+        @run-toast-action="runHudToastAction"
         :connection-state="connectionState"
         :connection-lost="connectionLost"
         :negotiated="negotiated"
         :stats="stats"
         :stream-quality="streamQuality"
+        :awaiting-picture="awaitingPicture"
         :adaptive-res-state="adaptiveResState"
         v-model:live-bitrate-mbps="liveBitrateMbps"
         :live-scale="liveScale"
@@ -338,6 +341,9 @@
         v-if="isStreaming"
         ref="statusOverlaysRef"
         :connection-lost="connectionLost"
+        :connection-state="connectionState"
+        :awaiting-picture="awaitingPicture"
+        :picture-overdue="pictureOverdue"
         :reconnecting="reconnecting"
         :reconnect-state="reconnectState"
         :stage-drag-active="stageDragActive"
@@ -346,6 +352,8 @@
         :clipboard-file-offer-countdown="clipboardFileOfferCountdown"
         @reconnect="reconnectStream"
         @disconnect="disconnectStream"
+        @wake-display="sendHostAction('wake_display')"
+        @request-idr="requestIdr"
         @download-file-offer="downloadClipboardFileOffer"
         @dismiss-file-offer="dismissClipboardFileOffer"
         @mute-file-offers="muteClipboardFileOffers"
@@ -394,12 +402,13 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import './play_ui.css';
 import CustomButtonsOverlay from './CustomButtonsOverlay.vue';
 import FileTransferDrawer from './FileTransferDrawer.vue';
 import HudCustomizerDrawer from './HudCustomizerDrawer.vue';
+import { createDebouncedSave } from './debounced_save.js';
 import { resolveDrawerSide } from './drawer_position.js';
 import PlayConnectForm from './PlayConnectForm.vue';
 import PlayHudBar from './PlayHudBar.vue';
@@ -427,6 +436,7 @@ import {
   saveHudPresets,
   updateHudPreset,
 } from './hud_config.js';
+import { createDrawerFocusReturn } from './drawer_focus.js';
 import { createUiKeyboardNav } from './ui_keyboard_nav.js';
 import { PlayClipboardController, isEditableElement } from './play_clipboard.js';
 import {
@@ -504,12 +514,15 @@ const loadingConfig = ref(true);
 const errorMsg = ref('');
 const warningMsg = ref('');
 const hudToast = ref('');
+/** @type {import('vue').ShallowRef<{ label: string, run: () => void } | null>} */
+const hudToastAction = shallowRef(null);
 let toastTimer = null;
 let toastPriority = 0;
 let isUnmounted = false;
 
 const streamState = createStreamState();
-const { isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats, streamQuality } = streamState;
+const { isStreaming, connectionLost, awaitingPicture, pictureOverdue, multiSessionResizeLocked, negotiated, stats, streamQuality } =
+  streamState;
 
 watch(
   isStreaming,
@@ -586,7 +599,7 @@ const isStatsUiVisible = computed(
 
 /**
  * @param {string} text
- * @param {number | { durationMs?: number, priority?: number }} [options]
+ * @param {number | { durationMs?: number, priority?: number, action?: { label: string, run: () => void } }} [options]
  */
 function showHudToast(text, options = {}) {
   const isNumber = typeof options === 'number';
@@ -598,13 +611,10 @@ function showHudToast(text, options = {}) {
     return;
   }
   hudToast.value = text;
+  hudToastAction.value = (!isNumber && options?.action) || null;
   toastPriority = priority;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    hudToast.value = '';
-    toastPriority = 0;
-    toastTimer = null;
-  }, durationMs);
+  toastTimer = setTimeout(clearHudToast, durationMs);
 }
 
 function clearHudToast() {
@@ -612,6 +622,13 @@ function clearHudToast() {
   toastTimer = null;
   toastPriority = 0;
   hudToast.value = '';
+  hudToastAction.value = null;
+}
+
+function runHudToastAction() {
+  const action = hudToastAction.value;
+  clearHudToast();
+  action?.run();
 }
 
 function clampHudPosition() {
@@ -630,7 +647,13 @@ function isHudElement(el) {
   );
 }
 
-const uiKeyboardNav = createUiKeyboardNav({ isUiElement: isHudElement });
+const uiKeyboardNav = createUiKeyboardNav({
+  isUiElement: isHudElement,
+  // Nothing typed while arranging buttons or browsing files is meant for the host.
+  isHeld: () => customButtonsEditing.value || fileDrawerOpen.value,
+  isStreaming: () => isStreaming.value,
+});
+const drawerFocusReturn = createDrawerFocusReturn();
 
 function resetStickyMods() {
   stickyMods.cmd = false;
@@ -728,7 +751,7 @@ let streamCtx = null;
 const clipboardController = new PlayClipboardController({
   isStreaming: () => isStreaming.value,
   isEnabled: () => Boolean(form.enableClipboard && serverConfig.clipboardEnabled),
-  isCustomButtonsEditing: () => customButtonsEditing.value,
+  ownsKeyboard: uiKeyboardNav.owns,
   getSession: () => streamCtx?.getSession() || null,
   getInputHandler: () => streamCtx?.getInputHandler() || null,
   getHostPlatform: () => serverConfig.platform || 'macos',
@@ -765,8 +788,11 @@ const viewportCtx = useStageViewport({
   t,
 });
 
-function restoreStageFocusAfterDrawerClose() {
-  if (!isStreaming.value) return;
+function restoreFocusAfterDrawerClose() {
+  if (!isStreaming.value) {
+    drawerFocusReturn.restore(isHudElement);
+    return;
+  }
   if (document.activeElement instanceof HTMLElement && isEditableElement(document.activeElement)) {
     document.activeElement.blur();
   }
@@ -775,6 +801,7 @@ function restoreStageFocusAfterDrawerClose() {
 
 function setActiveDrawer(next, { restoreFocus = true } = {}) {
   if (activeDrawer.value === next) return;
+  if (activeDrawer.value === null) drawerFocusReturn.remember();
   if (next) {
     drawerSide.value = resolveDrawerSide(hudBarRef.value?.getRect?.(), window.innerWidth);
   }
@@ -785,8 +812,9 @@ function setActiveDrawer(next, { restoreFocus = true } = {}) {
   }
   if (next === null) uiKeyboardNav.leave();
   if (next === null && restoreFocus) {
-    restoreStageFocusAfterDrawerClose();
+    restoreFocusAfterDrawerClose();
   }
+  if (next === 'files') nextTick(() => fileDrawerRef.value?.focus());
 }
 
 function toggleActiveDrawer(name) {
@@ -941,7 +969,7 @@ streamCtx = useStreamSession({
   canvasRef,
   customOverlayRef,
   isHudElement,
-  ownsKeyboard: (el) => uiKeyboardNav.owns(el),
+  ownsKeyboard: uiKeyboardNav.owns,
   hudState,
   hudKeysOpen,
   activeDrawer,
@@ -1103,43 +1131,21 @@ function handleViewportTransitionEnd(e) {
 
 // Debounced localStorage persistence so high-frequency pointermove drags / slider scrubs
 // never trigger 60-120Hz synchronous JSON.stringify + disk writes on the main thread.
-let hudSaveTimer = null;
-let cbSaveTimer = null;
+const pendingSaves = {
+  hud: createDebouncedSave(() => saveHudConfig(hudConfig)),
+  customButtons: createDebouncedSave(() => saveCustomButtonsState(customButtonsState)),
+  form: createDebouncedSave(() => savePlaySettings(form)),
+};
 
 function flushPendingUiSaves() {
-  if (hudSaveTimer) {
-    clearTimeout(hudSaveTimer);
-    hudSaveTimer = null;
-    saveHudConfig(hudConfig);
-  }
-  if (cbSaveTimer) {
-    clearTimeout(cbSaveTimer);
-    cbSaveTimer = null;
-    saveCustomButtonsState(customButtonsState);
-  }
-}
-
-function scheduleHudConfigSave() {
-  if (hudSaveTimer) clearTimeout(hudSaveTimer);
-  hudSaveTimer = setTimeout(() => {
-    hudSaveTimer = null;
-    saveHudConfig(hudConfig);
-  }, 300);
-}
-
-function scheduleCustomButtonsSave() {
-  if (cbSaveTimer) clearTimeout(cbSaveTimer);
-  cbSaveTimer = setTimeout(() => {
-    cbSaveTimer = null;
-    saveCustomButtonsState(customButtonsState);
-  }, 300);
+  for (const pending of Object.values(pendingSaves)) pending.flush();
 }
 
 // HUD config & position management
 watch(
   hudConfig,
   () => {
-    scheduleHudConfigSave();
+    pendingSaves.hud.schedule();
     nextTick(() => {
       clampHudPosition();
     });
@@ -1147,12 +1153,12 @@ watch(
   { deep: true }
 );
 
-watch(form, () => savePlaySettings(form));
+watch(form, pendingSaves.form.schedule);
 
 watch(
   customButtonsState,
   () => {
-    scheduleCustomButtonsSave();
+    pendingSaves.customButtons.schedule();
   },
   { deep: true }
 );
@@ -1604,6 +1610,9 @@ onMounted(() => {
   window.visualViewport?.addEventListener('scroll', onVisualViewportChange, { signal });
   window.addEventListener('beforeunload', onPageUnload, { signal });
   window.addEventListener('pagehide', onPageHide, { signal });
+  // Closing the tab or switching away on a phone may be the last thing this page notices.
+  window.addEventListener('pagehide', flushPendingUiSaves, { signal });
+  document.addEventListener('visibilitychange', flushPendingUiSaves, { signal });
   window.addEventListener('pageshow', onPageShow, { signal });
   window.addEventListener('online', onNetworkOnline, { signal });
   window.addEventListener('offline', onNetworkOffline, { signal });

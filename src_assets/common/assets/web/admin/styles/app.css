@@ -465,13 +465,13 @@ a {
 .mz-btn-danger {
   background: var(--mz-danger-soft);
   border-color: var(--mz-danger-border);
-  color: var(--mz-danger);
+  color: var(--mz-danger-text);
 }
 
 .mz-btn-danger:hover:not(:disabled) {
   background: var(--mz-danger);
   border-color: transparent;
-  color: #ffffff;
+  color: var(--mz-danger-fg);
 }
 
 .mz-btn-ghost {
@@ -613,26 +613,26 @@ a {
 
 .mz-pill.ok {
   background: var(--mz-ok-soft);
-  color: var(--mz-ok);
+  color: var(--mz-ok-text);
   border-color: var(--mz-ok-border);
 }
 
 .mz-pill.warn {
   background: var(--mz-warn-soft);
-  color: var(--mz-warn);
+  color: var(--mz-warn-text);
   border-color: var(--mz-warn-border);
 }
 
 .mz-pill.fail,
 .mz-pill.danger {
   background: var(--mz-danger-soft);
-  color: var(--mz-danger);
+  color: var(--mz-danger-text);
   border-color: var(--mz-danger-border);
 }
 
 .mz-pill.info {
   background: var(--mz-info-soft);
-  color: var(--mz-info);
+  color: var(--mz-info-text);
 }
 
 .mz-pill.neutral {
@@ -662,19 +662,19 @@ a {
 .mz-alert.danger {
   background: var(--mz-danger-soft);
   border-color: var(--mz-danger-border);
-  color: var(--mz-danger);
+  color: var(--mz-danger-text);
 }
 
 .mz-alert.ok {
   background: var(--mz-ok-soft);
   border-color: var(--mz-ok-border);
-  color: var(--mz-ok);
+  color: var(--mz-ok-text);
 }
 
 .mz-alert.warn {
   background: var(--mz-warn-soft);
   border-color: var(--mz-warn-border);
-  color: var(--mz-warn);
+  color: var(--mz-warn-text);
 }
 
 /* Endpoint / Item rows */
@@ -728,6 +728,14 @@ a {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.mz-confirm-streams {
+  margin: 10px 0 0;
+  color: var(--mz-text);
+  font-size: 13.5px;
+  font-weight: 580;
+  overflow-wrap: anywhere;
 }
 
 dialog.mz-sheet {
@@ -791,6 +799,7 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
 
 /* Logs */
 .mz-log-viewer {
+  color-scheme: dark;
   background: #0b0b0d;
   color: #e3e2de;
   border: 1px solid var(--mz-border-strong);
@@ -799,7 +808,8 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   font-family: var(--mz-font-mono);
   font-size: 12px;
   line-height: 1.55;
-  max-height: 520px;
+  /* Fills the window below the title and the filters. */
+  max-height: max(260px, calc(100dvh - 340px));
   overflow: auto;
 }
 
@@ -812,14 +822,10 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   word-break: break-word;
 }
 
-.mz-log-line.active-hit {
-  background: rgba(245, 241, 232, 0.2);
-}
-
 .mz-log-ln {
   width: 40px;
   flex-shrink: 0;
-  color: #5b6d87;
+  color: #94a3b8;
   text-align: right;
   user-select: none;
 }
@@ -838,11 +844,22 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   color: #94a3b8;
 }
 
+/* After the levels, so the current search hit also shows on errors and warnings. */
+.mz-log-line.active-hit {
+  background: rgba(245, 241, 232, 0.16);
+}
+
 /* Toast Stack */
 .mz-toast-stack {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  /* The rest undoes the browser defaults for a popover. */
+  inset: auto 18px 18px auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+  color: inherit;
   z-index: 150;
   display: flex;
   flex-direction: column;
@@ -863,6 +880,12 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   padding: 10px 14px;
   box-shadow: var(--mz-shadow-md);
   font-size: 13px;
+}
+
+.mz-toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .mz-toast.ok {

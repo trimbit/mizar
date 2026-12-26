@@ -19,6 +19,8 @@ import {
 import ConfirmModal from '../components/ConfirmModal.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError, type ServerStatus, type StreamApp } from '../lib/api';
+import { createDraftGuard } from '../lib/draftGuard';
+import { errorText } from '../lib/errorText';
 import { mizarBridge } from '../lib/mizarBridge';
 
 const props = defineProps<{
@@ -56,6 +58,11 @@ const form = ref<StreamApp>({
 });
 const saving = ref(false);
 const uploadingCover = ref(false);
+const editorGuard = createDraftGuard({
+  read: () => form.value,
+  close: () => { editorOpen.value = false; },
+  locked: () => saving.value || uploadingCover.value,
+});
 const coverInput = ref<HTMLInputElement | null>(null);
 
 const deleteTarget = ref<{ index: number; name: string } | null>(null);
@@ -86,6 +93,7 @@ function duplicate(index: number) {
   openEdit(index);
   editingIndex.value = -1;
   form.value.name = t('apps.copyName', { name: form.value.name });
+  editorGuard.begin();
 }
 function requestLaunch(index: number) {
   if (!canLaunch(index) || !etag.value) return;
@@ -97,7 +105,7 @@ async function catalogError(error: unknown) {
     await loadApps();
     emit('refresh');
   } else {
-    emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(error, t) });
   }
 }
 async function runLaunch() {
@@ -163,7 +171,7 @@ async function loadApps() {
     loadFailed.value = false;
   } catch (err) {
     loadFailed.value = true;
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     loading.value = false;
   }
@@ -184,6 +192,7 @@ function openAdd() {
     'prep-cmd': [],
     detached: [],
   };
+  editorGuard.begin();
   editorOpen.value = true;
 }
 
@@ -203,6 +212,7 @@ function openEdit(index: number) {
   copy['prep-cmd'] = Array.isArray(copy['prep-cmd']) ? copy['prep-cmd'] : [];
   copy.detached = Array.isArray(copy.detached) ? copy.detached : [];
   form.value = copy;
+  editorGuard.begin();
   editorOpen.value = true;
 }
 
@@ -221,7 +231,7 @@ async function chooseApplication() {
       if (!draft['image-path']) draft['image-path'] = cover.path;
     }
   } catch (error) {
-    emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('apps.invalidPath') });
+    emit('toast', { tone: 'danger', message: errorText(error, t, 'apps.invalidPath') });
   } finally {
     uploadingCover.value = false;
   }
@@ -275,7 +285,7 @@ async function handleCoverUpload(event: Event) {
       emit('toast', { tone: 'ok', message: t('apps.coverUploaded') });
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     uploadingCover.value = false;
   }
@@ -359,10 +369,10 @@ async function runCloseRunning() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && editorOpen.value && !saving.value && !uploadingCover.value) {
-    event.preventDefault();
-    editorOpen.value = false;
-  }
+  // The confirmation handles Escape first. Escape that ends text composition is not meant for the editor.
+  if (event.key !== 'Escape' || !editorOpen.value || event.defaultPrevented || event.isComposing) return;
+  event.preventDefault();
+  editorGuard.requestClose();
 }
 
 onMounted(() => {
@@ -470,13 +480,13 @@ onBeforeUnmount(() => {
     <!-- Add/Edit Modal -->
     <Teleport to="body">
       <Transition name="mz-fade">
-        <div v-if="editorOpen" class="mz-modal-backdrop" role="dialog" aria-modal="true" @click.self="!saving && !uploadingCover && (editorOpen = false)">
+        <div v-if="editorOpen" class="mz-modal-backdrop" role="dialog" aria-modal="true" @click.self="editorGuard.requestClose()">
           <div class="mz-modal mz-modal-lg">
             <div class="mz-row-between">
               <h3 style="margin: 0; font-size: 17px; font-weight: 650;">
                 {{ editingIndex === -1 ? t('apps.addApp') : t('apps.editApp') }}
               </h3>
-              <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon" :disabled="saving || uploadingCover" @click="editorOpen = false">
+              <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon" :disabled="saving || uploadingCover" @click="editorGuard.requestClose()">
                 <X :size="18" />
               </button>
             </div>
@@ -588,7 +598,7 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="mz-row" style="justify-content: flex-end; padding-top: 4px;">
-                <button type="button" class="mz-btn" :disabled="saving || uploadingCover" @click="editorOpen = false">{{ t('common.cancel') }}</button>
+                <button type="button" class="mz-btn" :disabled="saving || uploadingCover" @click="editorGuard.requestClose()">{{ t('common.cancel') }}</button>
                 <button type="submit" class="mz-btn mz-btn-primary" :disabled="saving || uploadingCover">
                   {{ saving ? t('common.saving') : t('common.save') }}
                 </button>
@@ -598,6 +608,17 @@ onBeforeUnmount(() => {
         </div>
       </Transition>
     </Teleport>
+
+    <ConfirmModal
+      :open="editorOpen && editorGuard.asking.value"
+      :title="t('apps.discardTitle')"
+      :body="t('apps.discardBody')"
+      :cancel-label="t('apps.keepEditing')"
+      :confirm-label="t('apps.discard')"
+      danger
+      @confirm="editorGuard.discard()"
+      @cancel="editorGuard.keep()"
+    />
 
     <ConfirmModal
       :open="Boolean(deleteTarget)"
@@ -627,7 +648,7 @@ onBeforeUnmount(() => {
 .app-layout, .app-actions, .app-order { display: flex; align-items: center; gap: 4px; }
 .app-layout [aria-pressed="true"] { color: var(--mz-accent); background: var(--mz-accent-soft); border-color: var(--mz-accent-border); }
 .running-app { border-top: 1px solid var(--mz-border); padding-top: 12px; overflow-wrap: anywhere; }
-.running-app strong, .is-running { color: var(--mz-ok); }
+.running-app strong, .is-running { color: var(--mz-ok-text); }
 .app-catalog { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 242px), 1fr)); }
 .mz-app-card { min-width: 0; position: relative; border: 1px solid var(--mz-border); border-radius: 14px; background: var(--mz-surface); overflow: hidden; }
 .mz-app-card.moving { opacity: .45; }

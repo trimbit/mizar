@@ -376,8 +376,14 @@ function getEl() {
   return rootRef.value;
 }
 
+/** Focuses the panel itself: Tab then starts at its first control, and no soft keyboard pops up. */
+function focus() {
+  rootRef.value?.focus({ preventScroll: true });
+}
+
 defineExpose({
   containsNode,
+  focus,
   getEl,
 });
 </script>
@@ -405,6 +411,11 @@ defineExpose({
   cursor: default;
   overflow: hidden;
   user-select: none;
+}
+
+/* The panel takes the focus when it opens. Only its controls show a focus ring. */
+.play-shell-drawer:focus-visible {
+  outline: none;
 }
 
 .play-shell-drawer-side-left {

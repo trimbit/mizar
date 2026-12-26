@@ -42,6 +42,7 @@ import {
 } from './webrtc_session.js';
 
 const BACKGROUND_FPS_DEBOUNCE_MS = 800;
+export const PICTURE_OVERDUE_MS = 5000;
 
 export function createStreamState() {
   const phase = ref('idle');
@@ -50,6 +51,9 @@ export function createStreamState() {
     // Keep the stage mounted while changing profiles or recovering a connection.
     isStreaming: computed(() => ['waiting', 'streaming', 'restarting', 'recovering'].includes(phase.value)),
     connectionLost: computed(() => phase.value === 'recovering'),
+    // The session is set up, but the user still sees black.
+    awaitingPicture: computed(() => phase.value === 'waiting'),
+    pictureOverdue: ref(false),
     multiSessionResizeLocked: ref(false),
     negotiated: ref(null),
     stats: reactive(createInitialStats()),
@@ -94,7 +98,7 @@ export function useStreamSession({
   isUnmounted,
   streamState,
 }) {
-  const { phase, isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats, streamQuality } =
+  const { phase, isStreaming, connectionLost, awaitingPicture, pictureOverdue, multiSessionResizeLocked, negotiated, stats, streamQuality } =
     streamState;
   const qualityTracker = createStreamQualityTracker();
   const connecting = computed(() => phase.value === 'starting' || phase.value === 'stopping');
@@ -414,8 +418,20 @@ export function useStreamSession({
   });
   Object.assign(reconnectState, reconnectController.getSnapshot());
 
-  function onStreamReady() {
-    phase.value = 'streaming';
+  // A connected stream without a picture usually means the host cannot capture its screen.
+  let pictureTimer = null;
+  watch(
+    () => awaitingPicture.value && connectionState.value === 'connected',
+    (waiting) => {
+      clearTimeout(pictureTimer);
+      pictureOverdue.value = false;
+      if (waiting) pictureTimer = setTimeout(() => (pictureOverdue.value = true), PICTURE_OVERDUE_MS);
+    },
+    { flush: 'sync' }
+  );
+
+  function onConnected(hasPicture) {
+    phase.value = hasPicture ? 'streaming' : 'waiting';
     clearHudToast();
     reconnectController.onConnected();
     syncBackgroundFpsCap({ immediate: true });
@@ -450,11 +466,14 @@ export function useStreamSession({
       if (isCurrent()) return fn(...args);
     };
     const newSession = new WebRtcStreamSession({
-      onStreamReady: guard(onStreamReady),
+      onStreamReady: guard(() => onConnected(true)),
+      onFirstFrame: guard(() => {
+        if (awaitingPicture.value) phase.value = 'streaming';
+      }),
       onStateChange: guard((state) => {
         connectionState.value = state;
         if (state === 'connected') {
-          onStreamReady();
+          onConnected(newSession.hasPicture);
         } else if (state === 'disconnected' && isStreaming.value) {
           reconnectController.onDisconnected();
         } else if ((state === 'failed' || state === 'closed') && isStreaming.value) {
@@ -468,7 +487,8 @@ export function useStreamSession({
       }),
       onStats: guard((s) => {
         applySessionStats(stats, s);
-        streamQuality.value = qualityTracker.push(stats, performance.now());
+        // Good latency says nothing while there is no picture to judge.
+        if (!awaitingPicture.value) streamQuality.value = qualityTracker.push(stats, performance.now());
       }),
       getRenderDimensions: () => (webglActive.value && webglRenderer ? webglRenderer.getRenderDimensions() : null),
       getVideoFitMode: () => viewportCtx.effectiveVideoFitMode.value,
@@ -768,7 +788,7 @@ export function useStreamSession({
       scaleUpdating.value = false;
       if (newSession.getConnectionHealth() === 'dead') throw new Error('WebRTC connection failed');
       if (phase.value === 'starting' || phase.value === 'restarting' || phase.value === 'recovering') {
-        phase.value = 'waiting';
+        phase.value = newSession.hasPicture ? 'streaming' : 'waiting';
       }
       activeBackgroundFpsCap = 0;
       syncBackgroundFpsCap({ immediate: true });
@@ -1484,6 +1504,7 @@ export function useStreamSession({
     reconnectController.destroy();
     clearTimeout(scaleUpdateTimer);
     clearTimeout(abrPulseTimer);
+    clearTimeout(pictureTimer);
     clearBackgroundFpsTimer();
     activeBackgroundFpsCap = 0;
     onPageUnload();

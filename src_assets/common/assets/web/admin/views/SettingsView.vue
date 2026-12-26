@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   Activity,
@@ -40,26 +40,31 @@ import {
   privateField,
   restoreDefaultStreamPresets,
   saveStreamPresets,
+  undoStreamPresets,
   updateStreamPreset,
   validValue,
   type StreamPreset,
 } from '../lib/configTools';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
-import { api, ApiError, type ActiveSession, type HostDisplaysSnapshot } from '../lib/api';
+import { api, type ActiveSession, type HostDisplaysSnapshot } from '../lib/api';
 import {
   buildConfigPayload,
   buildDefaultsMap,
-  getChangedKeys,
   isFieldVisible,
   normalizeToggleValue,
   parsePrepCmds,
+  pickEdits,
+  restoreEdits,
   type ConfigSchema,
   type ConfigSchemaField,
   type ConfigSchemaOption,
   type PrepCmdPair,
 } from '../lib/configSchema';
+import { errorText } from '../lib/errorText';
+import { runHostPower } from '../lib/hostPower';
 import { mizarBridge } from '../lib/mizarBridge';
 import type { AdminRouteName } from '../lib/router';
+import type { ToastInput } from '../lib/toasts';
 
 const props = defineProps<{
   network: boolean;
@@ -72,11 +77,13 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: 'dirty', value: boolean): void;
   (e: 'navigate', route: AdminRouteName): void;
   (e: 'credentials-updated'): void;
-  (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
+  (e: 'toast', payload: ToastInput): void;
 }>();
+
+/** Unsaved values by key. The app keeps them, so they survive this page being replaced by the login screen. */
+const edits = defineModel<Record<string, unknown>>('edits', { required: true });
 
 const { t, te } = useI18n();
 const schema = ref<ConfigSchema>({ groups: [], fields: [] });
@@ -150,9 +157,11 @@ const renamingPreset = ref(false);
 const renamePresetName = ref('');
 const renamePresetInput = ref<HTMLInputElement>();
 const confirmingRestart = ref(false);
+const confirmingDestroy = ref(false);
 const loadFailed = ref(false);
 const networkGroup = (group: string) => group === 'network' || group === 'security';
-const changeKeys = computed(() => getChangedKeys(combinedDraft.value, original.value, schema.value));
+const unsaved = computed(() => pickEdits(combinedDraft.value, original.value, schema.value));
+const changeKeys = computed(() => Object.keys(unsaved.value));
 const changed = computed(() => schema.value.fields.filter((field) => changeKeys.value.includes(field.key)));
 const pendingChanges = computed(() => changeKeys.value.length);
 const needsRestart = computed(() => changed.value.some((f) => f.requiresRestart));
@@ -195,8 +204,7 @@ watch(() => props.network, (network) => {
   active.value = network ? 'network' : 'general';
   query.value = '';
 });
-watch(pendingChanges, (n) => emit('dirty', n > 0));
-onBeforeUnmount(() => emit('dirty', false));
+watch(unsaved, (value) => { edits.value = value; });
 
 function matches(field: ConfigSchemaField) {
   if (!search.value) return true;
@@ -237,12 +245,38 @@ function streamPresetLabel(preset: StreamPreset) {
 function openPresetDialog() {
   creatingPreset.value = false;
   renamingPreset.value = false;
+  presetNotice.value = undefined;
+  streamPresets.value = loadStreamPresets();
   if (matchedPreset.value) {
     selectedPresetId.value = matchedPreset.value.id;
   } else if (!streamPresets.value.some((p) => p.id === selectedPresetId.value)) {
     selectedPresetId.value = streamPresets.value[0]?.id ?? '';
   }
   presetDialog.value?.showModal();
+}
+/** The result is shown next to the buttons as well, because that is where the user is looking. */
+const presetNotice = ref<ToastInput>();
+function savePresets(next: StreamPreset[], message: string, undoable = false) {
+  const before = streamPresets.value;
+  streamPresets.value = next;
+  if (!saveStreamPresets(next)) {
+    streamPresets.value = before;
+    presetNotice.value = { tone: 'danger', message: t('prefs.presetSaveFailed') };
+    emit('toast', presetNotice.value);
+    return false;
+  }
+  presetNotice.value = {
+    tone: 'ok',
+    message,
+    action: undoable
+      ? {
+          label: t('common.undo'),
+          run: () => savePresets(undoStreamPresets(loadStreamPresets(), before, next), t('prefs.presetUndone')),
+        }
+      : undefined,
+  };
+  emit('toast', presetNotice.value);
+  return true;
 }
 function selectStreamPresetTab(id: string) {
   selectedPresetId.value = id;
@@ -258,12 +292,10 @@ function startCreateStreamPreset() {
 function confirmCreateStreamPreset() {
   const created = createStreamPresetFromDraft(newPresetName.value, draft.value);
   if (!created) return;
-  streamPresets.value = [...streamPresets.value, created];
-  saveStreamPresets(streamPresets.value);
+  if (!savePresets([...streamPresets.value, created], t('prefs.presetSaved', { name: created.name }))) return;
   selectedPresetId.value = created.id;
   creatingPreset.value = false;
   newPresetName.value = '';
-  emit('toast', { tone: 'ok', message: t('prefs.presetSaved', { name: created.name }) });
 }
 function startRenameStreamPreset() {
   const target = selectedPresetItem.value;
@@ -280,37 +312,31 @@ function confirmRenameStreamPreset() {
   const target = selectedPresetItem.value;
   const nextName = renamePresetName.value.trim();
   if (!target || !nextName) return;
-  streamPresets.value = updateStreamPreset(streamPresets.value, target.id, { name: nextName });
-  saveStreamPresets(streamPresets.value);
+  const next = updateStreamPreset(streamPresets.value, target.id, { name: nextName });
+  if (!savePresets(next, t('prefs.presetUpdated', { name: nextName }), true)) return;
   renamingPreset.value = false;
   renamePresetName.value = '';
-  emit('toast', { tone: 'ok', message: t('prefs.presetUpdated', { name: nextName }) });
 }
 function updateSelectedStreamPresetFromDraft() {
   const target = selectedPresetItem.value;
   if (!target) return;
-  streamPresets.value = updateStreamPreset(streamPresets.value, target.id, { draft: draft.value });
-  saveStreamPresets(streamPresets.value);
-  emit('toast', { tone: 'ok', message: t('prefs.presetUpdated', { name: streamPresetLabel(target) }) });
+  const next = updateStreamPreset(streamPresets.value, target.id, { draft: draft.value });
+  savePresets(next, t('prefs.presetUpdated', { name: streamPresetLabel(target) }), true);
 }
 function removeSelectedStreamPreset() {
   const target = selectedPresetItem.value;
   if (!target) return;
-  const label = streamPresetLabel(target);
-  streamPresets.value = deleteStreamPreset(streamPresets.value, target.id);
-  saveStreamPresets(streamPresets.value);
+  const next = deleteStreamPreset(streamPresets.value, target.id);
+  savePresets(next, t('prefs.presetDeleted', { name: streamPresetLabel(target) }), true);
   renamingPreset.value = false;
-  emit('toast', { tone: 'info', message: t('prefs.presetDeleted', { name: label }) });
 }
 function resetStreamPresets() {
-  streamPresets.value = restoreDefaultStreamPresets(streamPresets.value);
-  saveStreamPresets(streamPresets.value);
+  savePresets(restoreDefaultStreamPresets(streamPresets.value), t('prefs.presetRestored'), true);
   renamingPreset.value = false;
   creatingPreset.value = false;
   if (!streamPresets.value.some((p) => p.id === selectedPresetId.value)) {
     selectedPresetId.value = streamPresets.value[0]?.id ?? '';
   }
-  emit('toast', { tone: 'ok', message: t('prefs.presetRestored') });
 }
 function applyPreset() {
   const target = selectedPresetItem.value;
@@ -444,15 +470,14 @@ async function loadConfig() {
     delete cleaned.version;
     delete cleaned.schema;
 
-    const parsedPrep = parsePrepCmds(cleaned.global_prep_cmd);
-    prepCmds.value = parsedPrep;
-    cleaned.global_prep_cmd = JSON.parse(JSON.stringify(parsedPrep));
+    cleaned.global_prep_cmd = parsePrepCmds(cleaned.global_prep_cmd);
 
-    const defs = buildDefaultsMap(schema.value);
     original.value = JSON.parse(JSON.stringify(cleaned));
-    draft.value = { ...defs, ...JSON.parse(JSON.stringify(cleaned)) };
+    const restored = restoreEdits(cleaned, edits.value, rawSchema);
+    draft.value = restored.draft;
+    prepCmds.value = restored.prepCmds;
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
     loadFailed.value = true;
   } finally {
     loading.value = false;
@@ -486,10 +511,11 @@ async function destroyVirtualDisplay() {
   } catch (err) {
     emit('toast', {
       tone: 'danger',
-      message: err instanceof Error ? err.message : t('prefs.virtualDisplayDestroyFailed'),
+      message: errorText(err, t, 'prefs.virtualDisplayDestroyFailed'),
     });
   } finally {
     destroyingVirtualDisplay.value = false;
+    confirmingDestroy.value = false;
   }
 }
 
@@ -509,7 +535,11 @@ async function toggleLoginItem(enabled: boolean) {
     loginItem.value = next;
     emit('toast', { tone: 'ok', message: t('settings.loginItemUpdated') });
   } catch (_) {
-    emit('toast', { tone: 'danger', message: t('settings.loginItemFailed') });
+    emit('toast', {
+      tone: 'danger',
+      message: t('settings.loginItemFailed'),
+      action: { label: t('common.retry'), run: () => void toggleLoginItem(enabled) },
+    });
   } finally {
     loginItemBusy.value = false;
   }
@@ -542,16 +572,19 @@ async function save(andRestart = false) {
     }
     if (andRestart) {
       original.value = JSON.parse(JSON.stringify(combinedDraft.value));
-      emit('toast', { tone: 'ok', message: t('settings.restartingToast') });
-      if (props.isNative && (await mizarBridge.restartEngine())) return;
-      await api.restart();
+      const restarting = await runHostPower('restart', {
+        t, toast: (toast) => emit('toast', toast), done: 'settings.restartingToast', failed: 'settings.restartFailed',
+      });
+      // Without a restart the page goes on, and has to show which settings still wait for one.
+      if (!restarting) await loadConfig();
     } else {
       emit('toast', { tone: 'ok', message: t('settings.savedToast') });
+      edits.value = {};
       await loadConfig();
       void loadDisplays();
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     saving.value = false;
   }
@@ -623,7 +656,7 @@ async function updatePassword() {
       emit('toast', { tone: 'danger', message: res?.error || t('common.unknownError') });
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof ApiError ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     pwBusy.value = false;
   }
@@ -699,7 +732,7 @@ onMounted(() => {
               class="mz-btn mz-btn-danger mz-btn-sm"
               :disabled="destroyingVirtualDisplay || hostDisplays.activeSessions > 1"
               :title="hostDisplays.activeSessions > 1 ? t('prefs.virtualDisplayMultiSessionHint') : ''"
-              @click="destroyVirtualDisplay"
+              @click="confirmingDestroy = true"
             >
               <Trash2 :size="12" />{{ t('prefs.destroyVirtualDisplay') }}
             </button>
@@ -1083,6 +1116,10 @@ onMounted(() => {
           <RotateCcw :size="13" />{{ t('prefs.presetRestoreDefaults') }}
         </button>
       </div>
+      <div v-if="presetNotice" class="mz-alert preset-notice" :class="presetNotice.tone">
+        <span>{{ presetNotice.message }}</span>
+        <button v-if="presetNotice.action" class="mz-btn mz-btn-sm" @click="presetNotice.action.run">{{ presetNotice.action.label }}</button>
+      </div>
       <template v-if="selectedPresetItem">
         <p class="mz-hint">{{ t('prefs.presetHint') }}</p>
         <div class="diff captions"><span>{{ t('prefs.field') }}</span><span>{{ t('prefs.next') }}</span><span>{{ t('prefs.preset') }}</span></div>
@@ -1108,8 +1145,11 @@ onMounted(() => {
       </div>
       <button class="mz-btn mz-btn-primary apply" @click="review?.close()">{{ t('common.close') }}</button>
     </dialog>
-    <ConfirmModal :open="confirmingRestart" :title="t('prefs.restartSettings')" :body="t('prefs.runAfter')" :busy="saving"
+    <ConfirmModal :open="confirmingRestart" :title="t('prefs.restartSettings')" :body="t('prefs.runAfter')" :busy="saving" :sessions="sessions"
       :confirm-label="t('live.restart')" danger @confirm="save(true)" @cancel="confirmingRestart = false" />
+    <ConfirmModal :open="confirmingDestroy" :title="t('prefs.destroyVirtualDisplayTitle')" :body="t('prefs.destroyVirtualDisplayBody')"
+      :busy="destroyingVirtualDisplay" :sessions="sessions" :confirm-label="t('prefs.destroyVirtualDisplay')" danger
+      @confirm="destroyVirtualDisplay" @cancel="confirmingDestroy = false" />
 
     <div v-if="pendingChanges > 0" class="mz-save-bar">
       <div class="mz-row" style="gap: 8px;">
@@ -1160,6 +1200,7 @@ onMounted(() => {
 .diff:not(.captions) span:last-child { color: var(--mz-accent); }
 .preset-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mz-divider); }
 .preset-toolbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.preset-notice { align-items: center; justify-content: space-between; margin-top: 10px; }
 .preset-inline-form { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .preset-inline-form-grow { flex: 1; min-width: 180px; margin-top: 0; }
 .preset-inline-form .mz-input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 13px; }

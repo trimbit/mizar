@@ -179,7 +179,8 @@ final class EngineLifecycleTests: XCTestCase {
         readiness: CoreReadiness = .ready,
         httpReady: Bool = true,
         localAuthTokenReady: Bool = true,
-        activeSessions: Int = 0
+        activeSessions: Int = 0,
+        tokenPath: String? = nil
     ) -> EngineStatusPayload {
         EngineStatusPayload(
             instanceId: proc.instanceId,
@@ -191,7 +192,7 @@ final class EngineLifecycleTests: XCTestCase {
             readiness: readiness,
             httpReady: httpReady,
             localAuthTokenReady: localAuthTokenReady,
-            localAuthTokenPath: "/tmp/mock-token-\(proc.generation)",
+            localAuthTokenPath: tokenPath ?? "/tmp/mock-token-\(proc.generation)",
             credentialsConfigured: true,
             screenCaptureAllowed: true,
             activeSessions: activeSessions,
@@ -209,7 +210,8 @@ final class EngineLifecycleTests: XCTestCase {
             steadyPollInterval: 60.0,
             unresponsiveFailureThreshold: 3,
             gracefulStopTimeoutSeconds: 1.0
-        )
+        ),
+        tokenLoader: @escaping (String) throws -> String = { "0123456789abcdef0123456789abcdef-\($0)" }
     ) -> (EngineController, MockControlTransport, () -> [FakeCoreProcess]) {
         let transport = MockControlTransport()
         var launched: [FakeCoreProcess] = []
@@ -225,9 +227,7 @@ final class EngineLifecycleTests: XCTestCase {
                 return proc
             },
             coreBinaryResolver: { URL(fileURLWithPath: "/usr/bin/true") },
-            tokenLoader: { path in
-                "0123456789abcdef0123456789abcdef-\(path)"
-            },
+            tokenLoader: tokenLoader,
             backoffPolicy: backoffPolicy,
             healthPolicy: healthPolicy,
             refreshEnvironment: false
@@ -671,6 +671,107 @@ final class EngineLifecycleTests: XCTestCase {
         await assertEventually { engine.lifecycle == .stopped }
         XCTAssertFalse(engine.tokenReady)
         XCTAssertNil(engine.currentLocalAuthToken)
+    }
+
+    // MARK: - Console page survives control-channel drops
+
+    func testConsolePageSurvivesDropsAndReloadsOnlyForANewPortOrToken() async {
+        let (engine, transport, getLaunched) = makeHarness()
+        var target: ConsolePageTarget?
+        var webPort = 47990
+        func follow() -> ConsolePageTarget? {
+            target = ConsolePageTarget.next(
+                current: target,
+                lifecycle: engine.lifecycle,
+                tokenReady: engine.tokenReady,
+                webPort: engine.webPort,
+                tokenGeneration: engine.tokenGeneration
+            )
+            return target
+        }
+        func surface() -> ConsoleSurface { .resolve(lifecycle: engine.lifecycle, pageLoaded: true) }
+        let healthy: () throws -> EngineStatusPayload = { self.makeStatus(proc: getLaunched().last!, webPort: webPort) }
+
+        XCTAssertNil(follow(), "No page exists before the core is ready")
+        transport.statusHandler = healthy
+        engine.start()
+        await assertEventually { engine.lifecycle == .running }
+        let first = follow()
+        XCTAssertEqual(first, ConsolePageTarget(webPort: 47990, tokenGeneration: 1))
+        XCTAssertEqual(surface(), .page)
+
+        // Two failures in a row stay below the threshold: the page keeps its target and only gets a notice.
+        transport.statusHandler = { throw ControlSocketError.receiveFailed(EAGAIN) }
+        for failures in 1...2 {
+            engine.pollNow()
+            await assertEventually { engine.consecutivePollFailures == failures }
+            guard case .pageWithNotice = surface() else {
+                return XCTFail("Expected a notice after \(failures) failures, got \(surface())")
+            }
+            XCTAssertEqual(follow(), first)
+        }
+
+        // The third one covers the page but still does not replace it.
+        engine.pollNow()
+        await assertEventually { engine.consecutivePollFailures == 3 }
+        XCTAssertEqual(surface(), .fallback)
+        XCTAssertEqual(follow(), first)
+
+        transport.statusHandler = healthy
+        engine.pollNow()
+        await assertEventually { engine.lifecycle == .running }
+        XCTAssertEqual(surface(), .page)
+        XCTAssertEqual(follow(), first)
+
+        webPort = 48990
+        engine.pollNow()
+        await assertEventually { engine.webPort == 48990 }
+        XCTAssertEqual(follow(), ConsolePageTarget(webPort: 48990, tokenGeneration: 1))
+
+        // The core is gone and reports no port. The page must not chase the default one.
+        getLaunched().last?.simulateExit(code: CoreExitCode.cleanShutdown)
+        await assertEventually { engine.lifecycle == .stopped }
+        XCTAssertEqual(engine.webPort, MizarDefaults.defaultWebPort)
+        XCTAssertEqual(follow(), ConsolePageTarget(webPort: 48990, tokenGeneration: 1))
+        XCTAssertEqual(surface(), .fallback)
+
+        // The next core writes a new token, which is the other reason to load a new page.
+        engine.start()
+        await assertEventually { engine.lifecycle == .running }
+        XCTAssertEqual(follow(), ConsolePageTarget(webPort: 48990, tokenGeneration: 2))
+        engine.stop()
+    }
+
+    func testReadingTheSameTokenAgainIsNotARotation() async {
+        var tokenFails = false
+        var tokenPath = "/tmp/a"
+        let (engine, transport, getLaunched) = makeHarness(tokenLoader: { _ in
+            if tokenFails { throw ControlSocketError.receiveFailed(EIO) }
+            return "0123456789abcdef0123456789abcdef"
+        })
+        var rotations = 0
+        let cancellable = engine.hostEvents.sink { if $0.type == "tokenRotated" { rotations += 1 } }
+        defer { cancellable.cancel() }
+
+        transport.statusHandler = { self.makeStatus(proc: getLaunched().last!, tokenPath: tokenPath) }
+        engine.start()
+        await assertEventually { engine.lifecycle == .running }
+        XCTAssertEqual(engine.tokenGeneration, 1)
+
+        // A new path forces another read, and that read fails once.
+        tokenFails = true
+        tokenPath = "/tmp/b"
+        engine.pollNow()
+        await assertEventually { !engine.tokenReady }
+        XCTAssertNil(engine.currentLocalAuthToken)
+
+        tokenFails = false
+        engine.pollNow()
+        await assertEventually { engine.lifecycle == .running && engine.tokenReady }
+        XCTAssertNotNil(engine.currentLocalAuthToken)
+        XCTAssertEqual(engine.tokenGeneration, 1)
+        XCTAssertEqual(rotations, 1)
+        engine.stop()
     }
 
     func testStartupErrorsAreActionableAndDoNotRetry() async {

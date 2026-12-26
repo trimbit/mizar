@@ -16,6 +16,7 @@
 "Mizar Core encountered an error" = "Mizar Core encountered an error";
 "Some Mizar features are unavailable" = "Some Mizar features are unavailable";
 "Mizar Core isn’t responding" = "Mizar Core isn’t responding";
+"Lost contact with the core. Reconnecting…" = "Lost contact with the core. Reconnecting…";
 "Starting Mizar Console…" = "Starting Mizar Console…";
 "Couldn’t read the local authentication token" = "Couldn’t read the local authentication token";
 "Connecting securely…" = "Connecting securely…";

@@ -16,6 +16,7 @@
 "Mizar Core encountered an error" = "Mizar 核心服务异常";
 "Some Mizar features are unavailable" = "Mizar 核心部分不可用";
 "Mizar Core isn’t responding" = "Mizar 核心服务无响应";
+"Lost contact with the core. Reconnecting…" = "与核心的连接中断，正在重新连接…";
 "Starting Mizar Console…" = "正在启动 Mizar 控制台…";
 "Couldn’t read the local authentication token" = "无法读取本机安全令牌";
 "Connecting securely…" = "正在建立安全控制台连接…";

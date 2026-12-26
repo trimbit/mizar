@@ -46,7 +46,7 @@ test('PlayClipboardController syncs local clipboard on granted paste shortcut an
   const ctrl = new PlayClipboardController({
     isStreaming: () => true,
     isEnabled: () => true,
-    isCustomButtonsEditing: () => false,
+    ownsKeyboard: () => false,
     getSession: () => ({
       sendClipboardText(text) {
         sentTexts.push(text);
@@ -131,7 +131,7 @@ test('PlayClipboardController handles windowed native paste, copy/cut fallback s
   const ctrl = new PlayClipboardController({
     isStreaming: () => true,
     isEnabled: () => true,
-    isCustomButtonsEditing: () => false,
+    ownsKeyboard: () => false,
     getHostPlatform: () => 'windows',
     getSession: () => ({
       sendClipboardText(text) {
@@ -628,4 +628,17 @@ test('legacy hosts skip settle delay when clipboard content is already cached', 
   assert.equal(sendCount, 1);
   assert.equal(pastes, 2);
   assert.ok(secondElapsed < 30, `expected cache hit to skip settle delay, got ${secondElapsed}ms`);
+});
+
+test('paste, copy and cut stay in the page while the interface owns the keyboard', () => {
+  let owned = true;
+  const ctrl = new PlayClipboardController({
+    isStreaming: () => true,
+    getSession: () => ({}),
+    ownsKeyboard: () => owned,
+    documentObj: { activeElement: { tagName: 'BUTTON' } },
+  });
+  assert.equal(ctrl.shouldGuardStageEvent({ tagName: 'BUTTON' }), false);
+  owned = false;
+  assert.equal(ctrl.shouldGuardStageEvent({ tagName: 'BUTTON' }), true);
 });

@@ -3,7 +3,8 @@ import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ChevronDown, Globe, MonitorPlay, Smartphone, Unplug } from 'lucide-vue-next';
 import { api, ApiError, type ActiveSession } from '../lib/api';
-import { metric, type Sample } from '../lib/metrics';
+import { errorText } from '../lib/errorText';
+import { metric, sessionName as name, type Sample } from '../lib/metrics';
 import { formatUptime } from '../lib/validators';
 import ConfirmModal from './ConfirmModal.vue';
 import TrendLine from './TrendLine.vue';
@@ -16,7 +17,6 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const pending = ref<ActiveSession>();
 const busy = ref(false);
-const name = (s: ActiveSession) => s.clientName || (s.type === 'webrtc' ? 'WebRTC' : 'Moonlight');
 const rates = (s: ActiveSession) => props.stale ? undefined : props.samples.at(-1)?.streams[s.id];
 async function disconnect() {
   const session = pending.value;
@@ -29,7 +29,7 @@ async function disconnect() {
     if (error instanceof ApiError && error.status === 404) {
       emit('toast', { tone: 'info', message: t('live.ended') });
     } else {
-      emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('common.unknownError') });
+      emit('toast', { tone: 'danger', message: errorText(error, t) });
     }
   } finally {
     busy.value = false;

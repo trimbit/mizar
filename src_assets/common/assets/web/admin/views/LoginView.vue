@@ -5,12 +5,14 @@ import { Lock, MonitorSmartphone, Moon, Sun } from 'lucide-vue-next';
 import MizarLogo from '../components/MizarLogo.vue';
 import StatusPill from '../components/StatusPill.vue';
 import { api, ApiError } from '../lib/api';
+import { errorText } from '../lib/errorText';
 import { resolveLoginContext } from '../lib/onboarding';
 import { currentTheme, selectTheme } from '../../theme';
 
 const props = defineProps<{
   locale: 'zh' | 'en';
   playSessionOnly?: boolean;
+  notice?: string;
 }>();
 
 const emit = defineEmits<{
@@ -44,7 +46,7 @@ async function submit() {
     if (err instanceof ApiError) {
       if (err.status === 401) error.value = t('auth.invalidCreds');
       else if (err.status === 429) error.value = t('auth.tooManyAttempts');
-      else error.value = err.message || t('auth.loginFailed');
+      else error.value = errorText(err, t);
     } else {
       error.value = t('auth.loginFailed');
     }
@@ -86,6 +88,7 @@ async function submit() {
         <div v-if="props.playSessionOnly && !isPlayLogin" class="mz-alert warn" role="status">
           {{ t('auth.playScopeAdminNotice') }}
         </div>
+        <div v-if="notice" class="mz-alert warn" role="alert">{{ notice }}</div>
         <div v-if="error" class="mz-alert danger" role="alert">{{ error }}</div>
 
         <div class="mz-field">

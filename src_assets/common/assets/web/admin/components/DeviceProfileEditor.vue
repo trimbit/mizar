@@ -91,7 +91,7 @@ async function save() {
         </div>
       </div>
       <p class="mz-hint">{{ t('devices.profileInfo') }}</p>
-      <p v-if="error" role="alert" style="color:var(--mz-danger)">{{ error }}</p>
+      <p v-if="error" role="alert" style="color:var(--mz-danger-text)">{{ error }}</p>
       <footer>
         <button type="button" class="mz-btn mz-btn-ghost" :disabled="busy" @click="reset">{{ t('devices.restore') }}</button>
         <button type="button" class="mz-btn" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</button>

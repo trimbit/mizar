@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import type { ActiveSession } from '../lib/api';
+import { sessionName } from '../lib/metrics';
 
 const props = defineProps<{
   open: boolean;
   title: string;
   body: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   danger?: boolean;
   busy?: boolean;
+  /** Live streams this action interrupts. They are listed by name so it is clear who is affected. */
+  sessions?: ActiveSession[];
 }>();
 
 const emit = defineEmits<{
@@ -17,11 +22,22 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const cancelButton = ref<HTMLButtonElement>();
+let returnFocus: Element | null = null;
+
+// Enter must cancel, not run a dangerous action.
+watch(() => props.open, async (open) => {
+  if (open) returnFocus = document.activeElement;
+  await nextTick();
+  if (open) cancelButton.value?.focus();
+  else if (returnFocus instanceof HTMLElement && returnFocus.isConnected) returnFocus.focus();
+});
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && props.open && !props.busy) {
     event.preventDefault();
-    emit('cancel');
+    // Holding Escape in an editor opens this dialog and must not close it again right away.
+    if (!event.repeat) emit('cancel');
   }
 }
 
@@ -39,10 +55,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
             <p style="margin: 0; color: var(--mz-text-secondary); font-size: 13.5px; line-height: 1.55;">
               {{ body }}
             </p>
+            <p v-if="sessions?.length" class="mz-confirm-streams">
+              {{ t('common.streamingNow', { names: sessions.map(sessionName).join(' · ') }) }}
+            </p>
           </div>
           <div class="mz-row" style="justify-content: flex-end;">
-            <button type="button" class="mz-btn" :disabled="busy" @click="emit('cancel')">
-              {{ t('common.cancel') }}
+            <button ref="cancelButton" type="button" class="mz-btn" :disabled="busy" @click="emit('cancel')">
+              {{ cancelLabel || t('common.cancel') }}
             </button>
             <button
               type="button"

@@ -1528,6 +1528,7 @@ export class WebRtcStreamSession {
       if (this.closed || stream !== this.remoteStream) return;
       this._cancelFirstFrame = null;
       this._firstFrameReady = true;
+      this.callbacks.onFirstFrame?.();
       this._confirmFirstFrame();
     };
     if (hasRvfc) {
@@ -1537,6 +1538,10 @@ export class WebRtcStreamSession {
       video.addEventListener?.('loadeddata', ready, { once: true });
       this._cancelFirstFrame = () => video.removeEventListener?.('loadeddata', ready);
     }
+  }
+
+  get hasPicture() {
+    return this._firstFrameReady;
   }
 
   get ready() {

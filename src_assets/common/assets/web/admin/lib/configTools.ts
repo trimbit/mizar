@@ -163,6 +163,23 @@ export function restoreDefaultStreamPresets(list: StreamPreset[] = []): StreamPr
   return [...defaults, ...custom];
 }
 
+/** Undoes the step from `before` to `after`. Changes made to other presets since then are kept. */
+export function undoStreamPresets(
+  current: StreamPreset[],
+  before: StreamPreset[],
+  after: StreamPreset[],
+): StreamPreset[] {
+  const find = (list: StreamPreset[], id: string) => list.find((p) => p.id === id);
+  let list = current.filter((p) => find(before, p.id) || !find(after, p.id));
+  before.forEach((preset, index) => {
+    if (JSON.stringify(find(after, preset.id)) === JSON.stringify(preset)) return;
+    list = find(list, preset.id)
+      ? list.map((p) => (p.id === preset.id ? preset : p))
+      : [...list.slice(0, index), preset, ...list.slice(index)];
+  });
+  return list;
+}
+
 export function findMatchingStreamPreset(draft: Record<string, unknown>, list: StreamPreset[]): StreamPreset | null {
   return (
     list.find(

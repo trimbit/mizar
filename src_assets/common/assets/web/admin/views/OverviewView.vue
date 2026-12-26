@@ -9,9 +9,11 @@ import ConfirmModal from '../components/ConfirmModal.vue';
 import HostActivity from '../components/HostActivity.vue';
 import SessionList from '../components/SessionList.vue';
 import { api, type DoctorReport, type HostEndpoint, type ServerStatus } from '../lib/api';
-import { mizarBridge } from '../lib/mizarBridge';
+import { errorText } from '../lib/errorText';
+import { runHostPower } from '../lib/hostPower';
 import type { Sample } from '../lib/metrics';
 import type { AdminRouteName } from '../lib/router';
+import type { ToastInput } from '../lib/toasts';
 import { formatUptime, sortEndpoints } from '../lib/validators';
 
 const props = defineProps<{
@@ -28,7 +30,7 @@ const emit = defineEmits<{
   (e: 'navigate', route: AdminRouteName): void;
   (e: 'open-qr', url?: string): void;
   (e: 'copy', text: string): void;
-  (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
+  (e: 'toast', payload: ToastInput): void;
   (e: 'refresh'): void;
 }>();
 const { t } = useI18n();
@@ -100,11 +102,10 @@ async function confirmAction() {
       const res = await api.disconnectAllSessions();
       emit('toast', { tone: 'ok', message: t('overview.disconnectedToast', { count: res.disconnected ?? 0 }) });
     } else {
-      if (!mizarBridge.isNative || !(await mizarBridge.restartEngine())) await api.restart();
-      emit('toast', { tone: 'info', message: t('logs.restartDone') });
+      await runHostPower('restart', { t, toast: (toast) => emit('toast', toast), done: 'logs.restartDone', failed: 'logs.restartFailed' });
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     busy.value = false;
     pending.value = undefined;
@@ -185,7 +186,7 @@ async function confirmAction() {
     </div>
     <ConfirmModal :open="!!pending" :title="t(pending === 'all' ? 'overview.disconnectConfirmTitle' : 'live.restartTitle')"
       :body="t(pending === 'all' ? 'overview.disconnectConfirmBody' : 'live.restartBody')"
-      :confirm-label="t(pending === 'all' ? 'overview.disconnectAll' : 'live.restart')" :busy="busy" danger @confirm="confirmAction" @cancel="pending = undefined" />
+      :confirm-label="t(pending === 'all' ? 'overview.disconnectAll' : 'live.restart')" :busy="busy" :sessions="sessions" danger @confirm="confirmAction" @cancel="pending = undefined" />
   </div>
 </template>
 
@@ -199,8 +200,8 @@ async function confirmAction() {
 .identity { min-width: 0; flex: 1; }
 .title { flex-wrap: wrap; gap: 4px 14px; }
 h2 { font-size: 23px; font-weight: 650; letter-spacing: -.04em; margin: 0; overflow-wrap: anywhere; line-height: 1.35; }
-.state { color: var(--mz-ok); font-weight: 550; font-size: 12px; }
-.state.offline { color: var(--mz-danger); }
+.state { color: var(--mz-ok-text); font-weight: 550; font-size: 12px; }
+.state.offline { color: var(--mz-danger-text); }
 .metadata { color: var(--mz-text-muted); font-size: 12px; margin-top: 4px; }
 .actions { position: relative; }
 .actions summary::-webkit-details-marker { display: none; }
@@ -221,7 +222,7 @@ h2 { font-size: 23px; font-weight: 650; letter-spacing: -.04em; margin: 0; overf
 .links button { padding: 7px 10px; cursor: pointer; border: 0; border-radius: 7px; background: transparent; color: var(--mz-text-secondary); font-size: 12px; }
 .links button:hover { background: var(--mz-surface-active); }
 .links button svg:last-child { color: var(--mz-text-muted); }
-.ok { color: var(--mz-ok); }
+.ok { color: var(--mz-ok-text); }
 @media (max-width: 700px) {
   .machine { display: none; }
   h2 { font-size: 20px; }

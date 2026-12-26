@@ -15,6 +15,7 @@ import {
 import StatusPill from '../components/StatusPill.vue';
 import { api, type DoctorReport } from '../lib/api';
 import { formatDoctorTimestamp, localizeDoctorCheck } from '../lib/doctorLocale';
+import { errorText } from '../lib/errorText';
 import { mizarBridge, type NormalizedPermissions } from '../lib/mizarBridge';
 
 const props = defineProps<{
@@ -115,7 +116,7 @@ async function refreshPermissions() {
   try {
     permissions.value = await mizarBridge.getPermissions();
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   }
 }
 
@@ -140,7 +141,7 @@ async function runDoctor() {
     doctor.value = report;
   } catch (err) {
     failed.value = true;
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     loadingDoctor.value = false;
   }
@@ -161,7 +162,7 @@ async function exportBundle() {
       emit('toast', { tone: 'info', message: t('diagnostics.exportCancelled') });
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     exporting.value = false;
   }
@@ -214,7 +215,7 @@ onMounted(() => {
               <span class="mz-pill neutral" style="font-size: 10.75px; padding: 1px 7px;">{{ check.category }}</span>
             </div>
             <div style="font-size: 13px; color: var(--mz-text-secondary);">{{ check.detail }}</div>
-            <div v-if="check.remediation && check.status !== 'pass'" class="mz-hint" style="margin-top: 5px; color: var(--mz-warn);">
+            <div v-if="check.remediation && check.status !== 'pass'" class="mz-hint" style="margin-top: 5px; color: var(--mz-warn-text);">
               <strong>{{ t('diagnostics.remediation') }}:</strong> {{ check.remediation }}
             </div>
             <button v-if="check.status !== 'pass' && (isNative || !check.id.startsWith('permissions.'))"

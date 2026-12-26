@@ -224,12 +224,34 @@ export interface PairedClient {
   isCustomScale?: boolean;
 }
 
+/** The host answered with an error status. `reason` is empty when it did not say why. */
 export class ApiError extends Error {
+  reason: string;
   status: number;
-  constructor(message: string, status: number) {
-    super(message);
+  constructor(reason: string, status: number) {
+    super(reason || `HTTP ${status}`);
     this.name = 'ApiError';
+    this.reason = reason;
     this.status = status;
+  }
+}
+
+/** No complete answer arrived: the host is away, the connection broke, or the wait was cut short. */
+export class NoResponseError extends Error {
+  timedOut: boolean;
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'NoResponseError';
+    this.timedOut = cause instanceof Error && (cause.name === 'AbortError' || cause.name === 'TimeoutError');
+  }
+}
+
+async function send(url: string, options: RequestInit): Promise<{ res: Response; text: string }> {
+  try {
+    const res = await fetch(url, { credentials: 'same-origin', ...options });
+    return { res, text: await res.text() };
+  } catch (err) {
+    throw new NoResponseError(err);
   }
 }
 
@@ -238,13 +260,7 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<{
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    ...options,
-    headers,
-  });
-
-  const text = await res.text();
+  const { res, text } = await send(url, { ...options, headers });
   let parsed: unknown = null;
   if (text) {
     try {
@@ -255,19 +271,19 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<{
   }
 
   if (!res.ok) {
-    const errMsg =
+    const reason =
       parsed && typeof parsed === 'object' && 'error' in parsed && parsed.error
         ? String((parsed as { error: unknown }).error)
-        : res.statusText || `HTTP ${res.status}`;
-    throw new ApiError(errMsg, res.status);
+        : '';
+    throw new ApiError(reason, res.status);
   }
 
   return { data: parsed as T, headers: res.headers };
 }
 
 export const api = {
-  async getAuthStatus(): Promise<AuthStatus> {
-    const { data } = await requestJson<AuthStatus>('/api/auth/status', { headers: { 'X-Mizar-Browser-ID': browserKey() } });
+  async getAuthStatus(signal?: AbortSignal): Promise<AuthStatus> {
+    const { data } = await requestJson<AuthStatus>('/api/auth/status', { headers: { 'X-Mizar-Browser-ID': browserKey() }, signal });
     return data;
   },
   async login(
@@ -282,8 +298,8 @@ export const api = {
     });
     return data;
   },
-  async logout(): Promise<{ status: boolean }> {
-    const { data } = await requestJson<{ status: boolean }>('/api/logout', { method: 'POST' });
+  async logout(signal?: AbortSignal): Promise<{ status: boolean }> {
+    const { data } = await requestJson<{ status: boolean }>('/api/logout', { method: 'POST', signal });
     return data;
   },
   async revokeAllSessions(): Promise<{ status: boolean }> {
@@ -334,14 +350,9 @@ export const api = {
     })).data;
   },
   async getLogs(tail = 300): Promise<{ lines: string[]; logPath: string; redacted?: boolean } | string> {
-    const res = await fetch(`/api/logs?format=json&tail=${encodeURIComponent(String(tail))}`, {
-      credentials: 'same-origin',
-    });
-    if (!res.ok) {
-      throw new ApiError(res.statusText || `HTTP ${res.status}`, res.status);
-    }
+    const { res, text } = await send(`/api/logs?format=json&tail=${encodeURIComponent(String(tail))}`, {});
+    if (!res.ok) throw new ApiError('', res.status);
     const ct = res.headers.get('content-type') || '';
-    const text = await res.text();
     if (ct.includes('application/json')) {
       try {
         return JSON.parse(text) as { lines: string[]; logPath: string };
@@ -485,27 +496,9 @@ export const api = {
     return data;
   },
   async restart(): Promise<void> {
-    try {
-      await fetch('/api/restart', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-    } catch (_) {
-      // Server may terminate before replying.
-    }
+    await requestJson('/api/restart', { method: 'POST', body: JSON.stringify({}), signal: AbortSignal.timeout(8000) });
   },
   async shutdown(): Promise<void> {
-    try {
-      await fetch('/api/shutdown', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-    } catch (_) {
-      // Server may terminate before replying.
-    }
+    await requestJson('/api/shutdown', { method: 'POST', body: JSON.stringify({}), signal: AbortSignal.timeout(8000) });
   },
 };

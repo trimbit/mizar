@@ -59,7 +59,7 @@
           @pointerup.stop="onButtonPointerUp(btn, $event)"
           @pointercancel.stop="onButtonPointerUp(btn, $event)"
           @lostpointercapture="onButtonLostCapture(btn, $event)"
-          @click.stop="onButtonClick(btn)"
+          @click.stop="onButtonClick(btn, $event)"
           @dblclick.stop="onButtonDblClick(btn)"
         >
           <span class="cb-btn-label">{{ layoutLabel(btn.label) }}</span>
@@ -116,12 +116,14 @@
             :style="dockHandleStyle(dock)"
             :title="[layoutLabel(dock.label), $t('play.custom_dock_handle_hint')].filter(Boolean).join('\n')"
             :aria-label="layoutLabel(dock.label) || $t('play.custom_drawer_preview')"
+            :aria-expanded="isDockOpen(dock.id)"
             @pointerenter="wakeFromIdleDim"
             @contextmenu.prevent.stop="openDockContextMenu(dock, $event)"
             @pointerdown.prevent.stop="onDockHandlePointerDown(dock, $event)"
             @pointermove.stop="onDockHandlePointerMove(dock, $event)"
             @pointerup.prevent.stop="onDockHandlePointerUp(dock, $event)"
             @pointercancel.prevent.stop="onDockHandlePointerCancel(dock, $event)"
+            @click.stop="onDockHandleClick(dock, $event)"
           >
             <ChevronRight
               v-if="(resolveDockEdge(dock) === 'right' && isDockOpen(dock.id)) || (resolveDockEdge(dock) !== 'right' && !isDockOpen(dock.id))"
@@ -247,6 +249,12 @@
         @toggle-show-floating-ball="toggleShowFloatingBall"
         @reset-presets="resetPresets"
         @toast="(msg) => emit('toast', msg)"
+      />
+
+      <CustomEditDiscardPrompt
+        v-if="editing && askingDiscard"
+        @keep="askingDiscard = false"
+        @discard="cancelEditing"
       />
     </template>
 
@@ -377,6 +385,9 @@ import {
 } from './custom_buttons_layout.js';
 import { createCustomButtonsRuntime } from './custom_buttons_runtime.js';
 import { useLayoutText } from './custom_buttons_text.js';
+import { resolveEditShortcut } from './custom_edit_keys.js';
+import { createEditSession } from './custom_edit_session.js';
+import CustomEditDiscardPrompt from './CustomEditDiscardPrompt.vue';
 import { useEscapeKey } from './use_escape_stack.js';
 
 const CustomButtonsEditor = defineAsyncComponent({
@@ -490,7 +501,9 @@ let pendingOpenAction = null; // { kind: 'profiles' } | { kind: 'transfer', mode
 
 const undoStack = ref([]);
 const redoStack = ref([]);
-let editSessionBaseline = null;
+const editSession = createEditSession({ snapshot: snapshotFullEditState, restore: restoreEditState });
+const askingDiscard = ref(false);
+let pendingRestoredEdits = null;
 let pendingControlUndoSnapshot = null;
 
 const transferModal = reactive({
@@ -918,7 +931,13 @@ function initEditModeSession() {
   undoStack.value = [];
   redoStack.value = [];
   pendingControlUndoSnapshot = null;
-  editSessionBaseline = snapshotFullEditState();
+  editSession.begin();
+  askingDiscard.value = false;
+  if (pendingRestoredEdits) {
+    const draft = pendingRestoredEdits;
+    pendingRestoredEdits = null;
+    applyRestoredEdits(draft);
+  }
   transferModal.open = false;
   editorCollapsed.value = isCompactEditor.value && !pendingOpenAction;
   editorTab.value = 'edit';
@@ -1416,8 +1435,13 @@ function onButtonLostCapture(btn, e) {
   finishRuntimeDrag(btn, e.pointerId, true);
 }
 
-function onButtonClick(btn) {
-  if (props.editing || btn.type !== 'action') return;
+function onButtonClick(btn, e) {
+  if (props.editing) {
+    // The pointer already selected it. A click without a pointer comes from the keyboard.
+    if (e.detail === 0) selectOnly(btn);
+    return;
+  }
+  if (btn.type !== 'action') return;
   if (suppressClickBtnId === btn.id) {
     suppressClickBtnId = null;
     return;
@@ -1447,12 +1471,16 @@ function onButtonClick(btn) {
   maybeAutoCollapseButtonDock(btn);
 }
 
-function onButtonDblClick(btn) {
-  if (!props.editing) return;
+function selectOnly(btn) {
   selectedIds.clear();
   selectedIds.add(btn.id);
   transferModal.open = false;
   editorTab.value = 'edit';
+}
+
+function onButtonDblClick(btn) {
+  if (!props.editing) return;
+  selectOnly(btn);
   editorCollapsed.value = false;
 }
 
@@ -1540,6 +1568,11 @@ function onDockHandlePointerUp(dock, e) {
   wakeFromIdleDim();
 }
 
+/** Taps are handled when the pointer lifts. A click without a pointer comes from the keyboard. */
+function onDockHandleClick(dock, e) {
+  if (e.detail === 0) toggleDockOpen(dock.id);
+}
+
 function onDockHandlePointerCancel(dock, e) {
   if (dockDrag && dockDrag.pointerId === e.pointerId) {
     clearDockLongPress();
@@ -1593,20 +1626,37 @@ function onResizePointerUp(e) {
 
 function finishEditing() {
   const hadEdits = undoStack.value.length > 0;
-  editSessionBaseline = null;
+  editSession.end();
   emit('update:editing', false);
   if (hadEdits) emit('toast', t('play.custom_edit_saved'));
 }
 
 function cancelEditing() {
-  if (editSessionBaseline) {
-    restoreEditState(editSessionBaseline);
-    editSessionBaseline = null;
-  }
+  const draft = editSession.abandon();
   undoStack.value = [];
   redoStack.value = [];
   emit('update:editing', false);
-  emit('toast', t('play.custom_edit_cancelled'));
+  if (!draft) return;
+  emit('toast', t('play.custom_edit_cancelled'), {
+    durationMs: 10000,
+    priority: 1,
+    action: { label: t('play.custom_edit_restore'), run: () => restoreDiscardedEdits(draft) },
+  });
+}
+
+function applyRestoredEdits(draft) {
+  pushFullUndoSnapshot();
+  restoreEditState(draft);
+}
+
+/** Opens the editor again with the edits that were just abandoned, as one step that can be undone. */
+function restoreDiscardedEdits(draft) {
+  if (props.editing) {
+    applyRestoredEdits(draft);
+  } else {
+    pendingRestoredEdits = draft;
+    emit('update:editing', true);
+  }
 }
 
 function toggleSnapToGrid() {
@@ -2119,6 +2169,8 @@ useEscapeKey(
       editorCollapsed.value = true;
     } else if (selectedIds.size > 0) {
       clearSelection();
+    } else if (editSession.hasChanges()) {
+      askingDiscard.value = true;
     } else {
       cancelEditing();
     }
@@ -2134,35 +2186,16 @@ function onEditKeyDown(e) {
     }
     return;
   }
-  if (isEditableEl(e.target) || e.key === 'Escape') return;
+  if (isEditableEl(e.target) || e.key === 'Escape' || askingDiscard.value) return;
 
+  const shortcut = resolveEditShortcut(e, selectedIds.size > 0);
+  if (!shortcut) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-
-  const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.code === 'KeyZ') {
-    if (e.shiftKey) redo();
-    else undo();
-    return;
-  }
-  if (mod && e.code === 'KeyY') {
-    redo();
-    return;
-  }
-  if (selectedIds.size > 0) {
-    const step = e.shiftKey ? 2 : 0.5;
-    if (e.code === 'ArrowLeft') nudgeSelected(-step, 0);
-    else if (e.code === 'ArrowRight') nudgeSelected(step, 0);
-    else if (e.code === 'ArrowUp') nudgeSelected(0, -step);
-    else if (e.code === 'ArrowDown') nudgeSelected(0, step);
-    else if (e.code === 'Delete' || e.code === 'Backspace') deleteSelectedButtons();
-  }
-}
-
-function onEditKeyUp(e) {
-  if (!props.editing || isEditableEl(e.target)) return;
-  e.preventDefault();
-  e.stopImmediatePropagation();
+  if (shortcut.type === 'nudge') nudgeSelected(shortcut.dx, shortcut.dy);
+  else if (shortcut.type === 'undo') undo();
+  else if (shortcut.type === 'redo') redo();
+  else deleteSelectedButtons();
 }
 
 function handleWindowBlur() {
@@ -2279,7 +2312,6 @@ function attachGlobalListeners() {
   globalListenersAttached = true;
   updateMeasuredViewport();
   window.addEventListener('keydown', onEditKeyDown, { capture: true });
-  window.addEventListener('keyup', onEditKeyUp, { capture: true });
   window.addEventListener('pointerdown', onWindowPointerDownCapture, { capture: true });
   window.addEventListener('wheel', onWindowWheelCapture, { capture: true, passive: false });
   window.addEventListener('pointermove', onWindowPointerMove);
@@ -2296,7 +2328,6 @@ function detachGlobalListeners() {
   if (!globalListenersAttached || typeof window === 'undefined') return;
   globalListenersAttached = false;
   window.removeEventListener('keydown', onEditKeyDown, { capture: true });
-  window.removeEventListener('keyup', onEditKeyUp, { capture: true });
   window.removeEventListener('pointerdown', onWindowPointerDownCapture, { capture: true });
   window.removeEventListener('wheel', onWindowWheelCapture, { capture: true });
   window.removeEventListener('pointermove', onWindowPointerMove);
@@ -2327,7 +2358,8 @@ watch(
       editOrientationOverride.value = null;
       pendingInspectBtnId = null;
       pendingOpenAction = null;
-      editSessionBaseline = null;
+      editSession.end();
+      askingDiscard.value = false;
       pendingControlUndoSnapshot = null;
       clearRightHold();
       clearSelection();
