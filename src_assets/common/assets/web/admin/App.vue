@@ -260,7 +260,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="authLoading" class="mz-auth-page" style="gap: 14px;">
-    <MizarLogo :size="48" />
+    <MizarLogo :size="56" loading />
     <div class="mz-hint">{{ t('common.loading') }}</div>
   </div>
 

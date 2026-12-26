@@ -121,13 +121,6 @@ MIZAR_BIN_DIR="$(swift build -c release --package-path "$MIZAR_PKG" --scratch-pa
 MIZAR_BIN="$MIZAR_BIN_DIR/Mizar"
 [ -x "$MIZAR_BIN" ] || { echo "error: missing built Swift binary at $MIZAR_BIN" >&2; exit 1; }
 
-TMP_ICON_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mizar-icon.XXXXXX")"
-trap 'rm -rf "$TMP_ICON_DIR"' EXIT
-ICONSET_DIR="$TMP_ICON_DIR/Mizar.iconset"
-ICNS_PATH="$TMP_ICON_DIR/Mizar.icns"
-swift "$MIZAR_PKG/Resources/generate_icon.swift" "$ICONSET_DIR"
-iconutil -c icns "$ICONSET_DIR" -o "$ICNS_PATH"
-
 STAGE_APP="$BUILD_DIR/.Mizar.app.stage"
 rm -rf "$STAGE_APP"
 mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources" "$STAGE_APP/Contents/Frameworks"
@@ -146,7 +139,7 @@ if [ -n "$GIT_COMMIT" ]; then
 fi
 plutil -lint "$STAGE_APP/Contents/Info.plist" >/dev/null
 
-cp -f "$ICNS_PATH" "$STAGE_APP/Contents/Resources/Mizar.icns"
+cp -f "$MIZAR_PKG/Resources/Mizar.icns" "$STAGE_APP/Contents/Resources/Mizar.icns"
 cp -f "$MIZAR_BIN" "$STAGE_APP/Contents/MacOS/Mizar"
 cp -f "$BUILD_DIR/mizar-core" "$STAGE_APP/Contents/MacOS/mizar-core"
 cp -f "$BUILD_DIR/vd_helper" "$STAGE_APP/Contents/MacOS/vd_helper"

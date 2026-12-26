@@ -130,12 +130,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     private func applyPresence(_ state: MenuBarPresenceState) {
         guard let button = statusItem.button else { return }
-        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-        let image = NSImage(
-            systemSymbolName: state.symbolName,
-            accessibilityDescription: state.accessibilityLabel
-        )?.withSymbolConfiguration(config)
-        image?.isTemplate = true
+        let image = StatusGlyph.image(for: state.symbolName)
+        image?.accessibilityDescription = state.accessibilityLabel
         button.image = image
         button.toolTip = state.tooltip
         button.setAccessibilityLabel(state.accessibilityLabel)
