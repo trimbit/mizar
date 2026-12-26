@@ -173,9 +173,15 @@
         :fallback-height="form.customHeight"
         :follow-window="Boolean(form.dynamicResize)"
         :disabled="!canResizeActiveDisplay"
+        :show-hidpi-scale="Boolean(serverConfig?.capabilities?.hidpiScale)"
+        :live-scale="liveScale"
+        :live-logical-preview="liveLogicalPreview"
+        :scale-updating="scaleUpdating"
+        :is-mac-host="isMacHost"
         @apply="emit('apply-live-resolution', $event)"
         @fit="emit('fit-window-now')"
         @update:follow-window="onToggleFollowWindow"
+        @select-scale="emit('select-live-scale', $event)"
       />
     </div>
   </Transition>
@@ -221,6 +227,10 @@ const props = defineProps({
   form: { type: Object, required: true },
   serverConfig: { type: Object, required: true },
   liveBitrateMbps: { type: Number, default: 20 },
+  isMacHost: { type: Boolean, default: true },
+  liveScale: { type: Number, default: 1.0 },
+  liveLogicalPreview: { type: Object, default: null },
+  scaleUpdating: { type: Boolean, default: false },
   currentStreamResolution: { type: Object, required: true },
   windowResolution: { type: Object, default: null },
   canResizeActiveDisplay: { type: Boolean, default: true },
@@ -277,6 +287,7 @@ const emit = defineEmits([
   'enter-custom-buttons-edit',
   'apply-live-resolution',
   'fit-window-now',
+  'select-live-scale',
 ]);
 
 const popoverRef = ref(null);

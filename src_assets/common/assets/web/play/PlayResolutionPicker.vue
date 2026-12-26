@@ -73,26 +73,45 @@
         @update:model-value="emit('update:followWindow', $event)"
       />
     </div>
+
+    <template v-if="showHidpiScale">
+      <div class="play-ui-divider play-res-divider"></div>
+      <PlayChoice
+        :label="$t('play.scale')"
+        :value="scaleUpdating ? '…' : formatScaleLabel(liveScale)"
+        :hint="scaleHint"
+        :options="scaleOptions"
+        :model-value="activeScale"
+        :disabled="scaleUpdating || disabled"
+        @update:model-value="emit('select-scale', $event)"
+      />
+    </template>
   </div>
 </template>
 
 <script setup>
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { ArrowLeftRight } from 'lucide-vue-next';
 import PlayChoice from './PlayChoice.vue';
 import PlayRow from './PlayRow.vue';
 import PlaySwitchRow from './PlaySwitchRow.vue';
 import {
+  HIDPI_SCALE_OPTIONS,
   QUICK_RESOLUTION_PRESETS,
   RESOLUTION_MAX_HEIGHT,
   RESOLUTION_MAX_WIDTH,
   RESOLUTION_MIN_HEIGHT,
   RESOLUTION_MIN_WIDTH,
+  computeMacOsMaxHidpiScale,
   formatResolution,
+  formatScaleLabel,
   sanitizeStreamResolution,
 } from './play_settings.js';
 
-/** Host resolution: common sizes, an exact size, one-off fit to this window, or keep following it. */
+const { t } = useI18n();
+
+/** Host resolution and HiDPI scaling: presets, an exact size, one-off fit, or window following. */
 const props = defineProps({
   currentResolution: { type: Object, default: null },
   windowResolution: { type: Object, default: null },
@@ -100,9 +119,14 @@ const props = defineProps({
   fallbackHeight: { type: Number, default: 1080 },
   followWindow: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
+  showHidpiScale: { type: Boolean, default: false },
+  liveScale: { type: Number, default: 1.0 },
+  liveLogicalPreview: { type: Object, default: null },
+  scaleUpdating: { type: Boolean, default: false },
+  isMacHost: { type: Boolean, default: true },
 });
 
-const emit = defineEmits(['apply', 'fit', 'update:followWindow']);
+const emit = defineEmits(['apply', 'fit', 'update:followWindow', 'select-scale']);
 
 const customWidth = ref(/** @type {number | string} */ (1920));
 const customHeight = ref(/** @type {number | string} */ (1080));
@@ -127,6 +151,35 @@ const draftChanged = computed(
     Number(customWidth.value) !== props.currentResolution?.width ||
     Number(customHeight.value) !== props.currentResolution?.height
 );
+
+const liveMaxHidpiScale = computed(() => {
+  if (!props.isMacHost || !props.currentResolution) return 2.0;
+  return computeMacOsMaxHidpiScale(props.currentResolution.width, props.currentResolution.height);
+});
+
+const activeScale = computed(
+  () => HIDPI_SCALE_OPTIONS.find((opt) => Math.abs(props.liveScale - opt.value) < 0.005)?.value ?? 0
+);
+
+const scaleOptions = computed(() =>
+  HIDPI_SCALE_OPTIONS.map((opt) => {
+    const tooLarge = opt.value > liveMaxHidpiScale.value + 0.015 && opt.value !== activeScale.value;
+    return {
+      value: opt.value,
+      label: opt.label,
+      disabled: tooLarge,
+      title: tooLarge ? t('play.hidpi_max_hint', { scale: formatScaleLabel(liveMaxHidpiScale.value) }) : '',
+    };
+  })
+);
+
+const scaleHint = computed(() => {
+  if (props.disabled) return t('play.hidpi_virtual_only_hint');
+  const logical = props.liveLogicalPreview;
+  return logical
+    ? t('play.scale_logical_hint', { res: `${logical.width}×${logical.height}` })
+    : t('play.scale_hint');
+});
 
 watch(
   () => [props.currentResolution?.width, props.currentResolution?.height],
@@ -181,5 +234,9 @@ function submitCustom() {
 
 .play-res-apply {
   margin-left: var(--play-space-1);
+}
+
+.play-res-divider {
+  margin-top: 0;
 }
 </style>

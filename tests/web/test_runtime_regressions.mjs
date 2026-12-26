@@ -1804,7 +1804,7 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
   assert.match(streamSrc, /not_virtual_display/);
   assert.match(drawerSrc, /emit\('refresh-host-displays'\)/);
   assert.match(drawerSrc, /@confirm="emit\('destroy-virtual-display'\)"/);
-  assert.match(drawerSrc, /hidpi_virtual_only_hint/);
+  assert.match(resPickerSrc, /hidpi_virtual_only_hint/);
   assert.match(resPickerSrc, /resize_locked_note/);
   const playAppSrc = fs.readFileSync(
     path.resolve(here, '../../src_assets/common/assets/web/play/PlayApp.vue'),
@@ -1829,12 +1829,17 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   assert.ok(resPickerSrc.includes('submitCustom'));
   assert.ok(resPickerSrc.includes('swapCustom'));
   assert.ok(popoversSrc.includes('<PlayResolutionPicker'));
+  assert.ok(popoversSrc.includes("@select-scale=\"emit('select-live-scale', $event)\""));
   assert.ok(drawerSrc.includes('<PlayResolutionPicker'));
+  assert.ok(drawerSrc.includes("@select-scale=\"emit('select-live-scale', $event)\""));
   assert.ok(hudBarSrc.includes("emit('apply-live-resolution'"));
+  assert.ok(hudBarSrc.includes("emit('select-live-scale'"));
   assert.ok(drawerSrc.includes("emit('apply-live-resolution'"));
+  assert.ok(drawerSrc.includes("emit('select-live-scale'"));
   assert.ok(drawerSrc.includes('<HudCustomizerBody'));
   assert.ok(customizerSrc.includes('<HudCustomizerBody'));
   assert.ok(playAppSrc.includes('@apply-live-resolution="applyLiveResolution"'));
+  assert.ok(playAppSrc.includes('@select-live-scale="selectLiveScale"'));
   assert.ok(playAppSrc.includes('@fit-window-now="fitWindowNow"'));
   assert.ok(playAppSrc.includes(':window-resolution="windowResolution"'));
   assert.match(streamSrc, /function applyLiveResolution\(/);

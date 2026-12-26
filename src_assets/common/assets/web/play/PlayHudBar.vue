@@ -184,6 +184,10 @@
         :form="form"
         :server-config="serverConfig"
         :live-bitrate-mbps="liveBitrateMbps"
+        :is-mac-host="isMacHost"
+        :live-scale="liveScale"
+        :live-logical-preview="liveLogicalPreview"
+        :scale-updating="scaleUpdating"
         :current-stream-resolution="currentStreamResolution"
         :window-resolution="windowResolution"
         :can-resize-active-display="canResizeActiveDisplay"
@@ -213,6 +217,7 @@
         @enter-custom-buttons-edit="onEnterCustomButtonsEdit"
         @apply-live-resolution="onApplyLiveResolution"
         @fit-window-now="triggerFitWindowNow"
+        @select-live-scale="onSelectLiveScale"
       />
 
     <div
@@ -356,6 +361,9 @@ const props = defineProps({
   streamQuality: { type: Object, default: () => ({ level: 'good', reason: '', value: 0 }) },
   adaptiveResState: { type: Object, required: true },
   liveBitrateMbps: { type: Number, default: 20 },
+  liveScale: { type: Number, default: 1.0 },
+  liveLogicalPreview: { type: Object, default: null },
+  scaleUpdating: { type: Boolean, default: false },
   abrPulse: { type: Boolean, default: false },
   viewportScale: { type: Number, default: 1 },
   softKeyboardOpen: { type: Boolean, default: false },
@@ -406,6 +414,7 @@ const emit = defineEmits([
   'toggle-live-adaptive-resolution',
   'apply-live-resolution',
   'fit-window-now',
+  'select-live-scale',
   'toggle-touch-mode',
   'select-touch-mode',
   'toggle-hud-keys',
@@ -520,6 +529,11 @@ function triggerFitWindowNow() {
   wakeHudActivity();
   emit('fit-window-now');
   closePopover();
+}
+
+function onSelectLiveScale(scale) {
+  wakeHudActivity();
+  emit('select-live-scale', scale);
 }
 
 const hudResolutionLabel = computed(() => {

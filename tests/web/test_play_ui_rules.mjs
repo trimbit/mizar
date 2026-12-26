@@ -121,6 +121,45 @@ test('fitting once stays available next to following the window', async () => {
   }
 });
 
+test('HUD resolution popover exposes the same HiDPI scale control as in-stream settings', async () => {
+  const zh = readLocale('zh');
+  const baseProps = {
+    activePopover: 'resolution',
+    status: { tone: 'ok', labelKey: 'play.status_smooth', hintKey: '' },
+    statValues: { fps: '60', bitrate: '20', rttExpanded: '2', decode: '1', loss: '0' },
+    hudState: 'expanded',
+    form: createDefaultPlayForm({}),
+    currentStreamResolution: { width: 2560, height: 1440 },
+    windowResolution: { width: 1440, height: 900 },
+    canResizeActiveDisplay: true,
+    liveScale: 1.5,
+    liveLogicalPreview: { width: 1706, height: 960 },
+    isMacHost: true,
+  };
+
+  const withHidpi = await renderer.render('PlayHudPopovers.vue', {
+    ...baseProps,
+    serverConfig: { platform: 'macos', capabilities: { hidpiScale: true } },
+  });
+  assert.ok(withHidpi.includes(zh.scale), 'resolution popover renders HiDPI scale label');
+  assert.ok(withHidpi.includes('1.5×'), 'resolution popover shows active scale value');
+  assert.ok(withHidpi.includes('1706×960'), 'resolution popover shows logical resolution preview');
+  assert.match(withHidpi, /role="radio"[^>]*aria-checked="true"[^>]*>\s*1\.5×\s*</);
+
+  const locked = await renderer.render('PlayHudPopovers.vue', {
+    ...baseProps,
+    canResizeActiveDisplay: false,
+    serverConfig: { platform: 'macos', capabilities: { hidpiScale: true } },
+  });
+  assert.ok(locked.includes(zh.hidpi_virtual_only_hint), 'locked display shows virtual-only HiDPI hint');
+
+  const withoutHidpi = await renderer.render('PlayHudPopovers.vue', {
+    ...baseProps,
+    serverConfig: { platform: 'linux', capabilities: { hidpiScale: false } },
+  });
+  assert.ok(!withoutHidpi.includes(zh.scale), 'resolution popover hides HiDPI when host lacks capability');
+});
+
 test('built-in presets saved under their old names are renamed, personal ones are left alone', () => {
   const patch = { resolution: '1920x1080' };
   const [builtin, personal] = normalizeScenePresets([

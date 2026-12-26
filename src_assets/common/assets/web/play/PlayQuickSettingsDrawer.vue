@@ -81,22 +81,16 @@
             :fallback-height="form.customHeight"
             :follow-window="Boolean(form.dynamicResize)"
             :disabled="resizeLocked"
+            :show-hidpi-scale="Boolean(serverConfig.capabilities.hidpiScale)"
+            :live-scale="liveScale"
+            :live-logical-preview="liveLogicalPreview"
+            :scale-updating="scaleUpdating"
+            :is-mac-host="isMacHost"
             @apply="emit('apply-live-resolution', $event)"
             @fit="emit('fit-window-now')"
             @update:follow-window="onToggleFollowWindow"
+            @select-scale="emit('select-live-scale', $event)"
           />
-          <template v-if="serverConfig.capabilities.hidpiScale">
-            <div class="play-ui-divider play-qs-divider-tight"></div>
-            <PlayChoice
-              :label="$t('play.scale')"
-              :value="scaleUpdating ? '…' : formatScaleLabel(liveScale)"
-              :hint="scaleHint"
-              :options="scaleOptions"
-              :model-value="activeScale"
-              :disabled="scaleUpdating || resizeLocked"
-              @update:model-value="emit('select-live-scale', $event)"
-            />
-          </template>
         </section>
 
         <section class="play-ui-card">
@@ -585,9 +579,6 @@ import {
   BACKGROUND_FPS_OPTIONS,
   COLOR_SPACE_LABELS,
   HDR_MODE_LABELS,
-  HIDPI_SCALE_OPTIONS,
-  computeMacOsMaxHidpiScale,
-  formatScaleLabel,
   formatVideoProfileSummary,
   getVideoProfileFallbacks,
   hasPendingReconnect,
@@ -662,33 +653,6 @@ const props = defineProps({
 });
 
 const streamLimits = computed(() => resolveHostStreamLimits(props.serverConfig));
-
-const liveMaxHidpiScale = computed(() => {
-  if (!props.isMacHost || !props.currentResolution) return 2.0;
-  return computeMacOsMaxHidpiScale(props.currentResolution.width, props.currentResolution.height);
-});
-
-const activeScale = computed(
-  () => HIDPI_SCALE_OPTIONS.find((opt) => Math.abs(props.liveScale - opt.value) < 0.005)?.value ?? 0
-);
-const scaleOptions = computed(() =>
-  HIDPI_SCALE_OPTIONS.map((opt) => {
-    const tooLarge = opt.value > liveMaxHidpiScale.value + 0.015 && opt.value !== activeScale.value;
-    return {
-      value: opt.value,
-      label: opt.label,
-      disabled: tooLarge,
-      title: tooLarge ? t('play.hidpi_max_hint', { scale: formatScaleLabel(liveMaxHidpiScale.value) }) : '',
-    };
-  })
-);
-const scaleHint = computed(() => {
-  if (resizeLocked.value) return t('play.hidpi_virtual_only_hint');
-  const logical = props.liveLogicalPreview;
-  return logical
-    ? t('play.scale_logical_hint', { res: `${logical.width}×${logical.height}` })
-    : t('play.scale_hint');
-});
 
 const physicalDisplays = computed(() =>
   (props.serverConfig?.displays || []).filter((d) => !d.isVirtual)
@@ -979,10 +943,6 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: var(--play-space-5);
-}
-
-.play-qs-divider-tight {
-  margin-top: 0;
 }
 
 /* Rows that follow an option list, which already has its own edges */
