@@ -3,7 +3,16 @@ import SwiftUI
 
 struct PinPairingView: View {
     @ObservedObject var engine: EngineController
+    var onDismiss: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+
+    private func closeView() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
+        }
+    }
 
     @FocusState private var pinFocused: Bool
     @State private var pin = ""
@@ -58,7 +67,7 @@ struct PinPairingView: View {
 
             HStack {
                 Spacer()
-                Button(MizarStrings.text("Close")) { dismiss() }
+                Button(MizarStrings.text("Close")) { closeView() }
                 Button(submitting ? MizarStrings.text("Pairing…") : MizarStrings.text("Pair")) {
                     submitPin()
                 }

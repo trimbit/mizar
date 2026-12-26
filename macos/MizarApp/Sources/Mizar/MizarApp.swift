@@ -10,10 +10,28 @@ enum MizarWindowID {
     static let pairing = "pairing"
 }
 
-final class MizarAppDelegate: NSObject, NSApplicationDelegate {
+@main
+enum MizarApp {
+    @MainActor
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = MizarAppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) {
+            app.run()
+        }
+    }
+}
+
+@MainActor
+final class MizarAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static let reopenNotification = Notification.Name("io.github.trimbit.mizar.reopen")
-    var onReopenRequested: (() -> Void)?
-    var onWillTerminate: (() -> Void)?
+    private static let suppressAutoOnboardingKey = "mizar.suppressAutoOnboarding"
+
+    private let engine = EngineController()
+    private let notifications = HostNotifications()
+    private var statusBarController: StatusBarController?
+    private var managedWindows: [String: NSWindow] = [:]
 
     private var signalSources: [DispatchSourceSignal] = []
     private var windowObservers: [NSObjectProtocol] = []
@@ -44,7 +62,30 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
 
         installTerminationSignalHandlers()
         installWindowLifecycleObservers()
+        installMainMenu()
         NSApp.setActivationPolicy(.accessory)
+
+        statusBarController = StatusBarController(
+            engine: engine,
+            notifications: notifications,
+            openOnboarding: { [weak self] in self?.openManagedWindow(MizarWindowID.onboarding) },
+            openConsole: { [weak self] in self?.openManagedWindow(MizarWindowID.console) },
+            openQRCode: { [weak self] in self?.openManagedWindow(MizarWindowID.qrCode) },
+            openPairing: { [weak self] in self?.openManagedWindow(MizarWindowID.pairing) }
+        )
+
+        engine.onHostNotice = { [weak notifications] notice in
+            notifications?.deliver(notice)
+        }
+        engine.start()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self else { return }
+            let suppress = UserDefaults.standard.bool(forKey: Self.suppressAutoOnboardingKey)
+            if !suppress && self.engine.needsNativePermissionOnboarding {
+                self.openManagedWindow(MizarWindowID.onboarding)
+            }
+        }
     }
 
     static func isManagedAppWindow(_ window: NSWindow) -> Bool {
@@ -52,7 +93,7 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
         let className = NSStringFromClass(type(of: window))
-        if className.contains("StatusBar") || className.contains("MenuBarExtra") {
+        if className.contains("StatusBar") || className.contains("MenuBarExtra") || className.contains("Popover") {
             return false
         }
         return window.level == .normal
@@ -75,7 +116,9 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
     func scheduleActivationPolicySync(excluding closingWindow: NSWindow? = nil, delay: TimeInterval = 0) {
         pendingPolicySyncWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self, weak closingWindow] in
-            self?.syncActivationPolicy(excluding: closingWindow)
+            Task { @MainActor [weak self, weak closingWindow] in
+                self?.syncActivationPolicy(excluding: closingWindow)
+            }
         }
         pendingPolicySyncWorkItem = workItem
         if delay > 0 {
@@ -84,6 +127,218 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async(execute: workItem)
         }
     }
+
+    func openManagedWindow(_ id: String) {
+        statusBarController?.closePopover()
+        prepareForWindowPresentation()
+
+        if let existing = managedWindows[id] {
+            if existing.isMiniaturized {
+                existing.deminiaturize(nil)
+            }
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            if id == MizarWindowID.console {
+                engine.setUIVisible(true, source: .consoleWindow)
+            }
+            return
+        }
+
+        let window = makeManagedWindow(id: id)
+        window.identifier = NSUserInterfaceItemIdentifier(id)
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        managedWindows[id] = window
+
+        if id == MizarWindowID.console {
+            engine.setUIVisible(true, source: .consoleWindow)
+        } else if id == MizarWindowID.onboarding {
+            engine.setPermissionUIVisible(true)
+        }
+
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func makeManagedWindow(id: String) -> NSWindow {
+        switch id {
+        case MizarWindowID.console:
+            let view = ConsoleWindowView(
+                engine: engine,
+                openQRCode: { [weak self] in self?.openManagedWindow(MizarWindowID.qrCode) },
+                openPairing: { [weak self] in self?.openManagedWindow(MizarWindowID.pairing) }
+            )
+            let hosting = NSHostingController(rootView: view)
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 1080, height: 720),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "Mizar"
+            window.minSize = NSSize(width: 600, height: 480)
+            window.toolbarStyle = .unifiedCompact
+            window.contentViewController = hosting
+            return window
+
+        case MizarWindowID.onboarding:
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 480, height: 340),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            let view = OnboardingView(
+                engine: engine,
+                onOpenConsole: { [weak self] in self?.openManagedWindow(MizarWindowID.console) },
+                onDismiss: { [weak window] in window?.close() }
+            )
+            let hosting = NSHostingController(rootView: view)
+            hosting.sizingOptions = .preferredContentSize
+            window.title = MizarStrings.text("Permission Setup")
+            window.contentViewController = hosting
+            return window
+
+        case MizarWindowID.qrCode:
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            let hosting = NSHostingController(rootView: QRCodeView(engine: engine))
+            hosting.sizingOptions = .preferredContentSize
+            window.title = MizarStrings.text("Connection QR Code")
+            window.contentViewController = hosting
+            return window
+
+        case MizarWindowID.pairing:
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 360, height: 240),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            let view = PinPairingView(
+                engine: engine,
+                onDismiss: { [weak window] in window?.close() }
+            )
+            let hosting = NSHostingController(rootView: view)
+            hosting.sizingOptions = .preferredContentSize
+            window.title = MizarStrings.text("Pair New Device")
+            window.contentViewController = hosting
+            return window
+
+        default:
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "Mizar"
+            return window
+        }
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if let id = window.identifier?.rawValue {
+            if managedWindows[id] === window {
+                managedWindows.removeValue(forKey: id)
+            }
+            if id == MizarWindowID.console {
+                engine.setUIVisible(false, source: .consoleWindow)
+            } else if id == MizarWindowID.onboarding {
+                engine.setPermissionUIVisible(false)
+            }
+        }
+        window.contentViewController = nil
+        scheduleActivationPolicySync(excluding: window)
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window.identifier?.rawValue == MizarWindowID.console else { return }
+        engine.setUIVisible(false, source: .consoleWindow)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window.identifier?.rawValue == MizarWindowID.console {
+            engine.setUIVisible(true, source: .consoleWindow)
+        }
+        ensureRegularActivationPolicy()
+    }
+
+    // MARK: - Main Menu & Commands
+
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+
+        // App Menu
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Mizar")
+        appMenu.addItem(
+            withTitle: MizarStrings.text("Open Console"),
+            action: #selector(menuOpenConsole),
+            keyEquivalent: ","
+        ).target = self
+        appMenu.addItem(
+            withTitle: MizarStrings.text("Reload Console"),
+            action: #selector(menuReloadConsole),
+            keyEquivalent: "r"
+        ).target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(
+            withTitle: MizarStrings.text("Quit Mizar"),
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        // Edit Menu (enables standard Cmd+C/V/X/A/Z in PinPairingView and WKWebView)
+        let editMenuItem = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        // Window Menu
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
+    }
+
+    @objc private func menuOpenConsole() {
+        openManagedWindow(MizarWindowID.console)
+    }
+
+    @objc private func menuReloadConsole() {
+        NotificationCenter.default.post(name: .mizarReloadConsole, object: nil)
+    }
+
+    // MARK: - Window Policy & Signals
 
     private func installWindowLifecycleObservers() {
         let center = NotificationCenter.default
@@ -94,10 +349,12 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
         ]
         for name in showNames {
             let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                guard let window = note.object as? NSWindow, Self.isManagedAppWindow(window) else {
-                    return
+                MainActor.assumeIsolated {
+                    guard let window = note.object as? NSWindow, Self.isManagedAppWindow(window) else {
+                        return
+                    }
+                    self?.ensureRegularActivationPolicy()
                 }
-                self?.ensureRegularActivationPolicy()
             }
             windowObservers.append(observer)
         }
@@ -107,10 +364,12 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] note in
-            guard let window = note.object as? NSWindow, Self.isManagedAppWindow(window) else {
-                return
+            MainActor.assumeIsolated {
+                guard let window = note.object as? NSWindow, Self.isManagedAppWindow(window) else {
+                    return
+                }
+                self?.scheduleActivationPolicySync(excluding: window)
             }
-            self?.scheduleActivationPolicySync(excluding: window)
         }
         windowObservers.append(closeObserver)
     }
@@ -144,9 +403,11 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler { [weak self] in
-                guard let self else { return }
-                self.runWillTerminateOnce()
-                NSApp.terminate(nil)
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.runWillTerminateOnce()
+                    NSApp.terminate(nil)
+                }
             }
             source.resume()
             signalSources.append(source)
@@ -156,12 +417,14 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
     private func runWillTerminateOnce() {
         guard !didRunTermination else { return }
         didRunTermination = true
-        onWillTerminate?()
+        statusBarController?.invalidate()
+        statusBarController = nil
+        engine.stopSynchronouslyForAppExit()
     }
 
     @objc private func handleExternalReopen() {
-        DispatchQueue.main.async { [weak self] in
-            self?.onReopenRequested?()
+        Task { @MainActor [weak self] in
+            self?.openManagedWindow(MizarWindowID.console)
         }
     }
 
@@ -177,7 +440,7 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
                 miniaturized.makeKeyAndOrderFront(nil)
                 sender.activate(ignoringOtherApps: true)
             } else {
-                onReopenRequested?()
+                openManagedWindow(MizarWindowID.console)
             }
         }
         return true
@@ -190,161 +453,5 @@ final class MizarAppDelegate: NSObject, NSApplicationDelegate {
         }
         windowObservers.removeAll()
         runWillTerminateOnce()
-    }
-}
-
-@main
-struct MizarApp: App {
-    @NSApplicationDelegateAdaptor(MizarAppDelegate.self) private var appDelegate
-    @StateObject private var engine = EngineController()
-    @StateObject private var notifications = HostNotifications()
-    @Environment(\.openWindow) private var openWindow
-    @AppStorage("mizar.suppressAutoOnboarding") private var suppressAutoOnboarding = false
-    @State private var didBoot = false
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuBarView(
-                engine: engine,
-                notifications: notifications,
-                openOnboarding: { openManagedWindow(MizarWindowID.onboarding) },
-                openConsole: { openManagedWindow(MizarWindowID.console) },
-                openQRCode: { openManagedWindow(MizarWindowID.qrCode) },
-                openPairing: { openManagedWindow(MizarWindowID.pairing) }
-            )
-            .onAppear {
-                bootstrapIfNeeded()
-            }
-        } label: {
-            MenuBarStatusIcon(
-                lifecycle: engine.lifecycle,
-                permissionsReady: engine.permissions.coreReady,
-                pairingPending: engine.status?.pairingPending == true
-            )
-            .onAppear {
-                bootstrapIfNeeded()
-            }
-        }
-        .menuBarExtraStyle(.window)
-
-        Window("Mizar", id: MizarWindowID.console) {
-            ConsoleWindowView(
-                engine: engine,
-                openQRCode: { openManagedWindow(MizarWindowID.qrCode) },
-                openPairing: { openManagedWindow(MizarWindowID.pairing) }
-            )
-            .onDisappear {
-                appDelegate.scheduleActivationPolicySync()
-            }
-        }
-        .defaultSize(width: 1080, height: 720)
-        .defaultPosition(.center)
-        .windowResizability(.contentMinSize)
-        .windowStyle(.titleBar)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: true))
-        .commands {
-            TextEditingCommands()
-            CommandGroup(after: .toolbar) {
-                Button(MizarStrings.text("Reload Console")) {
-                    NotificationCenter.default.post(name: .mizarReloadConsole, object: nil)
-                }
-                .keyboardShortcut("r", modifiers: .command)
-
-                Button(MizarStrings.text("Open Console")) {
-                    openManagedWindow(MizarWindowID.console)
-                }
-                .keyboardShortcut(",", modifiers: .command)
-            }
-        }
-
-        Window(MizarStrings.text("Permission Setup"), id: MizarWindowID.onboarding) {
-            OnboardingView(
-                engine: engine,
-                onOpenConsole: { openManagedWindow(MizarWindowID.console) }
-            )
-            .onDisappear {
-                appDelegate.scheduleActivationPolicySync()
-            }
-        }
-        .windowResizability(.contentSize)
-        .defaultPosition(.center)
-
-        Window(MizarStrings.text("Connection QR Code"), id: MizarWindowID.qrCode) {
-            QRCodeView(engine: engine)
-                .onDisappear {
-                    appDelegate.scheduleActivationPolicySync()
-                }
-        }
-        .windowResizability(.contentSize)
-        .defaultPosition(.center)
-
-        Window(MizarStrings.text("Pair New Device"), id: MizarWindowID.pairing) {
-            PinPairingView(engine: engine)
-                .onDisappear {
-                    appDelegate.scheduleActivationPolicySync()
-                }
-        }
-        .windowResizability(.contentSize)
-        .defaultPosition(.center)
-    }
-
-    private func bootstrapIfNeeded() {
-        guard !didBoot else { return }
-        didBoot = true
-
-        appDelegate.onReopenRequested = {
-            openManagedWindow(MizarWindowID.console)
-        }
-        appDelegate.onWillTerminate = {
-            engine.stopSynchronouslyForAppExit()
-        }
-
-        engine.onHostNotice = { [weak notifications] notice in
-            notifications?.deliver(notice)
-        }
-        engine.start()
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            engine.refreshLocalEnvironment()
-            if !suppressAutoOnboarding && engine.needsNativePermissionOnboarding {
-                openManagedWindow(MizarWindowID.onboarding)
-            }
-        }
-    }
-
-    private func openManagedWindow(_ id: String) {
-        appDelegate.prepareForWindowPresentation()
-        if id == MizarWindowID.console,
-           let existing = NSApp.windows.first(where: {
-               MizarAppDelegate.isManagedAppWindow($0)
-                   && $0.title == "Mizar"
-                   && ($0.isVisible || $0.isMiniaturized)
-           }) {
-            if existing.isMiniaturized {
-                existing.deminiaturize(nil)
-            }
-            existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-        openWindow(id: id)
-        NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-}
-
-private struct MenuBarStatusIcon: View {
-    let lifecycle: EngineLifecycleState
-    let permissionsReady: Bool
-    let pairingPending: Bool
-
-    var body: some View {
-        let symbolName = lifecycle.menuSymbol(permissionsReady: permissionsReady, pairingPending: pairingPending)
-        Image(systemName: symbolName)
-            .symbolRenderingMode(.hierarchical)
-            .accessibilityLabel("Mizar · \(lifecycle.label)")
-            .help(pairingPending ? MizarStrings.text("Pairing requested") : lifecycle.label)
     }
 }

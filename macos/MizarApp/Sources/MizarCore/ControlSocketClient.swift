@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-public enum ControlSocketError: LocalizedError, Equatable {
+public enum ControlSocketError: LocalizedError, Equatable, Sendable {
     case invalidPath
     case socketCreateFailed(Int32)
     case connectFailed(Int32)
@@ -208,6 +208,10 @@ public final class ControlSocketClient: ControlTransport, @unchecked Sendable {
         try request(["cmd": "shutdown"], as: ShutdownResult.self)
     }
 
+    public func ping() throws -> PongResult {
+        try request(["cmd": "ping"], as: PongResult.self)
+    }
+
     public func probeSocketOccupation() -> SocketOccupationStatus {
         guard !socketPath.isEmpty else { return .available }
 
@@ -238,7 +242,7 @@ public final class ControlSocketClient: ControlTransport, @unchecked Sendable {
         }
     }
 
-    private static func describeDecodingError(_ error: DecodingError) -> String {
+    internal static func describeDecodingError(_ error: DecodingError) -> String {
         func formatPath(_ path: [CodingKey]) -> String {
             let joined = path.map(\.stringValue).joined(separator: ".")
             return joined.isEmpty ? "<root>" : joined

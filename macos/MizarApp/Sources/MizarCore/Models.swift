@@ -89,19 +89,31 @@ public struct EngineHealthPolicy: Equatable, Sendable {
     public let steadyPollInterval: TimeInterval
     public let unresponsiveFailureThreshold: Int
     public let gracefulStopTimeoutSeconds: TimeInterval
+    public let keepaliveIntervalSeconds: TimeInterval
+    public let keepaliveTimeoutSeconds: TimeInterval
+    public let reconnectInitialDelaySeconds: TimeInterval
+    public let reconnectMaxDelaySeconds: TimeInterval
 
     public init(
         startupGraceSeconds: TimeInterval = 8.0,
         startingPollInterval: TimeInterval = 0.5,
         steadyPollInterval: TimeInterval = 1.5,
         unresponsiveFailureThreshold: Int = 3,
-        gracefulStopTimeoutSeconds: TimeInterval = 3.0
+        gracefulStopTimeoutSeconds: TimeInterval = 3.0,
+        keepaliveIntervalSeconds: TimeInterval = 15.0,
+        keepaliveTimeoutSeconds: TimeInterval = 5.0,
+        reconnectInitialDelaySeconds: TimeInterval = 0.15,
+        reconnectMaxDelaySeconds: TimeInterval = 2.0
     ) {
         self.startupGraceSeconds = max(0, startupGraceSeconds)
         self.startingPollInterval = max(0.05, startingPollInterval)
         self.steadyPollInterval = max(0.05, steadyPollInterval)
         self.unresponsiveFailureThreshold = max(1, unresponsiveFailureThreshold)
         self.gracefulStopTimeoutSeconds = max(0.1, gracefulStopTimeoutSeconds)
+        self.keepaliveIntervalSeconds = max(0.1, keepaliveIntervalSeconds)
+        self.keepaliveTimeoutSeconds = max(0.1, keepaliveTimeoutSeconds)
+        self.reconnectInitialDelaySeconds = max(0.02, reconnectInitialDelaySeconds)
+        self.reconnectMaxDelaySeconds = max(self.reconnectInitialDelaySeconds, reconnectMaxDelaySeconds)
     }
 }
 
@@ -274,6 +286,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
     public let httpReady: Bool
     public let localAuthTokenReady: Bool
     public let localAuthTokenPath: String
+    public let localAuthTokenGeneration: UInt64?
     public let credentialsConfigured: Bool
     public let remoteAccessEnabled: Bool
     public let screenCaptureAllowed: Bool
@@ -295,6 +308,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         httpReady: Bool = true,
         localAuthTokenReady: Bool = true,
         localAuthTokenPath: String = "",
+        localAuthTokenGeneration: UInt64? = nil,
         credentialsConfigured: Bool = true,
         remoteAccessEnabled: Bool = false,
         screenCaptureAllowed: Bool = true,
@@ -315,6 +329,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         self.httpReady = httpReady
         self.localAuthTokenReady = localAuthTokenReady
         self.localAuthTokenPath = localAuthTokenPath
+        self.localAuthTokenGeneration = localAuthTokenGeneration
         self.credentialsConfigured = credentialsConfigured
         self.remoteAccessEnabled = remoteAccessEnabled
         self.screenCaptureAllowed = screenCaptureAllowed
@@ -324,6 +339,31 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         self.pairedClients = pairedClients
         self.pairingPending = pairingPending
         self.streamEvents = streamEvents
+    }
+
+    public func replacingTelemetry(activeSessions: Int, sessions: [ActiveSessionInfo]) -> EngineStatusPayload {
+        EngineStatusPayload(
+            instanceId: instanceId,
+            pid: pid,
+            generation: generation,
+            version: version,
+            hostName: hostName,
+            webPort: webPort,
+            readiness: readiness,
+            httpReady: httpReady,
+            localAuthTokenReady: localAuthTokenReady,
+            localAuthTokenPath: localAuthTokenPath,
+            localAuthTokenGeneration: localAuthTokenGeneration,
+            credentialsConfigured: credentialsConfigured,
+            remoteAccessEnabled: remoteAccessEnabled,
+            screenCaptureAllowed: screenCaptureAllowed,
+            activeSessions: activeSessions,
+            runningAppId: runningAppId,
+            sessions: sessions,
+            pairedClients: pairedClients,
+            pairingPending: pairingPending,
+            streamEvents: streamEvents
+        )
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -337,6 +377,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         case httpReady
         case localAuthTokenReady
         case localAuthTokenPath
+        case localAuthTokenGeneration
         case credentialsConfigured
         case remoteAccessEnabled
         case screenCaptureAllowed
@@ -381,6 +422,7 @@ public struct EngineStatusPayload: Codable, Equatable, Sendable {
         self.httpReady = try c.decode(Bool.self, forKey: .httpReady)
         self.localAuthTokenReady = try c.decode(Bool.self, forKey: .localAuthTokenReady)
         self.localAuthTokenPath = try c.decode(String.self, forKey: .localAuthTokenPath)
+        self.localAuthTokenGeneration = try c.decodeIfPresent(UInt64.self, forKey: .localAuthTokenGeneration)
         self.credentialsConfigured = try c.decode(Bool.self, forKey: .credentialsConfigured)
         self.remoteAccessEnabled = try c.decode(Bool.self, forKey: .remoteAccessEnabled)
         self.screenCaptureAllowed = try c.decode(Bool.self, forKey: .screenCaptureAllowed)
@@ -486,6 +528,98 @@ public struct ShutdownResult: Codable, Equatable, Sendable {
         self.pid = pid
         self.generation = generation
     }
+}
+
+public struct SubscribeResult: Codable, Equatable, Sendable {
+    public let subscribed: Bool
+    public let telemetry: Bool
+    public let protocolVersion: Int
+    public let stateSeq: UInt64
+
+    public init(subscribed: Bool, telemetry: Bool, protocolVersion: Int, stateSeq: UInt64) {
+        self.subscribed = subscribed
+        self.telemetry = telemetry
+        self.protocolVersion = protocolVersion
+        self.stateSeq = stateSeq
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case subscribed
+        case telemetry
+        case protocolVersion
+        case stateSeq = "state_seq"
+    }
+}
+
+public struct SetTelemetryResult: Codable, Equatable, Sendable {
+    public let telemetry: Bool
+
+    public init(telemetry: Bool) {
+        self.telemetry = telemetry
+    }
+}
+
+public struct PongResult: Codable, Equatable, Sendable {
+    public let pong: Bool
+    public let stateSeq: UInt64
+
+    public init(pong: Bool, stateSeq: UInt64) {
+        self.pong = pong
+        self.stateSeq = stateSeq
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case pong
+        case stateSeq = "state_seq"
+    }
+}
+
+public struct UnsubscribeResult: Codable, Equatable, Sendable {
+    public let subscribed: Bool
+
+    public init(subscribed: Bool) {
+        self.subscribed = subscribed
+    }
+}
+
+public struct ControlTelemetryPayload: Codable, Equatable, Sendable {
+    public let activeSessions: Int
+    public let sessions: [ActiveSessionInfo]
+
+    public init(activeSessions: Int, sessions: [ActiveSessionInfo]) {
+        self.activeSessions = activeSessions
+        self.sessions = sessions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case activeSessions
+        case sessions
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let activeSessions = try c.decode(Int.self, forKey: .activeSessions)
+        guard activeSessions >= 0 else {
+            throw DecodingError.dataCorruptedError(forKey: .activeSessions, in: c, debugDescription: "activeSessions must be >= 0")
+        }
+        self.activeSessions = activeSessions
+        self.sessions = try c.decode([ActiveSessionInfo].self, forKey: .sessions)
+    }
+}
+
+public struct PermissionRevokedPayload: Codable, Equatable, Sendable {
+    public let permission: String
+    public let reason: String
+
+    public init(permission: String, reason: String) {
+        self.permission = permission
+        self.reason = reason
+    }
+}
+
+public enum TelemetryVisibilitySource: Hashable, Sendable {
+    case popover
+    case consoleWindow
 }
 
 public enum NetworkEndpointKind: String, Equatable, CaseIterable, Sendable {

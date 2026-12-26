@@ -14,8 +14,8 @@ public final class EngineController: ObservableObject {
 
     @Published public private(set) var lifecycle: EngineLifecycleState = .stopped
     @Published public private(set) var status: EngineStatusPayload?
-    @Published public private(set) var permissions: PermissionSnapshot = PermissionManager.currentSnapshot()
-    @Published public private(set) var endpoints: [NetworkEndpoint] = NetworkDiscovery.discoverEndpoints()
+    @Published public private(set) var permissions: PermissionSnapshot
+    @Published public private(set) var endpoints: [NetworkEndpoint]
     @Published public private(set) var recentLogs: [String] = []
     @Published public private(set) var lastError: String?
     @Published public private(set) var lastPollError: String?
@@ -27,18 +27,31 @@ public final class EngineController: ObservableObject {
     @Published public private(set) var currentInstanceId: String?
     @Published public private(set) var currentPid: Int32?
     @Published public private(set) var crashBackoffAttempts: Int = 0
-    @Published public var loginItemEnabled: Bool = LoginItemManager.isEnabled
+    @Published public var loginItemEnabled: Bool
+
+    /// Dedicated fine-grained slice for the menu bar status item.
+    /// High-frequency telemetry, logs, and unrelated mutations never emit `menuBarPresence.objectWillChange`.
+    public let menuBarPresence: MenuBarPresence
 
     /// Kept in memory only; never logged, never persisted to UserDefaults/cookies/localStorage.
     public private(set) var currentLocalAuthToken: String?
+    private var lastLoadedTokenPath: String?
+    private var lastLoadedTokenGeneration: UInt64?
 
     public let hostEvents = PassthroughSubject<MizarHostEvent, Never>()
     public var onHostNotice: ((HostNotice) -> Void)?
     private var activity = HostActivity()
     private var awaitingRecovery = false
 
+    /// Tracks which UI surfaces are currently visible and require live telemetry updates.
+    public private(set) var activeTelemetrySources: Set<TelemetryVisibilitySource> = []
+    public var isTelemetrySubscribed: Bool { !activeTelemetrySources.isEmpty }
+
     private var process: ManagedCoreProcess?
-    private let healthPoller = EngineHealthPoller()
+    private var eventStream: ControlEventStreaming?
+    private var inFlightOneShotGeneration: UInt64?
+    private var lastStateSeq: UInt64 = 0
+    private var lastPermissionRevokedSeq: UInt64 = 0
     private var lifecycleIntent: LifecycleIntent = .idle
     private var lastLaunchDate: Date?
     private var hasEverBecomeReady = false
@@ -52,28 +65,51 @@ public final class EngineController: ObservableObject {
     public let controlSocketPath: String
     private let lockFilePath: String?
     private let client: ControlTransport
+    private let eventStreamFactory: ControlEventStreamFactory?
     private let processLauncher: CoreProcessLauncher
     private let coreBinaryResolver: () -> URL?
     private let tokenLoader: (String) throws -> String
     private let clock: () -> Date
+
     private let shouldRefreshLocalEnvironment: Bool
+    private let networkMonitor: NetworkEndpointMonitoring?
+    private let permissionMonitor: PermissionMonitor?
+    private let loginItemMonitor: LoginItemMonitoring?
+    private let notificationCenter: NotificationCenter
+    private var appActivationObserver: NSObjectProtocol?
 
     public init(
         controlSocketPath: String? = nil,
         lockFilePath: String? = nil,
         transport: ControlTransport? = nil,
+        eventStreamFactory: ControlEventStreamFactory? = nil,
         processLauncher: CoreProcessLauncher? = nil,
         coreBinaryResolver: (() -> URL?)? = nil,
         tokenLoader: ((String) throws -> String)? = nil,
         backoffPolicy: RestartBackoffPolicy = RestartBackoffPolicy(),
         healthPolicy: EngineHealthPolicy = EngineHealthPolicy(),
         clock: @escaping () -> Date = Date.init,
-        refreshEnvironment: Bool = true
+        refreshEnvironment: Bool = true,
+        networkMonitor: NetworkEndpointMonitoring? = nil,
+        permissionProvider: PermissionSnapshotProviding? = nil,
+        permissionBackoffIntervals: [TimeInterval] = PermissionMonitor.defaultBackoffIntervals,
+        loginItemMonitor: LoginItemMonitoring? = nil,
+        notificationCenter: NotificationCenter = .default
     ) {
         let sockPath = controlSocketPath ?? EngineController.defaultControlSocketPath()
         self.controlSocketPath = sockPath
         self.lockFilePath = lockFilePath
         self.client = transport ?? ControlSocketClient(socketPath: sockPath)
+        if let customFactory = eventStreamFactory {
+            self.eventStreamFactory = customFactory
+        } else if transport == nil {
+            self.eventStreamFactory = { path, policy in
+                UnixControlEventStream(socketPath: path, policy: policy)
+            }
+        } else {
+            // Custom mock ControlTransport without stream factory (legacy unit tests).
+            self.eventStreamFactory = nil
+        }
         self.processLauncher = processLauncher ?? CoreProcessSupervisor.launch
         self.coreBinaryResolver = coreBinaryResolver ?? EngineController.resolveCoreBinaryURL
         self.tokenLoader = tokenLoader ?? { path in
@@ -83,8 +119,75 @@ public final class EngineController: ObservableObject {
         self.healthPolicy = healthPolicy
         self.clock = clock
         self.shouldRefreshLocalEnvironment = refreshEnvironment
-        if refreshEnvironment {
-            refreshLocalEnvironment()
+        self.notificationCenter = notificationCenter
+
+        let resolvedNetworkMonitor: NetworkEndpointMonitoring? = networkMonitor
+            ?? (refreshEnvironment ? NWNetworkEndpointMonitor() : nil)
+        let resolvedPermissionProvider: PermissionSnapshotProviding? = permissionProvider
+            ?? (refreshEnvironment ? SystemPermissionProvider() : nil)
+        let resolvedLoginMonitor: LoginItemMonitoring? = loginItemMonitor
+            ?? (refreshEnvironment ? SystemLoginItemMonitor() : nil)
+
+        self.networkMonitor = resolvedNetworkMonitor
+        self.loginItemMonitor = resolvedLoginMonitor
+
+        let initialPermissions: PermissionSnapshot
+        if let permProvider = resolvedPermissionProvider {
+            let snap = permProvider.currentSnapshot()
+            initialPermissions = snap
+            self.permissionMonitor = PermissionMonitor(
+                provider: permProvider,
+                initialSnapshot: snap,
+                backoffIntervals: permissionBackoffIntervals
+            )
+        } else {
+            initialPermissions = PermissionSnapshot(
+                screenRecording: true,
+                accessibility: true,
+                systemAudio: true,
+                microphoneGranted: false
+            )
+            self.permissionMonitor = nil
+        }
+
+        let initialEndpoints = resolvedNetworkMonitor?.currentEndpoints() ?? []
+        let initialLoginEnabled = resolvedLoginMonitor?.isEnabled ?? false
+
+        self.permissions = initialPermissions
+        self.endpoints = initialEndpoints
+        self.loginItemEnabled = initialLoginEnabled
+        self.menuBarPresence = MenuBarPresence(
+            lifecycle: .stopped,
+            permissionsReady: initialPermissions.coreReady,
+            pairingPending: false
+        )
+
+        self.permissionMonitor?.onChange = { [weak self] snapshot in
+            self?.applyPermissions(snapshot)
+        }
+
+        resolvedNetworkMonitor?.start { [weak self] newEndpoints in
+            self?.applyEndpoints(newEndpoints)
+        }
+
+        if refreshEnvironment || permissionProvider != nil || loginItemMonitor != nil {
+            self.appActivationObserver = notificationCenter.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.handleApplicationDidBecomeActive()
+                }
+            }
+        }
+    }
+
+    deinit {
+        eventStream?.stop()
+        networkMonitor?.stop()
+        if let observer = appActivationObserver {
+            notificationCenter.removeObserver(observer)
         }
     }
 
@@ -176,26 +279,69 @@ public final class EngineController: ObservableObject {
         return false
     }
 
-    public func refreshLocalEnvironment() {
-        guard shouldRefreshLocalEnvironment else { return }
+    public var loginItemStatusKey: String {
+        loginItemMonitor?.statusKey ?? LoginItemManager.statusKey
+    }
 
-        let newPermissions = PermissionManager.currentSnapshot()
-        if newPermissions != permissions {
-            permissions = newPermissions
-            emitEvent("permissionsChanged", data: permissionsDictionary())
+    public var isPermissionPollingActive: Bool {
+        permissionMonitor?.isPollingActive ?? false
+    }
+
+    // MARK: - UI Visibility & Event-Driven Environment Controls
+
+    /// Drives on-demand `telemetry` subscription on the persistent control stream.
+    /// Telemetry is enabled ONLY while at least one UI surface (popover or console window) is visible.
+    public func setUIVisible(_ visible: Bool, source: TelemetryVisibilitySource) {
+        let wasSubscribed = isTelemetrySubscribed
+        if visible {
+            activeTelemetrySources.insert(source)
+        } else {
+            activeTelemetrySources.remove(source)
         }
-
-        let newEndpoints = NetworkDiscovery.discoverEndpoints()
-        if newEndpoints != endpoints {
-            endpoints = newEndpoints
-            emitEvent("endpointsChanged", data: ["endpoints": endpointsBridgeArray()])
-        }
-
-        let newLoginEnabled = LoginItemManager.isEnabled
-        if newLoginEnabled != loginItemEnabled {
-            loginItemEnabled = newLoginEnabled
+        let nowSubscribed = isTelemetrySubscribed
+        if wasSubscribed != nowSubscribed {
+            eventStream?.setTelemetry(nowSubscribed)
         }
     }
+
+    /// Controls conditional TCC permission backoff polling (ONLY active while `!permissions.coreReady && open`).
+    public func setPermissionUIVisible(_ visible: Bool) {
+        permissionMonitor?.setPermissionUIOpen(visible)
+    }
+
+    public func handleApplicationDidBecomeActive() {
+        permissionMonitor?.handleApplicationDidBecomeActive()
+        refreshLoginItemNow()
+    }
+
+    public func refreshPermissionsNow() {
+        _ = permissionMonitor?.refreshNow()
+    }
+
+    public func refreshLoginItemNow() {
+        guard let monitor = loginItemMonitor else { return }
+        let nextEnabled = monitor.isEnabled
+        if setIfChanged(\.loginItemEnabled, nextEnabled) {
+            emitEvent("loginItemChanged", data: monitor.bridgeDictionary())
+        }
+    }
+
+    public func refreshEndpointsNow() {
+        guard let monitor = networkMonitor else { return }
+        applyEndpoints(monitor.currentEndpoints())
+    }
+
+    /// Explicit one-shot refresh of local environment (never called on a periodic timer).
+    public func refreshLocalEnvironment() {
+        guard shouldRefreshLocalEnvironment || permissionMonitor != nil || networkMonitor != nil || loginItemMonitor != nil else {
+            return
+        }
+        refreshPermissionsNow()
+        refreshEndpointsNow()
+        refreshLoginItemNow()
+    }
+
+    // MARK: - Lifecycle Controls
 
     public func start() {
         start(automaticRecovery: false)
@@ -209,14 +355,14 @@ public final class EngineController: ObservableObject {
 
         guard let coreURL = coreBinaryResolver() else {
             let msg = MizarStrings.text("Core executable missing (mizar-core)")
-            lastError = msg
+            setIfChanged(\.lastError, msg)
             setLifecycle(.error(msg))
             appendLog("[Mizar] ERROR: \(msg)")
             return
         }
 
         if let conflictMsg = CoreProcessSupervisor.preflight(client: client, controlSocketPath: controlSocketPath, lockFilePath: lockFilePath) {
-            lastError = conflictMsg
+            setIfChanged(\.lastError, conflictMsg)
             setLifecycle(.error(conflictMsg))
             appendLog("[Mizar] ERROR: \(conflictMsg)")
             return
@@ -224,19 +370,21 @@ public final class EngineController: ObservableObject {
 
         ensureControlDirectory()
 
-        currentGeneration += 1
-        let gen = currentGeneration
+        let gen = currentGeneration + 1
+        setIfChanged(\.currentGeneration, gen)
         let instanceId = "mizar-g\(gen)-\(UUID().uuidString.prefix(8).lowercased())"
 
         lifecycleIntent = .running
-        currentInstanceId = instanceId
-        currentPid = nil
-        status = nil
+        setIfChanged(\.currentInstanceId, instanceId)
+        setIfChanged(\.currentPid, nil)
+        setIfChanged(\.status, nil)
         hasEverBecomeReady = false
-        consecutivePollFailures = 0
-        lastPollError = nil
-        lastError = nil
-        tokenLoadError = nil
+        lastStateSeq = 0
+        lastPermissionRevokedSeq = 0
+        setIfChanged(\.consecutivePollFailures, 0)
+        setIfChanged(\.lastPollError, nil)
+        setIfChanged(\.lastError, nil)
+        setIfChanged(\.tokenLoadError, nil)
         generationLogs.removeAll(keepingCapacity: true)
         clearLocalToken(emitIfChanged: false)
         setLifecycle(.starting)
@@ -278,15 +426,15 @@ public final class EngineController: ObservableObject {
                 }
             )
             self.process = proc
-            self.currentPid = proc.processIdentifier
+            setIfChanged(\.currentPid, proc.processIdentifier)
             appendLog("[Mizar] Started mizar-core gen=\(gen) id=\(instanceId) (PID \(proc.processIdentifier)) from \(coreURL.path)")
-            startPolling(interval: healthPolicy.startingPollInterval, generation: gen)
+            startEventStream(generation: gen)
         } catch {
             lifecycleIntent = .idle
-            currentInstanceId = nil
-            currentPid = nil
+            setIfChanged(\.currentInstanceId, nil)
+            setIfChanged(\.currentPid, nil)
             let msg = MizarStrings.text("Couldn’t start Mizar Core (%@)", "\(error.localizedDescription)")
-            lastError = msg
+            setIfChanged(\.lastError, msg)
             setLifecycle(.error(msg))
             appendLog("[Mizar] ERROR: \(msg)")
         }
@@ -295,17 +443,17 @@ public final class EngineController: ObservableObject {
     public func stop() {
         cancelPendingRestartTask()
         lifecycleIntent = .stopping
-        healthPoller.stop()
+        stopEventStream()
         clearLocalToken(emitIfChanged: true)
 
         guard let proc = process else {
             lifecycleIntent = .idle
-            status = nil
-            currentPid = nil
-            currentInstanceId = nil
-            lastError = nil
-            lastPollError = nil
-            consecutivePollFailures = 0
+            setIfChanged(\.status, nil)
+            setIfChanged(\.currentPid, nil)
+            setIfChanged(\.currentInstanceId, nil)
+            setIfChanged(\.lastError, nil)
+            setIfChanged(\.lastPollError, nil)
+            setIfChanged(\.consecutivePollFailures, 0)
             setLifecycle(.stopped)
             return
         }
@@ -321,7 +469,9 @@ public final class EngineController: ObservableObject {
         isShuttingDown = true
         cancelPendingRestartTask()
         lifecycleIntent = .stopping
-        healthPoller.stop()
+        stopEventStream()
+        permissionMonitor?.stop()
+        networkMonitor?.stop()
         clearLocalToken(emitIfChanged: false)
 
         guard let proc = process, proc.isRunning else { return }
@@ -330,7 +480,7 @@ public final class EngineController: ObservableObject {
 
     public func restart() {
         cancelPendingRestartTask()
-        crashBackoffAttempts = 0
+        setIfChanged(\.crashBackoffAttempts, 0)
 
         guard let proc = process else {
             start()
@@ -339,10 +489,10 @@ public final class EngineController: ObservableObject {
         if lifecycleIntent == .restarting { return }
 
         lifecycleIntent = .restarting
-        healthPoller.stop()
+        stopEventStream()
         clearLocalToken(emitIfChanged: true)
-        lastError = nil
-        lastPollError = nil
+        setIfChanged(\.lastError, nil)
+        setIfChanged(\.lastPollError, nil)
         setLifecycle(.starting)
         requestGracefulTermination(
             for: proc,
@@ -351,8 +501,9 @@ public final class EngineController: ObservableObject {
         )
     }
 
+    /// One-shot manual status refresh (used by legacy mock transport tests or explicit retry).
+    /// Never schedules any periodic timer and never polls TCC/SMAppService.
     public func pollNow() {
-        refreshLocalEnvironment()
         guard process != nil,
               lifecycleIntent == .running,
               currentGeneration > 0 else {
@@ -360,49 +511,28 @@ public final class EngineController: ObservableObject {
         }
 
         let pollGen = currentGeneration
-        let expectedInstanceId = currentInstanceId
-        let expectedPid = currentPid
-        healthPoller.fetch(client: client, generation: pollGen) { [weak self] result in
-            guard let self, self.currentGeneration == pollGen, self.process != nil,
-                  self.lifecycleIntent == .running else { return }
-            switch result {
-            case .success(let payload):
-                if let expectedInstanceId, payload.instanceId != expectedInstanceId {
-                    self.appendLog(
-                        "[Mizar] WARN: Ignoring stale/mismatched status payload (expected id=\(expectedInstanceId), got id=\(payload.instanceId), pid=\(payload.pid))"
-                    )
-                    if let expectedPid, payload.pid != expectedPid {
-                        self.handlePollFailure(
-                            ControlSocketError.contractViolation(
-                                MizarStrings.text("The socket returned another core’s status (expected PID %@, received PID %@)", "\(expectedPid)", "\(payload.pid)")
-                            ),
-                            generation: pollGen
-                        )
-                    }
-                    return
-                }
-                if payload.generation != 0 && payload.generation != pollGen {
-                    self.appendLog(
-                        "[Mizar] WARN: Ignoring stale status payload from generation \(payload.generation) (current \(pollGen))"
-                    )
-                    return
-                }
-                if let expectedPid, expectedPid > 0, payload.pid != expectedPid {
-                    self.appendLog(
-                        "[Mizar] WARN: Ignoring status payload with mismatched PID \(payload.pid) (expected \(expectedPid))"
-                    )
-                    self.handlePollFailure(
-                        ControlSocketError.contractViolation(
-                            MizarStrings.text("Control socket PID mismatch (expected %@, received %@)", "\(expectedPid)", "\(payload.pid)")
-                        ),
-                        generation: pollGen
-                    )
-                    return
-                }
-                self.applyStatusPayload(payload, generation: pollGen)
+        guard inFlightOneShotGeneration != pollGen else { return }
+        inFlightOneShotGeneration = pollGen
+        let socketClient = client
 
-            case .failure(let error):
-                self.handlePollFailure(error, generation: pollGen)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = Result { try socketClient.fetchStatus() }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.inFlightOneShotGeneration == pollGen {
+                    self.inFlightOneShotGeneration = nil
+                }
+                guard self.currentGeneration == pollGen,
+                      self.process != nil,
+                      self.lifecycleIntent == .running else {
+                    return
+                }
+                switch result {
+                case .success(let payload):
+                    self.handleValidatedStatusPayload(payload, generation: pollGen)
+                case .failure(let error):
+                    self.handlePollFailure(error, generation: pollGen)
+                }
             }
         }
     }
@@ -412,7 +542,7 @@ public final class EngineController: ObservableObject {
             pollNow()
             return
         }
-        refreshLocalToken(from: payload)
+        refreshLocalToken(from: payload, force: true)
         if currentGeneration > 0 && lifecycleIntent == .running {
             applyStatusPayload(payload, generation: currentGeneration)
         }
@@ -423,7 +553,9 @@ public final class EngineController: ObservableObject {
         let count = try await Task.detached(priority: .userInitiated) {
             try socketClient.disconnectAll().disconnected
         }.value
-        pollNow()
+        if eventStream == nil {
+            pollNow()
+        }
         return count
     }
 
@@ -432,7 +564,9 @@ public final class EngineController: ObservableObject {
         _ = try await Task.detached(priority: .userInitiated) {
             try socketClient.pairWithPin(pin, name: name)
         }.value
-        pollNow()
+        if eventStream == nil {
+            pollNow()
+        }
     }
 
     public func unpairClient(uuid: String) async throws {
@@ -440,7 +574,9 @@ public final class EngineController: ObservableObject {
         _ = try await Task.detached(priority: .userInitiated) {
             try socketClient.unpair(uuid: uuid)
         }.value
-        pollNow()
+        if eventStream == nil {
+            pollNow()
+        }
     }
 
     public func setupInitialCredentials(username: String, password: String) async throws {
@@ -448,18 +584,21 @@ public final class EngineController: ObservableObject {
         _ = try await Task.detached(priority: .userInitiated) {
             try socketClient.setupInitialCredentials(username: username, password: password)
         }.value
-        pollNow()
+        if eventStream == nil {
+            pollNow()
+        }
     }
 
     public func toggleLoginItem(_ enabled: Bool) {
+        let monitor = loginItemMonitor ?? SystemLoginItemMonitor()
         do {
-            try LoginItemManager.setEnabled(enabled)
-            loginItemEnabled = LoginItemManager.isEnabled
-            emitEvent("loginItemChanged", data: LoginItemManager.bridgeDictionary())
+            try monitor.setEnabled(enabled)
+            setIfChanged(\.loginItemEnabled, monitor.isEnabled)
+            emitEvent("loginItemChanged", data: monitor.bridgeDictionary())
         } catch {
-            lastError = MizarStrings.text("Couldn’t change Open at Login (%@)", "\(error.localizedDescription)")
-            loginItemEnabled = LoginItemManager.isEnabled
-            emitEvent("loginItemChanged", data: LoginItemManager.bridgeDictionary())
+            setIfChanged(\.lastError, MizarStrings.text("Couldn’t change Open at Login (%@)", "\(error.localizedDescription)"))
+            setIfChanged(\.loginItemEnabled, monitor.isEnabled)
+            emitEvent("loginItemChanged", data: monitor.bridgeDictionary())
         }
     }
 
@@ -495,7 +634,7 @@ public final class EngineController: ObservableObject {
             "remoteAccessEnabled": status?.remoteAccessEnabled ?? false,
             "tokenReady": tokenReady,
             "loginItemEnabled": loginItemEnabled,
-            "loginItemStatus": LoginItemManager.statusKey,
+            "loginItemStatus": loginItemStatusKey,
             "permissions": permissionsDictionary(),
             "endpoints": endpointsBridgeArray()
         ]
@@ -527,26 +666,183 @@ public final class EngineController: ObservableObject {
         )
     }
 
-    private func startPolling(interval: TimeInterval, generation: UInt64, pollImmediately: Bool = true) {
-        healthPoller.schedule(interval: interval) { [weak self] in
-            guard let self, self.currentGeneration == generation, self.lifecycleIntent == .running else { return }
-            self.pollNow()
+    // MARK: - Event Stream Lifecycle
+
+    private func startEventStream(generation: UInt64) {
+        stopEventStream()
+
+        guard let factory = eventStreamFactory else {
+            // Legacy mock ControlTransport mode: perform a single initial fetch (no periodic timer).
+            pollNow()
+            return
         }
-        if pollImmediately { pollNow() }
+
+        let stream = factory(controlSocketPath, healthPolicy)
+        eventStream = stream
+        stream.start(initialTelemetry: isTelemetrySubscribed) { [weak self] event in
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.handleStreamEvent(event, generation: generation)
+                }
+            }
+        }
+    }
+
+    private func stopEventStream() {
+        eventStream?.stop()
+        eventStream = nil
+        inFlightOneShotGeneration = nil
+        lastStateSeq = 0
+        lastPermissionRevokedSeq = 0
+    }
+
+    private func handleStreamEvent(_ event: ControlStreamEvent, generation: UInt64) {
+        guard generation == currentGeneration,
+              process != nil,
+              lifecycleIntent == .running else {
+            return
+        }
+
+        switch event {
+        case .subscribed:
+            // New subscription / reconnect: reset state_seq deduplication cursor.
+            lastStateSeq = 0
+            lastPermissionRevokedSeq = 0
+
+        case .state(let stateSeq, let payload):
+            if stateSeq > 0 {
+                guard stateSeq > lastStateSeq else {
+                    // Duplicate or stale state_seq -> strictly ignore (zero objectWillChange).
+                    return
+                }
+                lastStateSeq = stateSeq
+            }
+            handleValidatedStatusPayload(payload, generation: generation)
+
+        case .telemetry(let stateSeq, let telemetry):
+            if stateSeq > 0 && stateSeq < lastStateSeq {
+                return
+            }
+            applyTelemetryPayload(telemetry, generation: generation)
+
+        case .permissionRevoked(let stateSeq, let payload):
+            if stateSeq > 0 {
+                guard stateSeq > lastPermissionRevokedSeq else { return }
+                lastPermissionRevokedSeq = stateSeq
+            }
+            appendLog("[Mizar] WARN: Core reported permission revoked (\(payload.permission)): \(payload.reason)")
+            if let monitor = permissionMonitor {
+                monitor.handlePermissionRevoked(kind: payload.permission)
+            } else {
+                // Fallback when running without a PermissionMonitor (e.g., isolated unit test).
+                let kind = payload.permission.lowercased()
+                if kind == "screenrecording" || kind == "screen_recording" || kind == "screencapture" {
+                    applyPermissions(PermissionSnapshot(
+                        screenRecording: false,
+                        accessibility: permissions.accessibility,
+                        systemAudio: false,
+                        microphoneGranted: permissions.microphoneGranted
+                    ))
+                } else if kind == "accessibility" {
+                    applyPermissions(PermissionSnapshot(
+                        screenRecording: permissions.screenRecording,
+                        accessibility: false,
+                        systemAudio: permissions.systemAudio,
+                        microphoneGranted: permissions.microphoneGranted
+                    ))
+                }
+            }
+            emitEvent("permissionRevoked", data: [
+                "permission": payload.permission,
+                "reason": payload.reason
+            ])
+
+        case .pong:
+            // Keepalive success NEVER mutates UI/observable state.
+            break
+
+        case .telemetryToggled:
+            // Pure transport confirmation; does not mutate observable UI state.
+            break
+
+        case .connectionError(let error):
+            handlePollFailure(error, generation: generation)
+        }
     }
 
     // MARK: - Health State Machine
+
+    private func handleValidatedStatusPayload(_ payload: EngineStatusPayload, generation: UInt64) {
+        if let expectedInstanceId = currentInstanceId, payload.instanceId != expectedInstanceId {
+            appendLog(
+                "[Mizar] WARN: Ignoring stale/mismatched status payload (expected id=\(expectedInstanceId), got id=\(payload.instanceId), pid=\(payload.pid))"
+            )
+            if let expectedPid = currentPid, payload.pid != expectedPid {
+                handlePollFailure(
+                    ControlSocketError.contractViolation(
+                        MizarStrings.text("The socket returned another core’s status (expected PID %@, received PID %@)", "\(expectedPid)", "\(payload.pid)")
+                    ),
+                    generation: generation
+                )
+            }
+            return
+        }
+        if payload.generation != 0 && payload.generation != generation {
+            appendLog(
+                "[Mizar] WARN: Ignoring stale status payload from generation \(payload.generation) (current \(generation))"
+            )
+            return
+        }
+        if let expectedPid = currentPid, expectedPid > 0, payload.pid != expectedPid {
+            appendLog(
+                "[Mizar] WARN: Ignoring status payload with mismatched PID \(payload.pid) (expected \(expectedPid))"
+            )
+            handlePollFailure(
+                ControlSocketError.contractViolation(
+                    MizarStrings.text("Control socket PID mismatch (expected %@, received %@)", "\(expectedPid)", "\(payload.pid)")
+                ),
+                generation: generation
+            )
+            return
+        }
+        applyStatusPayload(payload, generation: generation)
+    }
+
+    private func applyTelemetryPayload(_ telemetry: ControlTelemetryPayload, generation: UInt64) {
+        guard generation == currentGeneration,
+              let current = status else {
+            return
+        }
+        let updated = current.replacingTelemetry(
+            activeSessions: telemetry.activeSessions,
+            sessions: telemetry.sessions
+        )
+        guard updated != current else { return }
+        let prevLifecycle = lifecycle
+        setIfChanged(\.status, updated)
+        if hasEverBecomeReady && updated.httpReady && updated.readiness == .ready && updated.localAuthTokenReady && tokenReady {
+            let nextLifecycle: EngineLifecycleState = updated.activeSessions > 0
+                ? .streaming(updated.activeSessions)
+                : .running
+            setLifecycle(nextLifecycle)
+        }
+        syncMenuBarPresence()
+        if prevLifecycle != lifecycle || current.activeSessions != updated.activeSessions {
+            emitEvent("hostStateChanged", data: hostStateDictionary())
+        }
+    }
 
     private func applyStatusPayload(_ payload: EngineStatusPayload, generation: UInt64) {
         guard generation == currentGeneration else { return }
 
         let prevStatus = status
         let prevLifecycle = lifecycle
-        status = payload
-        consecutivePollFailures = 0
-        lastPollError = nil
+        setIfChanged(\.status, payload)
+        setIfChanged(\.consecutivePollFailures, 0)
+        setIfChanged(\.lastPollError, nil)
 
         if payload.readiness == .stopping {
+            syncMenuBarPresence()
             if prevStatus != payload {
                 emitEvent("hostStateChanged", data: hostStateDictionary())
             }
@@ -554,7 +850,7 @@ public final class EngineController: ObservableObject {
         }
 
         if payload.localAuthTokenReady || !payload.localAuthTokenPath.isEmpty {
-            refreshLocalToken(from: payload)
+            refreshLocalToken(from: payload, force: false)
         } else if currentLocalAuthToken != nil {
             clearLocalToken(emitIfChanged: false)
         }
@@ -563,17 +859,17 @@ public final class EngineController: ObservableObject {
 
         if !payload.httpReady || payload.readiness == .starting {
             if !hasEverBecomeReady && elapsed < healthPolicy.startupGraceSeconds {
-                lastError = nil
+                setIfChanged(\.lastError, nil)
                 setLifecycle(.starting)
             } else {
                 let msg = MizarStrings.text("Connected to the core. The HTTPS console on port %@ isn’t ready.", "\(payload.webPort)")
-                lastError = msg
+                setIfChanged(\.lastError, msg)
                 setLifecycle(.degraded(msg))
             }
         } else if payload.readiness == .degraded {
             let msg = tokenLoadError.map { MizarStrings.text("Core started with limited functionality (%@)", "\($0)") }
                 ?? MizarStrings.text("Some core services are unavailable. Check settings and logs.")
-            lastError = msg
+            setIfChanged(\.lastError, msg)
             setLifecycle(.degraded(msg))
         } else if !payload.localAuthTokenReady || !tokenReady {
             if !hasEverBecomeReady && elapsed < healthPolicy.startupGraceSeconds && tokenLoadError == nil {
@@ -581,12 +877,12 @@ public final class EngineController: ObservableObject {
             } else {
                 let msg = tokenLoadError.map { MizarStrings.text("Core started but couldn’t load the local authentication token (%@)", "\($0)") }
                     ?? MizarStrings.text("Core started. The local authentication token isn’t ready.")
-                lastError = msg
+                setIfChanged(\.lastError, msg)
                 setLifecycle(.degraded(msg))
             }
         } else {
             hasEverBecomeReady = true
-            lastError = nil
+            setIfChanged(\.lastError, nil)
             let newLifecycle: EngineLifecycleState = payload.activeSessions > 0
                 ? .streaming(payload.activeSessions)
                 : .running
@@ -596,12 +892,9 @@ public final class EngineController: ObservableObject {
                 onHostNotice?(.recovered)
             }
             for notice in activity.consume(payload) { onHostNotice?(notice) }
-
-            // Slow polling slightly once engine & token are ready to keep CPU usage minimal.
-            if healthPoller.interval < healthPolicy.steadyPollInterval {
-                startPolling(interval: healthPolicy.steadyPollInterval, generation: generation, pollImmediately: false)
-            }
         }
+
+        syncMenuBarPresence()
 
         if prevStatus != payload || prevLifecycle != lifecycle {
             emitEvent("hostStateChanged", data: hostStateDictionary())
@@ -611,13 +904,13 @@ public final class EngineController: ObservableObject {
     private func handlePollFailure(_ error: Error, generation: UInt64) {
         guard generation == currentGeneration else { return }
 
-        consecutivePollFailures += 1
+        setIfChanged(\.consecutivePollFailures, consecutivePollFailures + 1)
         let message = error.localizedDescription
-        lastPollError = message
+        setIfChanged(\.lastPollError, message)
 
         if case ControlSocketError.contractViolation = error {
             let msg = MizarStrings.text("Control protocol validation failed (%@)", "\(message)")
-            lastError = msg
+            setIfChanged(\.lastError, msg)
             appendLog("[Mizar] ERROR: \(msg)")
             setLifecycle(.degraded(msg))
             emitEvent("hostStateChanged", data: hostStateDictionary())
@@ -634,45 +927,70 @@ public final class EngineController: ObservableObject {
 
         if consecutivePollFailures < healthPolicy.unresponsiveFailureThreshold {
             let msg = MizarStrings.text("Core health check failed (%@/%@). %@", "\(consecutivePollFailures)", "\(healthPolicy.unresponsiveFailureThreshold)", "\(message)")
-            lastError = msg
+            setIfChanged(\.lastError, msg)
             appendLog("[Mizar] WARN: \(msg)")
             setLifecycle(.degraded(msg))
         } else {
             let pidText = currentPid.map { "PID \($0)" } ?? MizarStrings.text("Unknown PID")
             let msg = MizarStrings.text("Core (%@) missed %@ consecutive health checks. %@", "\(pidText)", "\(consecutivePollFailures)", "\(message)")
-            lastError = msg
+            setIfChanged(\.lastError, msg)
             appendLog("[Mizar] ERROR: \(msg)")
             setLifecycle(.unresponsive(msg))
         }
         emitEvent("hostStateChanged", data: hostStateDictionary())
     }
 
+    // MARK: - Environment State Appliers
+
+    private func applyPermissions(_ next: PermissionSnapshot) {
+        guard setIfChanged(\.permissions, next) else { return }
+        syncMenuBarPresence()
+        emitEvent("permissionsChanged", data: permissionsDictionary())
+    }
+
+    private func applyEndpoints(_ next: [NetworkEndpoint]) {
+        guard setIfChanged(\.endpoints, next) else { return }
+        emitEvent("endpointsChanged", data: ["endpoints": endpointsBridgeArray()])
+    }
+
     // MARK: - Token & Events
 
-    private func refreshLocalToken(from payload: EngineStatusPayload) {
+    private func refreshLocalToken(from payload: EngineStatusPayload, force: Bool) {
         let reported = payload.localAuthTokenPath.isEmpty ? nil : payload.localAuthTokenPath
         let tokenPath = LocalAuthTokenLoader.resolveTokenPath(reportedPath: reported)
+
+        if !force,
+           tokenReady,
+           currentLocalAuthToken != nil,
+           lastLoadedTokenPath == tokenPath,
+           lastLoadedTokenGeneration == payload.localAuthTokenGeneration {
+            return
+        }
+
         do {
             let loaded = try tokenLoader(tokenPath)
-            tokenLoadError = nil
+            setIfChanged(\.tokenLoadError, nil)
+            lastLoadedTokenPath = tokenPath
+            lastLoadedTokenGeneration = payload.localAuthTokenGeneration
             if currentLocalAuthToken != loaded {
                 currentLocalAuthToken = loaded
-                tokenReady = true
-                tokenGeneration += 1
+                setIfChanged(\.tokenReady, true)
+                setIfChanged(\.tokenGeneration, tokenGeneration + 1)
                 // Never include the token value inside events or logs.
                 emitEvent("tokenRotated", data: [
                     "generation": tokenGeneration,
                     "coreGeneration": currentGeneration,
                     "webPort": payload.webPort
                 ])
+            } else {
+                setIfChanged(\.tokenReady, true)
             }
         } catch {
             if currentLocalAuthToken != nil {
                 clearLocalToken(emitIfChanged: false)
             }
             let message = error.localizedDescription
-            if tokenLoadError != message {
-                tokenLoadError = message
+            if setIfChanged(\.tokenLoadError, message) {
                 appendLog("[Mizar] WARN: Unable to load local auth token: \(message)")
             }
         }
@@ -681,15 +999,17 @@ public final class EngineController: ObservableObject {
     private func clearLocalToken(emitIfChanged: Bool) {
         let hadToken = (currentLocalAuthToken != nil) || tokenReady
         currentLocalAuthToken = nil
-        tokenReady = false
+        lastLoadedTokenPath = nil
+        lastLoadedTokenGeneration = nil
+        setIfChanged(\.tokenReady, false)
         if hadToken && emitIfChanged {
             emitEvent("hostStateChanged", data: hostStateDictionary())
         }
     }
 
     private func setLifecycle(_ next: EngineLifecycleState) {
-        guard next != lifecycle else { return }
-        lifecycle = next
+        guard setIfChanged(\.lifecycle, next) else { return }
+        syncMenuBarPresence()
         var payload: [String: Any] = [
             "lifecycle": next.key,
             "lifecycleLabel": next.label,
@@ -701,6 +1021,25 @@ public final class EngineController: ObservableObject {
             payload["detail"] = detail
         }
         emitEvent("lifecycleChanged", data: payload)
+    }
+
+    private func syncMenuBarPresence() {
+        let derived = MenuBarPresenceState.derive(
+            lifecycle: lifecycle,
+            permissionsReady: permissions.coreReady,
+            pairingPending: status?.pairingPending == true
+        )
+        menuBarPresence.update(derived)
+    }
+
+    @discardableResult
+    private func setIfChanged<T: Equatable>(
+        _ keyPath: ReferenceWritableKeyPath<EngineController, T>,
+        _ value: T
+    ) -> Bool {
+        guard self[keyPath: keyPath] != value else { return false }
+        self[keyPath: keyPath] = value
+        return true
     }
 
     private func emitEvent(_ type: String, data: [String: Any]) {
@@ -740,9 +1079,9 @@ public final class EngineController: ObservableObject {
 
         let intent = lifecycleIntent
         process = nil
-        currentPid = nil
-        status = nil
-        healthPoller.stop()
+        setIfChanged(\.currentPid, nil)
+        setIfChanged(\.status, nil)
+        stopEventStream()
         clearLocalToken(emitIfChanged: false)
 
         appendLog("[Mizar] mizar-core gen=\(generation) exited (code=\(exitCode), reason=\(reason == .exit ? "exit" : "signal"))")
@@ -751,7 +1090,7 @@ public final class EngineController: ObservableObject {
         if isShuttingDown || intent == .stopping {
             lifecycleIntent = .idle
             cancelPendingRestartTask()
-            lastError = nil
+            setIfChanged(\.lastError, nil)
             setLifecycle(.stopped)
             return
         }
@@ -759,7 +1098,7 @@ public final class EngineController: ObservableObject {
         // 2. Host-initiated restart -> immediately relaunch without crash backoff.
         if intent == .restarting {
             lifecycleIntent = .idle
-            crashBackoffAttempts = 0
+            setIfChanged(\.crashBackoffAttempts, 0)
             start()
             return
         }
@@ -767,7 +1106,7 @@ public final class EngineController: ObservableObject {
         // 3. Core-initiated intentional restart (IPC cmd=restart or HTTP POST /api/restart).
         if reason == .exit && exitCode == CoreExitCode.restartRequested {
             lifecycleIntent = .idle
-            crashBackoffAttempts = 0
+            setIfChanged(\.crashBackoffAttempts, 0)
             appendLog("[Mizar] mizar-core requested restart (code \(exitCode)); relaunching without crash backoff")
             start()
             return
@@ -777,7 +1116,7 @@ public final class EngineController: ObservableObject {
         if reason == .exit && exitCode == CoreExitCode.cleanShutdown {
             lifecycleIntent = .idle
             cancelPendingRestartTask()
-            lastError = nil
+            setIfChanged(\.lastError, nil)
             appendLog("[Mizar] mizar-core shut down cleanly (code 0); staying stopped")
             setLifecycle(.stopped)
             return
@@ -789,7 +1128,7 @@ public final class EngineController: ObservableObject {
             let message = exitCode == CoreExitCode.missingAsset
                 ? MizarStrings.text("Missing apps.json. Reinstall the complete Mizar.app bundle.")
                 : MizarStrings.text("Can’t load settings. Check mizar.conf, data folder permissions, and startup logs.")
-            lastError = message
+            setIfChanged(\.lastError, message)
             setLifecycle(.error(message))
             return
         }
@@ -798,7 +1137,7 @@ public final class EngineController: ObservableObject {
         if let conflictMsg = CoreProcessSupervisor.conflictMessage(exitCode: exitCode, generationLogs: generationLogs) {
             lifecycleIntent = .idle
             cancelPendingRestartTask()
-            lastError = conflictMsg
+            setIfChanged(\.lastError, conflictMsg)
             setLifecycle(.error(conflictMsg))
             appendLog("[Mizar] ERROR: \(conflictMsg)")
             return
@@ -809,14 +1148,15 @@ public final class EngineController: ObservableObject {
         if hasEverBecomeReady,
            let launchedAt = lastLaunchDate,
            clock().timeIntervalSince(launchedAt) > backoffPolicy.resetWindowSeconds {
-            crashBackoffAttempts = 0
+            setIfChanged(\.crashBackoffAttempts, 0)
         }
 
-        crashBackoffAttempts += 1
-        if let delay = backoffPolicy.delayForAttempt(crashBackoffAttempts) {
+        let attempts = crashBackoffAttempts + 1
+        setIfChanged(\.crashBackoffAttempts, attempts)
+        if let delay = backoffPolicy.delayForAttempt(attempts) {
             let delayText = delay == floor(delay) ? "\(Int(delay))" : String(format: "%.1f", delay)
             let msg = MizarStrings.text("Core exited unexpectedly (code %@). Restarting in %@ seconds…", "\(exitCode)", "\(delayText)")
-            lastError = msg
+            setIfChanged(\.lastError, msg)
             setLifecycle(.starting)
             appendLog("[Mizar] \(msg)")
 
@@ -839,7 +1179,7 @@ public final class EngineController: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
         } else {
             let msg = MizarStrings.text("Core exited repeatedly (code %@). Automatic restart paused. Check the logs.", "\(exitCode)")
-            lastError = msg
+            setIfChanged(\.lastError, msg)
             setLifecycle(.error(msg))
             appendLog("[Mizar] ERROR: \(msg)")
         }

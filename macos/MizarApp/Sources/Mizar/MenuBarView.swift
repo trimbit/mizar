@@ -84,10 +84,6 @@ struct MenuBarView: View {
         }
         .padding(14)
         .frame(width: 344)
-        .onAppear {
-            engine.refreshLocalEnvironment()
-            engine.pollNow()
-        }
         .onChange(of: engine.status?.sessions.map(\.id)) { _, _ in confirmDisconnect = false }
         .onDisappear { confirmDisconnect = false }
     }
@@ -258,7 +254,7 @@ struct MenuBarView: View {
                 get: { engine.loginItemEnabled },
                 set: { engine.toggleLoginItem($0) }
             ))
-            if LoginItemManager.statusKey == "requiresApproval" {
+            if engine.loginItemStatusKey == "requiresApproval" {
                 Text(MizarStrings.text("Approval required"))
             }
             Divider()

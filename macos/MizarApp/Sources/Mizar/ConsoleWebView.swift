@@ -366,11 +366,10 @@ struct MizarWKWebView: NSViewRepresentable {
         private func handleRPC(_ req: BridgeRPCRequest) {
             switch req.method {
             case "getHostState":
-                engine.refreshLocalEnvironment()
                 sendRPCResponse(id: req.id, ok: true, result: engine.hostStateDictionary(), error: nil)
 
             case "getPermissions":
-                engine.refreshLocalEnvironment()
+                engine.refreshPermissionsNow()
                 sendRPCResponse(id: req.id, ok: true, result: engine.permissionsDictionary(), error: nil)
 
             case "requestPermission":
@@ -380,7 +379,7 @@ struct MizarWKWebView: NSViewRepresentable {
                     return
                 }
                 PermissionManager.request(kind)
-                engine.refreshLocalEnvironment()
+                engine.refreshPermissionsNow()
                 sendRPCResponse(id: req.id, ok: true, result: [
                     "requested": true,
                     "kind": kind.rawValue,
@@ -400,7 +399,7 @@ struct MizarWKWebView: NSViewRepresentable {
                 ], error: nil)
 
             case "getLoginItem":
-                engine.refreshLocalEnvironment()
+                engine.refreshLoginItemNow()
                 sendRPCResponse(id: req.id, ok: true, result: LoginItemManager.bridgeDictionary(), error: nil)
 
             case "setLoginItem":
@@ -410,7 +409,7 @@ struct MizarWKWebView: NSViewRepresentable {
                 }
                 do {
                     try LoginItemManager.setEnabled(enabled)
-                    engine.refreshLocalEnvironment()
+                    engine.refreshLoginItemNow()
                     sendRPCResponse(id: req.id, ok: true, result: LoginItemManager.bridgeDictionary(), error: nil)
                 } catch {
                     sendRPCResponse(id: req.id, ok: false, result: nil, error: error.localizedDescription)
@@ -426,7 +425,7 @@ struct MizarWKWebView: NSViewRepresentable {
                 presentDiagnosticsSavePanel(req: req)
 
             case "getNetworkEndpoints":
-                engine.refreshLocalEnvironment()
+                engine.refreshEndpointsNow()
                 sendRPCResponse(id: req.id, ok: true, result: engine.endpointsBridgeArray(), error: nil)
 
             case "copyText":

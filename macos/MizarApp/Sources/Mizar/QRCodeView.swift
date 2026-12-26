@@ -89,8 +89,5 @@ struct QRCodeView: View {
         }
         .padding(22)
         .frame(width: 360)
-        .onAppear {
-            engine.refreshLocalEnvironment()
-        }
     }
 }

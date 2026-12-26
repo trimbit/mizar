@@ -19,6 +19,7 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CoreImage"),
+                .linkedFramework("Network"),
                 .linkedFramework("ServiceManagement")
             ]
         ),

@@ -74,9 +74,6 @@ struct ConsoleWindowView: View {
         .sheet(isPresented: $showLogsSheet) {
             ConsoleLogsSheet(engine: engine)
         }
-        .onAppear {
-            engine.pollNow()
-        }
     }
 
     @ViewBuilder

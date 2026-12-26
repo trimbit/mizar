@@ -7,8 +7,17 @@ import SwiftUI
 struct OnboardingView: View {
     @ObservedObject var engine: EngineController
     let onOpenConsole: () -> Void
+    var onDismiss: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @AppStorage("mizar.suppressAutoOnboarding") private var suppressAutoOnboarding = false
+
+    private func closeView() {
+        if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -73,11 +82,11 @@ struct OnboardingView: View {
                     .font(.caption)
                 Spacer()
                 Button(MizarStrings.text("Later")) {
-                    dismiss()
+                    closeView()
                 }
                 Button(MizarStrings.text("Open Console")) {
                     onOpenConsole()
-                    dismiss()
+                    closeView()
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -85,7 +94,10 @@ struct OnboardingView: View {
         .padding(20)
         .frame(width: 480)
         .onAppear {
-            engine.pollNow()
+            engine.setPermissionUIVisible(true)
+        }
+        .onDisappear {
+            engine.setPermissionUIVisible(false)
         }
     }
 
