@@ -40,8 +40,10 @@
   #include <unistd.h>
 #endif
 #ifdef __APPLE__
+  #include "local_control.h"
   #include "platform/macos/host_metrics.h"
   #include "platform/macos/misc.h"
+  #include "platform/macos/virtual_display.h"
 #endif
 
 // lib includes
@@ -1976,7 +1978,13 @@ namespace confighttp {
         proc::proc.terminate();
       }
       display_device::revert_configuration();
+#ifdef __APPLE__
+      const auto display_cfg = config::display_runtime_config();
+      const bool anchor_policy_enabled = display_cfg.virtual_display_enabled && display_cfg.output_name.empty();
+      ::virtual_display_on_streaming_stopped(anchor_policy_enabled, 0);
+#else
       platf::virtual_display_destroy();
+#endif
       return prev_count;
     }
   }  // namespace
@@ -3628,9 +3636,13 @@ namespace confighttp {
           next_mouse_confine = parse_runtime_bool(*it, true);
         }
         config::input.mouse_confine_to_stream_display.store(next_mouse_confine, std::memory_order_release);
+#ifdef __APPLE__
+        ::virtual_display_set_policy(next_virtual_display && next_output_name.empty());
+#else
         if ((!next_virtual_display || !next_output_name.empty()) && stream::total_active_session_count() == 0) {
           platf::virtual_display_destroy();
         }
+#endif
         if (auto it = input_tree.find("web_file_transfer"); it != input_tree.end() && !it->is_null()) {
           const bool prev_ft = config::sunshine.web_file_transfer;
           config::sunshine.web_file_transfer = parse_runtime_bool(*it, prev_ft);
@@ -5181,6 +5193,9 @@ namespace confighttp {
     auto http_ready_guard = util::fail_guard([]() {
       g_network_listening.store(false);
       g_http_ready.store(false, std::memory_order_release);
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
     });
     try {
       session_history::list();  // Expire old records even when the console stays closed.
@@ -5272,6 +5287,9 @@ namespace confighttp {
             if (marks_http_ready) {
               g_http_ready.store(true, std::memory_order_release);
             }
+#ifdef __APPLE__
+            local_control::notify_state_changed();
+#endif
           });
         },
         [srv]() { srv->stop(); },
@@ -5289,6 +5307,9 @@ namespace confighttp {
     shutdown_event->view();
     g_network_listening.store(false);
     g_http_ready.store(false, std::memory_order_release);
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
 
     webrtc::terminate_sessions();
     if (g_web_files_init_mode.load(std::memory_order_acquire) >= 0) {

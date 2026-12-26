@@ -738,13 +738,56 @@ namespace video {
   );
 
   /**
-   * @brief Mark an in-flight virtual display resize so captureThread defers reinitialization
-   *        until the new display and reinit_capture resolution event are both ready.
+   * @brief Explicit capture-quiesce synchronization barrier for virtual display reconfigurations.
+   *
+   * Coordinates the resize caller (begin_reconfig / end_reconfig) with captureThread
+   * (park_until_reconfig_done) and the active capture backend's non-blocking wake hook so
+   * ScreenCaptureKit callbacks pause and captureThread parks before vd_helper mutates displays.
+   */
+  class capture_quiesce_barrier_t {
+  public:
+    using wake_cb_t = std::function<void()>;
+
+    void set_capture_active(bool active);
+    void set_wake_callback(wake_cb_t cb);
+    void clear_wake_callback();
+
+    bool begin_reconfig(std::chrono::milliseconds quiesce_timeout = std::chrono::milliseconds(500));
+    void end_reconfig();
+
+    [[nodiscard]] bool is_reconfig_in_flight() const;
+    [[nodiscard]] bool is_capture_parked() const;
+
+    bool park_until_reconfig_done(
+      std::chrono::milliseconds timeout,
+      const std::function<bool()> &keep_running
+    );
+
+  private:
+    mutable std::mutex mutex_;
+    std::condition_variable reconfig_done_cv_;
+    std::condition_variable quiesce_cv_;
+    std::atomic<int> in_flight_count_ {0};
+    bool capture_active_ {false};
+    bool capture_parked_ {false};
+    wake_cb_t wake_cb_;
+  };
+
+  /**
+   * @brief Register/clear the non-blocking callback invoked when a virtual display resize starts
+   *        so the active capture backend pauses callbacks immediately.
+   */
+  void register_virtual_display_quiesce_callback(capture_quiesce_barrier_t::wake_cb_t cb);
+  void clear_virtual_display_quiesce_callback();
+
+  /**
+   * @brief Quiesce active capture and mark an in-flight virtual display resize so captureThread
+   *        parks at the barrier until the new display and reinit_capture event are ready.
    */
   void begin_virtual_display_resize();
 
   /**
-   * @brief Complete an in-flight virtual display resize and wake captureThread.
+   * @brief Complete an in-flight virtual display resize and resume captureThread.
    */
   void end_virtual_display_resize();
 

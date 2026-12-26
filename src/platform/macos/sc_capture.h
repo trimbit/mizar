@@ -88,7 +88,13 @@ typedef bool (^VideoFrameCallbackBlock)(CMSampleBufferRef);
 extern "C" {
 #endif
 void macos_wake_display(void);
+void macos_invalidate_sck_ready_content(void);
+void macos_report_screen_capture_permission_revoked(const char *reason);
 bool macos_wait_for_display_in_sck(uint32_t display_id, int timeout_ms);
+bool macos_wait_for_display_in_sck_geometry(uint32_t display_id,
+                                            int expected_logical_w,
+                                            int expected_logical_h,
+                                            int timeout_ms);
 #ifdef __cplusplus
 }
 #endif

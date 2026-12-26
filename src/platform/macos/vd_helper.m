@@ -261,6 +261,20 @@ static void setupShutdownHandlers(void) {
     dispatch_resume(sighup_src);
   }
 
+  // Watch parent process exit directly via kqueue (belt-and-suspenders alongside stdin EOF)
+  // so vd_helper can never become an orphan even if another fd keeps stdin open.
+  const pid_t parent_pid = getppid();
+  if (parent_pid > 1) {
+    static dispatch_source_t parent_exit_src;
+    parent_exit_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)parent_pid, DISPATCH_PROC_EXIT, queue);
+    if (parent_exit_src) {
+      dispatch_source_set_event_handler(parent_exit_src, ^{
+        handleShutdown("parent process exited");
+      });
+      dispatch_resume(parent_exit_src);
+    }
+  }
+
   // Prepare stdin command/EOF source; resumed in main() only after initial display creation succeeds
   // so handleInPlaceResize never races with initial setup on keepAlive/keepDesc.
   ctrl_queue = dispatch_queue_create("io.github.trimbit.mizar.vd_helper.ctrl", DISPATCH_QUEUE_SERIAL);
@@ -429,6 +443,20 @@ static void deactivateDisplay(CGDirectDisplayID displayID) {
 static BOOL validateDisplay(CGDirectDisplayID displayID, int expectedLogicalWidth, int expectedLogicalHeight,
                             int expectedPixelWidth, int expectedPixelHeight, int expectedFPS, BOOL hidpi,
                             BOOL logDetails) {
+  if (!CGDisplayIsOnline(displayID)) {
+    if (logDetails) {
+      fprintf(stderr, "[vd_helper] Virtual display %u is not online\n", displayID);
+    }
+    return NO;
+  }
+  const CGRect bounds = CGDisplayBounds(displayID);
+  if (CGRectIsEmpty(bounds) || bounds.size.width <= 0.0 || bounds.size.height <= 0.0) {
+    if (logDetails) {
+      fprintf(stderr, "[vd_helper] Virtual display %u has empty bounds (%.0fx%.0f)\n",
+              displayID, bounds.size.width, bounds.size.height);
+    }
+    return NO;
+  }
   CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
   if (!mode) {
     if (logDetails) {
@@ -950,6 +978,7 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
   // configuration transaction is committed. Commit a zero-move origin configuration on the
   // existing display so WindowServer activates the new mode in-place without disabling the
   // display or interrupting ScreenCaptureKit.
+  const uint64_t beforeCommitSeq = atomic_load_explicit(&displayReconfigSeq, memory_order_acquire);
   const CGRect currentBounds = CGDisplayBounds(displayID);
   CGDisplayConfigRef commitCfg = NULL;
   if (CGBeginDisplayConfiguration(&commitCfg) == kCGErrorSuccess && commitCfg) {
@@ -961,6 +990,7 @@ static BOOL handleInPlaceResize(int logicalWidth, int logicalHeight,
       fprintf(stderr, "[vd_helper] In-place display config commit returned %d\n", commitErr);
     }
   }
+  waitForReconfigOrTimeoutMs(150, beforeCommitSeq);
 
   BOOL valid = validateDisplay(displayID, logicalWidth, logicalHeight,
                                backingWidth, backingHeight, fps, hidpi, YES);

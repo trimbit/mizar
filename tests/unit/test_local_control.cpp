@@ -14,8 +14,11 @@
   #include <filesystem>
   #include <fstream>
   #include <mutex>
+  #include <optional>
   #include <string>
+  #include <thread>
 
+  #include <poll.h>
   #include <sys/socket.h>
   #include <sys/stat.h>
   #include <sys/un.h>
@@ -23,6 +26,7 @@
   #include <unistd.h>
 
   #include <src/entry_handler.h>
+  #include <src/local_auth_token.h>
   #include <src/local_control.h>
 
 namespace {
@@ -64,6 +68,115 @@ namespace {
     ::close(fd);
     return response;
   }
+
+  class ndjson_stream_client_t {
+  public:
+    explicit ndjson_stream_client_t(const std::string &socket_path) {
+      fd_ = ::socket(AF_UNIX, SOCK_STREAM, 0);
+      if (fd_ < 0) {
+        return;
+      }
+      struct sockaddr_un addr {};
+      addr.sun_family = AF_UNIX;
+      std::memcpy(addr.sun_path, socket_path.c_str(), socket_path.size() + 1);
+      if (::connect(fd_, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) != 0) {
+        ::close(fd_);
+        fd_ = -1;
+      }
+    }
+
+    ~ndjson_stream_client_t() {
+      close();
+    }
+
+    [[nodiscard]] bool is_open() const {
+      return fd_ >= 0;
+    }
+
+    void close() {
+      if (fd_ >= 0) {
+        ::close(fd_);
+        fd_ = -1;
+      }
+    }
+
+    bool send_json(const nlohmann::json &obj) {
+      if (fd_ < 0) {
+        return false;
+      }
+      std::string payload = obj.dump();
+      payload.push_back('\n');
+      std::size_t written = 0;
+      while (written < payload.size()) {
+        const ssize_t n = ::send(fd_, payload.data() + written, payload.size() - written, 0);
+        if (n <= 0) {
+          return false;
+        }
+        written += static_cast<std::size_t>(n);
+      }
+      return true;
+    }
+
+    std::optional<nlohmann::json> read_json(int timeout_ms = 2000) {
+      if (fd_ < 0) {
+        return std::nullopt;
+      }
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+      for (;;) {
+        const auto nl = buf_.find('\n');
+        if (nl != std::string::npos) {
+          std::string line = buf_.substr(0, nl);
+          buf_.erase(0, nl + 1);
+          return nlohmann::json::parse(line);
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+          return std::nullopt;
+        }
+        const int wait_ms = static_cast<int>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count()
+        );
+        struct pollfd pfd {.fd = fd_, .events = POLLIN, .revents = 0};
+        const int rc = ::poll(&pfd, 1, std::max(1, wait_ms));
+        if (rc <= 0) {
+          return std::nullopt;
+        }
+        char tmp[1024];
+        const ssize_t n = ::recv(fd_, tmp, sizeof(tmp), 0);
+        if (n <= 0) {
+          eof_ = true;
+          return std::nullopt;
+        }
+        buf_.append(tmp, static_cast<std::size_t>(n));
+      }
+    }
+
+    bool wait_eof(int timeout_ms = 2000) {
+      if (eof_) {
+        return true;
+      }
+      if (fd_ < 0) {
+        return true;
+      }
+      struct pollfd pfd {.fd = fd_, .events = POLLIN, .revents = 0};
+      const int rc = ::poll(&pfd, 1, timeout_ms);
+      if (rc <= 0) {
+        return false;
+      }
+      char tmp[64];
+      const ssize_t n = ::recv(fd_, tmp, sizeof(tmp), 0);
+      if (n == 0) {
+        eof_ = true;
+        return true;
+      }
+      return false;
+    }
+
+  private:
+    int fd_ {-1};
+    bool eof_ {false};
+    std::string buf_;
+  };
 
   class scoped_env_var_t {
   public:
@@ -444,6 +557,443 @@ TEST(LocalControlTest, ParentExitWatcherFiresWhenMonitoredProcessExits) {
 
   int status = 0;
   ASSERT_EQ(::waitpid(child, &status, 0), child);
+}
+
+TEST(LocalControlTest, SubscribeInitialSnapshotDiscretePushAndZeroIdleTraffic) {
+  char dir_tpl[] = "/tmp/mizar-ctrl-sub.XXXXXX";
+  ASSERT_NE(::mkdtemp(dir_tpl), nullptr);
+  const std::filesystem::path dir_path(dir_tpl);
+  const std::string sock_path = (dir_path / "control.sock").string();
+
+  std::mutex state_mu;
+  nlohmann::json current_state {
+    {"instanceId", "inst-1"},
+    {"pid", 1234},
+    {"generation", 1},
+    {"version", "0.3.0"},
+    {"hostName", "TestMac"},
+    {"webPort", 47990},
+    {"readiness", "starting"},
+    {"httpReady", false},
+    {"localAuthTokenReady", false},
+    {"localAuthTokenPath", ""},
+    {"localAuthTokenGeneration", 0},
+    {"credentialsConfigured", false},
+    {"remoteAccessEnabled", false},
+    {"screenCaptureAllowed", true},
+    {"activeSessions", 0},
+    {"runningAppId", 0},
+    {"sessions", nlohmann::json::array()},
+    {"streamEvents", nlohmann::json::array()},
+    {"pairingPending", false},
+    {"pairedClients", nlohmann::json::array()},
+  };
+
+  local_control::callbacks_t cbs;
+  cbs.status = [&]() {
+    std::lock_guard<std::mutex> lg(state_mu);
+    return current_state;
+  };
+
+  {
+    auto server = local_control::start(sock_path, std::move(cbs));
+    ASSERT_NE(server, nullptr);
+
+    ndjson_stream_client_t sub(sock_path);
+    ASSERT_TRUE(sub.is_open());
+    ASSERT_TRUE(sub.send_json({{"cmd", "subscribe"}, {"telemetry", false}, {"id", "sub-1"}}));
+
+    const auto ack = sub.read_json();
+    ASSERT_TRUE(ack.has_value());
+    EXPECT_EQ(ack->at("id"), "sub-1");
+    EXPECT_TRUE(ack->at("ok").get<bool>());
+    EXPECT_TRUE(ack->at("data").at("subscribed").get<bool>());
+    EXPECT_FALSE(ack->at("data").at("telemetry").get<bool>());
+    EXPECT_EQ(ack->at("data").at("protocolVersion"), 1);
+    EXPECT_EQ(ack->at("data").at("state_seq"), 1u);
+
+    const auto initial_ev = sub.read_json();
+    ASSERT_TRUE(initial_ev.has_value());
+    EXPECT_EQ(initial_ev->at("event"), "state");
+    EXPECT_EQ(initial_ev->at("state_seq"), 1u);
+    EXPECT_FALSE(initial_ev->contains("ok"));
+    EXPECT_EQ(initial_ev->at("data").at("readiness"), "starting");
+    EXPECT_FALSE(initial_ev->at("data").at("httpReady").get<bool>());
+
+    // Duplicate subscribe on an already-subscribed connection returns already_subscribed and keeps stream alive.
+    ASSERT_TRUE(sub.send_json({{"cmd", "subscribe"}, {"id", "sub-dup"}}));
+    const auto dup_reply = sub.read_json();
+    ASSERT_TRUE(dup_reply.has_value());
+    EXPECT_EQ(dup_reply->at("id"), "sub-dup");
+    EXPECT_FALSE(dup_reply->at("ok").get<bool>());
+    EXPECT_EQ(dup_reply->at("error").at("code"), "already_subscribed");
+
+    // Idle & redundant no-op notifications must produce ZERO pushed frames and leave state_seq unchanged.
+    server->notify_state_changed();
+    server->notify_state_changed();
+    EXPECT_FALSE(sub.read_json(150).has_value());
+    EXPECT_EQ(server->state_seq(), 1u);
+
+    // Mutate discrete state: httpReady + token ready + readiness -> pushes state_seq = 2.
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      current_state["httpReady"] = true;
+      current_state["localAuthTokenReady"] = true;
+      current_state["localAuthTokenPath"] = "/tmp/test/local-auth.token";
+      current_state["localAuthTokenGeneration"] = 1;
+      current_state["readiness"] = "ready";
+    }
+    server->notify_state_changed();
+
+    const auto ev2 = sub.read_json();
+    ASSERT_TRUE(ev2.has_value());
+    EXPECT_EQ(ev2->at("event"), "state");
+    EXPECT_EQ(ev2->at("state_seq"), 2u);
+    EXPECT_EQ(ev2->at("data").at("readiness"), "ready");
+    EXPECT_TRUE(ev2->at("data").at("httpReady").get<bool>());
+
+    // Mutate pairingPending -> pushes state_seq = 3.
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      current_state["pairingPending"] = true;
+    }
+    server->notify_state_changed();
+
+    const auto ev3 = sub.read_json();
+    ASSERT_TRUE(ev3.has_value());
+    EXPECT_EQ(ev3->at("event"), "state");
+    EXPECT_EQ(ev3->at("state_seq"), 3u);
+    EXPECT_TRUE(ev3->at("data").at("pairingPending").get<bool>());
+
+    // One-shot backwards-compatible status works concurrently while subscriber stays connected.
+    const auto oneshot = nlohmann::json::parse(roundtrip_unix_socket(sock_path, R"({"cmd":"status"})"));
+    ASSERT_TRUE(oneshot.at("ok").get<bool>());
+    EXPECT_TRUE(oneshot.at("data").at("pairingPending").get<bool>());
+
+    // Ping on subscribed connection returns pong + current state_seq without mutating state_seq or emitting events.
+    ASSERT_TRUE(sub.send_json({{"cmd", "ping"}, {"id", 99}}));
+    const auto pong = sub.read_json();
+    ASSERT_TRUE(pong.has_value());
+    EXPECT_EQ(pong->at("id"), 99);
+    EXPECT_TRUE(pong->at("ok").get<bool>());
+    EXPECT_TRUE(pong->at("data").at("pong").get<bool>());
+    EXPECT_EQ(pong->at("data").at("state_seq"), 3u);
+    EXPECT_FALSE(sub.read_json(120).has_value());
+    EXPECT_EQ(server->state_seq(), 3u);
+
+    // One-shot ping works and closes cleanly.
+    const auto oneshot_ping = nlohmann::json::parse(roundtrip_unix_socket(sock_path, R"({"cmd":"ping"})"));
+    EXPECT_TRUE(oneshot_ping.at("ok").get<bool>());
+    EXPECT_TRUE(oneshot_ping.at("data").at("pong").get<bool>());
+    EXPECT_EQ(oneshot_ping.at("data").at("state_seq"), 3u);
+
+    // Clean unsubscribe replies and closes connection.
+    ASSERT_TRUE(sub.send_json({{"cmd", "unsubscribe"}, {"id", "unsub-1"}}));
+    const auto unsub_reply = sub.read_json();
+    ASSERT_TRUE(unsub_reply.has_value());
+    EXPECT_EQ(unsub_reply->at("id"), "unsub-1");
+    EXPECT_TRUE(unsub_reply->at("ok").get<bool>());
+    EXPECT_FALSE(unsub_reply->at("data").at("subscribed").get<bool>());
+    EXPECT_TRUE(sub.wait_eof());
+  }
+
+  std::error_code ec;
+  std::filesystem::remove_all(dir_path, ec);
+}
+
+TEST(LocalControlTest, TelemetryGatingLiveToggleCoalescingAndDisconnectCleanup) {
+  char dir_tpl[] = "/tmp/mizar-ctrl-tel.XXXXXX";
+  ASSERT_NE(::mkdtemp(dir_tpl), nullptr);
+  const std::filesystem::path dir_path(dir_tpl);
+  const std::string sock_path = (dir_path / "control.sock").string();
+
+  std::mutex state_mu;
+  std::atomic<int> status_calls {0};
+  int bitrate_kbps = 20000;
+  int fps = 60;
+
+  local_control::callbacks_t cbs;
+  cbs.status = [&]() {
+    status_calls.fetch_add(1, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lg(state_mu);
+    return nlohmann::json {
+      {"instanceId", "inst-tel"},
+      {"pid", 1234},
+      {"generation", 1},
+      {"readiness", "ready"},
+      {"httpReady", true},
+      {"localAuthTokenReady", true},
+      {"localAuthTokenPath", "/tmp/tok"},
+      {"activeSessions", 1},
+      {"sessions", nlohmann::json::array({{
+        {"id", "sess-1"},
+        {"clientName", "iPad"},
+        {"appName", "Desktop"},
+        {"address", "192.168.1.50"},
+        {"transport", "webrtc"},
+        {"width", 1920},
+        {"height", 1080},
+        {"fps", fps},
+        {"scale", 1.0},
+        {"bitrateKbps", bitrate_kbps},
+      }})},
+    };
+  };
+
+  {
+    local_control::options_t opts;
+    opts.telemetry_min_interval_ms = 0;
+    auto server = local_control::start(sock_path, std::move(cbs), opts);
+    ASSERT_NE(server, nullptr);
+
+    // Non-subscribed set_telemetry / unsubscribe must fail with not_subscribed.
+    const auto bad_tel = nlohmann::json::parse(roundtrip_unix_socket(sock_path, R"({"cmd":"set_telemetry","telemetry":true})"));
+    EXPECT_FALSE(bad_tel.at("ok").get<bool>());
+    EXPECT_EQ(bad_tel.at("error").at("code"), "not_subscribed");
+    const auto bad_unsub = nlohmann::json::parse(roundtrip_unix_socket(sock_path, R"({"cmd":"unsubscribe"})"));
+    EXPECT_FALSE(bad_unsub.at("ok").get<bool>());
+    EXPECT_EQ(bad_unsub.at("error").at("code"), "not_subscribed");
+
+    ndjson_stream_client_t sub_a(sock_path);
+    ndjson_stream_client_t sub_b(sock_path);
+    ASSERT_TRUE(sub_a.is_open());
+    ASSERT_TRUE(sub_b.is_open());
+
+    ASSERT_TRUE(sub_a.send_json({{"cmd", "subscribe"}, {"telemetry", false}}));
+    ASSERT_TRUE(sub_a.read_json().has_value());  // ack
+    ASSERT_TRUE(sub_a.read_json().has_value());  // initial state
+
+    ASSERT_TRUE(sub_b.send_json({{"cmd", "subscribe"}, {"telemetry", false}}));
+    ASSERT_TRUE(sub_b.read_json().has_value());  // ack
+    ASSERT_TRUE(sub_b.read_json().has_value());  // initial state
+
+    // With zero telemetry subscribers, notify_telemetry_changed must not even invoke callbacks.status() or emit anything.
+    const int calls_before = status_calls.load(std::memory_order_relaxed);
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      bitrate_kbps = 25000;
+      fps = 59;
+    }
+    server->notify_telemetry_changed();
+    EXPECT_FALSE(sub_a.read_json(120).has_value());
+    EXPECT_FALSE(sub_b.read_json(50).has_value());
+    EXPECT_EQ(status_calls.load(std::memory_order_relaxed), calls_before);
+
+    // Even if discrete state check runs, bitrate/fps-only change must NOT bump state_seq or emit "state".
+    server->notify_state_changed();
+    EXPECT_FALSE(sub_a.read_json(120).has_value());
+    EXPECT_EQ(server->state_seq(), 1u);
+
+    // Enable telemetry on sub_a live -> ack + immediate telemetry snapshot carrying 25000 kbps / 59 fps.
+    ASSERT_TRUE(sub_a.send_json({{"cmd", "set_telemetry"}, {"telemetry", true}, {"id", "t-on"}}));
+    const auto tel_ack = sub_a.read_json();
+    ASSERT_TRUE(tel_ack.has_value());
+    EXPECT_EQ(tel_ack->at("id"), "t-on");
+    EXPECT_TRUE(tel_ack->at("ok").get<bool>());
+    EXPECT_TRUE(tel_ack->at("data").at("telemetry").get<bool>());
+
+    const auto tel_snap = sub_a.read_json();
+    ASSERT_TRUE(tel_snap.has_value());
+    EXPECT_EQ(tel_snap->at("event"), "telemetry");
+    EXPECT_EQ(tel_snap->at("state_seq"), 1u);
+    EXPECT_EQ(tel_snap->at("data").at("activeSessions"), 1);
+    EXPECT_EQ(tel_snap->at("data").at("sessions").at(0).at("bitrateKbps"), 25000);
+    EXPECT_EQ(tel_snap->at("data").at("sessions").at(0).at("fps"), 59);
+    EXPECT_FALSE(sub_b.read_json(80).has_value());
+
+    // Subsequent telemetry mutation goes ONLY to sub_a, not sub_b, and does NOT increment state_seq.
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      bitrate_kbps = 31000;
+    }
+    server->notify_telemetry_changed();
+
+    const auto tel_upd = sub_a.read_json();
+    ASSERT_TRUE(tel_upd.has_value());
+    EXPECT_EQ(tel_upd->at("event"), "telemetry");
+    EXPECT_EQ(tel_upd->at("state_seq"), 1u);
+    EXPECT_EQ(tel_upd->at("data").at("sessions").at(0).at("bitrateKbps"), 31000);
+    EXPECT_FALSE(sub_b.read_json(80).has_value());
+    EXPECT_EQ(server->state_seq(), 1u);
+
+    // Abruptly disconnect sub_a (the only telemetry subscriber) -> server must clean it up and stop calling status() on telemetry ticks.
+    sub_a.close();
+    // Trigger one roundtrip on sub_b to ensure the event loop processed sub_a's EOF cleanly.
+    ASSERT_TRUE(sub_b.send_json({{"cmd", "ping"}}));
+    ASSERT_TRUE(sub_b.read_json().has_value());
+
+    const int calls_after_drop = status_calls.load(std::memory_order_relaxed);
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      bitrate_kbps = 18000;
+    }
+    server->notify_telemetry_changed();
+    EXPECT_FALSE(sub_b.read_json(120).has_value());
+    EXPECT_EQ(status_calls.load(std::memory_order_relaxed), calls_after_drop);
+  }
+
+  // Coalescing / rate-limit test: rapid telemetry updates within telemetry_min_interval_ms flush the trailing value.
+  {
+    int burst_bitrate = 10000;
+    local_control::callbacks_t rate_cbs;
+    rate_cbs.status = [&]() {
+      std::lock_guard<std::mutex> lg(state_mu);
+      return nlohmann::json {
+        {"activeSessions", 1},
+        {"sessions", nlohmann::json::array({{
+          {"id", "sess-burst"},
+          {"clientName", "iPad"},
+          {"appName", "Desktop"},
+          {"address", "192.168.1.50"},
+          {"transport", "webrtc"},
+          {"width", 1920},
+          {"height", 1080},
+          {"fps", 60},
+          {"scale", 1.0},
+          {"bitrateKbps", burst_bitrate},
+        }})},
+      };
+    };
+
+    local_control::options_t rate_opts;
+    rate_opts.telemetry_min_interval_ms = 80;
+    auto server = local_control::start(sock_path, std::move(rate_cbs), rate_opts);
+    ASSERT_NE(server, nullptr);
+
+    ndjson_stream_client_t sub(sock_path);
+    ASSERT_TRUE(sub.is_open());
+    ASSERT_TRUE(sub.send_json({{"cmd", "subscribe"}, {"telemetry", true}}));
+    ASSERT_TRUE(sub.read_json().has_value());  // ack
+    ASSERT_TRUE(sub.read_json().has_value());  // initial state
+
+    // First update emits immediately.
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      burst_bitrate = 15000;
+    }
+    server->notify_telemetry_changed();
+    const auto first = sub.read_json(500);
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first->at("event"), "telemetry");
+    EXPECT_EQ(first->at("data").at("sessions").at(0).at("bitrateKbps"), 15000);
+
+    // Burst within 80ms window coalesces to trailing value 22000.
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      burst_bitrate = 18000;
+    }
+    server->notify_telemetry_changed();
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      burst_bitrate = 22000;
+    }
+    server->notify_telemetry_changed();
+
+    const auto trailing = sub.read_json(500);
+    ASSERT_TRUE(trailing.has_value());
+    EXPECT_EQ(trailing->at("event"), "telemetry");
+    EXPECT_EQ(trailing->at("data").at("sessions").at(0).at("bitrateKbps"), 22000);
+  }
+
+  std::error_code ec;
+  std::filesystem::remove_all(dir_path, ec);
+}
+
+TEST(LocalControlTest, PermissionRevokedEmitsOrderedEventsAndTokenRotationPushesState) {
+  char dir_tpl[] = "/tmp/mizar-ctrl-perm.XXXXXX";
+  ASSERT_NE(::mkdtemp(dir_tpl), nullptr);
+  const std::filesystem::path dir_path(dir_tpl);
+  const std::string sock_path = (dir_path / "control.sock").string();
+
+  std::mutex state_mu;
+  bool screen_allowed = true;
+
+  local_control::callbacks_t cbs;
+  cbs.status = [&]() {
+    std::lock_guard<std::mutex> lg(state_mu);
+    return nlohmann::json {
+      {"readiness", "ready"},
+      {"screenCaptureAllowed", screen_allowed},
+    };
+  };
+
+  {
+    auto server = local_control::start(sock_path, std::move(cbs));
+    ASSERT_NE(server, nullptr);
+
+    ndjson_stream_client_t sub(sock_path);
+    ASSERT_TRUE(sub.is_open());
+    ASSERT_TRUE(sub.send_json({{"cmd", "subscribe"}, {"telemetry", false}}));
+    ASSERT_TRUE(sub.read_json().has_value());  // ack
+    const auto init_state = sub.read_json();
+    ASSERT_TRUE(init_state.has_value());
+    EXPECT_TRUE(init_state->at("data").at("screenCaptureAllowed").get<bool>());
+    EXPECT_EQ(init_state->at("state_seq"), 1u);
+
+    {
+      std::lock_guard<std::mutex> lg(state_mu);
+      screen_allowed = false;
+    }
+    server->notify_permission_revoked("screenRecording", "SCStreamErrorUserDeclined");
+
+    const auto revoked_ev = sub.read_json();
+    ASSERT_TRUE(revoked_ev.has_value());
+    EXPECT_EQ(revoked_ev->at("event"), "permissionRevoked");
+    EXPECT_EQ(revoked_ev->at("state_seq"), 2u);
+    EXPECT_EQ(revoked_ev->at("data").at("permission"), "screenRecording");
+    EXPECT_EQ(revoked_ev->at("data").at("reason"), "SCStreamErrorUserDeclined");
+
+    const auto updated_state = sub.read_json();
+    ASSERT_TRUE(updated_state.has_value());
+    EXPECT_EQ(updated_state->at("event"), "state");
+    EXPECT_EQ(updated_state->at("state_seq"), 3u);
+    EXPECT_FALSE(updated_state->at("data").at("screenCaptureAllowed").get<bool>());
+  }
+
+  // Verify start_default emits live state push on local_auth_token rotation via global notify_state_changed().
+  {
+    scoped_env_var_t token_env("MIZAR_LOCAL_TOKEN_FILE");
+    scoped_env_var_t managed_env("MIZAR_HOST_MANAGED");
+    const std::string token_file = (dir_path / "local-auth.token").string();
+    token_env.set(token_file);
+    managed_env.unset();
+
+    auto cleanup_token = util::fail_guard([]() {
+      confighttp::local_auth_token::cleanup();
+    });
+
+    ASSERT_TRUE(confighttp::local_auth_token::initialize());
+    const auto gen1 = confighttp::local_auth_token::generation();
+    ASSERT_GT(gen1, 0u);
+
+    auto shutdown_event = std::make_shared<safe::event_t<bool>>();
+    auto server = local_control::start_default(sock_path, "0.3.0", shutdown_event);
+    ASSERT_NE(server, nullptr);
+
+    ndjson_stream_client_t sub(sock_path);
+    ASSERT_TRUE(sub.is_open());
+    ASSERT_TRUE(sub.send_json({{"cmd", "subscribe"}, {"telemetry", false}}));
+    ASSERT_TRUE(sub.read_json().has_value());  // ack
+    const auto snap1 = sub.read_json();
+    ASSERT_TRUE(snap1.has_value());
+    EXPECT_EQ(snap1->at("event"), "state");
+    EXPECT_EQ(snap1->at("data").at("localAuthTokenGeneration"), gen1);
+    const auto seq1 = snap1->at("state_seq").get<std::uint64_t>();
+
+    // Rotating the token at the same path must bump localAuthTokenGeneration and push a new state event.
+    ASSERT_TRUE(confighttp::local_auth_token::initialize());
+    const auto gen2 = confighttp::local_auth_token::generation();
+    EXPECT_GT(gen2, gen1);
+
+    const auto snap2 = sub.read_json();
+    ASSERT_TRUE(snap2.has_value());
+    EXPECT_EQ(snap2->at("event"), "state");
+    EXPECT_GT(snap2->at("state_seq").get<std::uint64_t>(), seq1);
+    EXPECT_EQ(snap2->at("data").at("localAuthTokenGeneration"), gen2);
+  }
+
+  std::error_code ec;
+  std::filesystem::remove_all(dir_path, ec);
 }
 
 #endif

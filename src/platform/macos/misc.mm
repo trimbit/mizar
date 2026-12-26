@@ -40,6 +40,7 @@
 // local includes
 #include "misc.h"
 #include "virtual_display.h"
+#include "src/config.h"
 #include "src/entry_handler.h"
 #include "src/local_control.h"
 #include "src/logging.h"
@@ -59,7 +60,18 @@ namespace platf {
 
   // Return whether screen capture is allowed for this process.
   bool is_screen_capture_allowed() {
-    return screen_capture_allowed;
+    return screen_capture_allowed.load(std::memory_order_acquire);
+  }
+
+  void report_screen_capture_permission_revoked(std::string reason) {
+    const bool was_allowed = screen_capture_allowed.exchange(false, std::memory_order_acq_rel);
+    if (reason.empty()) {
+      reason = "Screen Recording permission was revoked";
+    }
+    if (was_allowed) {
+      BOOST_LOG(error) << "Screen capture permission revoked: "sv << reason;
+      local_control::notify_permission_revoked("screenRecording", std::move(reason));
+    }
   }
 
   std::unique_ptr<deinit_t> init() {
@@ -73,7 +85,8 @@ namespace platf {
       return nullptr;
     }
     // Record that we determined that we have the screen capture permission.
-    screen_capture_allowed = true;
+    screen_capture_allowed.store(true, std::memory_order_release);
+    local_control::notify_state_changed();
     return std::make_unique<deinit_t>();
   }
 
@@ -403,6 +416,12 @@ namespace platf {
     platf::wake_display();
   }
 
+  extern "C" void macos_report_screen_capture_permission_revoked(const char *reason) {
+    platf::report_screen_capture_permission_revoked(
+      (reason != nullptr && reason[0] != '\0') ? std::string(reason) : std::string("Screen Recording permission was revoked")
+    );
+  }
+
   bool is_screen_locked() {
     CFDictionaryRef session = CGSessionCopyCurrentDictionary();
     if (session) {
@@ -417,7 +436,7 @@ namespace platf {
   }
 
   void streaming_will_start() {
-    ::virtual_display_cancel_destroy();
+    ::virtual_display_on_streaming_started();
 
     // 1. Explicitly wake up the display if it is sleeping (e.g., at lock screen or idle sleep)
     wake_display();
@@ -475,10 +494,13 @@ namespace platf {
   }
 
   void streaming_will_stop() {
-    // Keep the virtual display warm for 30 minutes after disconnect so quick reconnects
-    // reuse it in 0ms; power assertions are still released immediately below so macOS can sleep.
-    constexpr int kVirtualDisplayKeepAliveSeconds = 30 * 60;
-    ::virtual_display_schedule_destroy(kVirtualDisplayKeepAliveSeconds);
+    // On a headless host with virtual_display enabled (and no explicit physical output_name),
+    // retain the virtual display as a persistent anchor so disconnects leave no display gap and
+    // reconnects reshape in-place. When a physical display is present, keep it warm for 30 min.
+    constexpr int kVirtualDisplayKeepAliveSeconds = MIZAR_VD_DEFAULT_WARM_STANDBY_SECONDS;
+    const auto display_cfg = config::display_runtime_config();
+    const bool anchor_policy_enabled = display_cfg.virtual_display_enabled && display_cfg.output_name.empty();
+    ::virtual_display_on_streaming_stopped(anchor_policy_enabled, kVirtualDisplayKeepAliveSeconds);
 
     std::lock_guard lg {power_assertion_mutex};
 

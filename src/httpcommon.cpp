@@ -39,6 +39,9 @@
 #include "file_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
+#ifdef __APPLE__
+  #include "local_control.h"
+#endif
 #include "logging.h"
 #include "network.h"
 #include "nvhttp.h"
@@ -245,6 +248,9 @@ namespace http {
       config::sunshine.password = std::move(password);
       config::sunshine.salt = std::move(salt);
     }
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
     return 0;
   }
 

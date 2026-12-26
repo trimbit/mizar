@@ -24,6 +24,7 @@
 #import "src/platform/macos/sc_capture.h"
 #include "src/platform/macos/sc_capture_pacing.h"
 #include "src/platform/macos/virtual_display.h"
+#include "src/platform/macos/virtual_display_barrier.h"
 #include "src/platform/macos/virtual_display_identity.h"
 
 // Avoid conflict between AVFoundation and libavutil both defining AVMediaType
@@ -261,10 +262,27 @@ namespace platf {
     }
 
     bool try_live_resize(int target_width, int target_height) override {
-      if (!sc_capture || target_width <= 0 || target_height <= 0) {
+      if (!sc_capture || display_id == 0 || target_width <= 0 || target_height <= 0) {
         return false;
       }
-      if (![sc_capture isStreamActive] || !CGDisplayIsOnline(display_id)) {
+      if (display_id == platf::virtual_display_get_id()) {
+        if (!::virtual_display_wait_for_barrier(display_id, 1500)) {
+          BOOST_LOG(warning) << "Virtual display "sv << display_id
+                             << " did not confirm CoreGraphics reconfiguration before live resize; falling back to full reinit"sv;
+          return false;
+        }
+      }
+      const CGRect bounds = CGDisplayBounds(display_id);
+      const vd_capture_target_check_t check {
+        .display_id = static_cast<std::uint32_t>(display_id),
+        .is_online = CGDisplayIsOnline(display_id) ? true : false,
+        .bounds_width = (!CGRectIsEmpty(bounds) && std::isfinite(bounds.size.width)) ? (int) std::llround(bounds.size.width) : 0,
+        .bounds_height = (!CGRectIsEmpty(bounds) && std::isfinite(bounds.size.height)) ? (int) std::llround(bounds.size.height) : 0,
+        .target_width = target_width,
+        .target_height = target_height,
+        .reconfig_barrier_active = (display_id == platf::virtual_display_get_id() && ::virtual_display_is_reconfiguring()),
+      };
+      if (![sc_capture isStreamActive] || !vd_capture_target_is_valid(&check)) {
         return false;
       }
       if (![sc_capture updateCaptureWidth:target_width height:target_height]) {
@@ -357,6 +375,14 @@ namespace platf {
         [guard detach];
       });
 
+      SCCapture *quiesce_capture = sc_capture;
+      video::register_virtual_display_quiesce_callback([quiesce_capture]() {
+        [quiesce_capture pauseCaptureCallbacks];
+      });
+      auto clear_quiesce_cb = util::fail_guard([]() {
+        video::clear_virtual_display_quiesce_callback();
+      });
+
       struct sck_perf_stats_t {
         std::atomic<std::uint64_t> frames {0};
         std::atomic<std::int64_t> age_sum_us {0};
@@ -400,7 +426,13 @@ namespace platf {
       bool was_locked = platf::is_screen_locked();
       std::size_t expected_mode_w = 0;
       std::size_t expected_mode_h = 0;
-      if (CGDisplayModeRef initial_mode = CGDisplayCopyDisplayMode(display_id)) {
+      int vd_log_w = 0, vd_log_h = 0, vd_back_w = 0, vd_back_h = 0;
+      if (display_id != 0 && display_id == platf::virtual_display_get_id() &&
+          ::virtual_display_get_actual_mode(&vd_log_w, &vd_log_h, &vd_back_w, &vd_back_h) &&
+          vd_back_w > 0 && vd_back_h > 0) {
+        expected_mode_w = static_cast<std::size_t>(vd_back_w);
+        expected_mode_h = static_cast<std::size_t>(vd_back_h);
+      } else if (CGDisplayModeRef initial_mode = CGDisplayCopyDisplayMode(display_id)) {
         expected_mode_w = CGDisplayModeGetPixelWidth(initial_mode);
         expected_mode_h = CGDisplayModeGetPixelHeight(initial_mode);
         CFRelease(initial_mode);
@@ -415,6 +447,12 @@ namespace platf {
       std::uint64_t prev_perf_paced = 0;
 
       while (dispatch_semaphore_wait(signal, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) != 0) {
+        // Immediately yield to the quiesce barrier before touching CoreGraphics or SCStream config.
+        if (video::is_virtual_display_resize_in_flight()) {
+          [sc_capture pauseCaptureCallbacks];
+          return capture_e::reinit;
+        }
+
         // ScreenCaptureKit keeps running across display mode changes; detect pixel-geometry changes
         // explicitly so the pipeline rebuilds against the new mode.
         if (expected_mode_w > 0 && expected_mode_h > 0) {
@@ -535,6 +573,18 @@ namespace platf {
         }
       }
 
+      // If woken intentionally by the virtual display resize quiesce barrier while SCStream is
+      // still healthy, pause callbacks without stopping SCStream so try_live_resize can reuse it.
+      if (video::is_virtual_display_resize_in_flight()) {
+        if ([sc_capture isStreamActive]) {
+          [sc_capture pauseCaptureCallbacks];
+        } else {
+          [sc_capture stopCapture];
+          BOOST_LOG(info) << "SCCapture stream stopped during virtual display resize; reinitializing..."sv;
+        }
+        return capture_e::reinit;
+      }
+
       // Detach per-call callbacks on clean capture exit; SCStream teardown is owned by ~sc_display_t().
       std::shared_ptr<img_t> probe_img;
       if (![guard pullImage:&probe_img]) {
@@ -545,11 +595,6 @@ namespace platf {
       // Always stop the stream before returning on unexpected stops so no new frame callback
       // can be scheduled once the capture thread's callbacks go out of scope.
       [sc_capture stopCapture];
-
-      if (video::is_virtual_display_resize_in_flight()) {
-        BOOST_LOG(info) << "SCCapture stream stopped during virtual display resize; reinitializing..."sv;
-        return capture_e::reinit;
-      }
 
       BOOST_LOG(warning) << "SCCapture stream stopped unexpectedly while session is active; waking display and requesting reinitialization..."sv;
       platf::wake_display();
@@ -722,6 +767,42 @@ namespace platf {
       }
     }
     BOOST_LOG(info) << "Configuring selected display ("sv << selected_display_id << ") to stream"sv;
+
+    if (selected_display_id == kCGNullDirectDisplay) {
+      BOOST_LOG(error) << "Refusing to initialize capture: selected display ID is 0"sv;
+      return nullptr;
+    }
+
+    if (vd_id != 0 && selected_display_id == static_cast<CGDirectDisplayID>(vd_id)) {
+      if (!::virtual_display_wait_for_barrier(vd_id, 1500)) {
+        BOOST_LOG(warning) << "Virtual display "sv << vd_id
+                           << " did not pass CoreGraphics readiness barrier before capture start"sv;
+      }
+    }
+
+    const CGRect selected_bounds = CGDisplayBounds(selected_display_id);
+    const vd_capture_target_check_t target_check {
+      .display_id = static_cast<std::uint32_t>(selected_display_id),
+      .is_online = CGDisplayIsOnline(selected_display_id) ? true : false,
+      .bounds_width = (!CGRectIsEmpty(selected_bounds) && std::isfinite(selected_bounds.size.width))
+                        ? (int) std::llround(selected_bounds.size.width)
+                        : 0,
+      .bounds_height = (!CGRectIsEmpty(selected_bounds) && std::isfinite(selected_bounds.size.height))
+                         ? (int) std::llround(selected_bounds.size.height)
+                         : 0,
+      .target_width = config.width > 0 ? config.width : 1,
+      .target_height = config.height > 0 ? config.height : 1,
+      .reconfig_barrier_active = (vd_id != 0 && selected_display_id == static_cast<CGDirectDisplayID>(vd_id) &&
+                                  ::virtual_display_is_reconfiguring()),
+    };
+    if (!vd_capture_target_is_valid(&target_check)) {
+      BOOST_LOG(warning) << "Selected display "sv << selected_display_id
+                         << " is offline, empty-bounded, or mid-reconfiguration (online="sv
+                         << (target_check.is_online ? "yes"sv : "no"sv)
+                         << ", bounds="sv << target_check.bounds_width << 'x' << target_check.bounds_height
+                         << "); deferring capture init"sv;
+      return nullptr;
+    }
 
     // ScreenCaptureKit capture backend (macOS 15+ native capture path).
     auto disp = std::make_shared<sc_display_t>();

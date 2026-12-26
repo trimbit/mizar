@@ -42,6 +42,9 @@ extern char **environ;
 #include "display_device.h"
 #include "globals.h"
 #include "input.h"
+#ifdef __APPLE__
+  #include "local_control.h"
+#endif
 #include "logging.h"
 #include "network.h"
 #include "platform/common.h"
@@ -4019,6 +4022,9 @@ namespace webrtc {
     }
     managed->host_prepared.store(false, std::memory_order_release);
     clear_virtual_display_scale_override(managed->scale_override_key);
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
     return true;
   }
 

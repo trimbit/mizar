@@ -42,7 +42,9 @@ extern "C" {
 #include "network.h"
 #include "platform/common.h"
 #ifdef __APPLE__
+  #include "local_control.h"
   #include "platform/macos/hdr_capture.h"
+  #include "platform/macos/virtual_display.h"
 #endif
 #include "process.h"
 #include "stream.h"
@@ -696,6 +698,9 @@ namespace stream {
           (static_cast<std::uint32_t>(session.config.mlFeatureFlags) & platf::platform_caps::bitrate_callback) != 0) {
         session.control.host_bitrate_notify_events->raise(effective_total);
       }
+#ifdef __APPLE__
+      local_control::notify_telemetry_changed();
+#endif
       return true;
     }
 
@@ -3814,6 +3819,9 @@ namespace stream {
       if (session.webrtc) {
         session.webrtc->close();
       }
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
       return true;
     }
 
@@ -3946,6 +3954,9 @@ namespace stream {
           session.metrics.snapshot(std::chrono::steady_clock::now()).video_bytes, reason,
         });
       }
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
     }
 
     int start(session_t &session, const std::string &addr_string) {
@@ -4044,6 +4055,9 @@ namespace stream {
         system_tray::update_tray_playing(proc::proc.get_last_run_app_name());
 #endif
       }
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
 
       return 0;
     }
@@ -4373,6 +4387,9 @@ namespace stream {
         return false;
       }
       session.video.fps_cap_events->raise(webrtc::clamp_fps_cap(max_fps));
+#ifdef __APPLE__
+      local_control::notify_telemetry_changed();
+#endif
       return true;
     }
 
@@ -4455,12 +4472,18 @@ namespace stream {
       scale_io = actual_scale;
       session.mail->event<video::resize_t>(mail::video_resize)->raise(video::resize_t {width, height});
       mail::man->event<video::resize_t>(mail::reinit_capture)->raise(video::resize_t {width, height});
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
       return true;
     }
 
     void set_virtual_display_scale(session_t &session, double scale) {
       if (std::isfinite(scale) && scale >= 1.0 && scale <= 2.0) {
         session.virtual_display_scale = scale;
+#ifdef __APPLE__
+        local_control::notify_state_changed();
+#endif
       }
     }
 
@@ -4495,6 +4518,9 @@ namespace stream {
       height_io = height;
       session.mail->event<video::resize_t>(mail::video_resize)->raise(video::resize_t {width, height});
       mail::man->event<video::resize_t>(mail::reinit_capture)->raise(video::resize_t {width, height});
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
       return true;
     }
 
@@ -4646,7 +4672,13 @@ namespace stream {
       if (revert_on_failure) {
         display_device::revert_configuration();
         if (created_virtual_display) {
+#ifdef __APPLE__
+          const auto display_cfg = config::display_runtime_config();
+          const bool anchor_policy_enabled = display_cfg.virtual_display_enabled && display_cfg.output_name.empty();
+          ::virtual_display_on_streaming_stopped(anchor_policy_enabled, 0);
+#else
           platf::virtual_display_destroy();
+#endif
         }
       }
     });
@@ -4712,7 +4744,13 @@ namespace stream {
     }
     if (revert_display_if_idle) {
       display_device::revert_configuration();
+#ifdef __APPLE__
+      const auto display_cfg = config::display_runtime_config();
+      const bool anchor_policy_enabled = display_cfg.virtual_display_enabled && display_cfg.output_name.empty();
+      ::virtual_display_on_streaming_stopped(anchor_policy_enabled, 0);
+#else
       platf::virtual_display_destroy();
+#endif
     }
   }
 

@@ -41,6 +41,11 @@ namespace local_control {
     std::function<void()> request_shutdown;
   };
 
+  struct options_t {
+    /// Minimum interval between consecutive telemetry broadcasts (0 = immediate).
+    std::uint32_t telemetry_min_interval_ms {0};
+  };
+
   /**
    * @brief Resolve the process instance identity from environment variables or generate a unique fallback.
    */
@@ -58,7 +63,24 @@ namespace local_control {
   public:
     virtual ~server_t() = default;
     [[nodiscard]] virtual std::string socket_path() const = 0;
+
+    /// Monotonic discrete control-plane state sequence number (>= 1).
+    [[nodiscard]] virtual std::uint64_t state_seq() const = 0;
+
+    /// Schedule an asynchronous discrete state diff and push to subscribers (thread-safe, non-blocking).
+    virtual void notify_state_changed() = 0;
+
+    /// Schedule an asynchronous telemetry diff and push to telemetry subscribers (no-op if none).
+    virtual void notify_telemetry_changed() = 0;
+
+    /// Broadcast an immediate permissionRevoked event and refresh discrete state (thread-safe, non-blocking).
+    virtual void notify_permission_revoked(std::string permission, std::string reason) = 0;
   };
+
+  /// Global non-blocking notification helpers targeting the active default server (no-op if none running).
+  void notify_state_changed();
+  void notify_telemetry_changed();
+  void notify_permission_revoked(std::string permission, std::string reason);
 
   /**
    * @brief RAII handle for a macOS kqueue parent-process exit watcher.
@@ -82,7 +104,11 @@ namespace local_control {
    * Refuses to unlink an actively listening socket or non-socket file.
    * Returns nullptr if `socket_path` is invalid, occupied by a live server, or binding fails.
    */
-  std::unique_ptr<server_t> start(const std::string &socket_path, callbacks_t callbacks);
+  std::unique_ptr<server_t> start(
+    const std::string &socket_path,
+    callbacks_t callbacks,
+    options_t options = {}
+  );
 
   /**
    * @brief Starts the default local control server wired to the live streaming engine.

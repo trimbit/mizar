@@ -43,6 +43,9 @@
 #include "config.h"
 #include "display_device.h"
 #include "entry_handler.h"
+#ifdef __APPLE__
+  #include "local_control.h"
+#endif
 #include "file_handler.h"
 #include "globals.h"
 #include "hdr_negotiation.h"
@@ -291,6 +294,9 @@ namespace nvhttp {
       BOOST_LOG(error) << "Couldn't write "sv << config::nvhttp.file_state << ": "sv << e.what();
       return false;
     }
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
     return true;
   }
 
@@ -666,20 +672,30 @@ namespace nvhttp {
   }
 
   void remove_session(const pair_session_t &sess) {
-    std::scoped_lock lock {map_id_sess_mutex()};
-    map_id_sess.erase(sess.client.uniqueID);
-    map_id_sess_created.erase(sess.client.uniqueID);
+    {
+      std::scoped_lock lock {map_id_sess_mutex()};
+      map_id_sess.erase(sess.client.uniqueID);
+      map_id_sess_created.erase(sess.client.uniqueID);
+    }
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
   }
 
   bool evict_abandoned_pair_session(const std::string &unique_id) {
-    std::scoped_lock lock {map_id_sess_mutex()};
-    const auto sess_it = map_id_sess.find(unique_id);
-    if (sess_it == map_id_sess.end() || sess_it->second.last_phase == PAIR_PHASE::NONE) {
-      return false;
-    }
+    {
+      std::scoped_lock lock {map_id_sess_mutex()};
+      const auto sess_it = map_id_sess.find(unique_id);
+      if (sess_it == map_id_sess.end() || sess_it->second.last_phase == PAIR_PHASE::NONE) {
+        return false;
+      }
 
-    map_id_sess.erase(sess_it);
-    map_id_sess_created.erase(unique_id);
+      map_id_sess.erase(sess_it);
+      map_id_sess_created.erase(unique_id);
+    }
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
     return true;
   }
 
@@ -987,6 +1003,9 @@ namespace nvhttp {
           system_tray::update_tray_require_pin();
 #endif
           ptr->second.async_insert_pin.response = std::move(response);
+#ifdef __APPLE__
+          local_control::notify_state_changed();
+#endif
 
           fg.disable();
           return;
@@ -1121,6 +1140,9 @@ namespace nvhttp {
       sess.async_insert_pin.response = std::decay_t<decltype(async_response.left())>();
       getservercert(sess, tree, pin);
     }
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
 
     // response to the request for pin
     std::ostringstream data;

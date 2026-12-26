@@ -38,7 +38,8 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
   │    └─ Web UI & Signaling: HTTPS listener on :47990
   │
   └─ Last client disconnects
-       └─ vd_helper receives SIGTERM and destroys the virtual display
+       ├─ Headless host (virtual_display enabled): keeps vd_helper alive as a persistent anchor for in-place reuse
+       └─ Physical display present: enters 30 min warm standby before sending SIGTERM to vd_helper
 ```
 
 ---
@@ -52,7 +53,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 | `src/platform/macos/vt_encoder.h` / `.mm` | Native `VTCompressionSession` encoder — async callback output, `kMaxInFlight = 2` backpressure, zero-copy IOSurface `CVPixelBuffer` submission, AVCC/HVCC → Annex-B framing, HDR10 ST.2086/CLLI metadata, `MaxKeyFrameInterval = INT_MAX`, live bitrate control, and race-free teardown |
 | `src/platform/macos/av_audio.h` / `.mm` | Core Audio System Tap (macOS 14.2+) with clock drift compensation, host-mute support, and lock-free consumer wakeup (`audio_capture.h`, `audio_consumer_gate.h`, `coreaudio_helpers.h`), plus AVFoundation device capture |
 | `src/platform/macos/microphone.mm` | Unified audio capture backend (Core Audio Tap → AVFoundation explicit device) plus client-mic CoreAudio AUHAL output mixer |
-| `src/platform/macos/virtual_display.h` / `.m` & `vd_helper.m` | On-demand `CGVirtualDisplay` subprocess lifecycle, SkyLight activation, Retina/HiDPI geometry (`virtual_display_geometry.*`), and bounded ColorSync identity (`virtual_display_identity.h`) |
+| `src/platform/macos/virtual_display.h` / `.m`, `virtual_display_lifecycle.h`, `virtual_display_barrier.h` & `vd_helper.m` | On-demand `CGVirtualDisplay` subprocess lifecycle with headless persistent display anchor state machine, CoreGraphics reconfiguration synchronization barrier, SkyLight activation, Retina/HiDPI geometry (`virtual_display_geometry.*`), and bounded ColorSync identity (`virtual_display_identity.h`) |
 | `src/platform/macos/display.mm` & `sc_capture.h` / `.m` / `sc_capture_pacing.h` / `sc_capture_pipeline.h` | Virtual display detection, zero-copy `CVPixelBuffer` capture, 10-bit EDR/HDR10 capture, software fractional pacing, idle frame / dirty-rect filtering, and high-refresh WindowServer pipeline selection via `MIZAR_MACOS_SCK_PIPELINE` (`auto`/`direct`/`ignore_shadows`/`opaque`/`opaque_noshadow`/`exclude_indicator`), documented in [docs/macos-sck-capture.md](macos-sck-capture.md) |
 | `src/platform/macos/metal_downscaler.h` / `.mm` | Zero-copy Metal Performance Shaders (`MPSImageLanczosScale` luma + `MPSImageBilinearScale` 4:2:0 chroma) downscaler for fractional HiDPI (`1.25×`/`1.33×`/`1.5×`/`1.75×`) without `VTPixelTransfer`; bypassed on exact `1.0×`/`2.0×`, overrideable via `MIZAR_MACOS_DOWNSCALE` (`auto`/`lanczos`/`bilinear`/`off`) |
 | `src/platform/macos/hdr_capture.h`, `hdr_dynamic_metadata.*`, `hdr_luminance_analyzer.*` | EDR mastering luminance derivation, zero-copy 2-pass Metal compute luminance analysis, HDR10+ ST 2094-40 Type-35 prefix SEI, and Dolby Vision 8.1/8.4 `UNSPEC62` RPU generation |
@@ -103,13 +104,28 @@ constraints. Spawning `vd_helper` isolates display ownership in a clean process:
 5. Writes `<displayID> <potentialEDR>` to stdout (consumed by Mizar).
 6. Stays alive holding the display reference until terminated with `SIGTERM`.
 
-**In-place resize:** Resolution, orientation and scale changes send `RESIZE` to
-the live `vd_helper`, which applies new settings and commits a display
-configuration. The `CGDirectDisplayID` and the running `SCStream` survive, so
-capture only updates its configuration (`try_live_resize`). Reconnecting to a
-warm display with another geometry uses the same path. The display is recreated
-only when HDR is toggled, the request exceeds the descriptor limit, or the
-in-place attempt fails.
+**Headless Persistent Anchor & In-Place Reshape:** On a headless Mac (no
+physical non-virtual display online) with `virtual_display` enabled, Mizar
+transitions the live virtual display to a persistent `headless_anchor` state on
+disconnect instead of destroying `vd_helper`, preventing headless cursor-reset
+storms and WindowServer fence stalls on cold create/destroy. Subsequent
+connections, orientation changes, and HiDPI/scale switches send `RESIZE` to the
+live `vd_helper`, which applies new settings and commits a display
+configuration in place while keeping the same `CGDirectDisplayID` and running
+`SCStream`. Clean teardown still runs on `mizar-core` exit, when
+`virtual_display` is disabled, or after a short grace period when a physical
+monitor is attached while idle; `FD_CLOEXEC` pipes plus a parent-exit kqueue
+source in `vd_helper` prevent orphan processes.
+
+**Reconfiguration Synchronization Barrier:** Before mutating display modes,
+`video::begin_virtual_display_resize()` quiesces ScreenCaptureKit callbacks
+and parks `captureThread` at an explicit barrier (`capture_quiesce_barrier_t`).
+After `vd_helper` creates or reshapes the display, `mizar-core` waits on a
+bounded CoreGraphics reconfiguration confirmation barrier
+(`CGDisplayRegisterReconfigurationCallback` + online status + non-empty bounds
+matching the new geometry) and confirms `SCShareableContent` geometry before
+updating or resuming `SCStream`, rejecting any stale `displayID = 0` or
+zero-rect capture target.
 
 **Physical Dimensions & ColorSync Identity:** `CGVirtualDisplay` rejects
 excessive pixel densities relative to declared physical size, so Mizar declares

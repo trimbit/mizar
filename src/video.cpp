@@ -911,9 +911,7 @@ namespace video {
     std::atomic<std::uint32_t> active_display_id_value {0};
     active_display_observer_t active_display_observer;
 
-    std::mutex vd_resize_mutex;
-    std::condition_variable vd_resize_cv;
-    std::atomic<int> vd_resize_in_flight_count {0};
+    capture_quiesce_barrier_t g_vd_resize_barrier;
 
     void set_active_display(std::string name, std::uint32_t id) {
       active_display_observer_t observer_copy;
@@ -1003,24 +1001,122 @@ namespace video {
     return true;
   }
 
+  void capture_quiesce_barrier_t::set_capture_active(bool active) {
+    {
+      std::lock_guard lg {mutex_};
+      capture_active_ = active;
+      if (!active) {
+        capture_parked_ = false;
+      }
+    }
+    quiesce_cv_.notify_all();
+  }
+
+  void capture_quiesce_barrier_t::set_wake_callback(wake_cb_t cb) {
+    std::lock_guard lg {mutex_};
+    wake_cb_ = std::move(cb);
+  }
+
+  void capture_quiesce_barrier_t::clear_wake_callback() {
+    std::lock_guard lg {mutex_};
+    wake_cb_ = {};
+  }
+
+  bool capture_quiesce_barrier_t::begin_reconfig(std::chrono::milliseconds quiesce_timeout) {
+    wake_cb_t wake;
+    bool need_wait = false;
+    {
+      std::lock_guard lg {mutex_};
+      in_flight_count_.fetch_add(1, std::memory_order_acq_rel);
+      wake = wake_cb_;
+      need_wait = capture_active_ && !capture_parked_;
+    }
+
+    if (wake) {
+      wake();
+    }
+
+    if (!need_wait) {
+      return true;
+    }
+
+    std::unique_lock lk {mutex_};
+    return quiesce_cv_.wait_for(lk, quiesce_timeout, [&]() {
+      return !capture_active_ || capture_parked_;
+    });
+  }
+
+  void capture_quiesce_barrier_t::end_reconfig() {
+    {
+      std::lock_guard lg {mutex_};
+      const int cur = in_flight_count_.load(std::memory_order_acquire);
+      if (cur > 0) {
+        in_flight_count_.store(cur - 1, std::memory_order_release);
+      }
+    }
+    reconfig_done_cv_.notify_all();
+  }
+
+  bool capture_quiesce_barrier_t::is_reconfig_in_flight() const {
+    return in_flight_count_.load(std::memory_order_acquire) > 0;
+  }
+
+  bool capture_quiesce_barrier_t::is_capture_parked() const {
+    std::lock_guard lg {mutex_};
+    return capture_parked_;
+  }
+
+  bool capture_quiesce_barrier_t::park_until_reconfig_done(
+    std::chrono::milliseconds timeout,
+    const std::function<bool()> &keep_running
+  ) {
+    const auto running = [&]() {
+      return !keep_running || keep_running();
+    };
+    const auto wait_deadline = std::chrono::steady_clock::now() + timeout;
+    std::unique_lock lk {mutex_};
+    if (in_flight_count_.load(std::memory_order_acquire) == 0) {
+      return true;
+    }
+    capture_parked_ = true;
+    quiesce_cv_.notify_all();
+
+    bool completed = false;
+    while (in_flight_count_.load(std::memory_order_acquire) > 0 && running()) {
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= wait_deadline) {
+        break;
+      }
+      const auto step = std::min(wait_deadline - now, std::chrono::steady_clock::duration(50ms));
+      reconfig_done_cv_.wait_for(lk, step, [&]() {
+        return in_flight_count_.load(std::memory_order_acquire) == 0 || !running();
+      });
+    }
+    completed = (in_flight_count_.load(std::memory_order_acquire) == 0);
+    capture_parked_ = false;
+    return completed;
+  }
+
+  void register_virtual_display_quiesce_callback(capture_quiesce_barrier_t::wake_cb_t cb) {
+    g_vd_resize_barrier.set_wake_callback(std::move(cb));
+  }
+
+  void clear_virtual_display_quiesce_callback() {
+    g_vd_resize_barrier.clear_wake_callback();
+  }
+
   void begin_virtual_display_resize() {
-    std::lock_guard lg {vd_resize_mutex};
-    vd_resize_in_flight_count.fetch_add(1, std::memory_order_acq_rel);
+    if (!g_vd_resize_barrier.begin_reconfig(500ms)) {
+      BOOST_LOG(warning) << "Timed out waiting for captureThread to quiesce before virtual display resize"sv;
+    }
   }
 
   void end_virtual_display_resize() {
-    {
-      std::lock_guard lg {vd_resize_mutex};
-      const int cur = vd_resize_in_flight_count.load(std::memory_order_acquire);
-      if (cur > 0) {
-        vd_resize_in_flight_count.store(cur - 1, std::memory_order_release);
-      }
-    }
-    vd_resize_cv.notify_all();
+    g_vd_resize_barrier.end_reconfig();
   }
 
   bool is_virtual_display_resize_in_flight() {
-    return vd_resize_in_flight_count.load(std::memory_order_acquire) > 0;
+    return g_vd_resize_barrier.is_reconfig_in_flight();
   }
 
   void set_active_display_observer(active_display_observer_t observer) {
@@ -1105,8 +1201,10 @@ namespace video {
     auto reinit_capture_event = mail::man->event<resize_t>(mail::reinit_capture);
 
     auto clear_active_display = util::fail_guard([]() {
+      g_vd_resize_barrier.set_capture_active(false);
       set_active_display({}, 0);
     });
+    g_vd_resize_barrier.set_capture_active(true);
 
     // Wait for the initial capture context or a request to stop the queue
     auto initial_capture_ctx = capture_ctx_queue->pop();
@@ -1214,7 +1312,7 @@ namespace video {
 
     auto pull_free_image_callback = [&](std::shared_ptr<platf::img_t> &img_out) -> bool {
       img_out.reset();
-      if (reinit_capture_event->peek() || switch_display_event->peek() || switch_display_target_event->peek()) {
+      if (reinit_capture_event->peek() || switch_display_event->peek() || switch_display_target_event->peek() || is_virtual_display_resize_in_flight()) {
         artificial_reinit = true;
         return false;
       }
@@ -1358,23 +1456,11 @@ namespace video {
               std::this_thread::sleep_for(20ms);
             }
 
-            // If a dynamic virtual display resize is currently in flight, wait until it has
-            // finished updating virtual display ID and queued reinit_capture with the target
-            // dimensions so we reinitialize capture and encoder only once.
-            {
-              const auto wait_deadline = std::chrono::steady_clock::now() + 8000ms;
-              std::unique_lock lk {vd_resize_mutex};
-              while (vd_resize_in_flight_count.load(std::memory_order_acquire) > 0 && capture_ctx_queue->running()) {
-                const auto now = std::chrono::steady_clock::now();
-                if (now >= wait_deadline) {
-                  BOOST_LOG(warning) << "Timed out waiting for in-flight virtual display resize before reinitializing capture"sv;
-                  break;
-                }
-                const auto step = std::min(wait_deadline - now, std::chrono::steady_clock::duration(50ms));
-                vd_resize_cv.wait_for(lk, step, [&]() {
-                  return vd_resize_in_flight_count.load(std::memory_order_acquire) == 0 || !capture_ctx_queue->running();
-                });
-              }
+            // If a dynamic virtual display resize is currently in flight, park at the quiesce
+            // barrier until vd_helper + CoreGraphics confirmation finish and reinit_capture is queued.
+            if (!g_vd_resize_barrier.park_until_reconfig_done(8000ms, [&]() { return capture_ctx_queue->running(); }) &&
+                capture_ctx_queue->running()) {
+              BOOST_LOG(warning) << "Timed out waiting for in-flight virtual display resize before reinitializing capture"sv;
             }
 
             // Drain any pending dynamic resize requests before deciding between live update and full rebuild.

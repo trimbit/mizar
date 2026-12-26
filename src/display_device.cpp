@@ -36,8 +36,10 @@ namespace display_device {
 
   std::unique_ptr<platf::deinit_t> init(
     [[maybe_unused]] const std::filesystem::path &persistence_filepath,
-    [[maybe_unused]] const config::video_t &video_config
+    const config::video_t &video_config
   ) {
+    ::virtual_display_set_policy(video_config.virtual_display == "enabled" && video_config.output_name.empty());
+
     class deinit_t: public platf::deinit_t {
     public:
       ~deinit_t() override {
@@ -238,11 +240,22 @@ namespace display_device {
                     << " (" << vd_identity.product_id << ") serial=0x" << std::hex << vd_identity.serial_num << std::dec
                     << " (" << vd_identity.serial_num << ")";
 
+    // Sync runtime virtual-display anchor policy before activating.
+    const auto runtime_cfg = (&video_config == &config::video)
+      ? config::display_runtime_config()
+      : config::display_runtime_config_t {
+          .virtual_display_enabled = (video_config.virtual_display == "enabled"),
+          .output_name = video_config.output_name,
+          .virtual_display_scale = video_config.virtual_display_scale,
+        };
+    ::virtual_display_set_policy(runtime_cfg.virtual_display_enabled && runtime_cfg.output_name.empty());
+
     // Ensure display and window server are awake before creating virtual display
     platf::wake_display();
 
     bool reused = false;
-    auto vd_id = ::virtual_display_create_ex(
+    bool reshaped = false;
+    auto vd_id = ::virtual_display_create_ex2(
       geometry->stream_width,
       geometry->stream_height,
       geometry->refresh_rate,
@@ -252,7 +265,8 @@ namespace display_device {
       geometry->backing_height,
       vd_identity.product_id,
       effective_hdr,
-      &reused
+      &reused,
+      &reshaped
     );
     if (vd_id != 0) {
       const double live_scale = actual_virtual_display_scale(width, height, geometry->effective_scale);
@@ -264,18 +278,25 @@ namespace display_device {
                            << ", logical=" << geometry->logical_width << "x" << geometry->logical_height
                            << ") but fell back to native 1x (" << width << "x" << height << ")";
       }
-      BOOST_LOG(info) << (reused ? "Reused warm virtual display " : "Created virtual display ")
+      BOOST_LOG(info) << (reused ? (reshaped ? "Reshaped warm virtual display " : "Reused warm virtual display ") : "Created virtual display ")
                       << vd_id << " (" << width << "x" << height << "@" << fps << "Hz, scale="
                       << live_scale << ", hdr="
                       << (effective_hdr ? "yes" : "no") << ", edr_headroom=" << platf::virtual_display_get_edr_headroom() << "x)"
                       << " identity vendor=" << vd_identity.vendor_id << " product=" << vd_identity.product_id
                       << " serial=" << vd_identity.serial_num << " (CGDirectDisplayID " << vd_id << " is volatile, not identity)";
-      if (!reused) {
-        // Wait until WindowServer / ScreenCaptureKit reports the virtual display as capturable.
-        // Returns immediately once ready (typically <200ms) instead of sleeping a fixed 5s.
-        if (!platf::wait_for_virtual_display_ready(vd_id, 5000)) {
+      if (!reused || reshaped) {
+        int expect_log_w = geometry->logical_width;
+        int expect_log_h = geometry->logical_height;
+        int actual_back_w = 0, actual_back_h = 0;
+        (void) ::virtual_display_get_actual_mode(&expect_log_w, &expect_log_h, &actual_back_w, &actual_back_h);
+        // Wait until WindowServer / ScreenCaptureKit confirms the virtual display with the new
+        // geometry (both on cold create AND on warm-anchor in-place reshape) before capture starts.
+        const int sck_timeout_ms = reshaped ? 2000 : 5000;
+        if (!::macos_wait_for_display_in_sck_geometry(vd_id, expect_log_w, expect_log_h, sck_timeout_ms)) {
           BOOST_LOG(warning) << "Virtual display " << vd_id
-                             << " was not confirmed by ScreenCaptureKit within 5000ms; continuing to capture anyway";
+                             << " (" << expect_log_w << "x" << expect_log_h
+                             << ") was not confirmed by ScreenCaptureKit within " << sck_timeout_ms
+                             << "ms; continuing to capture anyway";
         }
       }
     } else {
@@ -424,7 +445,11 @@ namespace display_device {
                     << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - resize_start).count()
                     << "ms)";
     if (recreated) {
-      if (!platf::wait_for_virtual_display_ready(vd_id, 2000)) {
+      int expect_log_w = geometry->logical_width;
+      int expect_log_h = geometry->logical_height;
+      int actual_back_w = 0, actual_back_h = 0;
+      (void) ::virtual_display_get_actual_mode(&expect_log_w, &expect_log_h, &actual_back_w, &actual_back_h);
+      if (!::macos_wait_for_display_in_sck_geometry(vd_id, expect_log_w, expect_log_h, 2000)) {
         BOOST_LOG(warning) << "Recreated virtual display " << vd_id
                            << " was not confirmed by ScreenCaptureKit within 2000ms; continuing to capture anyway";
       }

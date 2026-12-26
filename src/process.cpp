@@ -31,6 +31,9 @@
 #include "config.h"
 #include "crypto.h"
 #include "display_device.h"
+#ifdef __APPLE__
+  #include "local_control.h"
+#endif
 #include "logging.h"
 #include "platform/common.h"
 #include "process.h"
@@ -383,6 +386,9 @@ namespace proc {
     }
 
     run_stop_notification(failure_stop.notify, failure_stop.app_name);
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
     return result;
   }
 
@@ -477,6 +483,9 @@ namespace proc {
       stop_info = terminate_locked();
     }
     run_stop_notification(stop_info.notify, stop_info.app_name);
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
   }
 
   void proc_t::replace_catalog(app_catalog_t catalog) {
