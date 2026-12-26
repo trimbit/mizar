@@ -790,12 +790,12 @@ function createPointerHarness(options = {}) {
     options,
   });
   const mouse = (clientX, clientY, target = {}) => ({ button: 0, clientX, clientY, target, preventDefault() {} });
-  const touch = (points, type = 'touchmove') => ({
+  const touch = (points, type = 'touchmove', lifted = []) => ({
     type,
     target: {},
     preventDefault() {},
     touches: points.map(([clientX, clientY], identifier) => ({ identifier, clientX, clientY, target: {} })),
-    changedTouches: [],
+    changedTouches: lifted.map(([clientX, clientY], identifier) => ({ identifier, clientX, clientY, target: {} })),
   });
   return { handler, control, hud, mouse, touch };
 }
@@ -821,14 +821,14 @@ test('mouse press and release carry their positions while the motion channel dro
   assert.deepEqual(control, ['move 960,540', 'down 1', 'move 1400,700', 'up 1']);
 });
 
-test('releasing a drag over the toolbar drops at the last position inside the picture', () => {
+test('releasing a drag over the toolbar does not move the host cursor there', () => {
   const { handler, control, hud, mouse } = createPointerHarness();
   withDocument(handler.targetEl, () => {
     handler._handleMouseDown(mouse(100, 100));
     handler._handleMouseMove(mouse(200, 150));
     handler._handleMouseUp(mouse(900, 10, hud));
   });
-  assert.deepEqual(control.slice(2), ['move 400,300', 'up 1']);
+  assert.deepEqual(control.slice(2), ['up 1']);
 });
 
 test('locked pointers never send absolute positions with buttons', () => {
@@ -844,15 +844,23 @@ test('locked pointers never send absolute positions with buttons', () => {
   assert.deepEqual(control, ['down 1', 'up 1', 'down 3', 'up 3']);
 });
 
-test('direct touch drags release where the finger last was', () => {
+test('toolbar mouse buttons click wherever the host cursor is now', () => {
+  const { handler, control, mouse } = createPointerHarness();
+  withDocument(handler.targetEl, () => handler._handleMouseMove(mouse(100, 100)));
+  handler.sendMouseClick(3);
+  assert.deepEqual(control, ['down 3', 'up 3']);
+});
+
+test('direct touch drags release where the finger lifts', () => {
   const { handler, control, touch } = createPointerHarness({ touchMode: 'direct' });
   handler._handleTouchStart(touch([[100, 100]], 'touchstart'));
   handler._handleTouchMove(touch([[300, 200]]));
-  handler._handleTouchEnd(touch([], 'touchend'));
+  handler._handleTouchEnd(touch([], 'touchend', [[300, 200]]));
   assert.deepEqual(control, ['move 200,200', 'down 1', 'move 600,400', 'up 1']);
 });
 
-test('trackpad clicks land on the drawn virtual cursor', () => {
+test('trackpad clicks land on the drawn virtual cursor', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { handler, control, touch } = createPointerHarness({
     touchMode: 'trackpad',
     trackpadSensitivity: 1,
@@ -860,7 +868,9 @@ test('trackpad clicks land on the drawn virtual cursor', () => {
   });
   handler._handleTouchStart(touch([[100, 100]], 'touchstart'));
   handler._handleTouchMove(touch([[196, 154]]));
-  handler._handleTouchEnd(touch([], 'touchend'));
-  handler.sendMouseClick(1);
+  handler._handleTouchEnd(touch([], 'touchend', [[196, 154]]));
+  handler._handleTouchStart(touch([[300, 300]], 'touchstart'));
+  handler._handleTouchEnd(touch([], 'touchend', [[300, 300]]));
+  t.mock.timers.tick(250);
   assert.deepEqual(control, ['move 1152,648', 'down 1', 'up 1']);
 });

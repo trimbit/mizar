@@ -185,7 +185,6 @@ export class StreamInputHandler {
     this.releasedForPaste = false;
     this.lastCopyCutKeyTime = 0;
     this.pressedMouseButtons = new Set();
-    this.lastAbsoluteMove = null;
 
     // Fractional accumulators for smooth high-res wheel scrolling
     this.vScrollRemainder = 0;
@@ -294,28 +293,9 @@ export class StreamInputHandler {
     const x = Math.round(this.virtualCursor.normX * refW);
     const y = Math.round(this.virtualCursor.normY * refH);
     this.virtualCursor.synced = true;
-    this._sendAbsoluteMove(encodeAbsMouseMovePacket(x, y, refW, refH), true);
+    this.session.sendControlBinary(encodeAbsMouseMovePacket(x, y, refW, refH));
     this._emitVirtualCursorMove();
     return true;
-  }
-
-  // Motion is lossy: packets are dropped under backpressure and never retransmitted. A button
-  // packet carries no position, so the host clicks wherever its cursor happens to be. Put the
-  // position on the ordered control channel first whenever a button depends on it.
-  _sendAbsoluteMove(packet, reliable = false) {
-    this.lastAbsoluteMove = packet;
-    if (reliable) this.session.sendControlBinary(packet);
-    else this.session.sendMotionBinary(packet);
-  }
-
-  _confirmAbsolutePosition() {
-    if (this.lastAbsoluteMove) this.session.sendControlBinary(this.lastAbsoluteMove);
-  }
-
-  _anchorVirtualCursor() {
-    if (this.options.touchMode !== 'trackpad' || !this.options.virtualTrackpadCursor) return;
-    if (this.virtualCursor.synced) this._confirmAbsolutePosition();
-    else this.syncVirtualCursorToHost();
   }
 
   sendText(text) {
@@ -357,7 +337,6 @@ export class StreamInputHandler {
 
   sendMouseClick(button) {
     if (!button) return;
-    this._confirmAbsolutePosition();
     this.session.sendControlBinary(encodeMouseButtonPacket(button, true));
     this.session.sendControlBinary(encodeMouseButtonPacket(button, false));
   }
@@ -369,7 +348,6 @@ export class StreamInputHandler {
     } else {
       this.pressedMouseButtons.delete(button);
     }
-    this._confirmAbsolutePosition();
     this.session.sendControlBinary(encodeMouseButtonPacket(button, Boolean(down)));
   }
 
@@ -734,6 +712,8 @@ export class StreamInputHandler {
     return { normX, normY };
   }
 
+  // Moves use the motion channel, which may drop them. Button packets carry no position, so a press
+  // or release sends its position with `reliable`, on the same ordered channel as the button.
   _sendAbsolutePointer(clientX, clientY, reliable = false) {
     if (!this.videoEl) return;
     const content = getVideoContentRect(this.videoEl, this.options.fitMode);
@@ -748,7 +728,9 @@ export class StreamInputHandler {
     this.virtualCursor.synced = true;
     const x = Math.round(normX * refW);
     const y = Math.round(normY * refH);
-    this._sendAbsoluteMove(encodeAbsMouseMovePacket(x, y, refW, refH), reliable);
+    const packet = encodeAbsMouseMovePacket(x, y, refW, refH);
+    if (reliable) this.session.sendControlBinary(packet);
+    else this.session.sendMotionBinary(packet);
   }
 
   _extractPenTiltAndRotation(e) {
@@ -898,7 +880,6 @@ export class StreamInputHandler {
       if (dx !== 0 || dy !== 0) {
         this.relMouseRemX -= dx;
         this.relMouseRemY -= dy;
-        this.lastAbsoluteMove = null;
         this.session.sendMotionBinary(encodeRelMouseMovePacket(dx, dy));
       }
     } else {
@@ -935,10 +916,8 @@ export class StreamInputHandler {
 
     e.preventDefault();
     this.pressedMouseButtons.delete(btn);
-    if (!this.pointerLocked) {
-      // Over the toolbar the host cursor stays where the drag left the picture.
-      if (this.isHudElement(e.target)) this._confirmAbsolutePosition();
-      else this._sendAbsolutePointer(e.clientX, e.clientY, true);
+    if (!this.pointerLocked && !this.isHudElement(e.target)) {
+      this._sendAbsolutePointer(e.clientX, e.clientY, true);
     }
     this.session.sendControlBinary(encodeMouseButtonPacket(btn, false));
   }
@@ -1001,7 +980,6 @@ export class StreamInputHandler {
     clearTimeout(this.pendingTapTimer);
     this.pendingTapTimer = null;
     this.pendingTapPos = null;
-    this._anchorVirtualCursor();
     this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, true));
     this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, false));
   }
@@ -1081,7 +1059,7 @@ export class StreamInputHandler {
           }
           const x = Math.round(next.normX * refW);
           const y = Math.round(next.normY * refH);
-          this._sendAbsoluteMove(encodeAbsMouseMovePacket(x, y, refW, refH));
+          this.session.sendMotionBinary(encodeAbsMouseMovePacket(x, y, refW, refH));
           this.onVirtualCursorMove?.({
             normX: next.normX,
             normY: next.normY,
@@ -1103,7 +1081,6 @@ export class StreamInputHandler {
       }
       ts.trackpadMoveRemX -= dx;
       ts.trackpadMoveRemY -= dy;
-      this.lastAbsoluteMove = null;
       this.session.sendMotionBinary(encodeRelMouseMovePacket(dx, dy));
     }
   }
@@ -1124,7 +1101,9 @@ export class StreamInputHandler {
           navigator.vibrate(15);
         } catch (_) {}
       }
-      this._anchorVirtualCursor();
+      if (expectedMode === 'trackpad' && this.options.virtualTrackpadCursor) {
+        this.syncVirtualCursorToHost();
+      }
       this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.RIGHT, true));
       this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.RIGHT, false));
     }, 480);
@@ -1306,7 +1285,6 @@ export class StreamInputHandler {
     if (this.touch.stageLeftHeld) {
       this.touch.stageLeftHeld = false;
       this.pressedMouseButtons.delete(MOUSE_BUTTON.LEFT);
-      this._confirmAbsolutePosition();
       this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, false));
     }
   }
@@ -1349,7 +1327,9 @@ export class StreamInputHandler {
           ts.trackpadDragMoved = false;
           ts.stageLeftHeld = true;
           this.pressedMouseButtons.add(MOUSE_BUTTON.LEFT);
-          this._anchorVirtualCursor();
+          if (this.options.virtualTrackpadCursor) {
+            this.syncVirtualCursorToHost();
+          }
           this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, true));
         } else {
           if (this.pendingTapTimer) {
@@ -1481,7 +1461,9 @@ export class StreamInputHandler {
         ts.threeFingerDragging = true;
         ts.stageLeftHeld = true;
         this.pressedMouseButtons.add(MOUSE_BUTTON.LEFT);
-        this._anchorVirtualCursor();
+        if (this.options.virtualTrackpadCursor) {
+          this.syncVirtualCursorToHost();
+        }
         this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, true));
       }
       const sens = this.options.trackpadSensitivity || 1.5;
@@ -1524,7 +1506,9 @@ export class StreamInputHandler {
           this.pendingTapTimer = setTimeout(() => {
             this.pendingTapTimer = null;
             this.pendingTapPos = null;
-            this._anchorVirtualCursor();
+            if (this.options.virtualTrackpadCursor) {
+              this.syncVirtualCursorToHost();
+            }
             this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, true));
             this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.LEFT, false));
           }, 220);
@@ -1536,7 +1520,9 @@ export class StreamInputHandler {
         now - ts.twoFingerStartTime <= 280
       ) {
         // Two-finger tap -> Right click
-        this._anchorVirtualCursor();
+        if (this.options.touchMode === 'trackpad' && this.options.virtualTrackpadCursor) {
+          this.syncVirtualCursorToHost();
+        }
         this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.RIGHT, true));
         this.session.sendControlBinary(encodeMouseButtonPacket(MOUSE_BUTTON.RIGHT, false));
       } else if (
@@ -1549,6 +1535,11 @@ export class StreamInputHandler {
         this.onShortcut?.('soft_keyboard', ts.threeFingerStartCenter ? { ...ts.threeFingerStartCenter } : null);
       }
 
+      if (ts.stageLeftHeld && !isCancel) {
+        const lifted = e.changedTouches?.[0];
+        if (ts.activeMode === 'pointer' && lifted) this._sendAbsolutePointer(lifted.clientX, lifted.clientY, true);
+        else if (this.options.touchMode === 'trackpad' && this.options.virtualTrackpadCursor) this.syncVirtualCursorToHost();
+      }
       this._releaseStageLeftIfHeld();
       if (emitSecondDoubleClick) {
         // User double-tapped without dragging: complete the real clicks=2 double-click
