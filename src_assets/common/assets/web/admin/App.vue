@@ -23,12 +23,14 @@ import { errorText, signOutWarning } from './lib/errorText';
 import { createToasts } from './lib/toasts';
 import { useHostStatus } from './lib/useHostStatus';
 import { mizarBridge } from './lib/mizarBridge';
+import { settingsPage } from './lib/pages';
 import {
   readRemoteSetupDeferred,
   resolveAdminGate,
   setRemoteSetupDeferred,
 } from './lib/onboarding';
-import { matchRoute, routeToPath, type AdminRouteName } from './lib/router';
+import { revealElement } from './lib/revealElement';
+import { matchRoute, routeToPath, type AdminRouteName, type PageTarget, type RouteTarget } from './lib/router';
 import { persistLocale, type SupportedLocale } from './i18n';
 
 const { t, locale } = useI18n();
@@ -75,12 +77,11 @@ const allEndpoints = computed<HostEndpoint[]>(() => {
 // Unsaved settings live here, not in the settings page, so an expired login does not throw them away.
 const settingsEdits = shallowRef<Record<string, unknown>>({});
 const settingsDirty = computed(() => Object.keys(settingsEdits.value).length > 0);
-const repairGroup = ref<string>();
+const pageTarget = shallowRef<PageTarget>();
 function openRepair(group: string) {
-  navigate(['network', 'security'].includes(group) ? 'network' : 'settings');
-  repairGroup.value = group;
+  navigate({ route: settingsPage(group), tab: group });
 }
-const leaveTarget = ref<AdminRouteName | 'logout'>();
+const leaveTarget = shallowRef<RouteTarget | 'logout'>();
 const isSettings = (route: AdminRouteName) => route === 'settings' || route === 'network';
 function confirmLeave() {
   const target = leaveTarget.value;
@@ -94,14 +95,16 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
   event.preventDefault();
   event.returnValue = true;
 }
-function navigate(name: AdminRouteName, replace = false) {
+function navigate(to: AdminRouteName | RouteTarget, replace = false) {
+  const { route: name, ...target } = typeof to === 'string' ? { route: to } as RouteTarget : to;
   if (!replace && settingsDirty.value && !isSettings(name)) {
-    leaveTarget.value = name;
+    leaveTarget.value = { route: name, ...target };
     return;
   }
   if (name !== 'play') playStreaming.value = false;
-  repairGroup.value = undefined;
+  pageTarget.value = target.tab ? target : undefined;
   currentRoute.value = name;
+  if (target.focus) revealElement(target.focus);
   const path = routeToPath(name);
   if (window.location.pathname !== path) {
     if (replace) window.history.replaceState({}, '', path);
@@ -233,15 +236,21 @@ async function onSignOut() {
   if (!signOutNotice.value) await session.refresh();
 }
 
+function onStreamingChange(streaming: boolean) {
+  playStreaming.value = streaming;
+  // The connect page comes back after the stream. It then starts from its first tab again.
+  if (streaming) pageTarget.value = undefined;
+}
+
 function onPopState() {
   const next = matchRoute(window.location.pathname);
   if (settingsDirty.value && !isSettings(next)) {
     window.history.pushState({}, '', routeToPath(currentRoute.value));
-    leaveTarget.value = next;
+    leaveTarget.value = { route: next };
     return;
   }
   if (next !== 'play') playStreaming.value = false;
-  repairGroup.value = undefined;
+  pageTarget.value = undefined;
   currentRoute.value = next;
 }
 
@@ -321,6 +330,7 @@ onBeforeUnmount(() => {
   >
     <OverviewView
       v-if="gate.view === 'console' && currentRoute === 'overview'"
+      :target="pageTarget"
       :locale="currentLocale"
       :endpoints="allEndpoints"
       :status="status"
@@ -337,13 +347,14 @@ onBeforeUnmount(() => {
     />
     <PlayApp
       v-else-if="currentRoute === 'play' || gate.view === 'play'"
-      @streaming-change="playStreaming = $event"
+      :target="pageTarget"
+      @streaming-change="onStreamingChange"
     />
-    <DevicesView :is-native="isNative" v-else-if="currentRoute === 'devices'" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
-    <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
+    <DevicesView v-else-if="currentRoute === 'devices'" :target="pageTarget" :is-native="isNative" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
+    <AppsView v-else-if="currentRoute === 'apps'" :target="pageTarget" :is-native="isNative" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
     <SettingsView
       v-else-if="isSettings(currentRoute)"
-      :initial-group="repairGroup"
+      :target="pageTarget"
       :network="currentRoute === 'network'"
       :sessions="stale ? [] : status?.activeSessions ?? []"
       v-model:edits="settingsEdits"
@@ -355,8 +366,8 @@ onBeforeUnmount(() => {
       @credentials-updated="onCredentialsUpdated"
       @toast="pushToast"
     />
-    <DiagnosticsView @repair="openRepair" @logs="navigate('logs')" v-else-if="currentRoute === 'diagnostics'" :is-native="isNative" @toast="pushToast" />
-    <LogsView v-else-if="currentRoute === 'logs'" :is-native="isNative" :can-sign-out="canSignOut" :active-sessions="stale ? [] : status?.activeSessions ?? []" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
+    <DiagnosticsView v-else-if="currentRoute === 'diagnostics'" :target="pageTarget" :is-native="isNative" @repair="openRepair" @logs="navigate('logs')" @toast="pushToast" />
+    <LogsView v-else-if="currentRoute === 'logs'" :target="pageTarget" :is-native="isNative" :can-sign-out="canSignOut" :active-sessions="stale ? [] : status?.activeSessions ?? []" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
   </AppShell>
 
   <ConfirmModal :open="!!leaveTarget" :title="t('prefs.leaveTitle')" :body="t('prefs.leaveBody')"

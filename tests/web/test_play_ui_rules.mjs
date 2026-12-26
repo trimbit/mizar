@@ -211,7 +211,8 @@ test('settings on the connect page are the same rows as on the settings page', (
   assert.equal(count(sections, 'data-section='), 6);
   assert.equal(count(sections, 'mz-field'), 0);
   // v-if would drop the fields of the other sections from the check the browser runs before connecting.
-  assert.equal(count(connect, 'v-show="activeSection ==='), 6);
+  assert.equal(count(connect, 'v-show="activeSection ==='), 7);
+  assert.equal(count(connect, 'v-if="activeSection'), 0);
   for (const file of ['PlayFormSelect.vue', 'PlayFormSwitch.vue']) {
     assert.match(fs.readFileSync(path.join(PLAY_DIR, file), 'utf8'), /<PlayFormRow /, file);
   }

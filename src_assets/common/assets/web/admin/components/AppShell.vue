@@ -2,11 +2,12 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
-  Activity, AppWindow, Check, ChevronRight, Ellipsis, House, Lock, LogOut, Menu, MonitorPlay,
-  MonitorSmartphone, Moon, Network, PanelLeft, RefreshCw, ScrollText, Settings2, Smartphone, Sun, X,
+  Activity, Check, ChevronRight, Ellipsis, Lock, LogOut, Menu, MonitorSmartphone, Moon, PanelLeft, RefreshCw, Sun, X,
 } from 'lucide-vue-next';
+import GlobalSearch from './GlobalSearch.vue';
 import MizarLogo from './MizarLogo.vue';
-import type { AdminRouteName } from '../lib/router';
+import { PAGES } from '../lib/pages';
+import type { AdminRouteName, RouteTarget } from '../lib/router';
 import type { ServerStatus } from '../lib/api';
 import { currentTheme, selectTheme } from '../../theme';
 
@@ -23,7 +24,7 @@ const props = defineProps<{
   immersive?: boolean;
 }>();
 const emit = defineEmits<{
-  (e: 'navigate', route: AdminRouteName): void;
+  (e: 'navigate', to: AdminRouteName | RouteTarget): void;
   (e: 'toggle-locale', locale: 'zh' | 'en'): void;
   (e: 'sign-out' | 'refresh'): void;
 }>();
@@ -38,19 +39,9 @@ function toggleSidebar() {
   try { localStorage.setItem(storageKey, collapsed.value ? '1' : '0'); } catch { /* Session only. */ }
 }
 const groups = [
-  { label: 'groupHost', links: [
-    { name: 'overview', icon: House },
-    { name: 'devices', icon: Smartphone },
-    { name: 'apps', icon: AppWindow },
-  ] },
-  { label: 'configuration', links: [
-    { name: 'settings', icon: Settings2 },
-    { name: 'network', icon: Network },
-  ] },
-  { label: 'system', links: [
-    { name: 'diagnostics', icon: Activity },
-    { name: 'logs', icon: ScrollText },
-  ] },
+  { label: 'groupHost', links: ['overview', 'devices', 'apps'] },
+  { label: 'configuration', links: ['settings', 'network'] },
+  { label: 'system', links: ['diagnostics', 'logs'] },
 ] as const;
 const themes = [
   { name: 'auto', icon: MonitorSmartphone, label: 'themeAuto' },
@@ -58,15 +49,16 @@ const themes = [
   { name: 'dark', icon: Moon, label: 'themeDark' },
 ] as const;
 const sessions = computed(() => props.status?.activeSessions.length ?? 0);
+const askPairing = computed(() => props.status?.pairingPending && !props.stale && props.route !== 'devices');
 const hostLabel = computed(() => {
   if (props.stale) return t('nav.offline');
   if (!props.status) return t('common.loading');
   return sessions.value ? t('nav.inUse', { count: sessions.value }) : t('status.online');
 });
-function go(name: AdminRouteName) {
+function go(to: AdminRouteName | RouteTarget) {
   mobileOpen.value = false;
   appearance.value?.hidePopover();
-  emit('navigate', name);
+  emit('navigate', to);
 }
 const mobile = window.matchMedia('(max-width: 860px)');
 function closeDrawer() { mobileOpen.value = false; }
@@ -91,13 +83,13 @@ watch(() => props.route, closeDrawer);
         <div v-for="group in groups" :key="group.label" class="nav-group">
           <div class="mz-nav-group-label nav-text">{{ t('nav.' + group.label) }}</div>
           <button
-            v-for="link in group.links" :key="link.name" class="mz-nav-item" :class="{ active: route === link.name }"
-            :title="t('nav.' + link.name)" :aria-label="t('nav.' + link.name)"
-            :aria-current="route === link.name ? 'page' : undefined" @click="go(link.name)"
+            v-for="name in group.links" :key="name" class="mz-nav-item" :class="{ active: route === name }"
+            :title="t('nav.' + name)" :aria-label="t('nav.' + name)"
+            :aria-current="route === name ? 'page' : undefined" @click="go(name)"
           >
-            <component :is="link.icon" :size="17" />
-            <span class="nav-text">{{ t('nav.' + link.name) }}</span>
-            <span v-if="link.name === 'overview' && sessions && !stale" class="nav-text count tabular">{{ sessions }}</span>
+            <component :is="PAGES[name].icon" :size="17" />
+            <span class="nav-text">{{ t('nav.' + name) }}</span>
+            <span v-if="name === 'overview' && sessions && !stale" class="nav-text count tabular">{{ sessions }}</span>
           </button>
         </div>
         <a v-if="toolbox && !playOnly" :href="toolbox.href" target="_blank" rel="noopener" class="mz-nav-item" :title="toolbox[locale]">
@@ -106,7 +98,7 @@ watch(() => props.route, closeDrawer);
       </nav>
       <div class="mz-sidebar-foot">
         <button class="mz-nav-item" :class="{ active: route === 'play' }" :title="t('nav.play')" :aria-label="t('nav.play')" @click="go('play')">
-          <MonitorPlay :size="17" /><span class="nav-text">{{ t('nav.play') }}</span><ChevronRight class="nav-text" :size="14" />
+          <component :is="PAGES.play.icon" :size="17" /><span class="nav-text">{{ t('nav.play') }}</span><ChevronRight class="nav-text" :size="14" />
         </button>
         <div class="mz-host-badge" :title="hostLabel">
           <span class="mz-dot" :class="stale ? 'danger' : status ? 'ok' : 'warn'" />
@@ -129,6 +121,7 @@ watch(() => props.route, closeDrawer);
           </template>
           <h1 class="mz-page-title">{{ t('nav.' + route) }}</h1>
         </div>
+        <GlobalSearch :route="route" :is-native="isNative" :play-only="playOnly" @navigate="go" />
         <div class="mz-topbar-right">
           <button v-if="playOnly" class="mz-btn mz-btn-sm" @click="go('login')"><Lock :size="13" />{{ t('auth.adminSignIn') }}</button>
           <button class="mz-btn mz-btn-icon mz-btn-ghost" popovertarget="appearance" :title="t('nav.preferences')" :aria-label="t('nav.preferences')"><Ellipsis :size="19" /></button>
@@ -152,11 +145,13 @@ watch(() => props.route, closeDrawer);
         </div>
       </header>
       <main class="mz-content" :class="{ 'mz-content-immersive': immersive }">
-        <div v-if="stale && !immersive" role="status" class="mz-status-banner">
-          {{ t('nav.stale') }} <button class="mz-btn mz-btn-sm" @click="emit('refresh')"><RefreshCw :size="13" />{{ t('common.retry') }}</button>
-        </div>
-        <div v-if="status?.pairingPending && !stale && !immersive && route !== 'devices'" role="status" class="mz-status-banner">
-          {{ t('devices.pending') }}<button class="mz-btn mz-btn-sm mz-btn-primary" @click="go('devices')">{{ t('live.pair') }}</button>
+        <div v-if="!immersive && (stale || askPairing)" class="notices">
+          <div v-if="stale" role="status" class="mz-status-banner">
+            {{ t('nav.stale') }} <button class="mz-btn mz-btn-sm" @click="emit('refresh')"><RefreshCw :size="13" />{{ t('common.retry') }}</button>
+          </div>
+          <div v-else role="status" class="mz-status-banner">
+            {{ t('devices.pending') }}<button class="mz-btn mz-btn-sm mz-btn-primary" @click="go({ route: 'devices', tab: 'pair' })">{{ t('live.pair') }}</button>
+          </div>
         </div>
         <slot />
       </main>
@@ -168,6 +163,8 @@ watch(() => props.route, closeDrawer);
 .nav-group + .nav-group { margin-top: 16px; }
 .mz-nav-item svg { flex: none; }
 .mz-nav-item .nav-text:first-of-type { flex: 1; }
+/* The row of tabs below starts at the top edge of the content area */
+.notices { padding-bottom: 20px; }
 .count { border-radius: 6px; padding: 1px 6px; font-size: var(--mz-font-note); background: var(--mz-accent-soft); color: var(--mz-accent); }
 .appearance { inset: 44px 16px auto auto; width: 220px; }
 .appearance strong { display: block; font-size: var(--mz-font-note); color: var(--mz-text-secondary); padding: 6px 8px; }
@@ -188,5 +185,6 @@ watch(() => props.route, closeDrawer);
   .mz-sidebar { width: 220px; visibility: hidden; }
   .mz-sidebar.open { visibility: visible; }
   .desktop-toggle { display: none; }
+  .notices { padding-bottom: 16px; }
 }
 </style>

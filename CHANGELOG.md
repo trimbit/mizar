@@ -31,7 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The `/play` connect page and the settings pages share one layout: tabs, one card per category, and rows with the name and explanation on the left and the control on the right. The host, app, presets and connect button stay together at the top. If a value on another tab is out of range, connecting opens that tab and points at the field.
+- One search box in the top bar of every page finds pages, actions, host and web streaming settings, apps and clients, in Chinese, English or by configuration key, and opens the right tab at the right row. It also looks for text in the engine log and the stream history. ⌘K or Ctrl K jumps to it. The separate search boxes of the settings, app, log and history views are gone.
+- Every page starts with the same row below the top bar: its tabs on the left and its actions on the right. The row stays in place while the page scrolls. Stream history moved from the logs page to the overview, pairing and bulk revocation are tabs of the clients page, and the health check, network state, permissions and diagnostics file are tabs as well.
+- The `/play` connect page and the settings pages share one layout: tabs, one card per category, and rows with the name and explanation on the left and the control on the right. The connect button is reachable from every tab. If a value on another tab is out of range, connecting opens that tab and points at the field.
 - The console uses one type scale and one height for buttons, fields and dropdowns, the same as the player. On touch screens they are larger.
 - Destroying the virtual display and resetting display persistence ask first. These dialogs, and those for restarting, quitting and disconnecting everyone, list the devices that are streaming.
 - The app editor and the `/play` button editor ask before Escape or a click outside throws away changes. Abandoned button edits can be restored from the message that follows.

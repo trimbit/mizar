@@ -194,6 +194,8 @@ a {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  /* The row of tabs paints its background past the content. Unlike hidden, clip keeps it sticky. */
+  overflow-x: clip;
 }
 
 .mz-topbar {
@@ -212,11 +214,18 @@ a {
   border-bottom: 1px solid var(--mz-divider);
 }
 
+/* Equal sides keep the search in the middle */
 .mz-topbar-left,
 .mz-topbar-right {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   gap: 10px;
+  min-width: max-content;
+}
+
+.mz-topbar-right {
+  justify-content: flex-end;
 }
 
 .mz-topbar-brand {
@@ -510,15 +519,75 @@ a {
 }
 
 /* Tabs that switch the card below them */
-.mz-tabs {
+/* First row of every page (PageTabs.vue): tabs on the left, actions on the right, always below the top bar */
+.mz-page-bar {
+  position: sticky;
+  top: var(--mz-topbar-h);
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 48px;
+  margin-top: -20px;
+  padding: 9px 0;
+}
+
+.mz-page-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0 -100vw;
+  z-index: -1;
+  background: var(--mz-bg);
+  border-bottom: 1px solid var(--mz-divider);
+}
+
+.mz-page-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.mz-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .mz-tabs .mz-btn {
-  padding-inline: 12px;
+  flex-shrink: 0;
+}
+
+.mz-tab-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mz-accent);
+}
+
+/* A row the search has led to */
+[data-found]:focus {
+  outline: none;
+}
+
+[data-found="now"] {
+  border-radius: var(--mz-radius-sm);
+  animation: mz-found 2s ease-out;
+}
+
+@keyframes mz-found {
+  0%, 60% { background: var(--mz-warn-soft); box-shadow: 0 0 0 6px var(--mz-warn-soft); }
+}
+
+.mz-tabs .mz-btn {
+  padding-inline: 10px;
 }
 
 .mz-tabs .mz-btn.selected {
@@ -1091,6 +1160,13 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   .mz-topbar {
     padding: 0 14px;
   }
+  .mz-topbar-left,
+  .mz-topbar-right {
+    flex: 0 0 auto;
+  }
+  .mz-page-bar {
+    margin-top: -16px;
+  }
   .mz-grid-2,
   .mz-grid-3,
   .mz-grid-4 {
@@ -1100,6 +1176,9 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
+  }
+  .mz-form-row > .mz-btn {
+    align-self: flex-start;
   }
   /* A switch is small enough to stay next to its name */
   .mz-form-row:has(.mz-switch) {

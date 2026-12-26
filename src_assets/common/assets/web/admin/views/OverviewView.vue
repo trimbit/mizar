@@ -5,18 +5,22 @@ import {
   Activity, AppWindow, ArrowUpRight, CheckCircle2, ChevronDown, Clipboard, Ellipsis, Link2,
   Monitor, QrCode, RefreshCw, RotateCw, Router, Smartphone, TriangleAlert, Unplug,
 } from 'lucide-vue-next';
+import PageTabs from '../../PageTabs.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
+import HistoryPanel from '../components/HistoryPanel.vue';
 import HostActivity from '../components/HostActivity.vue';
 import SessionList from '../components/SessionList.vue';
 import { api, type DoctorReport, type HostEndpoint, type ServerStatus } from '../lib/api';
 import { errorText } from '../lib/errorText';
 import { runHostPower } from '../lib/hostPower';
 import type { Sample } from '../lib/metrics';
-import type { AdminRouteName } from '../lib/router';
+import type { AdminRouteName, PageTarget, RouteTarget } from '../lib/router';
 import type { ToastInput } from '../lib/toasts';
+import { usePageTab } from '../lib/usePageTab';
 import { formatUptime, sortEndpoints } from '../lib/validators';
 
 const props = defineProps<{
+  target?: PageTarget;
   locale: 'zh' | 'en';
   endpoints: HostEndpoint[];
   credentialsConfigured: boolean;
@@ -27,13 +31,15 @@ const props = defineProps<{
   refreshing: boolean;
 }>();
 const emit = defineEmits<{
-  (e: 'navigate', route: AdminRouteName): void;
+  (e: 'navigate', to: AdminRouteName | RouteTarget): void;
   (e: 'open-qr', url?: string): void;
   (e: 'copy', text: string): void;
   (e: 'toast', payload: ToastInput): void;
   (e: 'refresh'): void;
 }>();
 const { t } = useI18n();
+const { tabs, tab } = usePageTab(() => 'overview', () => props.target);
+const historyPanel = ref<InstanceType<typeof HistoryPanel>>();
 const doctor = ref<DoctorReport>();
 const checking = ref(false);
 const pending = ref<'all' | 'restart'>();
@@ -77,6 +83,7 @@ async function diagnose() {
 }
 function refresh() {
   emit('refresh');
+  void historyPanel.value?.load();
   void diagnose();
 }
 onMounted(() => {
@@ -115,75 +122,79 @@ async function confirmAction() {
 </script>
 
 <template>
-  <div v-if="!status" class="mz-card">{{ t(stale ? 'live.failed' : 'live.waiting') }}</div>
-  <div v-else class="dashboard">
-    <section class="mast">
-      <div class="machine"><Monitor :size="27" :stroke-width="1.65" /></div>
-      <div class="identity">
-        <div class="title">
-          <h2>{{ status.hostName || 'Mizar' }}</h2>
-          <span class="state" :class="{ offline: stale }"><i class="mz-dot" :class="stale ? 'danger' : 'ok'" />
-            {{ t(stale ? 'nav.offline' : sessions.length ? 'live.online' : 'live.ready') }}
-          </span>
+  <div class="mz-stack">
+    <PageTabs v-model="tab" :tabs="tabs" :label="t('tabs.label')">
+      <button class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.refresh')" :disabled="refreshing || historyPanel?.locked" @click="refresh"><RefreshCw :size="14" :class="{ 'mz-spin': refreshing }" /></button>
+      <details ref="menu" class="actions" @keydown.esc="menu && (menu.open = false)" @focusout="e => { if (!menu?.contains(e.relatedTarget as Node)) menu?.removeAttribute('open') }">
+        <summary class="mz-btn mz-btn-sm mz-btn-icon" :aria-label="t('live.more')" :title="t('live.more')"><Ellipsis :size="15" /></summary>
+        <div class="mz-popover" @mousedown.prevent>
+          <button v-if="sessions.length" class="mz-nav-item" :disabled="stale" @click="ask('all')"><Unplug :size="15" />{{ t('overview.disconnectAll') }}</button>
+          <button class="mz-nav-item" :disabled="stale || !status" @click="ask('restart')"><RotateCw :size="15" />{{ t('live.restart') }}</button>
         </div>
-        <div class="metadata">{{ t('live.uptime', { time: formatUptime(status.uptimeSeconds, locale) }) }} · {{ t(remoteAccessEnabled ? 'overview.remoteAccessOn' : 'overview.remoteAccessOff') }}</div>
-      </div>
-      <div class="tools">
-        <button class="mz-btn mz-btn-primary" @click="emit('navigate','devices')"><Smartphone :size="15" />{{ t('live.pair') }}</button>
-        <button class="mz-btn mz-btn-icon" :title="t('common.refresh')" :disabled="refreshing" @click="refresh"><RefreshCw :size="15" /></button>
-        <details ref="menu" class="actions" @keydown.esc="menu && (menu.open = false)" @focusout="e => { if (!menu?.contains(e.relatedTarget as Node)) menu?.removeAttribute('open') }">
-          <summary class="mz-btn mz-btn-icon" :aria-label="t('live.more')"><Ellipsis :size="16" /></summary>
-          <div class="mz-popover" @mousedown.prevent>
-            <button v-if="sessions.length" class="mz-nav-item" :disabled="stale" @click="ask('all')"><Unplug :size="15" />{{ t('overview.disconnectAll') }}</button>
-            <button class="mz-nav-item" :disabled="stale" @click="ask('restart')"><RotateCw :size="15" />{{ t('live.restart') }}</button>
+      </details>
+      <button class="mz-btn mz-btn-sm mz-btn-primary" @click="emit('navigate', { route: 'devices', tab: 'pair' })"><Smartphone :size="14" />{{ t('live.pair') }}</button>
+    </PageTabs>
+    <HistoryPanel v-if="tab === 'history'" ref="historyPanel" :target="target" @toast="emit('toast', $event)"
+      @session="emit('navigate', { route: 'logs', tab: 'engine', session: $event })" />
+    <div v-else-if="!status" class="mz-card">{{ t(stale ? 'live.failed' : 'live.waiting') }}</div>
+    <template v-else>
+      <section class="mz-card mast">
+        <div class="machine"><Monitor :size="27" :stroke-width="1.65" /></div>
+        <div class="identity">
+          <div class="title">
+            <h2>{{ status.hostName || 'Mizar' }}</h2>
+            <span class="state" :class="{ offline: stale }"><i class="mz-dot" :class="stale ? 'danger' : 'ok'" />
+              {{ t(stale ? 'nav.offline' : sessions.length ? 'live.online' : 'live.ready') }}
+            </span>
           </div>
-        </details>
-      </div>
-    </section>
-
-    <div v-if="problems.length || (!doctor && !checking)" class="mz-status-banner health">
-      <span><TriangleAlert :size="15" />{{ health }}</span>
-      <button class="mz-btn mz-btn-sm" @click="emit('navigate','diagnostics')">{{ t('overview.viewDiagnostics') }}<ArrowUpRight :size="13" /></button>
-    </div>
-
-    <SessionList v-if="sessions.length" :sessions="sessions" :samples="samples" :locale="locale" :stale="stale" @refresh="emit('refresh')" @toast="emit('toast', $event)" />
-    <HostActivity :samples="samples" :metrics="status.hostMetrics" :stale="stale" :class="{ after: !sessions.length }" />
-
-    <section class="mz-card connection">
-      <div class="mz-card-head">
-        <h3 class="mz-card-title"><Router :size="16" />{{ t('live.access') }}</h3>
-        <button v-if="current && remoteAccessEnabled" class="mz-btn mz-btn-sm" @click="emit('open-qr', current.playUrl)"><QrCode :size="15" />{{ t('overview.showQr') }}</button>
-      </div>
-      <template v-if="current">
-        <div class="address-row">
-          <label class="address">
-            <span>{{ kind(current) }}</span>
-            <strong class="mono">{{ current.address }}</strong>
-            <ChevronDown v-if="endpoints.length > 1" :size="15" />
-            <select v-if="endpoints.length > 1" :value="current.address" :aria-label="t('live.select')" @change="selected = ($event.target as HTMLSelectElement).value">
-              <option v-for="ep in endpoints" :key="ep.address" :value="ep.address">{{ kind(ep) }} · {{ ep.address }}</option>
-            </select>
-          </label>
-          <button class="mz-btn mz-btn-sm" :title="t('live.copyIp')" @click="emit('copy', current.address)"><Clipboard :size="14" />Moonlight IP</button>
-          <template v-if="remoteAccessEnabled || ['loopback','localhost'].includes(current.kind)">
-            <button class="mz-btn mz-btn-sm" :title="current.playUrl" @click="emit('copy',current.playUrl)"><Link2 :size="14" />{{ t('live.playUrl') }}</button>
-            <button class="mz-btn mz-btn-sm" :title="current.adminUrl" @click="emit('copy',current.adminUrl)"><Link2 :size="14" />{{ t('live.adminUrl') }}</button>
-          </template>
+          <div class="metadata">{{ t('live.uptime', { time: formatUptime(status.uptimeSeconds, locale) }) }} · {{ t(remoteAccessEnabled ? 'overview.remoteAccessOn' : 'overview.remoteAccessOff') }}</div>
         </div>
-        <p v-if="remoteAccessEnabled" class="mz-card-sub">{{ t('live.addressHint') }}</p>
-      </template>
-      <p v-else class="mz-card-sub">{{ t('overview.endpointsEmpty') }}</p>
-      <div v-if="!remoteAccessEnabled" class="remote">
-        <span class="mz-card-sub">{{ t(credentialsConfigured ? 'overview.remoteRestrictedNotice' : 'overview.remoteDisabledNotice') }}</span>
-        <button class="mz-btn mz-btn-sm" @click="emit('navigate','network')">{{ t('live.network') }}<ArrowUpRight :size="13" /></button>
-      </div>
-    </section>
+      </section>
 
-    <div class="links">
-      <button @click="emit('navigate','devices')"><Smartphone :size="15" />{{ t('live.devices', { count: status.pairedClientCount }) }}<ArrowUpRight :size="13" /></button>
-      <button @click="emit('navigate','apps')"><AppWindow :size="15" />{{ t('live.apps', { count: status.appCount }) }}<ArrowUpRight :size="13" /></button>
-      <button @click="emit('navigate','diagnostics')"><CheckCircle2 v-if="doctor && !problems.length && !stale" class="ok" :size="15" /><Activity v-else :size="15" />{{ health }}<ArrowUpRight :size="13" /></button>
-    </div>
+      <div v-if="problems.length || (!doctor && !checking)" class="mz-status-banner health">
+        <span><TriangleAlert :size="15" />{{ health }}</span>
+        <button class="mz-btn mz-btn-sm" @click="emit('navigate','diagnostics')">{{ t('overview.viewDiagnostics') }}<ArrowUpRight :size="13" /></button>
+      </div>
+
+      <SessionList v-if="sessions.length" :sessions="sessions" :samples="samples" :locale="locale" :stale="stale" @refresh="emit('refresh')" @toast="emit('toast', $event)" />
+      <HostActivity id="host-activity" :samples="samples" :metrics="status.hostMetrics" :stale="stale" :class="{ after: !sessions.length }" />
+
+      <section id="host-address" class="mz-card connection">
+        <div class="mz-card-head">
+          <h3 class="mz-card-title"><Router :size="16" />{{ t('live.access') }}</h3>
+          <button v-if="current && remoteAccessEnabled" class="mz-btn mz-btn-sm" @click="emit('open-qr', current.playUrl)"><QrCode :size="15" />{{ t('overview.showQr') }}</button>
+        </div>
+        <template v-if="current">
+          <div class="address-row">
+            <label class="address">
+              <span>{{ kind(current) }}</span>
+              <strong class="mono">{{ current.address }}</strong>
+              <ChevronDown v-if="endpoints.length > 1" :size="15" />
+              <select v-if="endpoints.length > 1" :value="current.address" :aria-label="t('live.select')" @change="selected = ($event.target as HTMLSelectElement).value">
+                <option v-for="ep in endpoints" :key="ep.address" :value="ep.address">{{ kind(ep) }} · {{ ep.address }}</option>
+              </select>
+            </label>
+            <button class="mz-btn mz-btn-sm" :title="t('live.copyIp')" @click="emit('copy', current.address)"><Clipboard :size="14" />Moonlight IP</button>
+            <template v-if="remoteAccessEnabled || ['loopback','localhost'].includes(current.kind)">
+              <button class="mz-btn mz-btn-sm" :title="current.playUrl" @click="emit('copy',current.playUrl)"><Link2 :size="14" />{{ t('live.playUrl') }}</button>
+              <button class="mz-btn mz-btn-sm" :title="current.adminUrl" @click="emit('copy',current.adminUrl)"><Link2 :size="14" />{{ t('live.adminUrl') }}</button>
+            </template>
+          </div>
+          <p v-if="remoteAccessEnabled" class="mz-card-sub">{{ t('live.addressHint') }}</p>
+        </template>
+        <p v-else class="mz-card-sub">{{ t('overview.endpointsEmpty') }}</p>
+        <div v-if="!remoteAccessEnabled" class="remote">
+          <span class="mz-card-sub">{{ t(credentialsConfigured ? 'overview.remoteRestrictedNotice' : 'overview.remoteDisabledNotice') }}</span>
+          <button class="mz-btn mz-btn-sm" @click="emit('navigate','network')">{{ t('live.network') }}<ArrowUpRight :size="13" /></button>
+        </div>
+      </section>
+
+      <div class="links">
+        <button @click="emit('navigate','devices')"><Smartphone :size="15" />{{ t('live.devices', { count: status.pairedClientCount }) }}<ArrowUpRight :size="13" /></button>
+        <button @click="emit('navigate','apps')"><AppWindow :size="15" />{{ t('live.apps', { count: status.appCount }) }}<ArrowUpRight :size="13" /></button>
+        <button @click="emit('navigate','diagnostics')"><CheckCircle2 v-if="doctor && !problems.length && !stale" class="ok" :size="15" /><Activity v-else :size="15" />{{ health }}<ArrowUpRight :size="13" /></button>
+      </div>
+    </template>
     <ConfirmModal :open="!!pending" :title="t(pending === 'all' ? 'overview.disconnectConfirmTitle' : 'live.restartTitle')"
       :body="t(pending === 'all' ? 'overview.disconnectConfirmBody' : 'live.restartBody')"
       :confirm-label="t(pending === 'all' ? 'overview.disconnectAll' : 'live.restart')" :busy="busy" :sessions="sessions" danger @confirm="confirmAction" @cancel="pending = undefined" />
@@ -191,18 +202,17 @@ async function confirmAction() {
 </template>
 
 <style scoped>
-.dashboard { display: flex; flex-direction: column; gap: 14px; }
-.mast, .title, .tools, .state, .address-row, .address, .remote, .links, .links button, .health span {
+.mast, .title, .state, .address-row, .address, .remote, .links, .links button, .health span {
   display: flex; align-items: center; gap: 8px;
 }
-.mast { padding: 4px 1px 6px; gap: 14px; }
+.mast { gap: 14px; }
 .machine { width: 50px; height: 50px; display: grid; place-items: center; flex: none; color: var(--mz-accent); background: var(--mz-accent-soft); border-radius: 14px; }
 .identity { min-width: 0; flex: 1; }
 .title { flex-wrap: wrap; gap: 4px 14px; }
 h2 { font-size: var(--mz-font-hero); font-weight: 600; letter-spacing: -.04em; margin: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .state { color: var(--mz-ok-text); font-weight: 500; font-size: var(--mz-font-note); }
 .state.offline { color: var(--mz-danger-text); }
-.metadata { color: var(--mz-text-muted); font-size: var(--mz-font-note); margin-top: 4px; }
+.metadata { color: var(--mz-text-muted); font-size: var(--mz-font-note); }
 .actions { position: relative; }
 .actions summary::-webkit-details-marker { display: none; }
 .actions .mz-popover { position: absolute; right: 0; top: calc(100% + 6px); z-index: 4; width: max-content; min-width: 165px; }
@@ -230,10 +240,6 @@ h2 { font-size: var(--mz-font-hero); font-weight: 600; letter-spacing: -.04em; m
   .address { flex-basis: 100%; }
 }
 @media (max-width: 520px) {
-  .mast { flex-wrap: wrap; gap: 10px; }
-  .identity { flex-basis: 100%; }
-  .tools { width: 100%; }
-  .tools .mz-btn-primary { flex: 1; }
   .address-row { gap: 6px; }
   .address-row button { flex: 1; padding-inline: 6px; }
   .links { justify-content: start; gap: 2px; }

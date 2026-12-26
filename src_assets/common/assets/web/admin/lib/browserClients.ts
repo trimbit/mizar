@@ -20,8 +20,8 @@ export function clientKey(transport: string, id: string) {
   return transport + ':' + id;
 }
 
-export function clientRows(
-  paired: ScaledClient[], sessions: BrowserSession[], streams: ActiveSession[], history: Map<string, HistoryEntry>,
+export function clientRows<Paired extends PairedClient>(
+  paired: Paired[], sessions: BrowserSession[], streams: ActiveSession[], history: Map<string, HistoryEntry>,
 ) {
   function activity(type: HistoryEntry['transport'], id: string, lastActive = 0) {
     const key = clientKey(type, id);

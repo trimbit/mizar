@@ -18,6 +18,7 @@
         :active-file-uploads="activeFileUploads"
         :error-msg="errorMsg"
         :warning-msg="warningMsg"
+        :target="target"
         @submit="startStream"
         @disconnect-all="disconnectAllSessions"
         @reset-defaults="resetDefaults"
@@ -473,6 +474,10 @@ import {
   normalizeServerCapabilities,
 } from './webrtc_session.js';
 
+defineProps({
+  /** Tab of the connect page to open */
+  target: { type: /** @type {import('vue').PropType<{ tab?: string }>} */ (Object), default: undefined },
+});
 const emit = defineEmits(['streaming-change']);
 const { t } = useI18n();
 const isCoarsePointer = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);

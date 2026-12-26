@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Hash } from 'lucide-vue-next';
+import { Hash, RefreshCw } from 'lucide-vue-next';
+import PageTabs from '../../PageTabs.vue';
 import ClientList from '../components/ClientList.vue';
 import { clientKey, type ScaledClient } from '../lib/browserClients';
 import ConfirmModal from '../components/ConfirmModal.vue';
@@ -9,10 +10,12 @@ import DeviceProfileEditor from '../components/DeviceProfileEditor.vue';
 import { api, ApiError, type HistoryEntry, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
 import { errorText } from '../lib/errorText';
 import { hostReasonText } from '../lib/hostErrors';
+import type { PageTarget } from '../lib/router';
 import type { ToastInput } from '../lib/toasts';
+import { usePageTab } from '../lib/usePageTab';
 import { validatePin } from '../lib/validators';
 
-const props = defineProps<{ status?: ServerStatus; isNative: boolean }>();
+const props = defineProps<{ target?: PageTarget; status?: ServerStatus; isNative: boolean }>();
 const emit = defineEmits<{
   (e: 'refresh'): void;
   (e: 'toast', payload: ToastInput): void;
@@ -20,7 +23,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 const pinInput = ref<HTMLInputElement>();
-const manualPairing = ref(false);
+const { tabs, tab } = usePageTab(() => 'devices', () => props.target);
 const browsers = ref<BrowserSession[]>([]);
 const editing = ref<PairedClient>();
 async function savedProfile() {
@@ -42,17 +45,15 @@ const unpairTarget = ref<PairedClient | null>(null);
 const confirmUnpairAll = ref(false);
 const busyAction = ref(false);
 
-function hidePairing() {
-  manualPairing.value = false;
+function clearPairing() {
   pin.value = '';
   pairError.value = '';
   clientName.value = '';
   clientNameEdited.value = false;
 }
-function showPairing() {
-  manualPairing.value = true;
-  void nextTick(() => pinInput.value?.focus());
-}
+watch(tab, (now) => {
+  if (now === 'pair') void nextTick(() => pinInput.value?.focus());
+}, { immediate: true });
 
 const SCALE_PRESETS = ['0', '1.0', '1.25', '1.5', '1.75', '2.0'];
 
@@ -121,11 +122,9 @@ async function submitPin() {
   try {
     const res = await api.pairPin(check.pin, clientName.value.trim());
     if (res?.status === true) {
-      pin.value = '';
-      manualPairing.value = false;
+      clearPairing();
+      tab.value = 'clients';
       emit('refresh');
-      clientName.value = '';
-      clientNameEdited.value = false;
       emit('toast', { tone: 'ok', message: t('devices.pairSuccess') });
       await loadClients();
     } else {
@@ -210,16 +209,18 @@ async function runUnpairAll() {
   }
 }
 
-watch(() => props.status?.pairingPending, (pending) => {
+watch(() => props.status?.pairingPending, (pending, previous) => {
   if (pending) {
+    // Someone who came here for a certain client is not sent away.
+    if (previous === false || !props.target?.tab) tab.value = 'pair';
     void nextTick(() => pinInput.value?.focus());
     if (!clientNameEdited.value && props.status?.pendingPairingName) {
       clientName.value = props.status.pendingPairingName;
     }
   } else if (pending === false) {
-    hidePairing();
+    clearPairing();
   }
-});
+}, { immediate: true });
 watch(() => props.status?.pendingPairingName, (suggested) => {
   if (suggested && !clientNameEdited.value) {
     clientName.value = suggested;
@@ -229,24 +230,27 @@ watch(() => props.status?.pairedClientCount, (count) => {
   if (count != null && !loading.value && clients.value.length !== count) void loadClients();
 });
 onMounted(() => {
-  pinInput.value?.focus();
   void loadClients();
 });
 </script>
 
 <template>
   <div class="mz-stack">
-    <div v-if="status?.pairingPending" class="mz-status-banner" role="status">{{ t('devices.pending') }}</div>
-    <section v-if="status?.pairingPending || manualPairing" class="mz-card">
+    <PageTabs v-model="tab" :tabs="tabs" :label="t('tabs.label')">
+      <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.refresh')" :disabled="loading" @click="loadClients(); emit('refresh')">
+        <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
+      </button>
+    </PageTabs>
+    <section v-if="tab === 'pair'" class="mz-card">
       <div class="mz-card-head">
         <div>
           <h2 class="mz-card-title">
             <Hash :size="16" style="color: var(--mz-accent);" />
-            {{ t('devices.pairTitle') }}
+            {{ t('tabs.pair') }}
           </h2>
           <p class="mz-card-sub">{{ t('devices.pairSub') }}</p>
         </div>
-        <button v-if="!status?.pairingPending" class="mz-btn mz-btn-sm" :disabled="pairing" @click="hidePairing">{{ t('common.cancel') }}</button>
+        <span v-if="status?.pairingPending" class="mz-pill warn" role="status">{{ t('devices.pending') }}</span>
       </div>
 
       <form class="mz-pin-form" @submit.prevent="submitPin">
@@ -278,7 +282,7 @@ onMounted(() => {
           />
         </div>
 
-        <button type="submit" class="mz-btn mz-btn-primary" style="align-self: flex-end; height: 39px;" :disabled="pairing">
+        <button type="submit" class="mz-btn mz-btn-primary" style="align-self: flex-end;" :disabled="pairing">
           {{ pairing ? t('devices.pairing') : t('devices.pairSubmit') }}
         </button>
       </form>
@@ -287,10 +291,10 @@ onMounted(() => {
     </section>
 
     <ClientList
+      v-show="tab !== 'pair'" :section="tab === 'access' ? 'access' : 'clients'"
       :paired="clients" :sessions="browsers" :status="status" :loading="loading" :failed="loadFailed"
       :history="lastSessions" :history-state="historyState" :date="date" :is-native="isNative"
-      :pairing-open="!!status?.pairingPending || manualPairing"
-      @pair="showPairing" @reload="loadClients" @update="browsers = $event"
+      @pair="tab = 'pair'" @update="browsers = $event"
       @edit="editing = $event" @unpair="unpairTarget = $event" @unpair-all="confirmUnpairAll = true"
       @toast="emit('toast', $event)" @refresh="emit('refresh')"
     >
