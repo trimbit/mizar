@@ -28,6 +28,19 @@ struct AVPacket;
 namespace video {
 
   /**
+   * @brief User-configurable static-screen idle framerate pacing settings.
+   */
+  struct idle_fps_config_t {
+    bool enabled {true};
+    double stage1_delay_sec {2.0};
+    double stage1_fps {5.0};
+    double stage2_delay_sec {10.0};
+    double stage2_fps {0.25};
+  };
+
+  idle_fps_config_t host_idle_fps_config();
+
+  /**
    * @brief Negotiated dynamic HDR format reported in X-SS-Dynamic-HDR.
    * @details Values are wire-stable and match Foundation-Sunshine / MoonlightEnhanced.
    */
@@ -94,6 +107,7 @@ namespace video {
     // explicitly marked SDR-only (e.g. WebRTC 10-bit SDR or Moonlight hdrMode=0 + 10-bit).
     bool allowHdr {true};
     std::string outputName {};
+    std::shared_ptr<safe::event_t<idle_fps_config_t>> idle_updates {};
 #ifdef MIZAR_DEV_PROBES
     std::shared_ptr<std::atomic<std::uint64_t>> captured {};
 #endif
@@ -543,17 +557,6 @@ namespace video {
   extern std::array<bool, 3> last_encoder_probe_supported_dynamic_range_yuv444_for_codec;  // 0 - H.264, 1 - HEVC, 2 - AV1
 
   /**
-   * @brief User-configurable static-screen idle framerate pacing settings.
-   */
-  struct idle_fps_config_t {
-    bool enabled {true};
-    double stage1_delay_sec {2.0};
-    double stage1_fps {5.0};
-    double stage2_delay_sec {10.0};
-    double stage2_fps {0.25};
-  };
-
-  /**
    * @brief Computed staged frame pacing parameters for minimum-FPS duplicate emission.
    */
   struct min_fps_pacing_t {
@@ -617,6 +620,7 @@ namespace video {
       bool has_deferred_cap_frame = false
     ) const;
 
+    void set_idle_pacing(min_fps_pacing_t pacing);
     void set_fps_cap(double max_fps) noexcept;
 
     void reset_after_fps_cap_cleared(std::chrono::steady_clock::time_point now);

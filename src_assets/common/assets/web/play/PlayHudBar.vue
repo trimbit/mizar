@@ -463,6 +463,8 @@ const vkeysOffsetX = ref(0);
 const warnOffsetX = ref(0);
 const toastOffsetX = ref(0);
 const measuredPopoverFlipUp = ref(false);
+/** Room for a popover on either side of the toolbar, in CSS pixels. */
+const popoverSpace = reactive({ above: 0, below: 0 });
 const disconnectArmed = ref(false);
 const localToast = ref('');
 const trackFade = reactive({ left: false, right: false, scrollable: false });
@@ -714,9 +716,10 @@ const popoverFlipUp = computed(() => {
 });
 
 const popoverAnchorStyle = computed(() => {
-  if (!popoverOffsetX.value) return null;
+  const space = popoverFlipUp.value ? popoverSpace.above : popoverSpace.below;
   return {
     '--pop-offset-x': `${Math.round(popoverOffsetX.value)}px`,
+    ...(space > 0 ? { '--pop-max-height': `${Math.floor(space)}px` } : null),
   };
 });
 
@@ -987,13 +990,24 @@ function closePopover() {
   measuredPopoverFlipUp.value = false;
 }
 
+/** Pick the side to open on and how tall the popover may get before it scrolls. */
+function measurePopoverSpace() {
+  if (!hudRef.value || typeof window === 'undefined') return;
+  const rect = hudRef.value.getBoundingClientRect();
+  const sa = getSafeAreaInsets();
+  const gap = 6 + 8; // offset from the toolbar + screen margin
+  measuredPopoverFlipUp.value = rect.bottom > window.innerHeight * 0.6;
+  popoverSpace.above = rect.top - gap - (sa.top || 0);
+  popoverSpace.below = window.innerHeight - rect.bottom - gap - (sa.bottom || 0);
+}
+
 function computePopoverOffset(anchorEl) {
   if (!anchorEl || !hudRef.value || typeof window === 'undefined') {
     popoverOffsetX.value = 0;
     return;
   }
+  measurePopoverSpace();
   const wrapperRect = hudRef.value.getBoundingClientRect();
-  measuredPopoverFlipUp.value = wrapperRect.bottom > window.innerHeight * 0.6;
   const anchorRect = anchorEl.getBoundingClientRect();
   const wrapperCenterX = wrapperRect.left + wrapperRect.width / 2;
   const anchorCenterX = anchorRect.left + anchorRect.width / 2;
@@ -1039,6 +1053,7 @@ function updateAttachmentOffsets() {
   vkeysOffsetX.value = computeClampedAttachmentOffset(vkeysBarRef.value, wrapperCenterX);
   warnOffsetX.value = computeClampedAttachmentOffset(warnRef.value, wrapperCenterX);
   toastOffsetX.value = computeClampedAttachmentOffset(toastRef.value, wrapperCenterX);
+  if (activePopover.value) measurePopoverSpace();
 }
 
 function togglePopover(kind, anchorEl) {
@@ -1048,9 +1063,7 @@ function togglePopover(kind, anchorEl) {
     closePopover();
     return;
   }
-  if (hudRef.value && typeof window !== 'undefined') {
-    measuredPopoverFlipUp.value = hudRef.value.getBoundingClientRect().bottom > window.innerHeight * 0.6;
-  }
+  measurePopoverSpace();
   parentPopover.value = '';
   popoverAnchor = anchorEl;
   hideTip();
@@ -2057,7 +2070,7 @@ watch(
   flex-wrap: nowrap;
   overflow: hidden;
   gap: calc(2px * var(--hud-scale, 1));
-  padding: calc(3px * var(--hud-scale, 1)) calc(5px * var(--hud-scale, 1));
+  padding: 0 calc(2px * var(--hud-scale, 1));
   border-radius: var(--play-radius-pill);
   background: var(--play-surface-bar);
   backdrop-filter: var(--play-blur-bar);
@@ -2065,7 +2078,7 @@ watch(
   border: 1px solid var(--play-border);
   color: var(--play-text);
   font-size: calc(var(--play-hud-font) * var(--hud-scale, 1));
-  box-shadow: var(--play-shadow-bar);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
   opacity: var(--hud-opacity, 0.95);
   max-width: 100%;
   min-width: 0;
@@ -2157,12 +2170,12 @@ watch(
 
 @media (hover: hover) {
   .play-hud-status:hover {
-    background: var(--play-surface-control);
+    background-color: var(--play-surface-control);
   }
 }
 
 .play-hud-status.active {
-  background: var(--play-surface-control-hover);
+  background-color: var(--play-surface-control-hover);
 }
 
 .play-hud-status-text {
@@ -2359,18 +2372,56 @@ watch(
   .play-hud-wrapper.play-hud-autohide-top:not(.play-hud-wrapper-custom) {
     top: env(safe-area-inset-top, 0px);
   }
-
-  .play-hud-pill {
-    gap: 0;
-    padding: 0 calc(4px * var(--hud-scale, 1));
-    max-width: 100%;
-    border-radius: var(--play-radius-pill);
-    font-size: calc(var(--play-hud-font) * var(--hud-scale, 1));
-  }
-
 }
 
 @media (max-width: 768px), (pointer: coarse) {
+  /* Draw the shell inside the transparent touch margins without shrinking hit targets. */
+  .play-hud-pill {
+    position: relative;
+    isolation: isolate;
+    gap: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .play-hud-pill::before {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    border: 1px solid var(--play-border);
+    background: var(--play-surface-bar);
+    backdrop-filter: var(--play-blur-bar);
+    -webkit-backdrop-filter: var(--play-blur-bar);
+  }
+
+  .play-hud-pill.play-hud-dragging::before {
+    border-color: var(--play-border-accent-strong);
+  }
+
+  .play-hud-sep {
+    margin-inline: calc(1px * var(--hud-scale, 1));
+  }
+
+  .play-hud-track :deep(.play-hud-btn:not(.play-hud-btn-text, .play-hud-btn-caret):last-child) {
+    --hud-trim-end: var(--hud-trim);
+  }
+
+  .play-hud-status {
+    gap: calc(4px * var(--hud-scale, 1));
+    padding-inline: 4px 2px;
+    border-inline-start: 4px solid transparent;
+    border-block: 4px solid transparent;
+    background-clip: padding-box;
+    box-sizing: border-box;
+  }
+
   .play-hud-edge-handle-top.play-hud-edge-handle-visible,
   .play-hud-edge-handle-bottom.play-hud-edge-handle-visible {
     height: 24px;

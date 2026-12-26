@@ -301,7 +301,8 @@ namespace input {
             next_cursor = !display_cursor;
             display_cursor = next_cursor;
           }
-          config::save_show_cursor(next_cursor);
+          // Runtime only: the next session start or end re-evaluates visibility, so clients
+          // without a way to send this shortcut are never left without a cursor.
           BOOST_LOG(info) << "Shortcut Ctrl+Alt+Shift+N toggled host cursor="sv
                           << (next_cursor ? "on"sv : "off"sv);
           return 1;

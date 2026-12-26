@@ -176,6 +176,7 @@ namespace stream {
     std::shared_ptr<input::input_t> get_input(session_t &session);
     void request_idr(session_t &session);
     bool set_fps_cap(session_t &session, int max_fps);
+    bool set_idle_fps(session_t &session, const video::idle_fps_config_t &policy);
     bool resize_session(session_t &session, int &width_io, int &height_io, double &scale_io);
     void set_virtual_display_scale(session_t &session, double scale);
     /**

@@ -165,6 +165,7 @@
             <span class="play-ui-card-title">{{ $t('play.maintenance_section') }}</span>
           </div>
           <div class="play-qs-fields">
+            <PlayIdleSettings :form="form" />
             <PlayChoice
               :label="$t('play.background_fps_mode')"
               :options="backgroundFpsOptions"
@@ -561,6 +562,7 @@ import PlayDrawer from './PlayDrawer.vue';
 import HudCustomizerBody from './HudCustomizerBody.vue';
 import { createDefaultHudPresets } from './hud_config.js';
 import PlayBitrateControl from './PlayBitrateControl.vue';
+import PlayIdleSettings from './PlayIdleSettings.vue';
 import PlayChoice from './PlayChoice.vue';
 import PlayCollapseCard from './PlayCollapseCard.vue';
 import PlayDangerRow from './PlayDangerRow.vue';

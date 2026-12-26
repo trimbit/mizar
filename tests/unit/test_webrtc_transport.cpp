@@ -783,6 +783,27 @@ TEST(WebRtcTransportTest, HostCursorOverrideRestoresBaselineAndRespectsMultiSess
   EXPECT_FALSE(*after_s3);
 }
 
+TEST(WebRtcTransportTest, MoonlightSessionStartsWithCursorAfterShortcutHidIt) {
+  const bool original = display_cursor;
+  auto restore = util::fail_guard([&] {
+    display_cursor = original;
+  });
+
+  // A shortcut hid the cursor earlier: a new session must still start with it visible.
+  display_cursor = false;
+  EXPECT_TRUE(webrtc::apply_session_host_cursor_pref("moonlight", webrtc::session_cursor_pref_e::show));
+  EXPECT_TRUE(display_cursor);
+
+  // A browser drawing its own cursor cannot hide it from the Moonlight client.
+  EXPECT_TRUE(webrtc::apply_session_host_cursor_pref("web", webrtc::session_cursor_pref_e::hide));
+  webrtc::release_session_host_cursor_pref("web");
+
+  // Hidden mid-session: ending the session restores the visible baseline.
+  display_cursor = false;
+  webrtc::release_session_host_cursor_pref("moonlight");
+  EXPECT_TRUE(display_cursor);
+}
+
 TEST(WebRtcTransportTest, BuildResolutionLadderPreservesAspectAndFloor) {
   const auto uhd = webrtc::build_resolution_ladder(3840, 2160);
   ASSERT_EQ(uhd.size(), 5u);

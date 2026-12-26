@@ -1260,6 +1260,34 @@ namespace webrtc {
                 {"bitrateKbps", actual},
               });
             }
+          } else if (type == "set_idle_fps") {
+            const auto mode = json_string_or(msg, "mode", "");
+            auto policy = video::host_idle_fps_config();
+            bool valid = mode == "host" || mode == "off";
+            if (mode == "off") {
+              policy.enabled = false;
+            } else if (mode == "on") {
+              const auto read = [&](const char *key, double &value, double low, double high) {
+                const auto it = msg.find(key);
+                if (it == msg.end() || !it->is_number()) {
+                  return false;
+                }
+                value = it->get<double>();
+                return value >= low && value <= high;
+              };
+              policy.enabled = true;
+              valid = read("stage1Delay", policy.stage1_delay_sec, 0.5, 60) &&
+                      read("stage1Fps", policy.stage1_fps, 0.1, 240) &&
+                      read("stage2Delay", policy.stage2_delay_sec, 1, 300) &&
+                      read("stage2Fps", policy.stage2_fps, 0.1, 240) &&
+                      policy.stage2_delay_sec >= policy.stage1_delay_sec &&
+                      policy.stage2_fps <= policy.stage1_fps;
+            }
+            auto ss = lock_stream_session();
+            send_control_json({
+              {"type", "idle_fps"},
+              {"ok", valid && ss && stream::session::set_idle_fps(*ss, policy)},
+            });
           } else if (type == "set_fps_cap") {
             const int req_fps = clamp_fps_cap(json_int_or(msg, "fps", 0));
             bool ok = false;

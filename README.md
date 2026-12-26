@@ -100,6 +100,12 @@ Backup & restore keeps up to five snapshots in the current browser. JSON exports
 
 **Stream history** records completed sessions locally, including the device, protocol, start and end times, resolution, average encoded video bitrate and any known disconnect reason. The default is seven days with a maximum of 500 entries. Records expire on startup, access or a new entry. Choose 1–90 days in Logs & maintenance. Turning recording off clears the history after confirmation and leaves pairings intact. The device list uses these records for last connection details.
 
+### Static scene power saving in the web player
+
+On the `/play` connection screen or in the in-stream settings, choose **Static scene power saving**. The default follows the host. **Off** disables idle and small-motion throttling for this stream. Under **Custom → Detailed settings**, set light and deep idle delays and frame rates. Both delays start at the last activity. Deep idle must start no earlier and use no higher frame rate than light idle.
+
+Changes apply live and are remembered by this browser for future connections. Host defaults, other clients and the independent background frame rate limit are unaffected.
+
 ## Runtime Data & Configuration
 
 All runtime files live in `~/Library/Application Support/Mizar/`:

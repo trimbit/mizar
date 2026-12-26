@@ -1026,6 +1026,8 @@ export class WebRtcStreamSession {
         this.negotiated = next;
       }
       this.callbacks.onResized?.(msg);
+    } else if (msg.type === 'idle_fps') {
+      this.callbacks.onIdleFpsChanged?.(msg);
     } else if (msg.type === 'fps_cap') {
       this.callbacks.onFpsCapChanged?.(msg);
     } else if (msg.type === 'bitrate') {
@@ -1135,6 +1137,10 @@ export class WebRtcStreamSession {
 
   setBitrate(bitrateKbps) {
     return this.sendControlJson({ type: 'set_bitrate', bitrateKbps: Math.round(bitrateKbps) });
+  }
+
+  setIdleFps(policy) {
+    return this.sendControlJson({ ...policy, type: 'set_idle_fps' });
   }
 
   setFpsCap(fps) {

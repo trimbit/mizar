@@ -187,8 +187,8 @@ namespace webrtc {
     bool effective = true;
     {
       std::lock_guard lg {display_cursor_mutex};
-      const bool prev = display_cursor;
-      effective = g_host_cursor_override.set_session_pref(session_id, pref, prev);
+      // The baseline is always visible; a shortcut toggle must not become the restored state.
+      effective = g_host_cursor_override.set_session_pref(session_id, pref, true);
       display_cursor = effective;
     }
     return effective;
@@ -207,7 +207,7 @@ namespace webrtc {
       }
     }
     if (changed && restored.has_value()) {
-      BOOST_LOG(info) << "WebRTC ["sv << session_id << "]: restored host cursor="sv
+      BOOST_LOG(info) << "Session ["sv << session_id << "]: restored host cursor="sv
                       << (*restored ? "on"sv : "off"sv);
     }
   }

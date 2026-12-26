@@ -1369,3 +1369,35 @@ test('unified scene presets support v1 migration, editing/deleting built-ins, em
     assert.ok(en.play[key], `Missing en play.${key}`);
   }
 });
+
+test('idle policy inherits by default and validates both stages independently of background limits', () => {
+  const defaults = createDefaultPlayForm();
+  assert.equal(defaults.idlePolicy.mode, 'host');
+  const policy = { mode: 'on', stage1Delay: 0.5, stage1Fps: 12, stage2Delay: 10, stage2Fps: 0.25 };
+  const restored = normalizePlaySettings({ idlePolicy: policy, backgroundFpsMode: 'blur' }, defaults);
+  assert.deepEqual(restored.idlePolicy, policy);
+  assert.equal(restored.backgroundFpsMode, 'blur');
+  for (const patch of [{ mode: 'bad' }, { stage2Delay: 0 }, { stage1Delay: 11 }, { stage2Fps: 13 }, { stage1Fps: Infinity }]) {
+    const form = normalizePlaySettings({ idlePolicy: { ...policy, ...patch } }, defaults);
+    assert.deepEqual(form.idlePolicy, defaults.idlePolicy);
+  }
+});
+
+test('idle policy and background frame cap use separate WebRTC messages', async () => {
+  const { WebRtcStreamSession } = await import('../../src_assets/common/assets/web/play/webrtc_session.js');
+  const sent = [];
+  let reply;
+  const session = Object.create(WebRtcStreamSession.prototype);
+  session.sendControlJson = (msg) => sent.push(msg);
+  session.callbacks = { onIdleFpsChanged: (msg) => { reply = msg; } };
+  session.setIdleFps({ mode: 'off' });
+  session.setFpsCap(15);
+  session.setIdleFps({ mode: 'host' });
+  assert.deepEqual(sent, [
+    { type: 'set_idle_fps', mode: 'off' },
+    { type: 'set_fps_cap', fps: 15 },
+    { type: 'set_idle_fps', mode: 'host' },
+  ]);
+  session._handleControlMessage('{"type":"idle_fps","ok":true}');
+  assert.equal(reply.ok, true);
+});

@@ -587,6 +587,9 @@ export function useStreamSession({
           manualResizePending = false;
         }
       }),
+      onIdleFpsChanged: guard((msg) => {
+        if (!msg.ok) showHudToast(t('play.idle_failed'));
+      }),
       onFpsCapChanged: guard((msg) => {
         if (msg.fps === pendingBackgroundFpsCap) pendingBackgroundFpsCap = null;
         if (msg.ok) activeBackgroundFpsCap = msg.fps;
@@ -673,6 +676,7 @@ export function useStreamSession({
           localCursorCss.value = 'auto';
           localCursorShape.value = null;
           activeBackgroundFpsCap = 0;
+          if (form.idlePolicy?.mode && form.idlePolicy.mode !== 'host') newSession.setIdleFps(form.idlePolicy);
           syncHostCursorMode(newSession);
           if (useVirtualTouchCursor.value) {
             nextTick(() => {
@@ -1436,6 +1440,14 @@ export function useStreamSession({
         });
       }
     }
+  );
+
+  watch(
+    () => form.idlePolicy,
+    (policy) => {
+      if (policy && activeSession.value) activeSession.value.setIdleFps(policy);
+    },
+    { deep: true }
   );
 
   watch(

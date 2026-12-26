@@ -928,3 +928,35 @@ TEST(CaptureBinding, UnrequestedRebuildFollowsARecreatedVirtualDisplay) {
   EXPECT_TRUE(on_physical.still_attached(7));
   EXPECT_EQ(on_physical.followed_display(7), 0);
 }
+
+TEST(DuplicateFramePacerTest, LiveIdlePolicyClearsMicroThrottleAndPreservesBackgroundCap) {
+  using namespace std::chrono;
+  video::idle_fps_config_t cfg;
+  video::duplicate_frame_pacer_t pacer {video::compute_min_fps_pacing(cfg, 120)};
+  const auto now = steady_clock::now();
+  for (int i = 0; i < 8; ++i) {
+    pacer.on_encoded_pframe_size(now + milliseconds(i * 100), 400, 1802, false, false);
+  }
+  ASSERT_TRUE(pacer.is_bitstream_micro_idle());
+  pacer.set_fps_cap(15);
+  cfg.enabled = false;
+  pacer.set_idle_pacing(video::compute_min_fps_pacing(cfg, 120));
+  EXPECT_FALSE(pacer.is_bitstream_micro_idle());
+  EXPECT_DOUBLE_EQ(pacer.fps_cap(), 15);
+  for (int i = 0; i < 8; ++i) {
+    pacer.on_encoded_pframe_size(now + seconds(i), 400, 1802, false, false);
+  }
+  EXPECT_FALSE(pacer.is_micro_update_frame(0.001f, false));
+  EXPECT_FALSE(pacer.is_bitstream_micro_idle());
+  cfg.enabled = true;
+  cfg.stage1_delay_sec = 1;
+  cfg.stage1_fps = 8;
+  cfg.stage2_delay_sec = 3;
+  cfg.stage2_fps = 2;
+  pacer.set_idle_pacing(video::compute_min_fps_pacing(cfg, 120));
+  pacer.on_frame_encoded(now, true, true);
+  pacer.on_frame_encoded(now + seconds(2), false, false);
+  EXPECT_NEAR(pacer.next_wait_timeout(now + seconds(2), false, false).count(), 125, 0.1);
+  pacer.on_frame_encoded(now + seconds(4), false, false);
+  EXPECT_NEAR(pacer.next_wait_timeout(now + seconds(4), false, false).count(), 500, 0.1);
+}

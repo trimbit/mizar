@@ -804,6 +804,8 @@
             </button>
           </PlayFormRow>
 
+          <PlayIdleSettings variant="form" :form="form" :disabled="connecting" />
+
           <PlayFormRow id="play-bg-fps-mode" :label="$t('play.background_fps_mode')" :hint="backgroundFpsHint">
             <select id="play-bg-fps-mode" class="mz-select" v-model="form.backgroundFpsMode" :disabled="connecting">
               <option value="off">{{ $t('play.background_fps_off') }}</option>
@@ -887,6 +889,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-vue-next';
+import PlayIdleSettings from './PlayIdleSettings.vue';
 import PlayBitrateControl from './PlayBitrateControl.vue';
 import PlayConfirmButton from './PlayConfirmButton.vue';
 import PlayFormRow from './PlayFormRow.vue';

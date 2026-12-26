@@ -80,7 +80,6 @@ namespace config {
     std::string virtual_display;  ///< "enabled" or "disabled" — whether to create on-demand virtual displays (macOS only).
     double virtual_display_scale;  ///< Stream pixels per logical desktop point, from 1.0 to 2.0 (macOS only).
     std::unordered_map<std::string, double> virtual_display_scale_overrides;  ///< Per-Moonlight-client scale overrides, keyed by normalized uniqueid (macOS only).
-    bool show_cursor;  ///< Whether to show the cursor in the captured stream.
 
     int max_bitrate;  // Maximum bitrate, sets ceiling in kbps for bitrate requested from client
     bool idle_fps_enabled;  ///< Enable staged idle framerate reduction when the screen is static.
@@ -285,7 +284,6 @@ namespace config {
   std::unordered_map<std::string, std::string> parse_config(const std::string_view &file_content);
   void apply_config(std::unordered_map<std::string, std::string> &&vars);
   std::mutex &config_file_mutex();
-  void save_show_cursor(bool show_cursor);
   int parse_max_bitrate(std::string_view value);
   int host_max_bitrate_kbps();
   void set_host_max_bitrate_kbps(int kbps);

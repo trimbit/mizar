@@ -55,6 +55,7 @@ extern "C" {
 #include "uuid.h"
 #include "video_fec.h"
 #include "video_pacing.h"
+#include "webrtc/webrtc_host.h"
 #include "webrtc_transport.h"
 
 #define IDX_START_A 0
@@ -3928,6 +3929,10 @@ namespace stream {
                          << (was_mic_registered ? " released"sv : " was already absent"sv);
       }
 
+      if (!session.webrtc) {
+        webrtc::release_session_host_cursor_pref(session.admin_id);
+      }
+
       // If this is the last session, invoke the platform callbacks under the lifecycle lock
       // before decrementing running_sessions to 0 so new session startup cannot interleave.
       if (was_registered) {
@@ -4038,6 +4043,10 @@ namespace stream {
 
       session.state.store(state_e::STARTING, std::memory_order_relaxed);
       register_channel_session(session);
+      if (!session.webrtc) {
+        // Moonlight clients rely on the cursor in the video and may have no way to toggle it.
+        webrtc::apply_session_host_cursor_pref(session.admin_id, webrtc::session_cursor_pref_e::show);
+      }
       session.audioThread = std::thread {audioThread, &session};
       session.videoThread = std::thread {videoThread, &session};
 
@@ -4405,6 +4414,7 @@ namespace stream {
 #endif
 
     void attach_webrtc(session_t &session, std::shared_ptr<webrtc::session_sink_t> sink) {
+      session.config.monitor.idle_updates = std::make_shared<safe::event_t<video::idle_fps_config_t>>();
       session.webrtc = std::move(sink);
     }
 
@@ -4416,6 +4426,17 @@ namespace stream {
       if (session.video.idr_events) {
         session.video.idr_events->raise(true);
       }
+    }
+
+    bool set_idle_fps(session_t &session, const video::idle_fps_config_t &policy) {
+      const auto &updates = session.config.monitor.idle_updates;
+      // The control channel may open while the host is still preparing its display.
+      // The per-session event is created at attach time and retains the latest policy.
+      if (!updates || session.state.load(std::memory_order_acquire) == state_e::STOPPING) {
+        return false;
+      }
+      updates->raise(policy);
+      return true;
     }
 
     bool set_fps_cap(session_t &session, int max_fps) {

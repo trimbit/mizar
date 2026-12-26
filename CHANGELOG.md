@@ -83,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restarting and quitting are announced only after the host accepted them, otherwise the reason is shown. A display scale that could not be saved goes back to the value in effect.
 - The page has the saved theme and the matching browser bar color from the first paint.
 - Closing or leaving `/play` right after changing a setting no longer loses the change.
+- Moonlight clients always start with the host cursor visible. `Ctrl+Alt+Shift+N` now hides or shows it only for the current streams and is no longer saved; an existing `show_cursor` line in `mizar.conf` is ignored.
+- Settings, toolbar customization and toolbar popovers in `/play` scroll on phones again. A panel that had been dragged in landscape, or a popover opened from a moved toolbar, could extend past the screen and leave its lower part out of reach. Scrolling to the end of a panel no longer moves the page behind it.
 - Unpairing a Moonlight client also ends its active streams. Revoking a web login, signing out or changing the password ends the streams started with the affected logins. Unpairing, signing out and revoking logins report an error when the change cannot be saved, instead of appearing to work until the next restart.
 - A login that races an administrator password change no longer stays valid. When the limit of 32 web logins is reached, the least recently used one is removed instead of the oldest.
 - A Moonlight device name with a multi-byte character at the length limit, or with invalid text, no longer breaks the client list. A malformed request on the control socket no longer ends the core.

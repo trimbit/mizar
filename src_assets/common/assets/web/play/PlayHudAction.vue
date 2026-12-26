@@ -321,13 +321,27 @@ onBeforeUnmount(cancelLongPress);
   text-align: center;
 }
 
-/* Touch: a 44px target around a 36px visual, so neighbours are easy to hit but not bulky. */
+/* Keep the visible button size and trim only transparent space between actions. */
 @media (max-width: 768px), (pointer: coarse) {
   .play-hud-btn,
   .play-hud-split-main,
   .play-hud-split-caret {
     --size: max(var(--play-hud-touch-min, 40px), calc(var(--play-hud-btn-size) * var(--hud-scale, 1)));
     border-width: 4px;
+  }
+
+  .play-hud-btn:not(.play-hud-btn-text, .play-hud-btn-caret) {
+    --hud-trim: clamp(0px, (var(--size) - 40px) / 2, 2px);
+    width: calc(var(--size) - var(--hud-trim-start, 0px) - var(--hud-trim-end, 0px));
+    border-inline-width: calc(4px - var(--hud-trim-start, 0px)) calc(4px - var(--hud-trim-end, 0px));
+  }
+
+  .play-hud-btn:not(:first-child) {
+    --hud-trim-start: var(--hud-trim);
+  }
+
+  .play-hud-btn:not(:last-child) {
+    --hud-trim-end: var(--hud-trim);
   }
 
   .play-hud-split-main {
