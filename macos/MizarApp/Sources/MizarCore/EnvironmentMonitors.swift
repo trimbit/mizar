@@ -201,9 +201,7 @@ public final class PermissionMonitor {
         guard isPermissionUIOpen != open else { return }
         isPermissionUIOpen = open
         if open {
-            retryIndex = 0
             _ = refreshNow()
-            scheduleBackoffIfNeeded()
         } else {
             stopBackoff()
         }
@@ -260,28 +258,18 @@ public final class PermissionMonitor {
         if next.coreReady {
             stopBackoff()
         } else if isPermissionUIOpen && backoffWorkItem == nil {
-            scheduleBackoffIfNeeded()
+            scheduleNextCheck()
         }
     }
 
-    private func scheduleBackoffIfNeeded() {
-        guard !snapshot.coreReady, isPermissionUIOpen else {
-            stopBackoff()
-            return
-        }
-        stopBackoff()
+    private func scheduleNextCheck() {
         let delay = backoffIntervals[min(retryIndex, backoffIntervals.count - 1)]
-        retryIndex = min(retryIndex + 1, backoffIntervals.count - 1)
+        retryIndex += 1
 
         let item = DispatchWorkItem { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.backoffWorkItem = nil
-                guard self.isPermissionUIOpen, !self.snapshot.coreReady else { return }
-                _ = self.refreshNow()
-                if !self.snapshot.coreReady && self.isPermissionUIOpen {
-                    self.scheduleBackoffIfNeeded()
-                }
+            MainActor.assumeIsolated {
+                self?.backoffWorkItem = nil
+                self?.refreshNow()
             }
         }
         backoffWorkItem = item

@@ -678,6 +678,25 @@ final class ZeroPollingArchitectureTests: XCTestCase {
         XCTAssertFalse(engineMissing.isPermissionPollingActive)
     }
 
+    func testPermissionChecksBackOffWhileThePermissionStaysMissing() async {
+        let provider = CountingPermissionProvider(
+            snapshot: PermissionSnapshot(screenRecording: true, accessibility: false, microphoneGranted: false)
+        )
+        let monitor = PermissionMonitor(provider: provider, backoffIntervals: [0.02, 30.0])
+        monitor.setPermissionUIOpen(true)
+        let retried = await waitUntil { provider.probeCount == 2 }
+        XCTAssertTrue(retried)
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(provider.probeCount, 2, "The second retry must use the next, longer interval")
+
+        // Reopening starts over with the short interval.
+        monitor.setPermissionUIOpen(false)
+        monitor.setPermissionUIOpen(true)
+        let restarted = await waitUntil { provider.probeCount == 4 }
+        XCTAssertTrue(restarted)
+        monitor.stop()
+    }
+
     // MARK: - 7. Network Debounce & Login Item Activation Refresh
 
     func testNetworkMonitorDebouncesRapidPathChangesAndLoginItemRefreshesOnActivation() async {

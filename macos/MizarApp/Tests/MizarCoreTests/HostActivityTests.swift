@@ -34,6 +34,13 @@ final class HostActivityTests: XCTestCase {
         XCTAssertTrue(activity.consume(poll).isEmpty)
     }
 
+    func testARequestThatExpiredDoesNotHideTheNextOne() {
+        var activity = HostActivity()
+        XCTAssertEqual(activity.consume(EngineStatusPayload(pairingPending: true)), [.pairingRequested])
+        XCTAssertTrue(activity.consume(EngineStatusPayload(pairingPending: false)).isEmpty)
+        XCTAssertEqual(activity.consume(EngineStatusPayload(pairingPending: true)), [.pairingRequested])
+    }
+
     func testMenuSymbolsDistinguishStoppedStreamingIdlePermissionsAndPairing() {
         let states: [EngineLifecycleState] = [.running, .streaming(1), .stopped]
         var icons = states.map { $0.menuSymbol(permissionsReady: true, pairingPending: false) }
