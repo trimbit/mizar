@@ -92,7 +92,7 @@ export class RequestError extends Error {
 }
 
 /** Cancelling is the caller's own doing, so an AbortError stays as it is. */
-function noAnswer(err) {
+export function noAnswer(err) {
   if (err?.name === 'AbortError') return err;
   return new RequestError(err?.message || 'No answer', { timedOut: err?.name === 'TimeoutError', cause: err });
 }

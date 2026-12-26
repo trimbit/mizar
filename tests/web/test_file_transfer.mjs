@@ -4,8 +4,10 @@ import {
   abortUploadSession,
   buildDownloadUrl,
   computePacingDelayMs,
+  fetchFile,
   formatFileSize,
   listFiles,
+  savesThroughShareSheet,
   setDefaultUploadDir,
   uploadFileChunked,
 } from '../../src_assets/common/assets/web/play/file_transfer.js';
@@ -233,4 +235,38 @@ test('all 5 file_transfer POST endpoints attach CSRF headers from cookie fallbac
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;
   }
+});
+
+test('only home screen apps on iPhone and iPad save through the share sheet', () => {
+  const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 };
+  const ipad = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 };
+  assert.equal(savesThroughShareSheet({ ...iphone, standalone: true }), true);
+  assert.equal(savesThroughShareSheet({ ...ipad, standalone: true }), true);
+  assert.equal(savesThroughShareSheet({ ...iphone, standalone: false }), false);
+  assert.equal(savesThroughShareSheet({ ...ipad, maxTouchPoints: 0, standalone: true }), false);
+});
+
+test('fetchFile returns the whole file under its own name and reports progress', async () => {
+  const seen = [];
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+      controller.enqueue(new Uint8Array([4]));
+      controller.close();
+    },
+  });
+  const file = await withMockFetch(
+    async () => new Response(body, { headers: { 'Content-Length': '4' } }),
+    () => fetchFile('~/a.bin', 'a.bin', { onProgress: (pct) => seen.push(pct) })
+  );
+  assert.equal(file.name, 'a.bin');
+  assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [1, 2, 3, 4]);
+  assert.deepEqual(seen, [75, 100]);
+});
+
+test('fetchFile passes on the reason the host gives', async () => {
+  await withMockFetch(
+    async () => new Response(JSON.stringify({ status: false, error: 'File not found' }), { status: 404 }),
+    () => assert.rejects(fetchFile('~/gone', 'gone'), { status: 404, reason: 'File not found' })
+  );
 });

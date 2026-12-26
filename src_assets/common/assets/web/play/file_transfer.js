@@ -2,10 +2,13 @@
  * Chunked HTTPS upload + directory browsing client for Mizar Web UI file transfer.
  */
 
-import { RequestError, getCsrfHeaders, parseJsonResponse, postJson, request } from './play_http.js';
+import { isAppleTouchDevice } from './cursor_controller.js';
+import { RequestError, getCsrfHeaders, noAnswer, parseJsonResponse, postJson, request } from './play_http.js';
 
 export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
+/** A shared file is held in memory first, and running out of it would end the stream. */
+export const MAX_SHARE_SIZE_BYTES = 200 * 1024 * 1024;
 
 /**
  * @param {string} [path]
@@ -27,6 +30,46 @@ export async function listFiles(path = '', { includeHidden = false, signal = und
 
 export function buildDownloadUrl(path) {
   return `/api/files/download?path=${encodeURIComponent(path || '')}`;
+}
+
+/**
+ * A home screen app on iPhone and iPad has no download manager. A download link replaces the page
+ * with a file preview that has no way back, so files are saved through the share sheet there.
+ */
+export function savesThroughShareSheet(nav = globalThis.navigator) {
+  return Boolean(nav) && /** @type {any} */ (nav).standalone === true && isAppleTouchDevice(nav);
+}
+
+/**
+ * Reads a file on the host into memory.
+ * @param {string} path
+ * @param {string} name
+ * @param {{ signal?: AbortSignal, onProgress?: (pct: number) => void }} [options]
+ */
+export async function fetchFile(path, name, { signal = undefined, onProgress = undefined } = {}) {
+  const res = await request(buildDownloadUrl(path), {
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal,
+  });
+  if (!res.ok || !res.body) await parseJsonResponse(res);
+  const total = Number(res.headers.get('Content-Length')) || 0;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.byteLength;
+      if (total > 0) onProgress?.(Math.min(100, Math.floor((loaded / total) * 100)));
+    }
+  } catch (err) {
+    throw noAnswer(err);
+  }
+  return new File(chunks, name, { type: 'application/octet-stream' });
 }
 
 export async function setDefaultUploadDir(defaultDir = '') {

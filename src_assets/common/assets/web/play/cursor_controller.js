@@ -23,7 +23,8 @@ export function normalizeCursorMode(mode, legacyHideLocalCursor) {
   return CURSOR_MODE_REMOTE;
 }
 
-export function supportsLocalCursorMode(env = {}) {
+/** iPhone / iPad / iPod, including iPadOS desktop-mode Safari (MacIntel + maxTouchPoints > 1). */
+export function isAppleTouchDevice(env = {}) {
   const ua =
     typeof env.userAgent === 'string'
       ? env.userAgent
@@ -43,9 +44,12 @@ export function supportsLocalCursorMode(env = {}) {
         ? navigator.maxTouchPoints || 0
         : 0;
 
-  // iPhone / iPad / iPod (including iPadOS desktop-mode Safari: MacIntel + maxTouchPoints > 1)
-  // do not render custom CSS cursor images and rely on the remote host cursor.
-  if (/iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)) {
+  return /iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
+
+export function supportsLocalCursorMode(env = {}) {
+  // These do not render custom CSS cursor images and rely on the remote host cursor.
+  if (isAppleTouchDevice(env)) {
     return false;
   }
 

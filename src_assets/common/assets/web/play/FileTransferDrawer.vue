@@ -293,8 +293,18 @@
               </span>
             </span>
           </button>
+          <button
+            v-if="!entry.isDir && shareToSave"
+            type="button"
+            class="play-ui-icon-btn"
+            :title="$t('play.ft_download')" :aria-label="$t('play.ft_download')"
+            tabindex="-1"
+            @click.stop="pickAndSave(entry)"
+          >
+            <Download :size="14" />
+          </button>
           <a
-            v-if="!entry.isDir"
+            v-else-if="!entry.isDir"
             :href="buildDownloadUrl(entry.path)"
             :download="entry.name"
             class="play-ui-icon-btn"
@@ -307,6 +317,24 @@
           <ChevronRight v-else :size="14" class="ft-dir-chevron" />
         </div>
       </template>
+    </div>
+
+    <!-- Save Bar: touch devices confirm before a download -->
+    <div v-if="picked" class="ft-save">
+      <div class="ft-save-info" aria-live="polite">
+        <span class="ft-save-name">{{ picked.name }}</span>
+        <span class="ft-entry-sub">{{ pickedStatus }}</span>
+      </div>
+      <button type="button" class="play-ui-btn" @click="dropPicked">{{ $t('play.ft_cancel') }}</button>
+      <button
+        type="button"
+        class="play-ui-btn play-ui-btn-primary"
+        :disabled="picked.status === 'loading' || picked.status === 'sharing'"
+        @click="savePicked"
+      >
+        <Download :size="14" />
+        <span>{{ $t('play.ft_save') }}</span>
+      </button>
     </div>
 
     <!-- Footer Hint -->
@@ -359,10 +387,13 @@ import {
 } from 'lucide-vue-next';
 import {
   MAX_FILE_SIZE_BYTES,
+  MAX_SHARE_SIZE_BYTES,
   buildDownloadUrl,
+  fetchFile,
   formatFileSize,
   formatModifiedTime,
   listFiles,
+  savesThroughShareSheet,
   setDefaultUploadDir,
   uploadFileChunked,
 } from './file_transfer.js';
@@ -442,6 +473,22 @@ const shortcuts = ref([]);
 const entries = ref([]);
 const showHidden = ref(false);
 const searchQuery = ref('');
+
+const shareToSave = savesThroughShareSheet();
+/**
+ * The file in the save bar.
+ * @type {import('vue').Ref<{ path: string, name: string, size: number, status: 'idle' | 'loading' | 'ready' | 'sharing', pct: number, file: File | null } | null>}
+ */
+const picked = ref(null);
+/** @type {AbortController | null} */
+let saveController = null;
+
+const pickedStatus = computed(() => {
+  if (!picked.value) return '';
+  if (picked.value.status === 'loading') return t('play.ft_save_loading', { pct: picked.value.pct });
+  if (picked.value.status === 'ready') return t('play.ft_save_ready');
+  return formatFileSize(picked.value.size);
+});
 
 const drawerDragActive = ref(false);
 let drawerDragDepth = 0;
@@ -585,9 +632,10 @@ function refresh() {
   navigateTo(currentPath.value);
 }
 
-function toggleHidden() {
+async function toggleHidden() {
   showHidden.value = !showHidden.value;
-  refresh();
+  emit('toast', t(showHidden.value ? 'play.ft_hidden_shown' : 'play.ft_hidden_concealed'));
+  await navigateTo(currentPath.value);
 }
 
 function toggleDirConfig() {
@@ -647,15 +695,87 @@ function onFileInputChange(e) {
 function onEntryClick(entry) {
   if (entry.isDir) {
     navigateTo(entry.path);
-    return;
+  } else if (shareToSave || window.matchMedia?.('(pointer: coarse)').matches) {
+    pick(entry);
+  } else {
+    startDownload(entry);
   }
+}
+
+function startDownload({ path, name }) {
   const a = document.createElement('a');
-  a.href = buildDownloadUrl(entry.path);
-  a.download = entry.name;
+  a.href = buildDownloadUrl(path);
+  a.download = name;
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+function pick({ path, name, size }) {
+  dropPicked();
+  picked.value = { path, name, size, status: 'idle', pct: 0, file: null };
+}
+
+function dropPicked() {
+  saveController?.abort();
+  saveController = null;
+  picked.value = null;
+}
+
+function pickAndSave(entry) {
+  pick(entry);
+  savePicked();
+}
+
+async function savePicked() {
+  const item = picked.value;
+  if (!item) return;
+  if (!shareToSave) {
+    startDownload(item);
+    dropPicked();
+    return;
+  }
+  errorMsg.value = '';
+  if (!item.file) {
+    if (item.size > MAX_SHARE_SIZE_BYTES || !navigator.share) {
+      errorMsg.value = navigator.share
+        ? t('play.ft_save_too_large', { maxMb: MAX_SHARE_SIZE_BYTES / (1024 * 1024) })
+        : t('play.ft_save_unsupported');
+      return;
+    }
+    const controller = new AbortController();
+    saveController = controller;
+    item.status = 'loading';
+    item.pct = 0;
+    try {
+      item.file = await fetchFile(item.path, item.name, {
+        signal: controller.signal,
+        onProgress: (pct) => {
+          item.pct = pct;
+        },
+      });
+    } catch (err) {
+      if (picked.value !== item) return;
+      item.status = 'idle';
+      errorMsg.value = requestErrorText(err, t, 'play.ft_save_failed');
+      return;
+    }
+  }
+  if (picked.value !== item) return;
+  item.status = 'sharing';
+  try {
+    await navigator.share({ files: [item.file] });
+    if (picked.value === item) dropPicked();
+  } catch (err) {
+    if (picked.value !== item) return;
+    item.status = 'ready';
+    // NotAllowedError: reading took longer than the tap stays valid, so the next tap opens the
+    // sheet. AbortError: the user closed it.
+    if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') {
+      errorMsg.value = t('play.ft_save_failed');
+    }
+  }
 }
 
 function hasDraggedFiles(e) {
@@ -847,12 +967,14 @@ watch(
     } else {
       drawerDragDepth = 0;
       drawerDragActive.value = false;
+      dropPicked();
     }
   }
 );
 
 onBeforeUnmount(() => {
   navSeq += 1;
+  dropPicked();
   for (const item of queue) {
     if (item.status === 'queued') {
       item.status = 'cancelled';
@@ -1212,6 +1334,29 @@ defineExpose({
 .ft-dir-chevron {
   flex-shrink: 0;
   color: var(--play-text-muted);
+}
+
+.ft-save {
+  display: flex;
+  align-items: center;
+  gap: var(--play-space-3);
+  padding: var(--play-space-4) var(--play-space-5);
+  border-top: 1px solid var(--play-border);
+  background: var(--play-surface-subtle);
+}
+
+.ft-save-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ft-save-name {
+  font-size: var(--play-font-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ft-footer-text {
