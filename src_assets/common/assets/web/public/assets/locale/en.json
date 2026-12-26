@@ -799,7 +799,7 @@
     "disconnect_hint": "Ends only the stream on this page",
     "disconnect_btn": "Disconnect",
     "disconnect_all_btn": "Disconnect",
-    "danger_confirm": "Confirm",
+    "danger_confirm": "Confirm: {action}",
     "custom_show_label": "Show buttons",
     "custom_show_hint": "Overlays clickable buttons on the picture",
     "custom_edit_layout_hint": "Add or remove buttons and change their position, size and action",
