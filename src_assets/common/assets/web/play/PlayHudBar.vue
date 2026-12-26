@@ -2055,8 +2055,8 @@ watch(
   justify-content: flex-start;
   flex-wrap: nowrap;
   overflow: hidden;
-  gap: calc(2px * var(--hud-scale, 1));
-  padding: calc(3px * var(--hud-scale, 1)) calc(5px * var(--hud-scale, 1));
+  gap: calc(1px * var(--hud-scale, 1));
+  padding: calc(2px * var(--hud-scale, 1)) calc(4px * var(--hud-scale, 1));
   border-radius: var(--play-radius-pill);
   background: var(--play-surface-bar);
   backdrop-filter: var(--play-blur-bar);
@@ -2134,10 +2134,10 @@ watch(
   display: inline-flex;
   align-items: center;
   flex: 0 1 auto;
-  gap: calc(9px * var(--hud-scale, 1));
+  gap: calc(6px * var(--hud-scale, 1));
   min-width: 0;
   min-height: calc(var(--play-hud-btn-size) * var(--hud-scale, 1));
-  padding: 0 calc(8px * var(--hud-scale, 1));
+  padding: 0 calc(6px * var(--hud-scale, 1));
   border: none;
   border-radius: var(--play-radius-pill);
   background: transparent;
@@ -2184,7 +2184,7 @@ watch(
   width: 1px;
   height: calc(16px * var(--hud-scale, 1));
   background: var(--play-border-strong);
-  margin: 0 calc(5px * var(--hud-scale, 1));
+  margin: 0 calc(3px * var(--hud-scale, 1));
   flex-shrink: 0;
 }
 
@@ -2340,7 +2340,9 @@ watch(
   .play-hud-wrapper.play-hud-autohide-top:not(.play-hud-wrapper-custom) {
     top: env(safe-area-inset-top, 0px);
   }
+}
 
+@media (max-width: 768px), (pointer: coarse) {
   .play-hud-pill {
     gap: 0;
     padding: 0 calc(4px * var(--hud-scale, 1));
@@ -2349,9 +2351,6 @@ watch(
     font-size: calc(var(--play-hud-font) * var(--hud-scale, 1));
   }
 
-}
-
-@media (max-width: 768px), (pointer: coarse) {
   .play-hud-edge-handle-top.play-hud-edge-handle-visible,
   .play-hud-edge-handle-bottom.play-hud-edge-handle-visible {
     height: 24px;

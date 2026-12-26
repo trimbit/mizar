@@ -321,13 +321,13 @@ onBeforeUnmount(cancelLongPress);
   text-align: center;
 }
 
-/* Touch: a 44px target around a 36px visual, so neighbours are easy to hit but not bulky. */
+/* Keep the primary touch target at least 40px even at smaller HUD scales. */
 @media (max-width: 768px), (pointer: coarse) {
   .play-hud-btn,
   .play-hud-split-main,
   .play-hud-split-caret {
     --size: max(var(--play-hud-touch-min, 40px), calc(var(--play-hud-btn-size) * var(--hud-scale, 1)));
-    border-width: 4px;
+    border-width: 3px;
   }
 
   .play-hud-split-main {
@@ -337,8 +337,8 @@ onBeforeUnmount(cancelLongPress);
   /* The chevron stays next to its icon while the empty space on its right is tappable too */
   .play-hud-split-caret {
     justify-content: flex-start;
-    width: var(--play-hud-caret-touch, 44px);
-    padding-left: 8px;
+    width: var(--play-hud-caret-touch, 34px);
+    padding-left: 6px;
     border-left-width: 0;
   }
 
