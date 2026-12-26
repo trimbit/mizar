@@ -8,10 +8,12 @@ MIZAR_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${MIZAR_BUILD_DIR:-$MIZAR_DIR/build}"
 RUNTIME_ASSETS_DIR="${MIZAR_RUNTIME_ASSETS_DIR:-$BUILD_DIR/assets}"
 BUILD_TESTS="${MIZAR_BUILD_TESTS:-ON}"
+MACOS_DEPLOYMENT_TARGET="${MIZAR_MACOS_DEPLOYMENT_TARGET:-${MACOSX_DEPLOYMENT_TARGET:-15.0}}"
 
 RECONFIGURE=false
 BUILD_WEB=true
 WEB_ONLY=false
+INSTALL_WEB_DEPS_ONLY=false
 
 usage() {
     cat <<'EOF'
@@ -24,8 +26,9 @@ and lowers compiler CPU priority to avoid stuttering active streams.
 Options:
   --reconfigure   Force re-running CMake configure (cmake -S ... -B ...)
   --no-web        Skip building the Vite Web UI (C++ targets only)
-  --web-only      Build only the Vite Web UI into $BUILD_DIR/assets/web
-  --no-tests      Disable building test_mizar (same as MIZAR_BUILD_TESTS=OFF)
+  --web-only           Build only the Vite Web UI into $BUILD_DIR/assets/web
+  --install-web-deps   Ensure npm dependencies match package-lock.json and exit
+  --no-tests           Disable building test_mizar (same as MIZAR_BUILD_TESTS=OFF)
   -h, --help      Show this help message
 EOF
 }
@@ -35,6 +38,7 @@ while [ "$#" -gt 0 ]; do
         --reconfigure) RECONFIGURE=true ;;
         --no-web) BUILD_WEB=false ;;
         --web-only) WEB_ONLY=true; BUILD_WEB=true ;;
+        --install-web-deps) INSTALL_WEB_DEPS_ONLY=true ;;
         --no-tests) BUILD_TESTS=OFF ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; echo "error: unknown option: $1" >&2; exit 1 ;;
@@ -42,19 +46,34 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
+ensure_web_deps() {
+    (
+        cd "$MIZAR_DIR"
+        if [ -f "package-lock.json" ]; then
+            local lock_sha=""
+            local stamp_file="node_modules/.mizar-npm-lock.sha256"
+            lock_sha="$(shasum -a 256 package-lock.json | awk '{print $1}')"
+            if [ ! -d "node_modules" ] || [ ! -f "$stamp_file" ] || [ "$(cat "$stamp_file" 2>/dev/null || true)" != "$lock_sha" ]; then
+                npm ci --ignore-scripts
+                printf '%s\n' "$lock_sha" > "$stamp_file"
+            fi
+        elif [ ! -d "node_modules" ]; then
+            npm install --ignore-scripts
+        fi
+    )
+}
+
 build_web_ui() {
     local target_root="$1"
     if [ -z "$target_root" ] || [ "$target_root" = "/" ]; then
         echo "error: invalid web UI target directory: '$target_root'" >&2
         exit 1
     fi
+    ensure_web_deps
     rm -rf "$target_root/assets/web"
     mkdir -p "$target_root/assets/web"
     (
         cd "$MIZAR_DIR"
-        if [ ! -f "node_modules/.package-lock.json" ] || [ "package-lock.json" -nt "node_modules/.package-lock.json" ]; then
-            npm install --ignore-scripts
-        fi
         SUNSHINE_BUILD_HOMEBREW="" \
         SUNSHINE_SOURCE_ASSETS_DIR="$MIZAR_DIR/src_assets" \
         SUNSHINE_ASSETS_DIR="$target_root" \
@@ -65,6 +84,11 @@ build_web_ui() {
         cp -Rf "$web_public/." "$target_root/assets/web/"
     fi
 }
+
+if [ "$INSTALL_WEB_DEPS_ONLY" = true ]; then
+    ensure_web_deps
+    exit 0
+fi
 
 if [ "$WEB_ONLY" = true ]; then
     build_web_ui "$BUILD_DIR"
@@ -127,7 +151,9 @@ STAMP_FILE="$BUILD_DIR/.mizar-configure.stamp"
 CURRENT_STAMP="$(printf '%s\n' \
     "dir=$MIZAR_DIR" \
     "assets=$RUNTIME_ASSETS_DIR" \
+    "probes=${MIZAR_DEV_PROBES:-OFF}" \
     "tests=$BUILD_TESTS" \
+    "macos_target=$MACOS_DEPLOYMENT_TARGET" \
     "sdk=$SDK_PATH" \
     "openssl=$OPENSSL_PREFIX" \
     "gen=$CMAKE_GEN" \
@@ -153,6 +179,7 @@ if [ "$NEED_CONFIGURE" = true ]; then
       "${CMAKE_EXTRA_ARGS[@]}" \
       -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_DOCS=OFF \
+      -DMIZAR_DEV_PROBES="${MIZAR_DEV_PROBES:-OFF}" \
       -DBUILD_TESTS="$BUILD_TESTS" \
       -DBUILD_WERROR=ON \
       -DOPENSSL_ROOT_DIR="$OPENSSL_PREFIX" \
@@ -162,6 +189,7 @@ if [ "$NEED_CONFIGURE" = true ]; then
       -DSUNSHINE_ENABLE_TRAY=ON \
       -DBOOST_USE_STATIC=OFF \
       -DCMAKE_OSX_SYSROOT="$SDK_PATH" \
+      -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET" \
       -DCMAKE_CXX_FLAGS="-nostdinc++ -cxx-isystem $CXX_HEADERS -std=gnu++2b -I$OPENSSL_PREFIX/include" \
       -DCMAKE_C_FLAGS="-I$OPENSSL_PREFIX/include"
     printf '%s\n' "$CURRENT_STAMP" > "$STAMP_FILE"

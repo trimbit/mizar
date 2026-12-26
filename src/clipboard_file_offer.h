@@ -3,7 +3,7 @@
  * @brief Files copied on the host (e.g., macOS Finder Cmd+C), offered to streaming clients via clipboard kind 4.
  *
  * Adapted from Foundation Sunshine's src/file_transfer/file_transfer.{h,cpp} and file_transfer_http.{h,cpp},
- * with a distinct namespace and filename so Lumen's Web UI file drawer (src/file_transfer.{h,cpp}) stays isolated.
+ * with a distinct namespace and filename so Mizar's Web UI file drawer (src/file_transfer.{h,cpp}) stays isolated.
  */
 #pragma once
 

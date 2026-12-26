@@ -1,8 +1,12 @@
+import type { HistoryEntry } from './api';
+
 export const ADMIN_ROUTES = [
   'overview',
+  'play',
   'devices',
   'apps',
   'settings',
+  'network',
   'diagnostics',
   'logs',
   'setup',
@@ -11,11 +15,23 @@ export const ADMIN_ROUTES = [
 
 export type AdminRouteName = (typeof ADMIN_ROUTES)[number];
 
+/** Where to go inside a page: its tab, an element to show, or what to look for in its content. */
+export interface PageTarget {
+  tab?: string;
+  focus?: string;
+  query?: string;
+  /** A past stream whose log is wanted */
+  session?: HistoryEntry;
+}
+export interface RouteTarget extends PageTarget { route: AdminRouteName }
+
 export const ROUTE_PATHS: Record<AdminRouteName, string> = {
   overview: '/',
+  play: '/play',
   devices: '/devices',
   apps: '/apps',
   settings: '/settings',
+  network: '/settings/network',
   diagnostics: '/diagnostics',
   logs: '/logs',
   setup: '/setup',
@@ -26,12 +42,14 @@ const PATH_ALIASES: Record<string, AdminRouteName> = {
   '/': 'overview',
   '/index.html': 'overview',
   '/overview': 'overview',
+  '/play': 'play',
   '/devices': 'devices',
   '/pin': 'devices',
   '/clients': 'devices',
   '/apps': 'apps',
   '/featured': 'apps',
   '/settings': 'settings',
+  '/settings/network': 'network',
   '/config': 'settings',
   '/password': 'settings',
   '/diagnostics': 'diagnostics',

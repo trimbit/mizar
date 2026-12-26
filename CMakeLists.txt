@@ -8,6 +8,14 @@ cmake_minimum_required(VERSION 3.21)
 file(READ "${CMAKE_SOURCE_DIR}/VERSION.txt" MIZAR_BASE_VERSION)
 string(STRIP "${MIZAR_BASE_VERSION}" MIZAR_BASE_VERSION)
 
+if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    if(DEFINED ENV{MACOSX_DEPLOYMENT_TARGET} AND NOT "$ENV{MACOSX_DEPLOYMENT_TARGET}" STREQUAL "")
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "$ENV{MACOSX_DEPLOYMENT_TARGET}" CACHE STRING "Minimum macOS deployment version" FORCE)
+    else()
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS deployment version" FORCE)
+    endif()
+endif()
+
 project(Mizar VERSION ${MIZAR_BASE_VERSION}
         DESCRIPTION "Self-hosted low-latency streaming host for macOS"
         HOMEPAGE_URL "https://github.com/trimbit/mizar")
@@ -25,10 +33,6 @@ can connect to Mizar from Moonlight clients or a web browser.")
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     message(STATUS "Setting build type to 'Release' as none was specified.")
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the type of build." FORCE)
-endif()
-
-if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
-    set(FREEBSD ON)
 endif()
 
 # set the module path, used for includes
@@ -72,6 +76,11 @@ if(BUILD_TESTS)
 endif()
 
 # target definitions
+option(MIZAR_DEV_PROBES "Collect development-only frame timings" OFF)
+if(MIZAR_DEV_PROBES)
+    add_compile_definitions(MIZAR_DEV_PROBES)
+endif()
+
 include(${CMAKE_MODULE_PATH}/targets/common.cmake)
 
 # packaging

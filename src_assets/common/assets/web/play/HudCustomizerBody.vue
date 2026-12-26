@@ -1,488 +1,398 @@
 <template>
-  <!-- Live preview strip when customizing before connecting -->
-  <div v-if="showPreview && !streaming" class="hc-preview-stage">
-    <div class="hc-preview-caption">{{ $t('play.hud_preview') }}</div>
-    <div class="hc-preview-scroll">
-      <div
-        class="hc-preview-pill"
-        :class="{ 'hc-preview-hover-opaque': config.hoverOpaque }"
-        :style="previewStyle"
-      >
-        <span v-if="config.showGrip" class="hc-preview-grip">
-          <GripVertical :size="12" />
-        </span>
-        <span v-if="config.showStatusDot" class="hc-preview-dot"></span>
-        <div v-if="hasVisibleStats" class="hc-preview-stats">
-          <span v-if="config.stats.codec" class="hc-preview-codec">HEVC</span>
-          <span v-if="config.stats.resolution">1920×1080</span>
-          <span v-if="config.stats.fps"><strong>60</strong> fps</span>
-          <span v-if="config.stats.bitrate">
-            <strong>14.2</strong><span v-if="config.showBitrateTarget" class="hc-preview-target">/20</span> Mbps
-          </span>
-          <span v-if="config.stats.rtt"><strong>8.4</strong> ms</span>
-          <span v-if="config.stats.decode">dec <strong>2.1</strong> ms</span>
-          <span v-if="config.stats.loss">loss <strong>0.0</strong>%</span>
+  <div class="play-ui-stack">
+    <PlayHudPreview v-if="showPreview && !streaming" :config="config" />
+
+    <!-- Card 1: Quick Presets -->
+    <section class="play-ui-card">
+      <div class="play-ui-card-head">
+        <span class="play-ui-card-title">{{ $t('play.hud_presets') }}</span>
+        <button type="button" class="play-ui-link-btn" @click="toggleManagePresets">
+          {{ managingPresets ? $t('play.preset_done') : $t('play.hud_preset_manage') }}
+        </button>
+      </div>
+
+      <div v-if="!managingPresets && presets.length" class="play-ui-grid">
+        <button
+          v-for="preset in presets"
+          :key="preset.id"
+          type="button"
+          class="play-ui-btn"
+          :class="{ active: activePresetId === preset.id }"
+          :aria-pressed="activePresetId === preset.id"
+          :title="presetLabel(preset)"
+          @click="applyHudPreset(config, preset)"
+        >
+          <span class="play-ui-btn-text">{{ presetLabel(preset) }}</span>
+        </button>
+      </div>
+      <p v-else-if="presets.length === 0" class="play-ui-note">{{ $t('play.preset_empty') }}</p>
+
+      <div v-if="managingPresets" class="hc-preset-list">
+        <div
+          v-for="preset in presets"
+          :key="preset.id"
+          class="hc-preset-row"
+          :class="{ danger: deletingPresetId === preset.id }"
+        >
+          <template v-if="renamingPresetId === preset.id">
+            <input
+              ref="renamePresetInputRef"
+              type="text"
+              class="play-ui-input hc-preset-input"
+              maxlength="32"
+              :aria-label="$t('play.preset_rename')"
+              v-model="renamePresetDraft"
+              @keydown.enter.prevent="confirmRenamePreset(preset.id)"
+            />
+            <button type="button" class="play-ui-btn" @click="cancelRenamePreset">{{ $t('play.cancel') }}</button>
+            <button
+              type="button"
+              class="play-ui-btn play-ui-btn-primary"
+              :disabled="!renamePresetDraft.trim()"
+              @click="confirmRenamePreset(preset.id)"
+            >
+              {{ $t('play.preset_done') }}
+            </button>
+          </template>
+          <template v-else-if="deletingPresetId === preset.id">
+            <span class="play-ui-label hc-preset-name">{{ $t('play.preset_delete_ask', { name: presetLabel(preset) }) }}</span>
+            <button type="button" class="play-ui-btn" @click="deletingPresetId = ''">{{ $t('play.cancel') }}</button>
+            <button type="button" class="play-ui-btn play-ui-btn-danger-solid" @click="confirmDeletePreset(preset.id)">
+              {{ $t('play.preset_delete_btn') }}
+            </button>
+          </template>
+          <template v-else>
+            <span class="play-ui-label hc-preset-name">{{ presetLabel(preset) }}</span>
+            <button
+              type="button"
+              class="play-ui-icon-btn"
+              :title="$t('play.preset_rename')"
+              :aria-label="$t('play.preset_rename')"
+              @click="startRenamePreset(preset)"
+            >
+              <Pencil :size="14" />
+            </button>
+            <button
+              type="button"
+              class="play-ui-icon-btn"
+              :title="$t('play.preset_update_current')"
+              :aria-label="$t('play.preset_update_current')"
+              @click="emit('update-preset', { id: preset.id, fromCurrent: true })"
+            >
+              <Save :size="14" />
+            </button>
+            <button
+              type="button"
+              class="play-ui-icon-btn hc-preset-delete"
+              :title="$t('play.preset_delete')"
+              :aria-label="$t('play.preset_delete')"
+              @click="deletingPresetId = preset.id"
+            >
+              <Trash2 :size="14" />
+            </button>
+          </template>
         </div>
-        <span v-if="hasVisibleStats" class="hc-preview-sep"></span>
-        <template v-for="btnId in previewButtons" :key="btnId">
+      </div>
+
+      <div v-if="savingPreset" class="hc-preset-row hc-preset-save">
+        <input
+          ref="presetNameInputRef"
+          type="text"
+          class="play-ui-input hc-preset-input"
+          maxlength="32"
+          :placeholder="$t('play.preset_name_placeholder')"
+          :aria-label="$t('play.preset_name_placeholder')"
+          v-model="presetNameDraft"
+          @keydown.enter.prevent="confirmSavePreset"
+        />
+        <button type="button" class="play-ui-btn" @click="cancelSavePreset">{{ $t('play.cancel') }}</button>
+        <button
+          type="button"
+          class="play-ui-btn play-ui-btn-primary"
+          :disabled="!presetNameDraft.trim()"
+          @click="confirmSavePreset"
+        >
+          {{ $t('play.preset_save_btn') }}
+        </button>
+      </div>
+      <div v-else class="play-ui-grid hc-preset-actions" :style="{ '--cols': managingPresets ? 2 : 1 }">
+        <button type="button" class="play-ui-btn" @click="startSavePreset">
+          <Plus :size="14" />{{ $t('play.hud_preset_save_current') }}
+        </button>
+        <button v-if="managingPresets" type="button" class="play-ui-btn" @click="emit('restore-presets')">
+          {{ $t('play.preset_restore_defaults') }}
+        </button>
+      </div>
+    </section>
+
+    <!-- Card 2: Content. One list, one checkbox per toolbar form -->
+    <section class="play-ui-card hc-table-card">
+      <div class="hc-table-head">
+        <span class="play-ui-card-title">{{ $t('play.hud_info_items') }}</span>
+        <button
+          v-for="form in FORMS"
+          :key="form.id"
+          type="button"
+          class="hc-col-head"
+          role="checkbox"
+          :aria-checked="columnState(form.stats, STAT_IDS)"
+          :title="$t('play.hud_toggle_column')"
+          @click="toggleColumn(form.stats, STAT_IDS)"
+        >
+          {{ $t(form.i18nKey) }}
+        </button>
+      </div>
+      <div class="hc-table">
+        <div v-for="item in HUD_STAT_ITEMS" :key="item.id" class="hc-row">
+          <span class="hc-row-name">{{ $t(item.i18nKey) }}</span>
+          <button
+            v-for="form in FORMS"
+            :key="form.id"
+            type="button"
+            class="hc-cell"
+            role="checkbox"
+            :aria-checked="Boolean(config[form.stats][item.id])"
+            :aria-label="`${$t(item.i18nKey)} · ${$t(form.i18nKey)}`"
+            @click="config[form.stats][item.id] = !config[form.stats][item.id]"
+          >
+            <span class="hc-check"><Check :size="12" /></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="hc-table-head hc-table-head-next">
+        <span class="play-ui-card-title">{{ $t('play.hud_button_items') }}</span>
+        <button
+          v-for="form in FORMS"
+          :key="form.id"
+          type="button"
+          class="hc-col-head"
+          role="checkbox"
+          :aria-checked="columnState(form.buttons, BUTTON_IDS)"
+          :title="$t('play.hud_toggle_column')"
+          @click="toggleColumn(form.buttons, BUTTON_IDS)"
+        >
+          {{ $t(form.i18nKey) }}
+        </button>
+      </div>
+      <div ref="btnListRef" class="hc-table">
+        <div
+          v-for="(btnId, index) in buttonRows"
+          :key="btnId"
+          :data-btn-id="btnId === 'disconnect' ? undefined : btnId"
+          class="hc-row"
+          :class="{ dragging: draggingBtnId === btnId }"
+        >
+          <span v-if="btnId === 'disconnect'" class="hc-drag-handle hc-drag-handle-fixed">
+            <Lock :size="12" />
+          </span>
           <span
-            class="hc-preview-btn"
-            :class="{
-              'hc-preview-btn-text': isTextButton(btnId),
-              'hc-preview-btn-danger': btnId === 'disconnect',
-            }"
+            v-else
+            class="hc-drag-handle"
+            :title="$t('play.hud_drag_reorder_hint')"
+            @pointerdown.stop.prevent="onBtnDragStart($event, btnId)"
           >
-            <template v-if="btnId === 'scaleMode'">1:1</template>
-            <template v-else-if="btnId === 'vkeys'">{{ isMacHost ? '⌘' : 'Win' }}</template>
-            <component v-else :is="BUTTON_ICONS[btnId]" :size="13" />
+            <GripVertical :size="14" />
           </span>
-        </template>
-        <span class="hc-preview-btn"><SlidersHorizontal :size="13" /></span>
-        <span class="hc-preview-btn"><ChevronUp :size="13" /></span>
-      </div>
-    </div>
-  </div>
-
-  <!-- Quick Presets (includes Mobile preset) -->
-  <div class="hc-section">
-    <div class="hc-section-head">
-      <span class="hc-section-title">{{ $t('play.hud_presets') }}</span>
-      <button v-if="showResetButton" type="button" class="hc-link-btn" @click="emit('reset-defaults')">
-        <RotateCcw :size="11" class="me-1" />{{ $t('play.reset_defaults') }}
-      </button>
-    </div>
-    <div class="hc-chips">
-      <button
-        v-for="preset in HUD_PRESETS"
-        :key="preset.id"
-        type="button"
-        class="hc-chip"
-        :class="{ active: activePresetId === preset.id }"
-        @click="applyHudPreset(config, preset.id)"
-      >
-        {{ $t(preset.i18nKey) }}
-      </button>
-    </div>
-  </div>
-
-  <!-- Display Mode, Position, Edge-Dock & Auto-Hide -->
-  <div class="hc-section">
-    <div class="hc-section-head">
-      <span class="hc-section-title">{{ $t('play.hud_state_and_pos') }}</span>
-      <button
-        v-if="streaming && hasCustomPos"
-        type="button"
-        class="hc-link-btn"
-        @click="emit('reset-position')"
-      >
-        {{ $t('play.hud_reset_position') }}
-      </button>
-    </div>
-    <div v-if="streaming" class="hc-chips mb-2">
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: hudState === 'expanded' }"
-        @click="emit('set-hud-state', 'expanded')"
-      >
-        {{ $t('play.hud_state_expanded') }}
-      </button>
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: hudState === 'compact' }"
-        @click="emit('set-hud-state', 'compact')"
-      >
-        {{ $t('play.hud_state_compact') }}
-      </button>
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: hudState === 'icon' }"
-        @click="emit('set-hud-state', 'icon')"
-      >
-        {{ $t('play.hud_icon') }}
-      </button>
-    </div>
-
-    <div class="hc-row">
-      <span>{{ $t('play.hud_auto_hide') }}</span>
-      <div class="hc-mini-group">
-        <button
-          v-for="sec in HUD_AUTO_HIDE_OPTIONS"
-          :key="sec"
-          type="button"
-          class="hc-mini-chip"
-          :class="{ active: (config.autoHideSec || 0) === sec }"
-          @click="config.autoHideSec = sec"
-        >
-          {{ sec === 0 ? $t('play.off') : `${sec}s` }}
-        </button>
-      </div>
-    </div>
-
-    <div class="hc-row mt-2">
-      <span>{{ $t('play.hud_edge_mode') }}</span>
-      <div class="hc-mini-group" role="radiogroup" :aria-label="$t('play.hud_edge_mode')">
-        <button
-          v-for="mode in HUD_EDGE_MODE_OPTIONS"
-          :key="mode.id"
-          type="button"
-          role="radio"
-          :aria-checked="edgeMode === mode.id"
-          class="hc-mini-chip"
-          :class="{ active: edgeMode === mode.id }"
-          @click="setHudEdgeMode(config, mode.id)"
-        >
-          {{ $t(mode.i18nKey) }}
-        </button>
-      </div>
-    </div>
-
-    <div class="hc-row mt-2">
-      <span>{{ $t('play.perf_overlay_mode') }}</span>
-      <div class="hc-mini-group">
-        <button
-          v-for="pm in HUD_PERF_MODE_OPTIONS"
-          :key="pm.id"
-          type="button"
-          class="hc-mini-chip"
-          :class="{ active: (config.perfOverlayMode || 'graph') === pm.id }"
-          @click="config.perfOverlayMode = pm.id"
-        >
-          {{ $t(pm.i18nKey) }}
-        </button>
-      </div>
-    </div>
-
-    <div class="hc-chips mt-2">
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: Boolean(config.lockPosition) }"
-        @click="config.lockPosition = !config.lockPosition"
-      >
-        {{ $t('play.hud_lock_position') }}
-      </button>
-    </div>
-  </div>
-
-  <!-- Appearance: Theme, Panel Glass, Size & Opacity -->
-  <div class="hc-section">
-    <div class="hc-section-head">
-      <span class="hc-section-title">{{ $t('play.hud_appearance') }}</span>
-      <span class="hc-accent-code">{{ activeAccentHex.toUpperCase() }}</span>
-    </div>
-
-    <div class="hc-slider-block">
-      <div class="hc-swatches">
-        <button
-          v-for="theme in PLAY_ACCENT_THEMES"
-          :key="theme.id"
-          type="button"
-          class="hc-swatch"
-          :class="{ active: config.accentTheme === theme.id }"
-          :style="{ '--swatch-color': theme.hex }"
-          :title="$t(theme.i18nKey)"
-          @click="config.accentTheme = theme.id"
-        >
-          <Check v-if="config.accentTheme === theme.id" :size="12" />
-        </button>
-        <label
-          class="hc-swatch hc-swatch-custom"
-          :class="{ active: config.accentTheme === 'custom' }"
-          :style="{ '--swatch-color': config.customAccent }"
-          :title="$t('play.theme_accent_custom')"
-        >
-          <input
-            type="color"
-            class="hc-color-input"
-            :value="config.customAccent"
-            @input="onCustomAccentInput"
-          />
-          <span class="hc-swatch-plus">+</span>
-        </label>
-      </div>
-    </div>
-
-    <div class="hc-slider-block">
-      <div class="hc-row">
-        <span>{{ $t('play.panel_opacity') }}: <strong>{{ Math.round(config.panelOpacity * 100) }}%</strong></span>
-        <div class="hc-mini-group">
+          <span class="hc-row-icon">
+            <template v-if="btnId === 'scaleMode'">1:1</template>
+            <component v-else :is="HUD_ACTION_ICONS[btnId]" :size="15" />
+          </span>
+          <span class="hc-row-name">{{ $t(BUTTON_MAP[btnId].i18nKey) }}</span>
+          <span v-if="btnId !== 'disconnect'" class="hc-row-order">
+            <button
+              type="button"
+              class="hc-order-btn"
+              :disabled="index === 0"
+              :aria-label="`${$t('play.hud_move_up')} · ${$t(BUTTON_MAP[btnId].i18nKey)}`"
+              @click="moveRow(btnId, index - 1)"
+            >
+              <ArrowUp :size="13" />
+            </button>
+            <button
+              type="button"
+              class="hc-order-btn"
+              :disabled="index === buttonRows.length - 2"
+              :aria-label="`${$t('play.hud_move_down')} · ${$t(BUTTON_MAP[btnId].i18nKey)}`"
+              @click="moveRow(btnId, index + 1)"
+            >
+              <ArrowDown :size="13" />
+            </button>
+          </span>
           <button
-            v-for="presetAlpha in PANEL_OPACITY_SHORTCUTS"
-            :key="presetAlpha"
+            v-for="form in FORMS"
+            :key="form.id"
             type="button"
-            class="hc-mini-chip"
-            :class="{ active: Math.abs(config.panelOpacity - presetAlpha) < 0.01 }"
-            @click="config.panelOpacity = presetAlpha"
+            class="hc-cell"
+            role="checkbox"
+            :aria-checked="Boolean(config[form.buttons][btnId])"
+            :aria-label="`${$t(BUTTON_MAP[btnId].i18nKey)} · ${$t(form.i18nKey)}`"
+            @click="config[form.buttons][btnId] = !config[form.buttons][btnId]"
           >
-            {{ Math.round(presetAlpha * 100) }}%
+            <span class="hc-check"><Check :size="12" /></span>
           </button>
         </div>
       </div>
-      <input
-        type="range"
-        class="form-range"
-        :min="PANEL_OPACITY_MIN"
-        :max="PANEL_OPACITY_MAX"
-        :step="PANEL_OPACITY_STEP"
-        v-model.number="config.panelOpacity"
-      />
-    </div>
+      <p class="play-ui-note hc-table-note">{{ $t('play.hud_fixed_buttons_hint') }}</p>
+    </section>
 
-    <div class="hc-slider-block">
-      <div class="hc-row">
-        <span>{{ $t('play.panel_blur') }}: <strong>{{ effectivePanelBlur }}px</strong></span>
-        <div class="hc-mini-group">
-          <button
-            v-for="presetBlur in PANEL_BLUR_SHORTCUTS"
-            :key="presetBlur"
-            type="button"
-            class="hc-mini-chip"
-            :class="{ active: effectivePanelBlur === presetBlur }"
-            @click="setHudPanelBlur(config, presetBlur)"
-          >
-            {{ presetBlur === 0 ? $t('play.off') : `${presetBlur}` }}
-          </button>
-        </div>
+    <section class="play-ui-card">
+      <div class="play-ui-card-head">
+        <span class="play-ui-card-title">{{ $t('play.hud_details_section') }}</span>
       </div>
-      <input
-        type="range"
-        class="form-range"
+      <div class="play-ui-rows">
+        <PlaySwitchRow
+          v-for="item in DETAIL_TOGGLES"
+          :key="item.key"
+          :label="$t(item.i18nKey)"
+          :hint="$t(item.hintKey)"
+          :disabled="item.key === 'showBitrateTarget' && !(config.stats.bitrate || config.compactStats.bitrate)"
+          v-model="config[item.key]"
+        />
+      </div>
+    </section>
+
+    <!-- Card 3: Behavior -->
+    <section class="play-ui-card">
+      <div class="play-ui-card-head">
+        <span class="play-ui-card-title">{{ $t('play.hud_state_and_pos') }}</span>
+      </div>
+      <div class="hc-fields">
+        <PlayChoice
+          v-if="streaming"
+          :label="$t('play.hud_current_state')"
+          :options="stateOptions"
+          :model-value="hudState"
+          @update:model-value="emit('set-hud-state', $event)"
+        />
+        <PlayChoice
+          :label="$t('play.hud_auto_hide')"
+          :hint="$t('play.hud_auto_hide_hint')"
+          :options="autoHideOptions"
+          :model-value="config.autoHideSec || 0"
+          @update:model-value="config.autoHideSec = $event"
+        />
+        <PlayChoice
+          :label="$t('play.hud_edge_mode')"
+          :options="edgeOptions"
+          :model-value="edgeMode"
+          @update:model-value="setHudEdgeMode(config, $event)"
+        />
+      </div>
+      <div class="play-ui-rows play-ui-rows-after">
+        <PlaySwitchRow
+          :label="$t('play.hud_lock_position')"
+          :hint="$t('play.hud_lock_position_hint')"
+          v-model="config.lockPosition"
+        />
+        <PlayRow v-if="streaming && hasCustomPos" :label="$t('play.hud_reset_position')" :hint="$t('play.hud_reset_position_hint')">
+          <button type="button" class="play-ui-btn" @click="emit('reset-position')">
+            {{ $t('play.hud_reset_position_btn') }}
+          </button>
+        </PlayRow>
+      </div>
+    </section>
+
+    <!-- Card 4: Appearance, collapsed because it is rarely touched -->
+    <PlayCollapseCard :title="$t('play.hud_appearance_all')">
+      <template #summary>
+        <span class="hc-accent-dot" :style="{ background: activeAccentHex }"></span>
+      </template>
+      <div class="play-ui-rows">
+        <PlaySliderRow
+          :label="$t('play.hud_size')"
+          :value="`${Math.round(config.scale * 100)}%`"
+          :min="HUD_SCALE_MIN"
+          :max="HUD_SCALE_MAX"
+          :step="HUD_SCALE_STEP"
+          v-model="config.scale"
+        />
+        <PlaySliderRow
+          :label="$t('play.hud_opacity')"
+          :value="`${Math.round(config.opacity * 100)}%`"
+          :min="HUD_OPACITY_MIN"
+          :max="HUD_OPACITY_MAX"
+          :step="HUD_OPACITY_STEP"
+          v-model="config.opacity"
+        />
+        <PlaySwitchRow :label="$t('play.hud_hover_opaque')" v-model="config.hoverOpaque" />
+      </div>
+
+      <div class="play-ui-field">
+        <span class="play-ui-label">{{ $t('play.hud_accent') }}</span>
+        <div class="hc-swatches">
+          <button
+            v-for="theme in PLAY_ACCENT_THEMES"
+            :key="theme.id"
+            type="button"
+            class="hc-swatch"
+            :class="{ active: config.accentTheme === theme.id }"
+            :style="{ '--swatch-color': theme.hex }"
+            :title="$t(theme.i18nKey)"
+            :aria-label="$t(theme.i18nKey)"
+            :aria-pressed="config.accentTheme === theme.id"
+            @click="config.accentTheme = theme.id"
+          >
+            <Check v-if="config.accentTheme === theme.id" :size="14" />
+          </button>
+          <label
+            class="hc-swatch hc-swatch-custom"
+            :class="{ active: config.accentTheme === 'custom' }"
+            :style="{ '--swatch-color': config.customAccent }"
+            :title="$t('play.theme_accent_custom')"
+          >
+            <input
+              type="color"
+              class="hc-color-input"
+              :aria-label="$t('play.theme_accent_custom')"
+              :value="config.customAccent"
+              @input="onCustomAccentInput"
+            />
+            <Plus :size="14" />
+          </label>
+        </div>
+        <p class="play-ui-note">{{ $t('play.hud_global_appearance_hint') }}</p>
+      </div>
+
+      <PlaySliderRow
+        :label="$t('play.panel_blur')"
+        :value="effectivePanelBlur === 0 ? $t('play.off') : `${effectivePanelBlur}px`"
+        :hint="$t(effectivePanelBlur > 0 ? 'play.hud_blur_perf_warn' : 'play.hud_blur_perf_hint')"
+        :warn="effectivePanelBlur > 0"
         :min="PANEL_BLUR_MIN"
         :max="PANEL_BLUR_MAX"
         :step="PANEL_BLUR_STEP"
-        :value="effectivePanelBlur"
-        @input="setHudPanelBlur(config, Number($event.target.value))"
+        :model-value="effectivePanelBlur"
+        @update:model-value="setHudPanelBlur(config, $event)"
       />
-    </div>
+    </PlayCollapseCard>
 
-    <div class="hc-slider-block">
-      <div class="hc-row">
-        <span>{{ $t('play.hud_size') }}: <strong>{{ Math.round(config.scale * 100) }}%</strong></span>
-        <div class="hc-mini-group">
-          <button
-            v-for="presetScale in SCALE_SHORTCUTS"
-            :key="presetScale"
-            type="button"
-            class="hc-mini-chip"
-            :class="{ active: Math.abs(config.scale - presetScale) < 0.01 }"
-            @click="config.scale = presetScale"
-          >
-            {{ Math.round(presetScale * 100) }}%
-          </button>
-        </div>
+    <section class="play-ui-card">
+      <div class="play-ui-rows">
+        <PlayDangerRow
+          :label="$t('play.hud_reset_all_label')"
+          :hint="$t('play.hud_reset_all_hint')"
+          :action="$t('play.hud_reset_all_btn')"
+          @confirm="emit('reset-defaults')"
+        />
       </div>
-      <input
-        type="range"
-        class="form-range"
-        :min="HUD_SCALE_MIN"
-        :max="HUD_SCALE_MAX"
-        :step="HUD_SCALE_STEP"
-        v-model.number="config.scale"
-      />
-    </div>
-
-    <div class="hc-slider-block">
-      <div class="hc-row">
-        <span>{{ $t('play.hud_opacity') }}: <strong>{{ Math.round(config.opacity * 100) }}%</strong></span>
-        <div class="hc-mini-group">
-          <button
-            v-for="presetOpacity in OPACITY_SHORTCUTS"
-            :key="presetOpacity"
-            type="button"
-            class="hc-mini-chip"
-            :class="{ active: Math.abs(config.opacity - presetOpacity) < 0.01 }"
-            @click="config.opacity = presetOpacity"
-          >
-            {{ Math.round(presetOpacity * 100) }}%
-          </button>
-        </div>
-      </div>
-      <input
-        type="range"
-        class="form-range"
-        :min="HUD_OPACITY_MIN"
-        :max="HUD_OPACITY_MAX"
-        :step="HUD_OPACITY_STEP"
-        v-model.number="config.opacity"
-      />
-    </div>
-
-    <div class="hc-chips mt-2">
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: config.hoverOpaque }"
-        @click="config.hoverOpaque = !config.hoverOpaque"
-      >
-        {{ $t('play.hud_hover_opaque') }}
-      </button>
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: effectivePanelBlur > 0 }"
-        @click="toggleHudPanelBlur(config)"
-      >
-        {{ $t('play.hud_backdrop_blur') }}
-      </button>
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: config.showGrip }"
-        @click="config.showGrip = !config.showGrip"
-      >
-        {{ $t('play.hud_show_grip') }}
-      </button>
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: config.showStatusDot }"
-        @click="config.showStatusDot = !config.showStatusDot"
-      >
-        {{ $t('play.hud_show_status_dot') }}
-      </button>
-      <button
-        type="button"
-        class="hc-chip"
-        :class="{ active: config.showBitrateTarget }"
-        :disabled="!config.stats.bitrate"
-        @click="config.showBitrateTarget = !config.showBitrateTarget"
-      >
-        {{ $t('play.hud_show_bitrate_target') }}
-      </button>
-    </div>
-  </div>
-
-  <!-- Visible Stats Info -->
-  <div class="hc-section">
-    <div class="hc-section-head">
-      <span class="hc-section-title">{{ $t('play.hud_info_items') }}</span>
-      <div class="hc-head-links">
-        <button type="button" class="hc-link-btn" @click="setAllStats(true)">
-          {{ $t('play.hud_select_all') }}
-        </button>
-        <button type="button" class="hc-link-btn" @click="setAllStats(false)">
-          {{ $t('play.hud_hide_all') }}
-        </button>
-      </div>
-    </div>
-    <div class="hc-chips">
-      <button
-        v-for="item in HUD_STAT_ITEMS"
-        :key="item.id"
-        type="button"
-        class="hc-chip"
-        :class="{ active: config.stats[item.id] }"
-        @click="config.stats[item.id] = !config.stats[item.id]"
-      >
-        {{ $t(item.i18nKey) }}
-      </button>
-    </div>
-  </div>
-
-  <!-- Visible & Pointer Drag-to-Reorder Buttons -->
-  <div class="hc-section hc-section-last">
-    <div class="hc-section-head">
-      <span class="hc-section-title">
-        {{ $t('play.hud_button_items') }}
-        <span class="hc-count-badge">{{ enabledButtonCount }}/{{ config.buttonOrder.length }}</span>
-      </span>
-      <div class="hc-head-links">
-        <button type="button" class="hc-link-btn" @click="setAllButtons(true)">
-          {{ $t('play.hud_select_all') }}
-        </button>
-        <button type="button" class="hc-link-btn" @click="setAllButtons(false)">
-          {{ $t('play.hud_hide_all') }}
-        </button>
-      </div>
-    </div>
-    <div ref="btnListRef" class="hc-btn-list">
-      <div
-        v-for="(btnId, index) in config.buttonOrder"
-        :key="btnId"
-        :data-btn-id="btnId"
-        class="hc-btn-item"
-        :class="{
-          enabled: config.visibleButtons[btnId],
-          dragging: draggingBtnId === btnId,
-        }"
-      >
-        <span
-          class="hc-drag-handle"
-          :title="$t('play.hud_drag_reorder_hint')"
-          @pointerdown.stop.prevent="onBtnDragStart($event, btnId)"
-        >
-          <GripVertical :size="13" />
-        </span>
-        <button
-          type="button"
-          class="hc-btn-toggle"
-          @click="config.visibleButtons[btnId] = !config.visibleButtons[btnId]"
-        >
-          <span class="hc-btn-check" :class="{ checked: config.visibleButtons[btnId] }">
-            <Check v-if="config.visibleButtons[btnId]" :size="11" />
-          </span>
-          <span class="hc-btn-icon">
-            <template v-if="btnId === 'scaleMode'">1:1</template>
-            <template v-else-if="btnId === 'vkeys'">{{ isMacHost ? '⌘' : 'Win' }}</template>
-            <component v-else :is="BUTTON_ICONS[btnId]" :size="13" />
-          </span>
-          <span class="hc-btn-name">{{ $t(BUTTON_MAP[btnId]?.i18nKey || btnId) }}</span>
-          <span v-if="showHiddenTag" class="hc-btn-state">
-            {{ config.visibleButtons[btnId] ? '' : $t('play.hud_hidden_tag') }}
-          </span>
-        </button>
-        <div class="hc-btn-order">
-          <button
-            type="button"
-            class="hc-order-btn"
-            :disabled="index === 0"
-            @click="moveHudButton(config, btnId, -1)"
-            :title="$t('play.hud_move_up')"
-          >
-            <ArrowUp :size="12" />
-          </button>
-          <button
-            type="button"
-            class="hc-order-btn"
-            :disabled="index === config.buttonOrder.length - 1"
-            @click="moveHudButton(config, btnId, 1)"
-            :title="$t('play.hud_move_down')"
-          >
-            <ArrowDown :size="12" />
-          </button>
-        </div>
-      </div>
-    </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import {
-  Activity,
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronUp,
-  ClipboardCopy,
-  FolderUp,
   GripVertical,
-  Keyboard,
-  LayoutGrid,
-  Maximize2,
-  Monitor,
-  MousePointer2,
+  Lock,
   Pencil,
-  PhoneOff,
-  RefreshCw,
-  RotateCcw,
-  SlidersHorizontal,
-  Smartphone,
-  Sparkles,
-  Volume2,
+  Plus,
+  Save,
+  Trash2,
 } from 'lucide-vue-next';
 import {
   HUD_AUTO_HIDE_OPTIONS,
@@ -491,8 +401,6 @@ import {
   HUD_OPACITY_MAX,
   HUD_OPACITY_MIN,
   HUD_OPACITY_STEP,
-  HUD_PERF_MODE_OPTIONS,
-  HUD_PRESETS,
   HUD_SCALE_MAX,
   HUD_SCALE_MIN,
   HUD_SCALE_STEP,
@@ -500,86 +408,200 @@ import {
   PANEL_BLUR_MAX,
   PANEL_BLUR_MIN,
   PANEL_BLUR_STEP,
-  PANEL_OPACITY_MAX,
-  PANEL_OPACITY_MIN,
-  PANEL_OPACITY_STEP,
   PLAY_ACCENT_THEMES,
   applyHudPreset,
+  createDefaultHudPresets,
   findActiveHudPresetId,
   getEffectivePanelBlur,
   getHudEdgeMode,
-  hasAnyVisibleStat,
-  moveHudButton,
   moveHudButtonToIndex,
   resolveAccentHex,
   setHudEdgeMode,
   setHudPanelBlur,
-  toggleHudPanelBlur,
 } from './hud_config.js';
+import { HUD_ACTION_ICONS } from './hud_action_icons.js';
+import PlayChoice from './PlayChoice.vue';
+import PlayCollapseCard from './PlayCollapseCard.vue';
+import PlayDangerRow from './PlayDangerRow.vue';
+import PlayHudPreview from './PlayHudPreview.vue';
+import PlayRow from './PlayRow.vue';
+import PlaySliderRow from './PlaySliderRow.vue';
+import PlaySwitchRow from './PlaySwitchRow.vue';
+import { useEscapeKey } from './use_escape_stack.js';
+
+const { t } = useI18n();
 
 const props = defineProps({
   config: { type: Object, required: true },
+  presets: {
+    type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array),
+    default: () => createDefaultHudPresets(),
+  },
   streaming: { type: Boolean, default: false },
   hudState: { type: String, default: 'expanded' },
   hasCustomPos: { type: Boolean, default: false },
   isMacHost: { type: Boolean, default: true },
   showPreview: { type: Boolean, default: false },
-  showResetButton: { type: Boolean, default: false },
-  showHiddenTag: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['set-hud-state', 'reset-position', 'reset-defaults']);
+const emit = defineEmits([
+  'set-hud-state',
+  'reset-position',
+  'reset-defaults',
+  'save-preset',
+  'update-preset',
+  'delete-preset',
+  'restore-presets',
+]);
+
+const savingPreset = ref(false);
+const presetNameDraft = ref('');
+const presetNameInputRef = ref(null);
+const managingPresets = ref(false);
+const renamingPresetId = ref('');
+const renamePresetDraft = ref('');
+const renamePresetInputRef = ref(null);
+const deletingPresetId = ref('');
+
+function presetLabel(preset) {
+  if (!preset) return '';
+  if (preset.name) return preset.name;
+  if (preset.i18nKey) return t(preset.i18nKey);
+  return preset.id || '';
+}
+
+function startSavePreset() {
+  cancelRenamePreset();
+  deletingPresetId.value = '';
+  savingPreset.value = true;
+  presetNameDraft.value = '';
+  nextTick(() => {
+    presetNameInputRef.value?.focus();
+  });
+}
+
+function cancelSavePreset() {
+  savingPreset.value = false;
+  presetNameDraft.value = '';
+}
+
+function confirmSavePreset() {
+  const name = presetNameDraft.value.trim();
+  if (!name) return;
+  emit('save-preset', name);
+  cancelSavePreset();
+}
+
+function toggleManagePresets() {
+  managingPresets.value = !managingPresets.value;
+  cancelRenamePreset();
+  deletingPresetId.value = '';
+}
+
+function confirmDeletePreset(id) {
+  deletingPresetId.value = '';
+  emit('delete-preset', id);
+}
+
+function startRenamePreset(preset) {
+  deletingPresetId.value = '';
+  renamingPresetId.value = preset.id;
+  renamePresetDraft.value = presetLabel(preset);
+  nextTick(() => {
+    const el = Array.isArray(renamePresetInputRef.value) ? renamePresetInputRef.value[0] : renamePresetInputRef.value;
+    el?.focus();
+    el?.select?.();
+  });
+}
+
+function cancelRenamePreset() {
+  renamingPresetId.value = '';
+  renamePresetDraft.value = '';
+}
+
+// Escape leaves the step in progress before it closes the panel around it
+useEscapeKey(() => savingPreset.value, cancelSavePreset);
+useEscapeKey(() => renamingPresetId.value, cancelRenamePreset);
+useEscapeKey(
+  () => deletingPresetId.value,
+  () => {
+    deletingPresetId.value = '';
+  }
+);
+
+function confirmRenamePreset(id) {
+  const name = renamePresetDraft.value.trim();
+  if (!name) return;
+  emit('update-preset', { id, name });
+  cancelRenamePreset();
+}
 
 const btnListRef = ref(null);
 const draggingBtnId = ref(null);
 let btnDragPointerId = null;
 let btnDragMetrics = null;
 
-const SCALE_SHORTCUTS = [0.85, 1.0, 1.15];
-const OPACITY_SHORTCUTS = [0.45, 0.75, 0.95];
-const PANEL_OPACITY_SHORTCUTS = [0.4, 0.65, 0.82, 0.95];
-const PANEL_BLUR_SHORTCUTS = [0, 8, 16, 24];
+const FORMS = [
+  { id: 'expanded', i18nKey: 'play.hud_state_expanded', stats: 'stats', buttons: 'visibleButtons' },
+  { id: 'compact', i18nKey: 'play.hud_state_compact', stats: 'compactStats', buttons: 'compactButtons' },
+];
+const STAT_IDS = HUD_STAT_ITEMS.map((item) => item.id);
+const BUTTON_IDS = HUD_BUTTON_ITEMS.map((item) => item.id);
+const DETAIL_TOGGLES = [
+  { key: 'showStatusDot', i18nKey: 'play.hud_show_status_dot', hintKey: 'play.hud_show_status_dot_hint' },
+  { key: 'showStatusLabel', i18nKey: 'play.hud_show_status_label', hintKey: 'play.hud_show_status_label_hint' },
+  { key: 'showBitrateTarget', i18nKey: 'play.hud_show_bitrate_target', hintKey: 'play.hud_show_bitrate_target_hint' },
+];
+const EDGE_MODE_HINTS = {
+  off: 'play.hud_edge_mode_off_hint',
+  icon: 'play.hud_edge_mode_icon_hint',
+  autohide: 'play.hud_edge_auto_hide_hint',
+};
+
+const stateOptions = computed(() => [
+  { value: 'expanded', label: t('play.hud_state_expanded') },
+  { value: 'compact', label: t('play.hud_state_compact') },
+  { value: 'icon', label: t('play.hud_icon') },
+]);
+const autoHideOptions = computed(() =>
+  HUD_AUTO_HIDE_OPTIONS.map((sec) => ({ value: sec, label: sec === 0 ? t('play.off') : t('play.seconds', { n: sec }) }))
+);
+const edgeOptions = computed(() =>
+  HUD_EDGE_MODE_OPTIONS.map((mode) => ({
+    value: mode.id,
+    label: t(mode.i18nKey),
+    hint: t(EDGE_MODE_HINTS[mode.id]),
+  }))
+);
 
 const BUTTON_MAP = Object.fromEntries(HUD_BUTTON_ITEMS.map((item) => [item.id, item]));
-
-const BUTTON_ICONS = {
-  fullscreen: Maximize2,
-  pointerLock: MousePointer2,
-  clipboard: ClipboardCopy,
-  fileTransfer: FolderUp,
-  resolution: Monitor,
-  renderer: Sparkles,
-  muteAudio: Volume2,
-  touchMode: Smartphone,
-  softKeyboard: Keyboard,
-  customButtons: LayoutGrid,
-  customButtonsEdit: Pencil,
-  perfOverlay: Activity,
-  idr: RefreshCw,
-  disconnect: PhoneOff,
-};
 
 const activeAccentHex = computed(() => resolveAccentHex(props.config));
 const edgeMode = computed(() => getHudEdgeMode(props.config));
 const effectivePanelBlur = computed(() => getEffectivePanelBlur(props.config));
-const activePresetId = computed(() => findActiveHudPresetId(props.config));
-const hasVisibleStats = computed(() => hasAnyVisibleStat(props.config));
+const activePresetId = computed(() => findActiveHudPresetId(props.config, props.presets));
 
-const previewButtons = computed(() =>
-  props.config.buttonOrder.filter((id) => props.config.visibleButtons[id])
-);
+/** Disconnect is pinned to the end of the toolbar, so it is listed last and cannot be moved. */
+const buttonRows = computed(() => [
+  ...props.config.buttonOrder.filter((id) => id !== 'disconnect'),
+  'disconnect',
+]);
 
-const enabledButtonCount = computed(() =>
-  props.config.buttonOrder.filter((id) => Boolean(props.config.visibleButtons[id])).length
-);
+/** @returns {'true' | 'false' | 'mixed'} */
+function columnState(mapKey, ids) {
+  const on = ids.filter((id) => props.config[mapKey][id]).length;
+  return on === 0 ? 'false' : on === ids.length ? 'true' : 'mixed';
+}
 
-const previewStyle = computed(() => ({
-  '--hud-scale': String(props.config.scale),
-  '--hud-opacity': String(props.config.opacity),
-}));
+function toggleColumn(mapKey, ids) {
+  const next = columnState(mapKey, ids) !== 'true';
+  for (const id of ids) props.config[mapKey][id] = next;
+}
 
-function isTextButton(id) {
-  return id === 'scaleMode' || id === 'vkeys';
+function moveRow(btnId, targetRow) {
+  const neighbour = buttonRows.value[targetRow];
+  if (!neighbour || neighbour === 'disconnect') return;
+  moveHudButtonToIndex(props.config, btnId, props.config.buttonOrder.indexOf(neighbour));
 }
 
 function onCustomAccentInput(e) {
@@ -587,18 +609,6 @@ function onCustomAccentInput(e) {
   if (/^#[0-9a-fA-F]{6}$/.test(val)) {
     props.config.customAccent = val.toLowerCase();
     props.config.accentTheme = 'custom';
-  }
-}
-
-function setAllStats(val) {
-  for (const item of HUD_STAT_ITEMS) {
-    props.config.stats[item.id] = val;
-  }
-}
-
-function setAllButtons(val) {
-  for (const item of HUD_BUTTON_ITEMS) {
-    props.config.visibleButtons[item.id] = val;
   }
 }
 
@@ -647,7 +657,7 @@ function onBtnDragMove(e) {
   const scrollDelta = m.scrollContainer ? m.scrollContainer.scrollTop - m.startScrollTop : 0;
   const offsetY = e.clientY - (m.firstTop - scrollDelta);
   const targetIdx = Math.max(0, Math.min(m.count - 1, Math.floor(offsetY / m.rowStep)));
-  moveHudButtonToIndex(props.config, draggingBtnId.value, targetIdx);
+  moveRow(draggingBtnId.value, targetIdx);
 
   if (m.scrollContainer) {
     if (e.clientY < m.scrollTopEdge) {
@@ -675,189 +685,71 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.hc-preview-stage {
-  border-radius: 10px;
-  padding: 8px 10px 12px;
-  background: radial-gradient(circle at 20% 20%, var(--play-accent-soft), transparent 55%),
-    radial-gradient(circle at 80% 80%, rgba(255, 255, 255, 0.08), transparent 55%),
-    #0c0c10;
-  border: 1px solid var(--play-border);
+.hc-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--play-space-5);
 }
 
-.hc-preview-caption {
-  font-size: 10px;
-  color: var(--play-text-muted);
-  margin-bottom: 8px;
+.hc-table-note {
+  margin-top: var(--play-space-3);
 }
 
-.hc-preview-scroll {
-  overflow-x: auto;
-  padding: 4px 2px;
-  text-align: center;
+.hc-preset-list {
+  display: flex;
+  flex-direction: column;
 }
 
-.hc-preview-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(5px * var(--hud-scale, 1));
-  padding: calc(4px * var(--hud-scale, 1)) calc(8px * var(--hud-scale, 1));
-  border-radius: var(--play-radius-pill);
-  background: var(--play-surface-bar);
-  border: 1px solid var(--play-border-strong);
-  color: var(--play-text);
-  font-size: calc(11px * var(--hud-scale, 1));
-  opacity: var(--hud-opacity, 0.95);
-  white-space: nowrap;
-  transition: opacity 150ms ease;
-}
-
-.hc-preview-pill.hc-preview-hover-opaque:hover {
-  opacity: 1;
-}
-
-.hc-preview-grip {
-  display: inline-flex;
-  color: var(--play-text-muted);
-}
-
-.hc-preview-dot {
-  width: calc(7px * var(--hud-scale, 1));
-  height: calc(7px * var(--hud-scale, 1));
-  border-radius: 50%;
-  background: #22c55e;
-  flex-shrink: 0;
-}
-
-.hc-preview-stats {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(7px * var(--hud-scale, 1));
-  font-variant-numeric: tabular-nums;
-}
-
-.hc-preview-codec {
-  padding: 1px 5px;
-  border-radius: var(--play-radius-pill);
-  background: var(--play-accent-soft);
-  border: 1px solid var(--play-accent-border);
-  color: var(--play-accent-text);
-  font-size: calc(9px * var(--hud-scale, 1));
-  font-weight: 700;
-}
-
-.hc-preview-target {
-  color: rgba(248, 250, 252, 0.5);
-}
-
-.hc-preview-sep {
-  width: 1px;
-  height: calc(14px * var(--hud-scale, 1));
-  background: rgba(255, 255, 255, 0.18);
-  margin: 0 1px;
-}
-
-.hc-preview-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(24px * var(--hud-scale, 1));
-  height: calc(24px * var(--hud-scale, 1));
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #f8fafc;
-  flex-shrink: 0;
-}
-
-.hc-preview-btn :deep(svg) {
-  width: calc(13px * var(--hud-scale, 1));
-  height: calc(13px * var(--hud-scale, 1));
-}
-
-.hc-preview-btn-text {
-  width: auto;
-  padding: 0 calc(6px * var(--hud-scale, 1));
-  font-size: calc(10px * var(--hud-scale, 1));
-  font-weight: 700;
-}
-
-.hc-preview-btn-danger {
-  background: rgba(220, 38, 38, 0.85);
-}
-
-.hc-section {
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--play-border-subtle);
-}
-
-.hc-section-last {
-  border-bottom: none;
-  padding-bottom: 0;
-}
-
-.hc-section-head {
+.hc-preset-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: var(--play-space-1);
+  min-height: var(--play-row-h);
 }
 
-.hc-section-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--play-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+.hc-preset-row.danger {
+  margin: 0 calc(var(--play-space-3) * -1);
+  padding: 0 var(--play-space-3);
+  border-radius: var(--play-radius-control);
+  background: var(--play-danger-soft);
 }
 
-.hc-count-badge {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--play-surface-control);
-  color: var(--play-text-secondary);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
+.hc-preset-row > .play-ui-btn {
+  margin-left: var(--play-space-1);
 }
 
-.hc-head-links {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+.hc-preset-save,
+.hc-preset-actions {
+  margin-top: var(--play-space-3);
 }
 
-.hc-link-btn {
-  display: inline-flex;
-  align-items: center;
-  border: none;
-  background: transparent;
-  padding: 0;
-  color: var(--play-accent-text);
-  font-size: 11px;
-  cursor: pointer;
+.hc-preset-input,
+.hc-preset-name {
+  flex: 1;
+  min-width: 0;
 }
 
-@media (hover: hover) {
-  .hc-link-btn:hover {
-    color: var(--play-text);
-    text-decoration: underline;
-  }
+.hc-preset-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.hc-accent-code {
-  font-size: 10px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  color: var(--play-text-muted);
+.hc-preset-delete {
+  color: var(--play-danger-text);
+}
+
+.hc-accent-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--play-radius-pill);
 }
 
 .hc-swatches {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 2px;
+  gap: var(--play-space-3);
 }
 
 .hc-swatch {
@@ -865,11 +757,11 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border-radius: var(--play-radius-pill);
-  border: 2px solid rgba(255, 255, 255, 0.22);
+  border: 2px solid var(--play-border-strong);
   background: var(--swatch-color);
   color: var(--play-accent-fg);
   cursor: pointer;
@@ -883,7 +775,7 @@ onBeforeUnmount(() => {
 }
 
 .hc-swatch.active {
-  border-color: #ffffff;
+  border-color: var(--play-text);
   box-shadow: 0 0 0 2px var(--play-accent-glow);
   transform: scale(1.06);
 }
@@ -891,20 +783,12 @@ onBeforeUnmount(() => {
 .hc-swatch-custom {
   overflow: hidden;
   background: conic-gradient(from 0deg, #f43f5e, #f59e0b, #10b981, #06b6d4, #7c5cff, #f43f5e);
-  color: #ffffff;
+  color: var(--play-accent-fg);
 }
 
 .hc-swatch-custom.active {
   background: var(--swatch-color);
   color: var(--play-accent-fg);
-}
-
-.hc-swatch-plus {
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
-  pointer-events: none;
 }
 
 .hc-color-input {
@@ -916,125 +800,81 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.hc-slider-block {
-  margin-bottom: 8px;
+.hc-table-card {
+  padding-top: 0;
+}
+
+.hc-table-head {
+  border-radius: var(--play-radius-card) var(--play-radius-card) 0 0;
+  position: sticky;
+  /* Sticky boxes stop at the scroller's padding edge; cancel it so no row shows above the header */
+  top: calc(-1 * var(--play-drawer-pad-top, 0px));
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin: 0 calc(var(--play-space-5) * -1);
+  padding: 0 var(--play-space-5);
+  border-bottom: 1px solid var(--play-border-subtle);
+  background: rgb(30, 30, 35);
+}
+
+.hc-table-head .play-ui-card-title {
+  flex: 1;
+}
+
+.hc-table-head-next {
+  border-radius: 0;
+  margin-top: var(--play-space-5);
+}
+
+.hc-col-head {
+  width: 60px;
+  min-height: 26px;
+  border: none;
+  border-radius: var(--play-radius-sm);
+  background: transparent;
+  color: var(--play-text-muted);
+  font-size: var(--play-font-note);
+  text-align: center;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .hc-col-head:hover {
+    background: var(--play-surface-control);
+    color: var(--play-text);
+  }
 }
 
 .hc-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.hc-mini-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.hc-mini-chip {
-  padding: 2px 6px;
+  min-height: 32px;
   border-radius: var(--play-radius-sm);
-  border: 1px solid var(--play-border);
-  background: var(--play-surface-control);
-  color: var(--play-text-secondary);
-  font-size: 10px;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 @media (hover: hover) {
-  .hc-mini-chip:hover:not(.active) {
-    background: var(--play-surface-control-hover);
+  .hc-row:hover {
+    background: var(--play-surface-subtle);
   }
 }
 
-.hc-mini-chip.active {
-  background: var(--play-accent-bg);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-fg);
-}
-
-.hc-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.hc-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 9px;
-  border-radius: var(--play-radius-control);
-  border: 1px solid var(--play-border-strong);
-  background: var(--play-surface-control);
-  color: var(--play-text);
-  font-size: 11px;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
-}
-
-@media (hover: hover) {
-  .hc-chip:hover:not(.active):not(:disabled) {
-    background: var(--play-surface-control-hover);
-  }
-}
-
-.hc-chip.active {
-  background: var(--play-accent-bg);
-  border-color: var(--play-accent-border);
-  color: var(--play-accent-fg);
-}
-
-.hc-chip:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.hc-btn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.hc-btn-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 5px 7px;
-  border-radius: var(--play-radius-control);
-  background: var(--play-surface-subtle);
-  border: 1px solid var(--play-border-subtle);
-  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
-}
-
-.hc-btn-item.enabled {
-  background: var(--play-accent-subtle);
-  border-color: var(--play-border-accent);
-}
-
-.hc-btn-item.dragging {
-  background: var(--play-accent-soft);
-  border-color: var(--play-border-accent-strong);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  z-index: 2;
+.hc-row.dragging {
+  background: var(--play-surface-control-hover);
+  box-shadow: var(--play-shadow-panel);
 }
 
 .hc-drag-handle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 24px;
+  align-self: stretch;
+  width: 22px;
+  flex-shrink: 0;
   color: var(--play-text-muted);
   cursor: grab;
   touch-action: none;
-  flex-shrink: 0;
-  border-radius: 4px;
 }
 
 .hc-drag-handle:active {
@@ -1042,97 +882,106 @@ onBeforeUnmount(() => {
   color: var(--play-text);
 }
 
-.hc-btn-toggle {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: none;
-  background: transparent;
-  color: inherit;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
+.hc-drag-handle-fixed,
+.hc-drag-handle-fixed:active {
+  cursor: default;
+  color: var(--play-text-muted);
 }
 
-.hc-btn-check {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: rgba(0, 0, 0, 0.35);
+.hc-row-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 24px;
   flex-shrink: 0;
-  color: var(--play-accent-fg);
+  color: var(--play-text-secondary);
+  font-size: var(--play-font-note);
+  font-weight: 600;
 }
 
-.hc-btn-check.checked {
-  background: var(--play-accent);
-  border-color: var(--play-accent-border);
-}
-
-.hc-btn-icon {
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  font-weight: 700;
-  flex-shrink: 0;
-  color: #e2e8f0;
-}
-
-.hc-btn-name {
+.hc-row-name {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
-  color: #e2e8f0;
+  padding-left: 4px;
   overflow: hidden;
+  color: var(--play-text);
+  font-size: var(--play-font-body);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.hc-btn-state {
-  font-size: 10px;
-  color: var(--play-text-muted);
-  flex-shrink: 0;
+.hc-row-order {
+  display: inline-flex;
+  gap: 2px;
+  margin-right: 4px;
 }
 
-.hc-btn-item:not(.enabled) .hc-btn-name,
-.hc-btn-item:not(.enabled) .hc-btn-icon {
-  opacity: 0.55;
+/* Reordering is occasional: keep the arrows out of sight until the row is in use. */
+@media (hover: hover) {
+  .hc-row-order {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .hc-row:hover .hc-row-order,
+  .hc-row:focus-within .hc-row-order {
+    opacity: 1;
+  }
 }
 
-.hc-btn-order {
+.hc-cell {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  align-self: stretch;
+  width: 60px;
   flex-shrink: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.hc-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  border-radius: 5px;
+  color: transparent;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.hc-cell[aria-checked='true'] .hc-check {
+  border-color: var(--play-accent);
+  background: var(--play-accent);
+  color: var(--play-accent-fg);
+}
+
+@media (hover: hover) {
+  .hc-cell:hover .hc-check {
+    border-color: var(--play-text-secondary);
+  }
 }
 
 .hc-order-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  color: #cbd5e1;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--play-radius-sm);
+  border: 1px solid var(--play-border);
+  background: var(--play-surface-control);
+  color: var(--play-text-secondary);
   cursor: pointer;
 }
 
 @media (hover: hover) {
   .hc-order-btn:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.18);
-    color: #fff;
+    background: var(--play-surface-control-hover);
+    color: var(--play-text);
   }
 }
 
@@ -1141,38 +990,24 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 
-@media (max-height: 500px) {
-  .hc-section {
-    padding-bottom: 7px;
-  }
-}
-
 @media (pointer: coarse) {
-  .hc-chip {
-    min-height: 32px;
-    padding: 5px 10px;
-    font-size: 12px;
-  }
-
-  .hc-mini-chip {
-    min-height: 26px;
-    padding: 3px 8px;
-    font-size: 11px;
-  }
-
   .hc-swatch {
-    width: 28px;
-    height: 28px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .hc-row {
+    min-height: 44px;
   }
 
   .hc-drag-handle {
-    width: 28px;
-    height: 30px;
+    width: 32px;
   }
 
   .hc-order-btn {
-    width: 28px;
-    height: 28px;
+    width: 34px;
+    height: 34px;
   }
 }
+
 </style>

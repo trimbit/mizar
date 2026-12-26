@@ -11,6 +11,14 @@ MIZAR_PKG="$REPO_DIR/macos/MizarApp"
 BUNDLE_ID="${MIZAR_BUNDLE_ID:-io.github.trimbit.mizar}"
 DEFAULT_VERSION="$(tr -d '[:space:]' < "$REPO_DIR/VERSION.txt")"
 APP_VERSION="${MIZAR_APP_VERSION:-$DEFAULT_VERSION}"
+BUILD_VERSION="${MIZAR_BUILD_VERSION:-}"
+RELEASE_CHANNEL="${MIZAR_RELEASE_CHANNEL:-}"
+GIT_COMMIT="${MIZAR_GIT_COMMIT:-}"
+MIN_MACOS_VERSION="${MIZAR_MIN_MACOS_VERSION:-15.0}"
+STRICT_MINOS=false
+if [ "${MIZAR_STRICT_MINOS:-0}" = "1" ] || [ "${CI:-false}" = "true" ] || [ "${CI:-0}" = "1" ]; then
+    STRICT_MINOS=true
+fi
 SIGN_IDENTITY="${MIZAR_SIGNING_IDENTITY:-}"
 SIGN_IDENTITY_EXPLICIT=false
 if [ -n "$SIGN_IDENTITY" ]; then
@@ -30,7 +38,12 @@ Options:
   --skip-core             Reuse existing build/mizar-core and build/vd_helper
   --no-web                Build C++ core without rebuilding the Web UI
   --bundle-id <id>        Override CFBundleIdentifier (default: io.github.trimbit.mizar)
-  --version <ver>         Override CFBundleShortVersionString (default: contents of VERSION.txt)
+  --version <X.Y.Z>       Override CFBundleShortVersionString (strict MAJOR.MINOR.PATCH; default: VERSION.txt)
+  --build-version <ver>   Override CFBundleVersion (strict numeric dotted version; default: --version)
+  --channel <name>        Optional release channel metadata (release|prerelease|dev|ci|nightly)
+  --git-commit <sha>      Optional git commit SHA metadata (7-40 hex chars)
+  --strict-minos          Fail if ANY nested Mach-O (including bundled dylibs) exceeds macOS 15.0
+                          (auto-enabled when CI=true or MIZAR_STRICT_MINOS=1)
   --sign-identity <id>    Codesign identity (default: auto "Mizar Local Development" -> "-")
   -h, --help              Show this help message
 EOF
@@ -46,6 +59,16 @@ while [ "$#" -gt 0 ]; do
         --version)
             [ "$#" -ge 2 ] || { echo "error: --version requires a value" >&2; exit 1; }
             shift; APP_VERSION="$1" ;;
+        --build-version)
+            [ "$#" -ge 2 ] || { echo "error: --build-version requires a value" >&2; exit 1; }
+            shift; BUILD_VERSION="$1" ;;
+        --channel)
+            [ "$#" -ge 2 ] || { echo "error: --channel requires a value" >&2; exit 1; }
+            shift; RELEASE_CHANNEL="$1" ;;
+        --git-commit)
+            [ "$#" -ge 2 ] || { echo "error: --git-commit requires a value" >&2; exit 1; }
+            shift; GIT_COMMIT="$1" ;;
+        --strict-minos) STRICT_MINOS=true ;;
         --sign-identity)
             [ "$#" -ge 2 ] || { echo "error: --sign-identity requires a value" >&2; exit 1; }
             shift; SIGN_IDENTITY="$1"; SIGN_IDENTITY_EXPLICIT=true ;;
@@ -54,6 +77,31 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
+
+if [ -z "$BUILD_VERSION" ]; then
+    BUILD_VERSION="$APP_VERSION"
+fi
+
+if ! [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "error: invalid --version '$APP_VERSION': CFBundleShortVersionString must be MAJOR.MINOR.PATCH (e.g. 0.3.0)" >&2
+    exit 1
+fi
+if ! [[ "$BUILD_VERSION" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
+    echo "error: invalid --build-version '$BUILD_VERSION': CFBundleVersion must be numeric dotted integers (e.g. 0.3.0 or 0.3.0.42)" >&2
+    exit 1
+fi
+if [ -n "$RELEASE_CHANNEL" ] && ! [[ "$RELEASE_CHANNEL" =~ ^(release|prerelease|dev|ci|nightly)$ ]]; then
+    echo "error: invalid --channel '$RELEASE_CHANNEL': expected one of release|prerelease|dev|ci|nightly" >&2
+    exit 1
+fi
+if [ -n "$GIT_COMMIT" ] && ! [[ "$GIT_COMMIT" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+    echo "error: invalid --git-commit '$GIT_COMMIT': expected 7-40 hex characters" >&2
+    exit 1
+fi
+if ! [[ "$MIN_MACOS_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "error: invalid MIZAR_MIN_MACOS_VERSION '$MIN_MACOS_VERSION'" >&2
+    exit 1
+fi
 
 if [ "$SKIP_CORE" = false ]; then
     CORE_ARGS=()
@@ -67,29 +115,31 @@ fi
 [ -x "$BUILD_DIR/vd_helper" ] || { echo "error: missing $BUILD_DIR/vd_helper" >&2; exit 1; }
 
 echo "[Mizar] Building SwiftUI/WKWebView host shell (release)..."
-swift build -c release --package-path "$MIZAR_PKG"
-MIZAR_BIN_DIR="$(swift build -c release --package-path "$MIZAR_PKG" --show-bin-path)"
+SWIFT_SCRATCH_DIR="$BUILD_DIR/.swift-build"
+swift build -c release --package-path "$MIZAR_PKG" --scratch-path "$SWIFT_SCRATCH_DIR"
+MIZAR_BIN_DIR="$(swift build -c release --package-path "$MIZAR_PKG" --scratch-path "$SWIFT_SCRATCH_DIR" --show-bin-path)"
 MIZAR_BIN="$MIZAR_BIN_DIR/Mizar"
 [ -x "$MIZAR_BIN" ] || { echo "error: missing built Swift binary at $MIZAR_BIN" >&2; exit 1; }
-
-TMP_ICON_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mizar-icon.XXXXXX")"
-trap 'rm -rf "$TMP_ICON_DIR"' EXIT
-ICONSET_DIR="$TMP_ICON_DIR/Mizar.iconset"
-ICNS_PATH="$TMP_ICON_DIR/Mizar.icns"
-swift "$MIZAR_PKG/Resources/generate_icon.swift" "$ICONSET_DIR"
-iconutil -c icns "$ICONSET_DIR" -o "$ICNS_PATH"
 
 STAGE_APP="$BUILD_DIR/.Mizar.app.stage"
 rm -rf "$STAGE_APP"
 mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Resources" "$STAGE_APP/Contents/Frameworks"
 
+cp -R "$MIZAR_PKG"/Resources/*.lproj "$STAGE_APP/Contents/Resources/"
 cp -f "$MIZAR_PKG/Resources/Info.plist" "$STAGE_APP/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$STAGE_APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$APP_VERSION" "$STAGE_APP/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$APP_VERSION" "$STAGE_APP/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$BUILD_VERSION" "$STAGE_APP/Contents/Info.plist"
+plutil -replace LSMinimumSystemVersion -string "$MIN_MACOS_VERSION" "$STAGE_APP/Contents/Info.plist"
+if [ -n "$RELEASE_CHANNEL" ]; then
+    plutil -replace MizarReleaseChannel -string "$RELEASE_CHANNEL" "$STAGE_APP/Contents/Info.plist"
+fi
+if [ -n "$GIT_COMMIT" ]; then
+    plutil -replace MizarGitCommit -string "$GIT_COMMIT" "$STAGE_APP/Contents/Info.plist"
+fi
 plutil -lint "$STAGE_APP/Contents/Info.plist" >/dev/null
 
-cp -f "$ICNS_PATH" "$STAGE_APP/Contents/Resources/Mizar.icns"
+cp -f "$MIZAR_PKG/Resources/Mizar.icns" "$STAGE_APP/Contents/Resources/Mizar.icns"
 cp -f "$MIZAR_BIN" "$STAGE_APP/Contents/MacOS/Mizar"
 cp -f "$BUILD_DIR/mizar-core" "$STAGE_APP/Contents/MacOS/mizar-core"
 cp -f "$BUILD_DIR/vd_helper" "$STAGE_APP/Contents/MacOS/vd_helper"
@@ -307,14 +357,23 @@ PY
 for required in \
     "$STAGE_APP/Contents/Info.plist" \
     "$STAGE_APP/Contents/Resources/Mizar.icns" \
-    "$STAGE_APP/Contents/Resources/assets/web/index.html" \
-    "$STAGE_APP/Contents/Resources/assets/web/play.html"; do
+    "$STAGE_APP/Contents/Resources/assets/apps.json" \
+    "$STAGE_APP/Contents/Resources/assets/desktop.png" \
+    "$STAGE_APP/Contents/Resources/assets/box.png" \
+    "$STAGE_APP/Contents/Resources/assets/web/index.html"; do
     if [ ! -f "$required" ]; then
         echo "error: missing required bundle asset: $required" >&2
         exit 1
     fi
 done
 plutil -lint "$STAGE_APP/Contents/Info.plist" >/dev/null
+
+echo "[Mizar] Verifying arm64 Mach-O minos <= $MIN_MACOS_VERSION (strict=$STRICT_MINOS)..."
+MINOS_ARGS=(--app "$STAGE_APP" --max-minos "$MIN_MACOS_VERSION")
+if [ "$STRICT_MINOS" = true ]; then
+    MINOS_ARGS+=(--strict)
+fi
+python3 "$REPO_DIR/scripts/verify_bundle_minos.py" "${MINOS_ARGS[@]}"
 
 # Resolve persistent local codesign identity for TCC stability across upgrades
 if [ "$SIGN_IDENTITY_EXPLICIT" = false ]; then
@@ -352,4 +411,4 @@ codesign --verify --deep --strict "$STAGE_APP"
 
 rm -rf "$APP_OUT"
 mv "$STAGE_APP" "$APP_OUT"
-echo "[Mizar] Built app bundle: $APP_OUT (Bundle ID: $BUNDLE_ID, version: $APP_VERSION)"
+echo "[Mizar] Built app bundle: $APP_OUT (Bundle ID: $BUNDLE_ID, version: $APP_VERSION, build: $BUILD_VERSION${RELEASE_CHANNEL:+, channel: $RELEASE_CHANNEL})"

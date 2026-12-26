@@ -5,301 +5,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
-extension Notification.Name {
-    static let mizarReloadConsole = Notification.Name("io.github.trimbit.mizar.reloadConsole")
-}
-
-struct ConsoleWindowView: View {
-    @ObservedObject var engine: EngineController
-    let openQRCode: () -> Void
-    let openPairing: () -> Void
-
-    @State private var webLoadError: String?
-    @State private var webLoaded = false
-    @State private var showLogsSheet = false
-    @State private var reloadTrigger = 0
-
-    private var showWebView: Bool {
-        engine.lifecycle.isActive && engine.tokenReady && engine.currentLocalAuthToken != nil && webLoadError == nil
-    }
-
-    private var canShowFallback: Bool {
-        !showWebView || !webLoaded
-    }
-
-    var body: some View {
-        ZStack {
-            if engine.lifecycle.isActive && engine.tokenReady, engine.currentLocalAuthToken != nil {
-                MizarWKWebView(
-                    engine: engine,
-                    webPort: engine.webPort,
-                    tokenGeneration: engine.tokenGeneration,
-                    reloadTrigger: reloadTrigger,
-                    openQRCode: openQRCode,
-                    onLoadStarted: {
-                        webLoadError = nil
-                    },
-                    onLoadFinished: {
-                        webLoaded = true
-                        webLoadError = nil
-                    },
-                    onLoadFailed: { message in
-                        webLoaded = false
-                        webLoadError = message
-                    }
-                )
-                .opacity(webLoaded && webLoadError == nil ? 1 : 0)
-            }
-
-            if canShowFallback {
-                fallbackOverlay
-                    .transition(.opacity)
-            }
-        }
-        .frame(minWidth: 600, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .onReceive(NotificationCenter.default.publisher(for: .mizarReloadConsole)) { _ in
-            triggerRetry()
-        }
-        .onChange(of: engine.tokenGeneration) { _, _ in
-            webLoaded = false
-            webLoadError = nil
-        }
-        .onChange(of: engine.lifecycle) { _, next in
-            if !next.isActive {
-                webLoaded = false
-            }
-        }
-        .sheet(isPresented: $showLogsSheet) {
-            ConsoleLogsSheet(engine: engine)
-        }
-        .onAppear {
-            engine.pollNow()
-        }
-    }
-
-    @ViewBuilder
-    private var fallbackOverlay: some View {
-        let isError = {
-            if webLoadError != nil { return true }
-            if case .error = engine.lifecycle { return true }
-            if engine.lifecycle.isActive && engine.tokenLoadError != nil && !engine.tokenReady { return true }
-            return false
-        }()
-
-        VStack(spacing: 18) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.08, green: 0.14, blue: 0.30),
-                                Color(red: 0.11, green: 0.36, blue: 0.56)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 64, height: 64)
-                Image(systemName: isError ? "exclamationmark.triangle.fill" : "sparkles")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(isError ? Color.orange : Color.white)
-            }
-
-            VStack(spacing: 6) {
-                Text(fallbackTitle)
-                    .font(.title2.weight(.semibold))
-                Text(fallbackSubtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 460)
-            }
-
-            if !isError && engine.lifecycle.isActive {
-                ProgressView()
-                    .controlSize(.regular)
-                    .padding(.top, 2)
-            }
-
-            if !engine.permissions.coreReady {
-                HStack(spacing: 10) {
-                    Image(systemName: "hand.raised.fill")
-                        .foregroundStyle(.orange)
-                    Text("尚未授予屏幕录制或辅助功能权限，部分串流能力需授权后生效。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-            }
-
-            HStack(spacing: 10) {
-                if case .stopped = engine.lifecycle {
-                    Button("启动核心服务") {
-                        engine.start()
-                    }
-                    .buttonStyle(.borderedProminent)
-                } else {
-                    Button("重试连接") {
-                        triggerRetry()
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-
-                Button("重启核心") {
-                    webLoadError = nil
-                    webLoaded = false
-                    engine.restart()
-                }
-                .buttonStyle(.bordered)
-
-                Button("系统权限") {
-                    if !engine.permissions.screenRecording {
-                        PermissionManager.openScreenRecordingSettings()
-                    } else if !engine.permissions.accessibility {
-                        PermissionManager.openAccessibilitySettings()
-                    } else {
-                        PermissionManager.openScreenRecordingSettings()
-                    }
-                }
-                .buttonStyle(.bordered)
-
-                Button("查看日志") {
-                    showLogsSheet = true
-                }
-                .buttonStyle(.bordered)
-            }
-            .controlSize(.large)
-
-            if engine.lifecycle.isActive {
-                HStack(spacing: 14) {
-                    Button("PIN 配对") {
-                        openPairing()
-                    }
-                    .buttonStyle(.link)
-                    Button("连接二维码") {
-                        openQRCode()
-                    }
-                    .buttonStyle(.link)
-                }
-                .font(.caption)
-                .padding(.top, 4)
-            }
-        }
-        .padding(36)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private var fallbackTitle: String {
-        if let _ = webLoadError {
-            return "控制台页面加载失败"
-        }
-        switch engine.lifecycle {
-        case .stopped:
-            return "Mizar 核心服务已停止"
-        case .error:
-            return "Mizar 核心服务异常"
-        case .starting:
-            return "正在启动 Mizar 控制台…"
-        case .running, .streaming:
-            if engine.tokenLoadError != nil && !engine.tokenReady {
-                return "无法读取本机安全令牌"
-            }
-            return "正在建立安全控制台连接…"
-        }
-    }
-
-    private var fallbackSubtitle: String {
-        if let err = webLoadError {
-            return err
-        }
-        if case .error(let msg) = engine.lifecycle {
-            return msg
-        }
-        if let tokenErr = engine.tokenLoadError, !engine.tokenReady {
-            return tokenErr
-        }
-        if let lastErr = engine.lastError {
-            return lastErr
-        }
-        switch engine.lifecycle {
-        case .stopped:
-            return "点击下方“启动核心服务”重新拉起 Mizar 串流引擎。"
-        case .starting:
-            return "正在初始化视频采集、网络监听和本机安全令牌，请稍候。"
-        case .running, .streaming:
-            return "正在加载 https://127.0.0.1:\(engine.webPort)/"
-        case .error:
-            return "请查看日志或尝试重启核心服务。"
-        }
-    }
-
-    private func triggerRetry() {
-        webLoadError = nil
-        webLoaded = false
-        if !engine.lifecycle.isActive {
-            engine.start()
-            return
-        }
-        if !engine.tokenReady {
-            engine.retryTokenLoad()
-            return
-        }
-        reloadTrigger += 1
-    }
-}
-
-private struct ConsoleLogsSheet: View {
-    @ObservedObject var engine: EngineController
-    @Environment(\.dismiss) private var dismiss
-    @State private var copied = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Mizar 引擎实时日志")
-                        .font(.headline)
-                    Text("导出诊断报告会自动脱敏家目录和敏感字段。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(copied ? "已复制诊断报告" : "复制诊断报告") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(engine.buildDiagnosticReport(), forType: .string)
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                        copied = false
-                    }
-                }
-                .buttonStyle(.bordered)
-                Button("关闭") { dismiss() }
-                    .buttonStyle(.borderedProminent)
-            }
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(engine.recentLogs.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(size: 11, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(10)
-            }
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
-        }
-        .padding(18)
-        .frame(width: 700, height: 420)
-    }
-}
-
 private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     private weak var target: WKScriptMessageHandler?
 
@@ -317,6 +22,7 @@ struct MizarWKWebView: NSViewRepresentable {
     let webPort: Int
     let tokenGeneration: Int
     let reloadTrigger: Int
+    let isCovered: Bool
     let openQRCode: () -> Void
     let onLoadStarted: () -> Void
     let onLoadFinished: () -> Void
@@ -364,6 +70,11 @@ struct MizarWKWebView: NSViewRepresentable {
         context.coordinator.onLoadStarted = onLoadStarted
         context.coordinator.onLoadFinished = onLoadFinished
         context.coordinator.onLoadFailed = onLoadFailed
+        // A covered page must not keep receiving key presses.
+        if isCovered, let window = webView.window,
+           let responder = window.firstResponder as? NSView, responder.isDescendant(of: webView) {
+            window.makeFirstResponder(nil)
+        }
         context.coordinator.syncConfigurationAndLoad(
             webPort: webPort,
             tokenGeneration: tokenGeneration,
@@ -390,7 +101,7 @@ struct MizarWKWebView: NSViewRepresentable {
         private var lastLoadedGeneration = -1
         private var lastLoadedPort = -1
         private var lastReloadTrigger = 0
-        private var expectedPort = 47990
+        private var expectedPort = MizarDefaults.defaultWebPort
 
         init(
             engine: EngineController,
@@ -435,6 +146,8 @@ struct MizarWKWebView: NSViewRepresentable {
             let needsReinject = (tokenGeneration != lastLoadedGeneration) || (webPort != lastLoadedPort)
             let needsReload = (reloadTrigger != lastReloadTrigger)
             guard needsReinject || needsReload else { return }
+            // The token can be cleared between two view updates. Wait for the next one instead of loading without it.
+            guard !needsReinject || token != nil else { return }
 
             expectedPort = webPort
             lastLoadedGeneration = tokenGeneration
@@ -552,7 +265,7 @@ struct MizarWKWebView: NSViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            onLoadFailed("控制台渲染进程意外终止，请点击重试连接。")
+            onLoadFailed(MizarStrings.text("The console renderer stopped unexpectedly. Try reconnecting."))
         }
 
         // MARK: - WKUIDelegate
@@ -582,7 +295,7 @@ struct MizarWKWebView: NSViewRepresentable {
             let alert = NSAlert()
             alert.messageText = "Mizar"
             alert.informativeText = message
-            alert.addButton(withTitle: "确定")
+            alert.addButton(withTitle: MizarStrings.text("OK"))
             if let window = webView.window {
                 alert.beginSheetModal(for: window) { _ in completionHandler() }
             } else {
@@ -600,8 +313,8 @@ struct MizarWKWebView: NSViewRepresentable {
             let alert = NSAlert()
             alert.messageText = "Mizar"
             alert.informativeText = message
-            alert.addButton(withTitle: "确定")
-            alert.addButton(withTitle: "取消")
+            alert.addButton(withTitle: MizarStrings.text("OK"))
+            alert.addButton(withTitle: MizarStrings.text("Cancel"))
             if let window = webView.window {
                 alert.beginSheetModal(for: window) { resp in
                     completionHandler(resp == .alertFirstButtonReturn)
@@ -661,21 +374,20 @@ struct MizarWKWebView: NSViewRepresentable {
         private func handleRPC(_ req: BridgeRPCRequest) {
             switch req.method {
             case "getHostState":
-                engine.refreshLocalEnvironment()
                 sendRPCResponse(id: req.id, ok: true, result: engine.hostStateDictionary(), error: nil)
 
             case "getPermissions":
-                engine.refreshLocalEnvironment()
+                engine.refreshPermissionsNow()
                 sendRPCResponse(id: req.id, ok: true, result: engine.permissionsDictionary(), error: nil)
 
             case "requestPermission":
                 guard let rawKind = req.params["kind"] as? String,
                       let kind = MizarPermissionKind.parse(rawKind) else {
-                    sendRPCResponse(id: req.id, ok: false, result: nil, error: "Invalid permission kind")
+                    sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Invalid permission kind"))
                     return
                 }
                 PermissionManager.request(kind)
-                engine.refreshLocalEnvironment()
+                engine.refreshPermissionsNow()
                 sendRPCResponse(id: req.id, ok: true, result: [
                     "requested": true,
                     "kind": kind.rawValue,
@@ -685,7 +397,7 @@ struct MizarWKWebView: NSViewRepresentable {
             case "openPermissionSettings":
                 guard let rawKind = req.params["kind"] as? String,
                       let kind = MizarPermissionKind.parse(rawKind) else {
-                    sendRPCResponse(id: req.id, ok: false, result: nil, error: "Invalid permission kind")
+                    sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Invalid permission kind"))
                     return
                 }
                 PermissionManager.openSettings(for: kind)
@@ -695,17 +407,17 @@ struct MizarWKWebView: NSViewRepresentable {
                 ], error: nil)
 
             case "getLoginItem":
-                engine.refreshLocalEnvironment()
+                engine.refreshLoginItemNow()
                 sendRPCResponse(id: req.id, ok: true, result: LoginItemManager.bridgeDictionary(), error: nil)
 
             case "setLoginItem":
                 guard let enabled = req.params["enabled"] as? Bool else {
-                    sendRPCResponse(id: req.id, ok: false, result: nil, error: "Missing boolean 'enabled'")
+                    sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Missing boolean 'enabled'"))
                     return
                 }
                 do {
                     try LoginItemManager.setEnabled(enabled)
-                    engine.refreshLocalEnvironment()
+                    engine.refreshLoginItemNow()
                     sendRPCResponse(id: req.id, ok: true, result: LoginItemManager.bridgeDictionary(), error: nil)
                 } catch {
                     sendRPCResponse(id: req.id, ok: false, result: nil, error: error.localizedDescription)
@@ -721,7 +433,7 @@ struct MizarWKWebView: NSViewRepresentable {
                 presentDiagnosticsSavePanel(req: req)
 
             case "getNetworkEndpoints":
-                engine.refreshLocalEnvironment()
+                engine.refreshEndpointsNow()
                 sendRPCResponse(id: req.id, ok: true, result: engine.endpointsBridgeArray(), error: nil)
 
             case "copyText":
@@ -733,7 +445,7 @@ struct MizarWKWebView: NSViewRepresentable {
             case "openExternal":
                 guard let rawURL = req.params["url"] as? String,
                       let url = LoopbackSecurity.validatedExternalURL(rawURL) else {
-                    sendRPCResponse(id: req.id, ok: false, result: nil, error: "Invalid external URL")
+                    sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Invalid external URL"))
                     return
                 }
                 NSWorkspace.shared.open(url)
@@ -767,8 +479,34 @@ struct MizarWKWebView: NSViewRepresentable {
                 }
 
             default:
-                sendRPCResponse(id: req.id, ok: false, result: nil, error: "Unsupported method")
+                sendRPCResponse(id: req.id, ok: false, result: nil, error: MizarStrings.text("Unsupported method"))
             }
+        }
+
+        private func selectedApplication(at url: URL) -> [String: Any]? {
+            guard url.pathExtension.lowercased() == "app",
+                  let bundle = Bundle(url: url),
+                  let executable = bundle.executableURL,
+                  FileManager.default.isExecutableFile(atPath: executable.path) else { return nil }
+            var result: [String: Any] = [
+                "name": (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                    ?? url.deletingPathExtension().lastPathComponent,
+                "executablePath": executable.path
+            ]
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            if let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 192, pixelsHigh: 192, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0
+            ), let context = NSGraphicsContext(bitmapImageRep: bitmap) {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = context
+                icon.draw(in: NSRect(x: 0, y: 0, width: 192, height: 192))
+                NSGraphicsContext.restoreGraphicsState()
+                result["iconPNG"] = bitmap.representation(using: .png, properties: [:])?.base64EncodedString()
+            }
+            return result
         }
 
         private func presentOpenPanel(req: BridgeRPCRequest, directoriesOnly: Bool) {
@@ -785,22 +523,55 @@ struct MizarWKWebView: NSViewRepresentable {
             if let defaultPath = req.params["defaultPath"] as? String, !defaultPath.isEmpty {
                 panel.directoryURL = URL(fileURLWithPath: (defaultPath as NSString).expandingTildeInPath)
             }
-            if !directoriesOnly, let exts = req.params["allowedExtensions"] as? [String], !exts.isEmpty {
-                let types = exts.compactMap { UTType(filenameExtension: $0.trimmingCharacters(in: CharacterSet(charactersIn: "."))) }
+            if !directoriesOnly {
+                var types: [UTType] = []
+                if let typeIDs = req.params["allowedTypes"] as? [String], !typeIDs.isEmpty {
+                    types.append(contentsOf: typeIDs.compactMap { UTType($0) })
+                }
+                if let exts = req.params["allowedExtensions"] as? [String], !exts.isEmpty {
+                    for rawExt in exts {
+                        let ext = rawExt.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+                        if ext == "app" {
+                            types.append(.applicationBundle)
+                        } else if let ut = UTType(filenameExtension: ext) {
+                            types.append(ut)
+                        }
+                    }
+                }
                 if !types.isEmpty {
                     panel.allowedContentTypes = types
                 }
+                if types.contains(.applicationBundle) || types.contains(.application) {
+                    panel.treatsFilePackagesAsDirectories = false
+                }
             }
+
+            let isAppPicker: Bool = {
+                if directoriesOnly { return false }
+                if let typeIDs = req.params["allowedTypes"] as? [String],
+                   typeIDs.contains(UTType.applicationBundle.identifier) || typeIDs.contains(UTType.application.identifier) {
+                    return true
+                }
+                if let exts = req.params["allowedExtensions"] as? [String],
+                   exts.map({ $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased() }) == ["app"] {
+                    return true
+                }
+                return false
+            }()
 
             let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
                 guard let self else { return }
                 if response == .OK {
                     let paths = panel.urls.map(\.path)
-                    self.sendRPCResponse(id: req.id, ok: true, result: [
+                    var result: [String: Any] = [
                         "cancelled": false,
                         "path": paths.first as Any,
                         "paths": paths
-                    ], error: nil)
+                    ]
+                    if isAppPicker, let url = panel.urls.first {
+                        result["application"] = self.selectedApplication(at: url)
+                    }
+                    self.sendRPCResponse(id: req.id, ok: true, result: result, error: nil)
                 } else {
                     self.sendRPCResponse(id: req.id, ok: true, result: [
                         "cancelled": true,
@@ -819,7 +590,8 @@ struct MizarWKWebView: NSViewRepresentable {
 
         private func presentDiagnosticsSavePanel(req: BridgeRPCRequest) {
             let panel = NSSavePanel()
-            panel.title = "导出 Mizar 诊断报告"
+            let isSettings = (req.params["payload"] as? [String: Any])?["format"] as? String == "mizar-settings-v1"
+            panel.title = isSettings ? MizarStrings.text("Export Mizar Settings") : MizarStrings.text("Export Mizar Diagnostics")
             panel.canCreateDirectories = true
 
             let formatter = DateFormatter()
@@ -830,15 +602,18 @@ struct MizarWKWebView: NSViewRepresentable {
             if isTextReport {
                 panel.nameFieldStringValue = "mizar-diagnostics-\(stamp).txt"
             } else {
-                panel.nameFieldStringValue = "mizar-diagnostics-\(stamp).json"
+                panel.nameFieldStringValue = isSettings ? "mizar-settings-\(stamp).json" : "mizar-diagnostics-\(stamp).json"
                 panel.allowedContentTypes = [.json]
             }
 
             let outputData: Data
             if let str = payload as? String {
-                outputData = Data(DiagnosticsExporter.sanitize(str).utf8)
+                outputData = Data(DiagnosticsExporter.sanitize(str, localToken: engine.currentLocalAuthToken).utf8)
             } else if let obj = payload, JSONSerialization.isValidJSONObject(obj),
-                      let jsonData = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]) {
+                      let jsonData = try? JSONSerialization.data(
+                        withJSONObject: DiagnosticsExporter.sanitizedJSON(obj, localToken: engine.currentLocalAuthToken),
+                        options: [.prettyPrinted, .sortedKeys]
+                      ) {
                 outputData = jsonData
             } else {
                 outputData = Data(engine.buildDiagnosticReport().utf8)

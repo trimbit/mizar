@@ -57,7 +57,9 @@ set(MACOS_OBJC_SOURCES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/display.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/clipboard.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/input.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/installed_apps.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/microphone.mm"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/host_metrics.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/misc.mm"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/vt_encoder.mm")
 
@@ -68,6 +70,8 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/coreaudio_helpers.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/av_img_t.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture_pacing.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/sc_capture_pipeline.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/gamepad.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hid_gamepad.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/virtual_display.h"
@@ -77,6 +81,7 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_dynamic_metadata.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/hdr_luminance_analyzer.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/metal_downscaler.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/macos/installed_apps.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/keyboard_input.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/unicode_input.h"
         "${CMAKE_SOURCE_DIR}/src/platform/macos/misc.h"

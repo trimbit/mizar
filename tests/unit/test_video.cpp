@@ -521,9 +521,12 @@ TEST_F(EncoderProbeResultsTest, SubsequentProbeReplacesPriorResults) {
   }
 }
 
-TEST(MinFpsPacingTest, DefaultZeroUsesStagedRampDownToDeepIdle) {
-  const auto pacing = video::compute_min_fps_pacing(0.0, 60);
+TEST(MinFpsPacingTest, DefaultConfigUsesStagedRampDownToDeepIdle) {
+  const auto pacing = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 60);
   EXPECT_DOUBLE_EQ(pacing.target_fps, 60.0);
+  EXPECT_TRUE(pacing.idle_enabled);
+  EXPECT_EQ(pacing.stage1_hold.count(), 2000);
+  EXPECT_EQ(pacing.stage2_hold.count(), 10000);
   EXPECT_NEAR(pacing.active_min_fps, 40.0, 1e-6);
   EXPECT_NEAR(pacing.active_timeout.count(), 25.0, 1e-6);
   EXPECT_NEAR(pacing.half_min_fps, 5.0, 1e-6);
@@ -532,59 +535,86 @@ TEST(MinFpsPacingTest, DefaultZeroUsesStagedRampDownToDeepIdle) {
   EXPECT_NEAR(pacing.deep_idle_timeout.count(), 4000.0, 1e-6);
 }
 
-TEST(MinFpsPacingTest, RespectsExplicitDeepIdleMinimumFps) {
-  const auto pacing = video::compute_min_fps_pacing(10.0, 60);
+TEST(MinFpsPacingTest, DisabledIdleFpsKeepsActiveFramerate) {
+  video::idle_fps_config_t cfg {};
+  cfg.enabled = false;
+  const auto pacing = video::compute_min_fps_pacing(cfg, 60);
+  EXPECT_FALSE(pacing.idle_enabled);
   EXPECT_NEAR(pacing.active_min_fps, 40.0, 1e-6);
-  EXPECT_NEAR(pacing.half_min_fps, 10.0, 1e-6);
+  EXPECT_NEAR(pacing.half_min_fps, 40.0, 1e-6);
+  EXPECT_NEAR(pacing.deep_idle_min_fps, 40.0, 1e-6);
+  EXPECT_NEAR(pacing.deep_idle_timeout.count(), 25.0, 1e-6);
+}
+
+TEST(MinFpsPacingTest, RespectsCustomStageDelaysAndMinimumFps) {
+  video::idle_fps_config_t cfg {};
+  cfg.stage1_delay_sec = 4.0;
+  cfg.stage1_fps = 12.0;
+  cfg.stage2_delay_sec = 15.0;
+  cfg.stage2_fps = 10.0;
+  const auto pacing = video::compute_min_fps_pacing(cfg, 60);
+  EXPECT_EQ(pacing.stage1_hold.count(), 4000);
+  EXPECT_EQ(pacing.stage2_hold.count(), 15000);
+  EXPECT_NEAR(pacing.active_min_fps, 40.0, 1e-6);
+  EXPECT_NEAR(pacing.half_min_fps, 12.0, 1e-6);
   EXPECT_NEAR(pacing.deep_idle_min_fps, 10.0, 1e-6);
   EXPECT_NEAR(pacing.deep_idle_timeout.count(), 100.0, 1e-6);
 }
 
 TEST(MinFpsPacingTest, ClampsEqualOrHigherMinimumFpsWithJitterMargin) {
-  const auto equal_pacing = video::compute_min_fps_pacing(60.0, 60);
+  video::idle_fps_config_t eq_cfg {};
+  eq_cfg.stage1_fps = 60.0;
+  eq_cfg.stage2_fps = 60.0;
+  const auto equal_pacing = video::compute_min_fps_pacing(eq_cfg, 60);
   EXPECT_NEAR(equal_pacing.active_timeout.count(), 25.0, 1e-6);
   EXPECT_NEAR(equal_pacing.half_timeout.count(), 25.0, 1e-6);
   EXPECT_NEAR(equal_pacing.deep_idle_timeout.count(), 25.0, 1e-6);
 
-  const auto higher_pacing = video::compute_min_fps_pacing(120.0, 60);
+  video::idle_fps_config_t high_cfg {};
+  high_cfg.stage2_fps = 120.0;
+  const auto higher_pacing = video::compute_min_fps_pacing(high_cfg, 60);
   EXPECT_NEAR(higher_pacing.deep_idle_timeout.count(), 25.0, 1e-6);
   EXPECT_NEAR(higher_pacing.deep_idle_min_fps, 40.0, 1e-6);
 }
 
 TEST(MinFpsPacingTest, SupportsFractionalFramerateX100AndZeroFallback) {
-  const auto ntsc = video::compute_min_fps_pacing(0.0, 60, 5994);
+  const auto ntsc = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 60, 5994);
   EXPECT_NEAR(ntsc.target_fps, 59.94, 1e-6);
   EXPECT_NEAR(ntsc.half_min_fps, 5.0, 1e-6);
   EXPECT_NEAR(ntsc.deep_idle_min_fps, 0.25, 1e-6);
 
-  const auto fallback = video::compute_min_fps_pacing(0.0, 0, 0);
+  const auto fallback = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 0, 0);
   EXPECT_DOUBLE_EQ(fallback.target_fps, 60.0);
   EXPECT_NEAR(fallback.half_min_fps, 5.0, 1e-6);
   EXPECT_NEAR(fallback.deep_idle_min_fps, 0.25, 1e-6);
 }
 
 TEST(MinFpsPacingTest, HighRefreshDoesNotInjectDuplicatesBetweenSixtyHzFrames) {
-  // At 120Hz/144Hz with default minimum_fps_target=0, active_timeout must stay >= 25ms
+  // At 120Hz/144Hz with default idle pacing, active_timeout must stay >= 25ms
   // so 60Hz real frames (16.67ms) never collide with fake duplicate frames at 10-12.5ms.
-  const auto p120 = video::compute_min_fps_pacing(0.0, 120);
+  const auto p120 = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 120);
   EXPECT_DOUBLE_EQ(p120.target_fps, 120.0);
   EXPECT_NEAR(p120.active_timeout.count(), 25.0, 1e-6);
   EXPECT_NEAR(p120.active_min_fps, 40.0, 1e-6);
 
-  const auto p144 = video::compute_min_fps_pacing(0.0, 144);
+  const auto p144 = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 144);
   EXPECT_DOUBLE_EQ(p144.target_fps, 144.0);
   EXPECT_NEAR(p144.active_timeout.count(), 25.0, 1e-6);
   EXPECT_NEAR(p144.active_min_fps, 40.0, 1e-6);
 
-  // Explicit high minimum_fps_target (>40 FPS) still honors the tighter 1.5x margin.
-  const auto p120_explicit = video::compute_min_fps_pacing(80.0, 120);
+  // Explicit high floor (>40 FPS) still honors the tighter 1.5x margin.
+  video::idle_fps_config_t high_cfg {};
+  high_cfg.stage2_fps = 80.0;
+  const auto p120_explicit = video::compute_min_fps_pacing(high_cfg, 120);
   EXPECT_NEAR(p120_explicit.active_timeout.count(), 12.5, 1e-6);
   EXPECT_NEAR(p120_explicit.active_min_fps, 80.0, 1e-6);
 }
 
 TEST(DuplicateFramePacerTest, RealSixtyHzWithJitterNeverTriggersDuplicate) {
   using namespace std::chrono;
-  const auto pacing = video::compute_min_fps_pacing(60.0, 60);
+  video::idle_fps_config_t cfg {};
+  cfg.enabled = false;
+  const auto pacing = video::compute_min_fps_pacing(cfg, 60);
   video::duplicate_frame_pacer_t pacer {pacing};
 
   auto t = steady_clock::time_point {};
@@ -605,7 +635,9 @@ TEST(DuplicateFramePacerTest, RealSixtyHzWithJitterNeverTriggersDuplicate) {
 TEST(DuplicateFramePacerTest, LeakyBucketCapsAverageFpsWhenRealFrameFollowsDuplicate) {
   using namespace std::chrono;
   // Worst case: real frames arrive every 26ms (~38.5fps), just past 25ms active timeout.
-  const auto pacing = video::compute_min_fps_pacing(60.0, 60);
+  video::idle_fps_config_t cfg {};
+  cfg.enabled = false;
+  const auto pacing = video::compute_min_fps_pacing(cfg, 60);
   video::duplicate_frame_pacer_t pacer {pacing};
 
   auto now = steady_clock::time_point {};
@@ -636,7 +668,7 @@ TEST(DuplicateFramePacerTest, LeakyBucketCapsAverageFpsWhenRealFrameFollowsDupli
 
 TEST(DuplicateFramePacerTest, StagedIdleRampsDownAndRequiresBurstToWakeActiveDuplicates) {
   using namespace std::chrono;
-  const auto pacing = video::compute_min_fps_pacing(0.0, 60);
+  const auto pacing = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 60);
   video::duplicate_frame_pacer_t pacer {pacing};
 
   const auto t0 = steady_clock::time_point {};
@@ -670,7 +702,7 @@ TEST(DuplicateFramePacerTest, StagedIdleRampsDownAndRequiresBurstToWakeActiveDup
 
 TEST(DuplicateFramePacerTest, SporadicBlinkingCursorStillEntersDeepIdle) {
   using namespace std::chrono;
-  const auto pacing = video::compute_min_fps_pacing(0.0, 60);
+  const auto pacing = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 60);
   video::duplicate_frame_pacer_t pacer {pacing};
 
   const auto t0 = steady_clock::time_point {};
@@ -688,7 +720,7 @@ TEST(DuplicateFramePacerTest, SporadicBlinkingCursorStillEntersDeepIdle) {
 
 TEST(DuplicateFramePacerTest, HighRateSmallDirtySpinnerThrottlesWhenInputIdleAndWakesInstantly) {
   using namespace std::chrono;
-  const auto pacing = video::compute_min_fps_pacing(0.0, 60);
+  const auto pacing = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 60);
   video::duplicate_frame_pacer_t pacer {pacing};
 
   const auto t0 = steady_clock::time_point {};
@@ -727,7 +759,7 @@ TEST(DuplicateFramePacerTest, HighRateSmallDirtySpinnerThrottlesWhenInputIdleAnd
 
 TEST(DuplicateFramePacerTest, FullSurfaceTinyPframeSpinnerThrottlesAndWakesOnLargePframe) {
   using namespace std::chrono;
-  const auto pacing = video::compute_min_fps_pacing(0.0, 60);
+  const auto pacing = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 60);
   video::duplicate_frame_pacer_t pacer {pacing};
   const auto threshold = video::compute_micro_pframe_byte_threshold(1422, 830, 4000, 60.0);
   EXPECT_GE(threshold, 512u);
@@ -782,7 +814,7 @@ TEST(DuplicateFramePacerTest, HighRefreshLowBitrateThresholdCoversMicroMotion) {
 
 TEST(DuplicateFramePacerTest, BitstreamMicroIdleHysteresisAvoidsBounceAndWakesOnLargeFrame) {
   using namespace std::chrono;
-  const auto pacing = video::compute_min_fps_pacing(0.0, 144);
+  const auto pacing = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 144);
   video::duplicate_frame_pacer_t pacer {pacing};
   const auto threshold = video::compute_micro_pframe_byte_threshold(2560, 1440, 5000, 144.0);
 
@@ -823,7 +855,7 @@ TEST(DuplicateFramePacerTest, BitstreamMicroIdleHysteresisAvoidsBounceAndWakesOn
 
 TEST(DuplicateFramePacerTest, SessionFpsCapThrottlesAndClearsCleanly) {
   using namespace std::chrono;
-  const auto pacing = video::compute_min_fps_pacing(0.0, 60);
+  const auto pacing = video::compute_min_fps_pacing(video::idle_fps_config_t {}, 60);
   video::duplicate_frame_pacer_t pacer {pacing};
 
   const auto t0 = steady_clock::time_point {};
@@ -881,4 +913,50 @@ TEST(DuplicateFramePacerTest, FpsCapBitrateScalingCapsHighBitratesAndRestoresWhe
   EXPECT_EQ(video::compute_fps_cap_bitrate_kbps(60000, 10.0, 60.0), 640);
   EXPECT_EQ(video::compute_fps_cap_bitrate_kbps(5000, 1.0, 144.0), 50);
   EXPECT_EQ(video::compute_fps_cap_bitrate_kbps(2000, 10.0, 60.0), 333);
+}
+
+TEST(CaptureBinding, UnrequestedRebuildFollowsARecreatedVirtualDisplay) {
+  constexpr video::capture_binding_t on_virtual {.display_id = 7, .is_virtual = true};
+  EXPECT_TRUE(on_virtual.still_attached(7));
+  EXPECT_FALSE(on_virtual.still_attached(9));
+  EXPECT_FALSE(on_virtual.still_attached(0));
+  EXPECT_EQ(on_virtual.followed_display(9), 9);
+  EXPECT_EQ(on_virtual.followed_display(0), 0);
+
+  // A virtual display kept warm next to it does not affect a physical display's capture.
+  constexpr video::capture_binding_t on_physical {.display_id = 1, .is_virtual = false};
+  EXPECT_TRUE(on_physical.still_attached(7));
+  EXPECT_EQ(on_physical.followed_display(7), 0);
+}
+
+TEST(DuplicateFramePacerTest, LiveIdlePolicyClearsMicroThrottleAndPreservesBackgroundCap) {
+  using namespace std::chrono;
+  video::idle_fps_config_t cfg;
+  video::duplicate_frame_pacer_t pacer {video::compute_min_fps_pacing(cfg, 120)};
+  const auto now = steady_clock::now();
+  for (int i = 0; i < 8; ++i) {
+    pacer.on_encoded_pframe_size(now + milliseconds(i * 100), 400, 1802, false, false);
+  }
+  ASSERT_TRUE(pacer.is_bitstream_micro_idle());
+  pacer.set_fps_cap(15);
+  cfg.enabled = false;
+  pacer.set_idle_pacing(video::compute_min_fps_pacing(cfg, 120));
+  EXPECT_FALSE(pacer.is_bitstream_micro_idle());
+  EXPECT_DOUBLE_EQ(pacer.fps_cap(), 15);
+  for (int i = 0; i < 8; ++i) {
+    pacer.on_encoded_pframe_size(now + seconds(i), 400, 1802, false, false);
+  }
+  EXPECT_FALSE(pacer.is_micro_update_frame(0.001f, false));
+  EXPECT_FALSE(pacer.is_bitstream_micro_idle());
+  cfg.enabled = true;
+  cfg.stage1_delay_sec = 1;
+  cfg.stage1_fps = 8;
+  cfg.stage2_delay_sec = 3;
+  cfg.stage2_fps = 2;
+  pacer.set_idle_pacing(video::compute_min_fps_pacing(cfg, 120));
+  pacer.on_frame_encoded(now, true, true);
+  pacer.on_frame_encoded(now + seconds(2), false, false);
+  EXPECT_NEAR(pacer.next_wait_timeout(now + seconds(2), false, false).count(), 125, 0.1);
+  pacer.on_frame_encoded(now + seconds(4), false, false);
+  EXPECT_NEAR(pacer.next_wait_timeout(now + seconds(4), false, false).count(), 500, 0.1);
 }

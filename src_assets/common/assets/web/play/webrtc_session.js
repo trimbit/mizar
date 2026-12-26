@@ -1,5 +1,5 @@
 /**
- * Generic WebRTC streaming session manager for Lumen (/play).
+ * Generic WebRTC streaming session manager for Mizar (/play).
  *
  * Wire contract:
  *   GET  /api/webrtc/config -> { apps, codecs, micEnabled, clipboardEnabled, defaultPacketsize, iceServers, hasTurnRelay }
@@ -7,7 +7,14 @@
  *   POST /api/webrtc/stop   -> { sessionId }
  */
 
-import { getCsrfHeaders, postJson, setCsrfHeadersProvider } from './play_http.js';
+import {
+  RequestError,
+  getCsrfHeaders,
+  parseJsonResponse,
+  postJson,
+  request,
+  setCsrfHeadersProvider,
+} from './play_http.js';
 import { computeVideoContentRect } from './webgl_renderer.js';
 
 export { getCsrfHeaders, setCsrfHeadersProvider };
@@ -26,6 +33,41 @@ const STATS_TELEMETRY_JITTER_TOLERANCE_MS = 250;
 const BALANCED_JITTER_TARGET_MS = 20;
 const STALL_MIN_PACKETS = 30;
 const STALL_IDR_COOLDOWN_MS = 2000;
+const PLAYBACK_INACTIVE_GRACE_MS = 500;
+const FREEZE_IMPAIRMENT_JB_MS = 45;
+const FREEZE_IMPAIRMENT_JB_SPIKE_MS = 15;
+const FREEZE_IMPAIRMENT_DECODE_MS = 30;
+
+export function classifyFreezeDelta({
+  deltaRawFreezes = 0,
+  firstFrameReady = true,
+  inactivePlayback = false,
+  packetsLostDelta = 0,
+  framesDroppedDelta = 0,
+  nackDelta = 0,
+  jitterBufferMs = 0,
+  jitterBufferDeltaMs = 0,
+  decodeMs = 0,
+  decoderStalled = false,
+} = {}) {
+  const delta = Math.max(0, Number(deltaRawFreezes) || 0);
+  if (delta === 0 || !firstFrameReady) {
+    return { realDelta: 0, idleDelta: 0 };
+  }
+  // A keyframe request (PLI) is no evidence by itself: browsers also send one when a static
+  // screen simply stops producing frames. Real losses show up in the other counters.
+  const transportOrDecodeImpaired =
+    packetsLostDelta > 0 ||
+    framesDroppedDelta > 0 ||
+    jitterBufferMs >= FREEZE_IMPAIRMENT_JB_MS ||
+    (nackDelta > 0 && jitterBufferDeltaMs >= FREEZE_IMPAIRMENT_JB_SPIKE_MS) ||
+    decodeMs >= FREEZE_IMPAIRMENT_DECODE_MS ||
+    decoderStalled;
+  if (inactivePlayback || !transportOrDecodeImpaired) {
+    return { realDelta: 0, idleDelta: delta };
+  }
+  return { realDelta: delta, idleDelta: 0 };
+}
 
 export function resolveStatsPollingIntervalMs({ uiVisible = true, abrActive = false } = {}) {
   return uiVisible || abrActive ? STATS_INTERVAL_ACTIVE_MS : STATS_INTERVAL_IDLE_MS;
@@ -116,7 +158,7 @@ export function buildClipboardFileDownloadUrl(offerId, index, legacy = false) {
   }
   return `/api/webrtc/clipboard/file-transfer/${safeId}/${encodeURIComponent(String(index))}`;
 }
-export const CLIENT_ID_STORAGE_KEY = 'lumen.play.clientId.v1';
+export const CLIENT_ID_STORAGE_KEY = 'mizar.play.clientId.v1';
 const CLIENT_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 let memoryFallbackClientId = '';
 
@@ -177,7 +219,27 @@ export function normalizeServerCapabilities(cfg = {}) {
   const isWin = platform === 'windows' || platform === 'win32';
   const isMac = platform === 'macos' || platform === 'darwin' || platform === '';
   const caps = cfg && typeof cfg.capabilities === 'object' && cfg.capabilities !== null ? cfg.capabilities : null;
-  const pick = (key, fallback) => (caps && typeof caps[key] === 'boolean' ? caps[key] : fallback);
+  const hasExplicitCaps = caps !== null;
+  // Modern hosts that provide a `capabilities` object declare optional features explicitly:
+  // omitted capabilities default to false rather than guessing by platform or enabling fileTransfer.
+  // Legacy hosts without `capabilities` keep their previous platform/top-level flag fallbacks.
+  const pick = (key, legacyFallback, explicitFallback = false) => {
+    if (hasExplicitCaps) {
+      return typeof caps[key] === 'boolean' ? caps[key] : explicitFallback;
+    }
+    return legacyFallback;
+  };
+  const pickPositiveInt = (key, fallback, minVal, maxVal) => {
+    const val = hasExplicitCaps ? caps[key] : undefined;
+    if (typeof val === 'boolean' || val === null || val === '') {
+      return fallback;
+    }
+    const raw = Number(val);
+    if (Number.isFinite(raw) && raw > 0) {
+      return Math.min(maxVal, Math.max(minVal, Math.round(raw)));
+    }
+    return fallback;
+  };
   const pickCodecMap = (key) => {
     const raw = caps && typeof caps[key] === 'object' && caps[key] !== null ? caps[key] : null;
     return {
@@ -186,23 +248,39 @@ export function normalizeServerCapabilities(cfg = {}) {
       av1: Boolean(raw?.av1),
     };
   };
+  const legacyFileTransfer = typeof cfg?.fileTransferEnabled === 'boolean' ? cfg.fileTransferEnabled : true;
+  const minBitrateKbps = pickPositiveInt('minBitrateKbps', 1000, 500, 500000);
+  const maxBitrateKbps = pickPositiveInt('maxBitrateKbps', 500000, minBitrateKbps, 500000);
   return {
     hidpiScale: pick('hidpiScale', isMac || isWin),
     localCursor: pick('localCursor', isMac && !isWin),
     adaptiveResolution: pick('adaptiveResolution', isMac && !isWin),
-    virtualDisplay: pick('virtualDisplay', isWin),
+    virtualDisplay: pick('virtualDisplay', isMac || isWin),
     mic: pick('mic', Boolean(cfg?.micEnabled)),
     clipboard: pick('clipboard', Boolean(cfg?.clipboardEnabled)),
-    fileTransfer: pick('fileTransfer', true),
+    fileTransfer: pick('fileTransfer', legacyFileTransfer),
+    canConfigureUploadDir: pick('canConfigureUploadDir', false),
     displayP3: pick('displayP3', isMac && !isWin),
     hdr: pick('hdr', false),
     tenBit: pickCodecMap('tenBit'),
     yuv444: pickCodecMap('yuv444'),
     tenBitYuv444: pickCodecMap('tenBitYuv444'),
+    maxFps: pickPositiveInt('maxFps', 500, 15, 500),
+    minBitrateKbps,
+    maxBitrateKbps,
   };
 }
 
-export function buildOfferPayload(options = {}, sdp = '', { micActive = false, effectiveForceRelay = false, clientId } = {}) {
+/**
+ * @param {Record<string, any>} [options]
+ * @param {string} [sdp]
+ * @param {{ micActive?: boolean, effectiveForceRelay?: boolean, clientId?: string }} [meta]
+ */
+export function buildOfferPayload(
+  options = {},
+  sdp = '',
+  { micActive = false, effectiveForceRelay = false, clientId = undefined } = {}
+) {
   const resolvedClientId = CLIENT_ID_RE.test(String(clientId || '').trim())
     ? String(clientId).trim()
     : getOrCreateClientId();
@@ -217,7 +295,8 @@ export function buildOfferPayload(options = {}, sdp = '', { micActive = false, e
     scale: options.scale,
     codec: options.codec,
     appid: options.appid,
-    useVdd: Boolean(options.useVdd),
+    useVdd: typeof options.useVdd === 'boolean' ? options.useVdd : null,
+    displayName: typeof options.displayName === 'string' ? options.displayName.trim() : '',
     customScreenMode: normalizeCustomScreenMode(options.customScreenMode),
     enableMic: Boolean(micActive),
     enableClipboard: Boolean(options.enableClipboard),
@@ -394,7 +473,7 @@ export function waitForIceGathering(pc, timeoutMs = ICE_GATHER_TIMEOUT_MS, optio
   });
 }
 
-export function normalizeHostDisplays(rawDisplays, activeIndexRaw = -1) {
+export function normalizeHostDisplays(rawDisplays, activeIndexRaw = -1, activeDisplayIdRaw = '') {
   const displays = [];
   if (Array.isArray(rawDisplays)) {
     for (let i = 0; i < rawDisplays.length; i += 1) {
@@ -402,24 +481,35 @@ export function normalizeHostDisplays(rawDisplays, activeIndexRaw = -1) {
       if (!item || typeof item !== 'object') continue;
       const idx = Number.isInteger(item.index) && item.index >= 0 ? item.index : i;
       const name = typeof item.name === 'string' ? item.name.trim() : '';
+      const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : name;
       const rawLabel = typeof item.label === 'string' ? item.label.trim() : '';
       const label = rawLabel && rawLabel !== name ? rawLabel : '';
+      const isPrimary = Boolean(item.isPrimary ?? item.primary);
+      const isVirtual = Boolean(item.isVirtual);
       displays.push({
         index: idx,
+        id,
         name,
         label,
-        primary: Boolean(item.primary),
+        primary: isPrimary,
+        isPrimary,
+        isVirtual,
       });
     }
   }
+  const activeIdStr = typeof activeDisplayIdRaw === 'string' ? activeDisplayIdRaw.trim() : '';
   const parsedActive =
     typeof activeIndexRaw === 'number' && Number.isInteger(activeIndexRaw) && activeIndexRaw >= 0
       ? activeIndexRaw
       : -1;
-  const activeIndex =
+  let activeIndex =
     parsedActive >= 0 && (displays.length === 0 || displays.some((d) => d.index === parsedActive))
       ? parsedActive
       : -1;
+  if (activeIndex < 0 && activeIdStr) {
+    const matched = displays.find((d) => d.id === activeIdStr || d.name === activeIdStr);
+    if (matched) activeIndex = matched.index;
+  }
   return { displays, activeIndex };
 }
 
@@ -454,16 +544,13 @@ function createRequestTimeoutSignal(timeoutMs, externalSignal = null) {
 export async function fetchWebRtcConfig(signal) {
   const req = createRequestTimeoutSignal(CONFIG_TIMEOUT_MS, signal);
   try {
-    const res = await fetch('/api/webrtc/config', {
+    const res = await request('/api/webrtc/config', {
       signal: req.signal,
       method: 'GET',
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) {
-      throw new Error(`Config request failed (${res.status})`);
-    }
-    return res.json();
+    return await parseJsonResponse(res);
   } finally {
     req.cleanup();
   }
@@ -477,9 +564,7 @@ export async function disconnectAllHostSessions() {
     if (res.status === 404) {
       res = await postJson('/api/apps/close', {}, { headers, signal: req.signal });
     }
-    if (!res.ok) {
-      throw new Error(`Disconnect all failed (${res.status})`);
-    }
+    if (!res.ok) return await parseJsonResponse(res);
     return res.json().catch(() => ({ status: true }));
   } finally {
     req.cleanup();
@@ -523,6 +608,9 @@ export class WebRtcStreamSession {
     this._firstFrameReady = false;
     this._cancelFirstFrame = null;
     this._lastStallIdrMs = null;
+    this._lastInactivePlaybackAtMs = null;
+    this._realFreezeCount = 0;
+    this._idleFreezeCount = 0;
   }
 
   _detachVideoPlaybackListeners() {
@@ -763,7 +851,7 @@ export class WebRtcStreamSession {
           return null;
         }
         console.warn('[play] Microphone unavailable, falling back to recvonly audio:', err);
-        this.callbacks.onWarning?.('Microphone permission denied or unavailable; continuing without mic.');
+        this.callbacks.onMicUnavailable?.();
       }
     }
     if (this.closed || this.pc !== pc) {
@@ -841,7 +929,7 @@ export class WebRtcStreamSession {
       return null;
     }
 
-    // 5. Exchange SDP with Lumen signaling endpoint
+    // 5. Exchange SDP with Mizar signaling endpoint
     const payload = buildOfferPayload(options, pc.localDescription.sdp, {
       micActive,
       effectiveForceRelay,
@@ -860,19 +948,13 @@ export class WebRtcStreamSession {
       offerReq.cleanup();
     }
 
-    if (!res.ok) {
-      let detail = `Signaling failed (${res.status})`;
-      try {
-        const body = await res.json();
-        if (body?.error) detail = body.error;
-      } catch (_) {
-        // ignore parse failure
-      }
+    let answer;
+    try {
+      answer = await parseJsonResponse(res);
+    } catch (err) {
       await this.disconnect({ notifyServer: false });
-      throw new Error(detail);
+      throw err;
     }
-
-    const answer = await res.json();
     if (this.closed || this.pc !== pc) {
       if (answer?.sessionId) {
         await this._notifyServerStop(answer.sessionId);
@@ -881,7 +963,7 @@ export class WebRtcStreamSession {
     }
     if (!answer?.sdp || !answer?.sessionId) {
       await this.disconnect({ notifyServer: false });
-      throw new Error('Invalid signaling answer from host');
+      throw new RequestError('Invalid signaling answer from host', { status: res.status });
     }
 
     this.sessionId = answer.sessionId;
@@ -944,6 +1026,8 @@ export class WebRtcStreamSession {
         this.negotiated = next;
       }
       this.callbacks.onResized?.(msg);
+    } else if (msg.type === 'idle_fps') {
+      this.callbacks.onIdleFpsChanged?.(msg);
     } else if (msg.type === 'fps_cap') {
       this.callbacks.onFpsCapChanged?.(msg);
     } else if (msg.type === 'bitrate') {
@@ -959,6 +1043,8 @@ export class WebRtcStreamSession {
       this.callbacks.onDisplaySwitched?.(msg);
     } else if (msg.type === 'displays') {
       this.callbacks.onDisplaysChanged?.(msg);
+    } else if (msg.type === 'virtual_display_destroyed') {
+      this.callbacks.onVirtualDisplayDestroyed?.(msg);
     } else if (msg.type === 'host_cursor') {
       this.callbacks.onHostCursorChanged?.(msg);
     } else if (msg.type === 'cursor_mode') {
@@ -1053,6 +1139,10 @@ export class WebRtcStreamSession {
     return this.sendControlJson({ type: 'set_bitrate', bitrateKbps: Math.round(bitrateKbps) });
   }
 
+  setIdleFps(policy) {
+    return this.sendControlJson({ ...policy, type: 'set_idle_fps' });
+  }
+
   setFpsCap(fps) {
     const parsed = Math.round(Number(fps) || 0);
     return this.sendControlJson({ type: 'set_fps_cap', fps: Math.max(0, parsed) });
@@ -1068,6 +1158,27 @@ export class WebRtcStreamSession {
 
   switchDisplay(index) {
     return this.sendControlJson({ type: 'switch_display', index: Number(index) });
+  }
+
+  switchDisplayTarget({ target = '', displayId = '', index = -1 } = {}) {
+    if (target === 'virtual') {
+      return this.sendControlJson({ type: 'switch_display', target: 'virtual' });
+    }
+    if (typeof displayId === 'string' && displayId.trim()) {
+      const payload = { type: 'switch_display', displayId: displayId.trim() };
+      if (typeof index === 'number' && Number.isInteger(index) && index >= 0) {
+        payload.index = index;
+      }
+      return this.sendControlJson(payload);
+    }
+    if (typeof index === 'number' && Number.isInteger(index) && index >= 0) {
+      return this.sendControlJson({ type: 'switch_display', index });
+    }
+    return false;
+  }
+
+  destroyVirtualDisplay() {
+    return this.sendControlJson({ type: 'destroy_virtual_display' });
   }
 
   requestDisplays() {
@@ -1377,7 +1488,10 @@ export class WebRtcStreamSession {
     }
   }
 
-  setStatsPollingMode({ uiVisible, abrActive, jitterMode } = {}) {
+  /**
+   * @param {{ uiVisible?: boolean, abrActive?: boolean, jitterMode?: string }} [options]
+   */
+  setStatsPollingMode({ uiVisible = undefined, abrActive = undefined, jitterMode = undefined } = {}) {
     if (typeof uiVisible === 'boolean') {
       this.statsUiVisible = uiVisible;
     }
@@ -1410,6 +1524,7 @@ export class WebRtcStreamSession {
       if (this.closed || stream !== this.remoteStream) return;
       this._cancelFirstFrame = null;
       this._firstFrameReady = true;
+      this.callbacks.onFirstFrame?.();
       this._confirmFirstFrame();
     };
     if (hasRvfc) {
@@ -1419,6 +1534,10 @@ export class WebRtcStreamSession {
       video.addEventListener?.('loadeddata', ready, { once: true });
       this._cancelFirstFrame = () => video.removeEventListener?.('loadeddata', ready);
     }
+  }
+
+  get hasPicture() {
+    return this._firstFrameReady;
   }
 
   get ready() {
@@ -1471,7 +1590,9 @@ export class WebRtcStreamSession {
     try {
       if (this.closed || this.pc !== pc) return;
 
+      /** @type {any} */
       let videoInbound = null;
+      /** @type {any} */
       let selectedPair = null;
       let transportSelectedPairId = null;
 
@@ -1526,14 +1647,15 @@ export class WebRtcStreamSession {
     let framesDropped = 0;
     let nackCount = 0;
     let pliCount = 0;
-    let freezeCount = 0;
+    let freezeCount = this._realFreezeCount;
+    let idleFreezeCount = this._idleFreezeCount;
 
     if (videoInbound) {
       jitterMs = (videoInbound.jitter || 0) * 1000;
       framesDropped = videoInbound.framesDropped || 0;
       nackCount = videoInbound.nackCount || 0;
       pliCount = videoInbound.pliCount || 0;
-      freezeCount = videoInbound.freezeCount || 0;
+      const rawFreezeCount = videoInbound.freezeCount || 0;
       const prev = this.prevVideoStats;
       const framesDecoded = videoInbound.framesDecoded || 0;
       const totalDecodeTime = videoInbound.totalDecodeTime || 0;
@@ -1544,6 +1666,17 @@ export class WebRtcStreamSession {
       const bytesReceived = videoInbound.bytesReceived || 0;
 
       const stallEligible = this._isStallDetectionEligible();
+      const playbackInactiveNow =
+        Boolean(this.videoEl?.paused) ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible');
+      if (playbackInactiveNow) {
+        this._lastInactivePlaybackAtMs = now;
+      }
+      const inactivePlaybackInWindow =
+        playbackInactiveNow ||
+        prev?.playbackInactive === true ||
+        (this._lastInactivePlaybackAtMs !== null && now - this._lastInactivePlaybackAtMs <= PLAYBACK_INACTIVE_GRACE_MS);
+
       if (prev) {
         const dtSec = Math.max((videoInbound.timestamp - prev.timestamp) / 1000, 0.001);
         const dFrames = Math.max(0, framesDecoded - prev.framesDecoded);
@@ -1553,13 +1686,33 @@ export class WebRtcStreamSession {
         const dRecv = Math.max(0, packetsReceived - prev.packetsReceived);
         const dLost = Math.max(0, packetsLost - prev.packetsLost);
         const dBytes = Math.max(0, bytesReceived - (prev.bytesReceived || 0));
+        const dDrop = Math.max(0, framesDropped - (prev.framesDropped || 0));
+        const dNack = Math.max(0, nackCount - (prev.nackCount || 0));
+        const dRawFreeze = Math.max(0, rawFreezeCount - (prev.rawFreezeCount || 0));
 
         fps = videoInbound.framesPerSecond != null ? videoInbound.framesPerSecond : dFrames / dtSec;
         bitrateMbps = (dBytes * 8) / (dtSec * 1_000_000);
         decodeMs = dFrames > 0 ? (dDecode / dFrames) * 1000 : 0;
         jitterBufferMs = dJbEmitted > 0 ? (dJbDelay / dJbEmitted) * 1000 : 0;
+        const jitterBufferDeltaMs = Math.max(0, jitterBufferMs - (prev.jitterBufferMs || 0));
         const totalPkts = dRecv + dLost;
         lossPct = totalPkts > 0 ? (dLost / totalPkts) * 100 : 0;
+
+        const decoderStalled = dRecv >= STALL_MIN_PACKETS && dFrames === 0;
+        const { realDelta, idleDelta } = classifyFreezeDelta({
+          deltaRawFreezes: dRawFreeze,
+          firstFrameReady: this._firstFrameReady,
+          inactivePlayback: inactivePlaybackInWindow,
+          packetsLostDelta: dLost,
+          framesDroppedDelta: dDrop,
+          nackDelta: dNack,
+          jitterBufferMs,
+          jitterBufferDeltaMs,
+          decodeMs,
+          decoderStalled,
+        });
+        this._realFreezeCount += realDelta;
+        this._idleFreezeCount += idleDelta;
 
         // Lightweight stalled-decoder fallback inside the single stats loop:
         // packets arriving (>=30) with zero decoded frames while visible, playing, and healthy.
@@ -1571,8 +1724,7 @@ export class WebRtcStreamSession {
           framesDecoded >= prev.framesDecoded &&
           pollGapMs >= 0 &&
           pollGapMs <= this.statsIntervalMs + 2000 &&
-          dRecv >= STALL_MIN_PACKETS &&
-          dFrames === 0 &&
+          decoderStalled &&
           (this._lastStallIdrMs === null || now - this._lastStallIdrMs >= STALL_IDR_COOLDOWN_MS)
         ) {
           if (this.requestIdr()) {
@@ -1583,17 +1735,25 @@ export class WebRtcStreamSession {
         fps = videoInbound.framesPerSecond;
       }
 
+      freezeCount = this._realFreezeCount;
+      idleFreezeCount = this._idleFreezeCount;
+
       this.prevVideoStats = {
         timestamp: videoInbound.timestamp,
         now,
         stallEligible,
+        playbackInactive: playbackInactiveNow,
         framesDecoded,
         totalDecodeTime,
         jbDelay,
         jbEmitted,
+        jitterBufferMs,
         packetsReceived,
         packetsLost,
         bytesReceived,
+        framesDropped,
+        nackCount,
+        rawFreezeCount,
       };
     }
 
@@ -1631,6 +1791,7 @@ export class WebRtcStreamSession {
       nackCount,
       pliCount,
       freezeCount,
+      idleFreezeCount,
       fps: round1(fps),
       bitrateMbps: round1(bitrateMbps),
       videoWidth,
@@ -1644,6 +1805,35 @@ export class WebRtcStreamSession {
       iceProtocol,
     };
 
+      if (import.meta.env?.DEV && import.meta.env.VITE_MIZAR_TOOLBOX === '1' && videoInbound) {
+        const video = this.videoEl;
+        const previous = this._devProbe;
+        if (!previous && video?.requestVideoFrameCallback) {
+          const seen = () => {
+            if (this.videoEl !== video || !this._devProbe) return;
+            this._devCallbacks++;
+            video.requestVideoFrameCallback(seen);
+          };
+          this._devCallbacks = 0;
+          video.requestVideoFrameCallback(seen);
+        }
+        const current = this._devProbe = {
+          now, composite: this._devCallbacks, render: video?._devDraws,
+          frames: videoInbound.framesDecoded, decode: videoInbound.totalDecodeTime,
+          buffer: videoInbound.jitterBufferDelay, emitted: videoInbound.jitterBufferEmittedCount,
+        };
+        if (previous && now > previous.now && typeof BroadcastChannel !== 'undefined') {
+          const delta = key => current[key] - previous[key];
+          const rate = (key, base = 'now') => delta(key) >= 0 && delta(base) > 0
+            ? delta(key) * 1000 / delta(base) : undefined;
+          const channel = new BroadcastChannel('mizar-dev-video');
+          channel.postMessage({
+            fps: rate('frames'), decodeMs: rate('decode', 'frames'), bufferMs: rate('buffer', 'emitted'),
+            drops: videoInbound.framesDropped, composite: rate('composite'), render: rate('render'),
+          });
+          channel.close();
+        }
+      }
       if (this.statsUiVisible || !this._sentInitialStats) {
         this._sentInitialStats = true;
         this.callbacks.onStats?.(summary);
@@ -1702,6 +1892,9 @@ export class WebRtcStreamSession {
     this._cancelFirstFrame = null;
     this._firstFrameReady = false;
     this._lastStallIdrMs = null;
+    this._lastInactivePlaybackAtMs = null;
+    this._realFreezeCount = 0;
+    this._idleFreezeCount = 0;
     this._stopStatsLoop();
 
     const sid = this.sessionId;
@@ -1743,6 +1936,7 @@ export class WebRtcStreamSession {
     }
     this._detachVideoPlaybackListeners();
     if (this.videoEl) {
+      if (import.meta.env?.DEV && import.meta.env.VITE_MIZAR_TOOLBOX === '1') this._devProbe = null;
       this.videoEl.srcObject = null;
     }
     this.remoteStream = null;

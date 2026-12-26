@@ -99,10 +99,10 @@ namespace webrtc {
   };
 
   /**
-   * @brief Coordinates temporary per-session host cursor visibility overrides across WebRTC sessions.
+   * @brief Coordinates temporary per-session host cursor visibility across WebRTC and Moonlight sessions.
    *
-   * Never mutates persistent sunshine.conf settings; restores the original host cursor state
-   * as soon as all overriding WebRTC sessions disconnect or clear their override.
+   * Moonlight sessions request `show` when they start because they cannot draw a synced cursor.
+   * Nothing is persisted; the baseline is restored once every session clears its preference.
    */
   class host_cursor_override_t {
   public:
@@ -133,7 +133,7 @@ namespace webrtc {
   };
 
   /**
-   * @brief Apply a session's host cursor preference and broadcast cursor visibility change if needed.
+   * @brief Apply a session's host cursor preference to `display_cursor`.
    */
   bool apply_session_host_cursor_pref(std::string_view session_id, session_cursor_pref_e pref);
 

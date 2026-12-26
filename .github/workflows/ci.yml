@@ -13,11 +13,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 500M
+
 jobs:
   build-and-test:
     name: macOS Apple Silicon Full Stack Check
     runs-on: macos-15
-    timeout-minutes: 25
+    # Without a compiler cache the build alone takes about 20 minutes.
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,29 +34,11 @@ jobs:
         run: |
           brew install cmake ninja ccache pkg-config node boost openssl@3 opus miniupnpc shellcheck
 
-      - name: Check shell & Python scripts
-        run: |
-          bash -n scripts/*.sh
-          shellcheck -S warning scripts/*.sh
-          python3 -B -m unittest tests/scripts/test_sync_mizar_shared.py
-
-      - name: Verify VERSION consistency
-        run: |
-          python3 - <<'PY'
-          import json, plistlib
-          from pathlib import Path
-
-          version = Path("VERSION.txt").read_text().strip()
-          assert version, "VERSION.txt file is empty"
-          pkg_ver = json.loads(Path("package.json").read_text())["version"]
-          assert pkg_ver == version, f"package.json ({pkg_ver}) != VERSION.txt ({version})"
-          plist = plistlib.loads(Path("macos/MizarApp/Resources/Info.plist").read_bytes())
-          for key in ("CFBundleShortVersionString", "CFBundleVersion"):
-              assert plist[key] == version, f"Info.plist {key} ({plist[key]}) != VERSION.txt ({version})"
-          PY
+      - name: Run shared static, script & VERSION/macOS 15.0 baseline gates
+        run: ./scripts/check.sh --static-only
 
       - name: Install Web dependencies
-        run: npm ci --ignore-scripts
+        run: ./scripts/build.sh --install-web-deps
 
       - name: Run Web TypeScript typecheck & unit tests
         run: |
@@ -59,15 +46,33 @@ jobs:
           npm test
 
       - name: Run Swift MizarCoreTests
-        run: swift test --package-path macos/MizarApp
+        run: swift test --package-path macos/MizarApp --scratch-path "${MIZAR_BUILD_DIR:-build}/.swift-build"
+
+      # Each run saves its own entry and starts from the newest earlier one.
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ runner.os }}-
 
       - name: Build Mizar core & Web UI
-        run: ./scripts/build.sh
+        run: |
+          ./scripts/build.sh
+          ccache --show-stats
 
-      - name: Run C++ unit tests (isolated HOME)
-        run: ./scripts/test.sh '--gtest_filter=-MouseInputs/*:Configurations/AudioTest.*'
+      # Explicit CI difference vs local `make check`: GitHub macos-15 runners lack
+      # interactive HID permissions and physical audio hardware, so exclude MouseInputs & AudioTest.
+      - name: Run C++ unit tests (isolated HOME, headless CI filter)
+        run: ./scripts/test.sh --no-build '--gtest_filter=-MouseInputs/*:Configurations/AudioTest.*'
 
       - name: Package & verify Mizar.app bundle
         run: |
-          ./scripts/build-mizar-app.sh --skip-core --sign-identity -
+          ./scripts/build-mizar-app.sh \
+            --skip-core \
+            --strict-minos \
+            --channel ci \
+            --git-commit "${GITHUB_SHA::7}" \
+            --sign-identity -
           codesign --verify --deep --strict build/Mizar.app
+          ./scripts/smoke-test-app.sh --app build/Mizar.app

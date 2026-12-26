@@ -59,10 +59,10 @@
           @pointerup.stop="onButtonPointerUp(btn, $event)"
           @pointercancel.stop="onButtonPointerUp(btn, $event)"
           @lostpointercapture="onButtonLostCapture(btn, $event)"
-          @click.stop="onButtonClick(btn)"
+          @click.stop="onButtonClick(btn, $event)"
           @dblclick.stop="onButtonDblClick(btn)"
         >
-          <span class="cb-btn-label">{{ btn.label }}</span>
+          <span class="cb-btn-label">{{ layoutLabel(btn.label) }}</span>
 
           <!-- Runtime trigger indicator dots -->
           <span
@@ -114,14 +114,16 @@
               },
             ]"
             :style="dockHandleStyle(dock)"
-            :title="dock.label ? `${dock.label} · ${$t('play.custom_dock_handle_hint')}` : $t('play.custom_dock_handle_hint')"
-            :aria-label="dock.label || $t('play.custom_drawer_preview')"
+            :title="[layoutLabel(dock.label), $t('play.custom_dock_handle_hint')].filter(Boolean).join('\n')"
+            :aria-label="layoutLabel(dock.label) || $t('play.custom_drawer_preview')"
+            :aria-expanded="isDockOpen(dock.id)"
             @pointerenter="wakeFromIdleDim"
             @contextmenu.prevent.stop="openDockContextMenu(dock, $event)"
             @pointerdown.prevent.stop="onDockHandlePointerDown(dock, $event)"
             @pointermove.stop="onDockHandlePointerMove(dock, $event)"
             @pointerup.prevent.stop="onDockHandlePointerUp(dock, $event)"
             @pointercancel.prevent.stop="onDockHandlePointerCancel(dock, $event)"
+            @click.stop="onDockHandleClick(dock, $event)"
           >
             <ChevronRight
               v-if="(resolveDockEdge(dock) === 'right' && isDockOpen(dock.id)) || (resolveDockEdge(dock) !== 'right' && !isDockOpen(dock.id))"
@@ -176,16 +178,15 @@
         <span class="cb-dock-count">{{ activeButtons.length }}</span>
       </button>
 
-      <!-- Lazy-Loaded Editor Shell (mounted ONLY in edit mode) -->
+      <!-- Lazy-Loaded Unified Editor Window (mounted ONLY in edit mode) -->
       <CustomButtonsEditor
         v-if="editing"
         :state="state"
         :profiles="visibleProfiles"
         :active-profile="activeProfile"
         :host-platform="hostPlatform"
-        :drawer-open="editorDrawerOpen"
-        v-model:drawer-tab="editorDrawerTab"
-        v-model:inspector-tab="inspectorTab"
+        v-model:collapsed="editorCollapsed"
+        v-model:active-tab="editorTab"
         :transfer-modal="transferModal"
         :multi-select-mode="multiSelectMode"
         :all-buttons-locked="allButtonsLocked"
@@ -194,12 +195,12 @@
         :selected-count="selectedIds.size"
         :single-selected-button="singleSelectedButton"
         :single-selected-geometry="singleSelectedGeometry"
-        :opened-via-quick-right-hold="openedViaQuickRightHold"
         :active-orientation="activeOrientation"
         :is-orientation-preview="isOrientationPreview"
         :has-buttons="activeButtons.length > 0"
-        @open-drawer-tab="openEditorTab"
-        @close-drawer="closeEditorDrawer"
+        :canvas-interacting="isCanvasInteracting"
+        :selection-box="selectionBox"
+        :other-boxes="unselectedBoxes"
         @select-profile="selectProfile"
         @toggle-edit-orientation="toggleEditOrientation"
         @auto-arrange-orientation="autoArrangeActiveOrientation"
@@ -218,7 +219,6 @@
         @clear-control-undo="clearPendingControlUndo"
         @cancel-editing="cancelEditing"
         @finish-editing="finishEditing"
-        @cycle-trigger-mode="cycleTriggerMode"
         @toggle-selected-lock="toggleSelectedLock"
         @assign-selected-dock="assignSelectedToDock"
         @create-dock="createNewDock"
@@ -235,10 +235,9 @@
         @clear-selection="clearSelection"
         @update-geometry="updateSelectedGeometry"
         @set-sync-orientation-size="setSelectedSyncOrientationSize"
-        @cancel-inspector="cancelInspector"
-        @confirm-inspector="confirmInspector"
         @push-undo="pushProfileUndoSnapshot()"
         @nudge="nudgeSelected"
+        @resize-selected="resizeSelectedStep"
         @move-layer="moveButtonLayer"
         @add-blank="addBlankCustomButton"
         @add-template="addButtonFromTemplate"
@@ -250,6 +249,12 @@
         @toggle-show-floating-ball="toggleShowFloatingBall"
         @reset-presets="resetPresets"
         @toast="(msg) => emit('toast', msg)"
+      />
+
+      <CustomEditDiscardPrompt
+        v-if="editing && askingDiscard"
+        @keep="askingDiscard = false"
+        @discard="cancelEditing"
       />
     </template>
 
@@ -265,7 +270,7 @@
       ]"
       :style="switcherBarStyle"
       role="toolbar"
-      :aria-label="activeSwitcher.label || 'Switcher'"
+      :aria-label="layoutLabel(activeSwitcher.label) || 'Alt+Tab'"
       @mousemove.stop
       @pointermove.stop
       @mousedown.prevent.stop
@@ -276,7 +281,7 @@
     >
       <span v-if="!switcherAnchorButton" class="cb-switcher-badge">
         <span class="cb-switcher-dot"></span>
-        <span>{{ activeSwitcher.label || 'Alt+Tab' }}</span>
+        <span>{{ layoutLabel(activeSwitcher.label) || 'Alt+Tab' }}</span>
       </span>
       <button
         type="button"
@@ -356,6 +361,7 @@ import {
   computeAlignedPositions,
   computeButtonAnchor as computeButtonAnchorGeometry,
   computeButtonStyle,
+  computeButtonsBox,
   computeDistributedPositions,
   computeDraggedButtonPosition,
   computeDraggedDockPosition,
@@ -367,19 +373,32 @@ import {
   computeResizedDimensions,
   computeSnapDragDeltas,
   computeSwitcherBarPlacement,
-  getNextTriggerMode,
+  findFreeButtonSpot,
   getOppositeOrientation,
   getViewportOrientation,
   groupProfileButtonsByDock,
   resolveButtonGeometryForOrientation,
   resolveDockVisualEdge,
+  resolveEditorLayoutMode,
   resolveNonOverlappingLayout,
   setButtonSyncOrientationSize,
 } from './custom_buttons_layout.js';
 import { createCustomButtonsRuntime } from './custom_buttons_runtime.js';
+import { useLayoutText } from './custom_buttons_text.js';
+import { resolveEditShortcut } from './custom_edit_keys.js';
+import { createEditSession } from './custom_edit_session.js';
+import CustomEditDiscardPrompt from './CustomEditDiscardPrompt.vue';
 import { useEscapeKey } from './use_escape_stack.js';
 
-const CustomButtonsEditor = defineAsyncComponent(() => import('./CustomButtonsEditor.vue'));
+const CustomButtonsEditor = defineAsyncComponent({
+  loader: () => import('./CustomButtonsEditor.vue'),
+  // A tab left open across an update asks for a file that no longer exists. Leave edit mode and say so
+  onError: (_error, _retry, fail) => {
+    emit('update:editing', false);
+    emit('toast', t('play.custom_editor_load_failed'), { durationMs: 6000, priority: 1 });
+    fail();
+  },
+});
 
 const MAX_UNDO_HISTORY = 40;
 const RIGHT_HOLD_EDIT_MS = 380;
@@ -399,6 +418,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:editing', 'client-action', 'update-kb-anchor', 'toast']);
 const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const measuredViewport = reactive({
   width: typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280,
@@ -455,16 +475,25 @@ function orientationDisplayName(orient) {
   return orient === 'portrait' ? t('play.custom_orient_portrait') : t('play.custom_orient_landscape');
 }
 
+/** Phones edit on the canvas itself: a slim bar and a toolbar at the button instead of an open panel. */
+const isCompactEditor = computed(
+  () =>
+    resolveEditorLayoutMode({
+      viewportW: effectiveViewport.value.width,
+      viewportH: effectiveViewport.value.height,
+      coarsePointer:
+        typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches),
+    }) !== 'desktop'
+);
+
 const rootRef = ref(null);
 const selectedIds = reactive(new Set());
 const multiSelectMode = ref(false);
-const editorDrawerOpen = ref(false);
-const editorDrawerTab = ref('palette'); // 'inspector' | 'palette' | 'profiles'
-const inspectorTab = ref('action');
+const editorCollapsed = ref(false);
+const editorTab = ref('edit'); // 'edit' | 'add' | 'profiles'
 const guideX = ref(null);
 const guideY = ref(null);
 const rightHoldingBtnId = ref(null);
-const openedViaQuickRightHold = ref(false);
 
 let rightHoldState = null;
 let pendingInspectBtnId = null;
@@ -472,8 +501,9 @@ let pendingOpenAction = null; // { kind: 'profiles' } | { kind: 'transfer', mode
 
 const undoStack = ref([]);
 const redoStack = ref([]);
-let editSessionBaseline = null;
-let inspectorSession = null;
+const editSession = createEditSession({ snapshot: snapshotFullEditState, restore: restoreEditState });
+const askingDiscard = ref(false);
+let pendingRestoredEdits = null;
 let pendingControlUndoSnapshot = null;
 
 const transferModal = reactive({
@@ -493,6 +523,7 @@ let suppressClickTimer = null;
 
 // Edit drag & resize state
 const dragState = ref(null);
+const isResizingButton = ref(false);
 let resizeState = null;
 
 // Multi-dock drag / long-press, drop-target & idle-dim state (isolated from persisted state)
@@ -506,6 +537,10 @@ const draggingDockId = ref(null);
 const dropTargetDockId = ref(null);
 const dockContextMenu = ref(null);
 const isIdleDimmed = ref(false);
+
+const isCanvasInteracting = computed(
+  () => Boolean(dragState.value?.moved) || isResizingButton.value || Boolean(draggingDockId.value)
+);
 
 function isDockOpen(dockId) {
   return Boolean(dockId && effectiveOpenDockIds.value.has(dockId));
@@ -706,6 +741,29 @@ const singleSelectedGeometry = computed(() =>
   singleSelectedButton.value ? getButtonGeom(singleSelectedButton.value) : null
 );
 
+/** Where the selected buttons are on screen; null while they are being moved or resized. */
+const selectionBox = computed(() => {
+  if (!props.editing || dragState.value || isResizingButton.value || draggingDockId.value) return null;
+  const selected = visibleCanvasButtons.value.filter((b) => selectedIds.has(b.id));
+  return computeButtonsBox(
+    selected.map((b) => getButtonGeom(b)),
+    effectiveViewport.value.width,
+    effectiveViewport.value.height
+  );
+});
+
+/** @param {Record<string, any>[]} buttons */
+function getButtonBoxes(buttons) {
+  const { width, height } = effectiveViewport.value;
+  return buttons.flatMap((b) => computeButtonsBox([getButtonGeom(b)], width, height) || []);
+}
+
+const unselectedBoxes = computed(() =>
+  props.editing && isCompactEditor.value
+    ? getButtonBoxes(visibleCanvasButtons.value.filter((b) => !selectedIds.has(b.id)))
+    : []
+);
+
 const allButtonsLocked = computed(() => {
   return activeButtons.value.length > 0 && activeButtons.value.every((b) => b.locked);
 });
@@ -818,7 +876,7 @@ function redo() {
   restoreEditState(next);
 }
 
-/* ---------- Drawer & Inspector Session Coordination ---------- */
+/* ---------- Unified Editor Window Coordination ---------- */
 
 function clearRightHold() {
   if (rightHoldState?.timer) {
@@ -828,45 +886,15 @@ function clearRightHold() {
   rightHoldingBtnId.value = null;
 }
 
-function beginInspectorSession() {
-  inspectorSession = {
-    baseline: snapshotActiveProfile(),
-    undoLen: undoStack.value.length,
-  };
-}
-
-function clearInspectorSession() {
-  inspectorSession = null;
-}
-
-function openEditorTab(tab) {
-  openedViaQuickRightHold.value = false;
-  if (tab === 'inspector' && singleSelectedButton.value && !(editorDrawerOpen.value && editorDrawerTab.value === 'inspector')) {
-    beginInspectorSession();
-  }
-  if (editorDrawerOpen.value && editorDrawerTab.value === tab) {
-    editorDrawerOpen.value = false;
-    return;
-  }
-  editorDrawerTab.value = tab;
-  editorDrawerOpen.value = true;
-}
-
-function closeEditorDrawer() {
-  clearInspectorSession();
-  editorDrawerOpen.value = false;
-}
-
 function openButtonEditorDirectly(btn) {
   if (!btn) return;
   vibrateTap();
   if (props.editing) {
-    openedViaQuickRightHold.value = false;
     selectedIds.clear();
     selectedIds.add(btn.id);
-    beginInspectorSession();
-    editorDrawerTab.value = 'inspector';
-    editorDrawerOpen.value = true;
+    transferModal.open = false;
+    editorTab.value = 'edit';
+    editorCollapsed.value = false;
   } else {
     pendingInspectBtnId = btn.id;
     emit('update:editing', true);
@@ -903,9 +931,16 @@ function initEditModeSession() {
   undoStack.value = [];
   redoStack.value = [];
   pendingControlUndoSnapshot = null;
-  editSessionBaseline = snapshotFullEditState();
-  clearInspectorSession();
-  openedViaQuickRightHold.value = false;
+  editSession.begin();
+  askingDiscard.value = false;
+  if (pendingRestoredEdits) {
+    const draft = pendingRestoredEdits;
+    pendingRestoredEdits = null;
+    applyRestoredEdits(draft);
+  }
+  transferModal.open = false;
+  editorCollapsed.value = isCompactEditor.value && !pendingOpenAction;
+  editorTab.value = 'edit';
 
   if (pendingInspectBtnId) {
     const targetId = pendingInspectBtnId;
@@ -913,23 +948,14 @@ function initEditModeSession() {
     if (activeButtons.value.some((b) => b.id === targetId)) {
       selectedIds.clear();
       selectedIds.add(targetId);
-      beginInspectorSession();
-      openedViaQuickRightHold.value = true;
-      editorDrawerTab.value = 'inspector';
-      editorDrawerOpen.value = true;
-    } else {
-      editorDrawerOpen.value = false;
     }
-  } else {
-    editorDrawerOpen.value = false;
   }
 
   if (pendingOpenAction) {
     const act = pendingOpenAction;
     pendingOpenAction = null;
     if (act.kind === 'profiles') {
-      editorDrawerTab.value = 'profiles';
-      editorDrawerOpen.value = true;
+      editorTab.value = 'profiles';
     } else if (act.kind === 'transfer') {
       openTransferModal(act.mode || 'export');
     }
@@ -955,14 +981,10 @@ function pruneSelection() {
   for (const id of Array.from(selectedIds)) {
     if (!valid.has(id)) selectedIds.delete(id);
   }
-  if (selectedIds.size !== 1) {
-    clearInspectorSession();
-  }
 }
 
 function clearSelection() {
   selectedIds.clear();
-  clearInspectorSession();
 }
 
 function isButtonActiveVisual(btn) {
@@ -1143,16 +1165,19 @@ function onButtonPointerDown(btn, e) {
 
   if (props.editing) {
     e.preventDefault();
-    openedViaQuickRightHold.value = false;
 
     const addMode = multiSelectMode.value || e.shiftKey;
     if (addMode) {
       if (selectedIds.has(btn.id)) selectedIds.delete(btn.id);
       else selectedIds.add(btn.id);
-      if (selectedIds.size !== 1) clearInspectorSession();
     } else if (!selectedIds.has(btn.id)) {
       selectedIds.clear();
       selectedIds.add(btn.id);
+    }
+
+    if (selectedIds.size > 0 && editorTab.value !== 'edit') {
+      transferModal.open = false;
+      editorTab.value = 'edit';
     }
 
     const movable = activeButtons.value.filter((b) => selectedIds.has(b.id));
@@ -1410,8 +1435,13 @@ function onButtonLostCapture(btn, e) {
   finishRuntimeDrag(btn, e.pointerId, true);
 }
 
-function onButtonClick(btn) {
-  if (props.editing || btn.type !== 'action') return;
+function onButtonClick(btn, e) {
+  if (props.editing) {
+    // The pointer already selected it. A click without a pointer comes from the keyboard.
+    if (e.detail === 0) selectOnly(btn);
+    return;
+  }
+  if (btn.type !== 'action') return;
   if (suppressClickBtnId === btn.id) {
     suppressClickBtnId = null;
     return;
@@ -1441,19 +1471,27 @@ function onButtonClick(btn) {
   maybeAutoCollapseButtonDock(btn);
 }
 
-function onButtonDblClick(btn) {
-  if (!props.editing) return;
-  openedViaQuickRightHold.value = false;
+function selectOnly(btn) {
   selectedIds.clear();
   selectedIds.add(btn.id);
-  beginInspectorSession();
-  editorDrawerTab.value = 'inspector';
-  editorDrawerOpen.value = true;
+  transferModal.open = false;
+  editorTab.value = 'edit';
+}
+
+function onButtonDblClick(btn) {
+  if (!props.editing) return;
+  selectOnly(btn);
+  editorCollapsed.value = false;
 }
 
 function onBackdropPointerDown() {
   if (!props.editing) return;
+  if (isCompactEditor.value && !editorCollapsed.value) {
+    editorCollapsed.value = true;
+    return;
+  }
   clearSelection();
+  if (isCompactEditor.value) multiSelectMode.value = false;
 }
 
 /* ---------- Multi-Dock Handle Drag & Tap Interactions ---------- */
@@ -1530,6 +1568,11 @@ function onDockHandlePointerUp(dock, e) {
   wakeFromIdleDim();
 }
 
+/** Taps are handled when the pointer lifts. A click without a pointer comes from the keyboard. */
+function onDockHandleClick(dock, e) {
+  if (e.detail === 0) toggleDockOpen(dock.id);
+}
+
 function onDockHandlePointerCancel(dock, e) {
   if (dockDrag && dockDrag.pointerId === e.pointerId) {
     clearDockLongPress();
@@ -1546,6 +1589,7 @@ function onResizePointerDown(btn, e) {
     e.currentTarget?.setPointerCapture?.(e.pointerId);
   } catch (_) {}
   const g = getButtonGeom(btn);
+  isResizingButton.value = true;
   resizeState = {
     btn,
     pointerId: e.pointerId,
@@ -1574,6 +1618,7 @@ function onResizePointerMove(e) {
 function onResizePointerUp(e) {
   if (resizeState && resizeState.pointerId === e.pointerId) {
     resizeState = null;
+    isResizingButton.value = false;
   }
 }
 
@@ -1581,46 +1626,37 @@ function onResizePointerUp(e) {
 
 function finishEditing() {
   const hadEdits = undoStack.value.length > 0;
-  editSessionBaseline = null;
-  clearInspectorSession();
+  editSession.end();
   emit('update:editing', false);
   if (hadEdits) emit('toast', t('play.custom_edit_saved'));
 }
 
 function cancelEditing() {
-  if (editSessionBaseline) {
-    restoreEditState(editSessionBaseline);
-    editSessionBaseline = null;
-  }
-  clearInspectorSession();
+  const draft = editSession.abandon();
   undoStack.value = [];
   redoStack.value = [];
   emit('update:editing', false);
-  emit('toast', t('play.custom_edit_cancelled'));
+  if (!draft) return;
+  emit('toast', t('play.custom_edit_cancelled'), {
+    durationMs: 10000,
+    priority: 1,
+    action: { label: t('play.custom_edit_restore'), run: () => restoreDiscardedEdits(draft) },
+  });
 }
 
-function cancelInspector() {
-  if (openedViaQuickRightHold.value) {
-    cancelEditing();
-    return;
-  }
-  if (inspectorSession) {
-    const { baseline, undoLen } = inspectorSession;
-    clearInspectorSession();
-    pendingControlUndoSnapshot = null;
-    restoreEditState(baseline);
-    if (undoStack.value.length > undoLen) undoStack.value.length = undoLen;
-    redoStack.value = [];
-  }
-  editorDrawerOpen.value = false;
+function applyRestoredEdits(draft) {
+  pushFullUndoSnapshot();
+  restoreEditState(draft);
 }
 
-function confirmInspector() {
-  if (openedViaQuickRightHold.value) {
-    finishEditing();
-    return;
+/** Opens the editor again with the edits that were just abandoned, as one step that can be undone. */
+function restoreDiscardedEdits(draft) {
+  if (props.editing) {
+    applyRestoredEdits(draft);
+  } else {
+    pendingRestoredEdits = draft;
+    emit('update:editing', true);
   }
-  closeEditorDrawer();
 }
 
 function toggleSnapToGrid() {
@@ -1679,29 +1715,53 @@ function toggleShowFloatingBall(checked) {
 }
 
 function toggleMultiSelectMode() {
-  openedViaQuickRightHold.value = false;
   multiSelectMode.value = !multiSelectMode.value;
   if (!multiSelectMode.value && selectedIds.size > 1) {
     const first = selectedIds.values().next().value;
     selectedIds.clear();
     if (first) selectedIds.add(first);
   }
+  if (multiSelectMode.value && isCompactEditor.value) {
+    editorCollapsed.value = true;
+    emit('toast', t('play.custom_multi_select_hint'));
+  }
 }
 
 function selectProfile(id) {
   if (props.state.activeProfileId === id) return;
   if (props.state.profiles.some((p) => p.id === id)) {
-    openedViaQuickRightHold.value = false;
     pushFullUndoSnapshot();
     props.state.activeProfileId = id;
     clearSelection();
   }
 }
 
+/**
+ * On phones a new button goes to an empty spot, so it can be seen and dragged right away.
+ * @param {{ width: number, height: number }} size
+ * @param {{ xPct: number, yPct: number }} [near]
+ */
+function findSpotOnPhone(size, near) {
+  if (!isCompactEditor.value) return null;
+  const { width: viewportW, height: viewportH } = effectiveViewport.value;
+  return findFreeButtonSpot({
+    width: size.width,
+    height: size.height,
+    boxes: getButtonBoxes(visibleCanvasButtons.value),
+    viewportW,
+    viewportH,
+    near,
+    // The toolbar and the editor bar are up there
+    topInset: viewportH > viewportW ? 120 : 68,
+  });
+}
+
 function addButtonFromTemplate(tpl) {
   if (!activeProfile.value) return;
   pushProfileUndoSnapshot();
-  const placement = computeNewButtonPlacement(activeProfile.value.buttons.length);
+  const placement =
+    findSpotOnPhone({ width: tpl.width || 54, height: tpl.height || 42 }) ||
+    computeNewButtonPlacement(activeProfile.value.buttons.length);
   const adjustedTpl = adjustTemplateForPlatform(tpl, props.hostPlatform);
   const btn = createNewButton(
     { ...adjustedTpl, xPct: placement.xPct, yPct: placement.yPct },
@@ -1710,11 +1770,15 @@ function addButtonFromTemplate(tpl) {
   activeProfile.value.buttons.push(btn);
   selectedIds.clear();
   selectedIds.add(btn.id);
+  if (isCompactEditor.value) {
+    // The panel would cover the new button
+    editorTab.value = 'edit';
+    editorCollapsed.value = true;
+  }
 }
 
 function addBlankCustomButton() {
   if (!activeProfile.value) return;
-  beginInspectorSession();
   addButtonFromTemplate({
     label: 'Key',
     type: 'key',
@@ -1723,9 +1787,10 @@ function addBlankCustomButton() {
     width: 54,
     height: 42,
   });
-  inspectorTab.value = 'action';
-  editorDrawerTab.value = 'inspector';
-  editorDrawerOpen.value = true;
+  transferModal.open = false;
+  editorTab.value = 'edit';
+  // A blank button is only useful once it has a key: phones go straight to the key picker
+  editorCollapsed.value = false;
 }
 
 function toggleLockAll() {
@@ -1820,7 +1885,8 @@ function duplicateSelectedButtons() {
   const newIds = [];
   for (const src of srcList) {
     const g = getButtonGeom(src);
-    const pos = computeDuplicateOffsetPosition(g.xPct, g.yPct);
+    const pos =
+      (srcList.length === 1 && findSpotOnPhone(g, g)) || computeDuplicateOffsetPosition(g.xPct, g.yPct);
     const copy = sanitizeButton({
       ...deepClonePlain(src),
       id: createButtonId(),
@@ -1851,6 +1917,7 @@ function deleteSelectedButtons() {
     }
   }
   pruneSelection();
+  if (isCompactEditor.value) editorCollapsed.value = true;
 }
 
 function getSelectedMovable() {
@@ -1889,6 +1956,27 @@ function matchSizeSelected() {
   applyButtonPatches(patches);
 }
 
+/** One tap on "smaller" (-1) or "larger" (1): 4 px in both directions, kept within the size limits. */
+function resizeSelectedStep(dir) {
+  const patches = getSelectedMovable()
+    .map((b) => ({
+      id: b.id,
+      from: b,
+      ...computeResizedDimensions({
+        origW: b.width,
+        origH: b.height,
+        dxPx: dir * 2,
+        dyPx: dir * 2,
+        shape: b.shape,
+      }),
+    }))
+    .filter((p) => p.width !== p.from.width || p.height !== p.from.height)
+    .map(({ id, width, height }) => ({ id, width, height }));
+  if (!patches.length) return;
+  pushProfileUndoSnapshot();
+  applyButtonPatches(patches);
+}
+
 function nudgeSelected(dx, dy) {
   const patches = computeNudgedPositions(getSelectedMovable(), dx, dy);
   if (!patches.length) return;
@@ -1907,11 +1995,6 @@ function moveButtonLayer(btn, dir) {
   else arr.unshift(item);
 }
 
-function cycleTriggerMode(btn) {
-  pushProfileUndoSnapshot();
-  btn.trigger = getNextTriggerMode(btn.type, btn.trigger);
-}
-
 /* ---------- Profile Management ---------- */
 
 function commitProfileRename({ profileId, name }) {
@@ -1925,7 +2008,6 @@ function commitProfileRename({ profileId, name }) {
 }
 
 function createBlankProfile(rawName = '') {
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   const customName = String(rawName || '').trim().slice(0, 40);
   const p = {
@@ -1937,19 +2019,19 @@ function createBlankProfile(rawName = '') {
   props.state.profiles.push(p);
   props.state.activeProfileId = p.id;
   clearSelection();
-  editorDrawerTab.value = 'palette';
-  editorDrawerOpen.value = true;
+  transferModal.open = false;
+  editorTab.value = 'add';
+  editorCollapsed.value = false;
   emit('toast', t('play.custom_profile_created', { name: p.name }));
 }
 
 function saveCurrentAsNewProfile(rawName = '') {
   if (!activeProfile.value) return;
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   const customName = String(rawName || '').trim().slice(0, 40);
   const copy = {
     id: createProfileId(),
-    name: customName || `${activeProfile.value.name} (${t('play.custom_copy_suffix')})`.slice(0, 40),
+    name: customName || `${layoutLabel(activeProfile.value.name)} (${t('play.custom_copy_suffix')})`.slice(0, 40),
     builtin: false,
     buttons: activeProfile.value.buttons.map((b) =>
       sanitizeButton({ ...deepClonePlain(b), id: createButtonId() })
@@ -1964,11 +2046,10 @@ function saveCurrentAsNewProfile(rawName = '') {
 function duplicateProfileById(profileId) {
   const src = props.state.profiles.find((p) => p.id === profileId);
   if (!src) return;
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   const copy = {
     id: createProfileId(),
-    name: `${src.name} (${t('play.custom_copy_suffix')})`.slice(0, 40),
+    name: `${layoutLabel(src.name)} (${t('play.custom_copy_suffix')})`.slice(0, 40),
     builtin: false,
     buttons: src.buttons.map((b) => sanitizeButton({ ...deepClonePlain(b), id: createButtonId() })),
   };
@@ -1982,7 +2063,6 @@ function deleteProfileById(profileId) {
   if (props.state.profiles.length <= 1) return;
   const idx = props.state.profiles.findIndex((p) => p.id === profileId);
   if (idx < 0) return;
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   props.state.profiles.splice(idx, 1);
   if (!props.state.profiles.some((p) => p.id === props.state.activeProfileId)) {
@@ -1992,7 +2072,6 @@ function deleteProfileById(profileId) {
 }
 
 function resetPresets() {
-  openedViaQuickRightHold.value = false;
   pushFullUndoSnapshot();
   const builtins = createBuiltinProfiles();
   const customOnly = props.state.profiles.filter((p) => !p.builtin);
@@ -2012,7 +2091,8 @@ function resetPresets() {
 }
 
 function openTransferModal(mode = 'export', targetId = null) {
-  openedViaQuickRightHold.value = false;
+  editorTab.value = 'profiles';
+  editorCollapsed.value = false;
   transferModal.mode = mode;
   transferModal.targetId = targetId;
   transferModal.open = true;
@@ -2025,15 +2105,24 @@ function onApplyImport({ parsed, importName, importStrategy }) {
   }
   if (parsed.profiles.length === 1) {
     const single = parsed.profiles[0];
-    const finalName = String(importName || '').trim().slice(0, 40) || single.name;
+    const typedName = String(importName || '').trim().slice(0, 40);
+    const finalName = !typedName || typedName === layoutLabel(single.name) ? single.name : typedName;
     if (importStrategy === 'replace' && activeProfile.value) {
-      activeProfile.value.name = finalName;
+      const replaced = sanitizeProfile({
+        ...single,
+        name: finalName,
+        id: activeProfile.value.id,
+        builtin: false,
+      });
+      activeProfile.value.name = replaced.name;
       activeProfile.value.builtin = false;
-      activeProfile.value.buttons.splice(
-        0,
-        activeProfile.value.buttons.length,
-        ...single.buttons.map((b) => sanitizeButton({ ...b, id: createButtonId() }))
-      );
+      activeProfile.value.device = replaced.device;
+      activeProfile.value.platform = replaced.platform;
+      if (!Array.isArray(activeProfile.value.docks)) {
+        activeProfile.value.docks = [];
+      }
+      activeProfile.value.docks.splice(0, activeProfile.value.docks.length, ...replaced.docks);
+      activeProfile.value.buttons.splice(0, activeProfile.value.buttons.length, ...replaced.buttons);
     } else {
       const added = sanitizeProfile({ ...single, name: finalName, id: createProfileId(), builtin: false });
       props.state.profiles.push(added);
@@ -2076,11 +2165,12 @@ useEscapeKey(
     if (isEditableEl(e.target)) return false;
     if (transferModal.open) {
       transferModal.open = false;
-    } else if (editorDrawerOpen.value) {
-      if (editorDrawerTab.value === 'inspector') cancelInspector();
-      else editorDrawerOpen.value = false;
+    } else if (isCompactEditor.value && !editorCollapsed.value) {
+      editorCollapsed.value = true;
     } else if (selectedIds.size > 0) {
       clearSelection();
+    } else if (editSession.hasChanges()) {
+      askingDiscard.value = true;
     } else {
       cancelEditing();
     }
@@ -2096,35 +2186,16 @@ function onEditKeyDown(e) {
     }
     return;
   }
-  if (isEditableEl(e.target) || e.key === 'Escape') return;
+  if (isEditableEl(e.target) || e.key === 'Escape' || askingDiscard.value) return;
 
+  const shortcut = resolveEditShortcut(e, selectedIds.size > 0);
+  if (!shortcut) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-
-  const mod = e.metaKey || e.ctrlKey;
-  if (mod && e.code === 'KeyZ') {
-    if (e.shiftKey) redo();
-    else undo();
-    return;
-  }
-  if (mod && e.code === 'KeyY') {
-    redo();
-    return;
-  }
-  if (selectedIds.size > 0) {
-    const step = e.shiftKey ? 2 : 0.5;
-    if (e.code === 'ArrowLeft') nudgeSelected(-step, 0);
-    else if (e.code === 'ArrowRight') nudgeSelected(step, 0);
-    else if (e.code === 'ArrowUp') nudgeSelected(0, -step);
-    else if (e.code === 'ArrowDown') nudgeSelected(0, step);
-    else if (e.code === 'Delete' || e.code === 'Backspace') deleteSelectedButtons();
-  }
-}
-
-function onEditKeyUp(e) {
-  if (!props.editing || isEditableEl(e.target)) return;
-  e.preventDefault();
-  e.stopImmediatePropagation();
+  if (shortcut.type === 'nudge') nudgeSelected(shortcut.dx, shortcut.dy);
+  else if (shortcut.type === 'undo') undo();
+  else if (shortcut.type === 'redo') redo();
+  else deleteSelectedButtons();
 }
 
 function handleWindowBlur() {
@@ -2160,7 +2231,9 @@ function onWindowPointerDownCapture(e) {
     hasAnyOpenDock.value &&
     !(
       target instanceof Element &&
-      target.closest('[data-play-ui-surface="custom-buttons-drawer"], [data-play-ui-surface="custom-buttons-fab"], .cb-btn')
+      target.closest(
+        '[data-play-ui-surface="custom-buttons-drawer"], [data-play-ui-surface="custom-buttons-fab"], [data-play-dock-toggle], .cb-btn'
+      )
     )
   ) {
     closeAllDocks({ onlyAutoCollapse: true });
@@ -2239,7 +2312,6 @@ function attachGlobalListeners() {
   globalListenersAttached = true;
   updateMeasuredViewport();
   window.addEventListener('keydown', onEditKeyDown, { capture: true });
-  window.addEventListener('keyup', onEditKeyUp, { capture: true });
   window.addEventListener('pointerdown', onWindowPointerDownCapture, { capture: true });
   window.addEventListener('wheel', onWindowWheelCapture, { capture: true, passive: false });
   window.addEventListener('pointermove', onWindowPointerMove);
@@ -2256,7 +2328,6 @@ function detachGlobalListeners() {
   if (!globalListenersAttached || typeof window === 'undefined') return;
   globalListenersAttached = false;
   window.removeEventListener('keydown', onEditKeyDown, { capture: true });
-  window.removeEventListener('keyup', onEditKeyUp, { capture: true });
   window.removeEventListener('pointerdown', onWindowPointerDownCapture, { capture: true });
   window.removeEventListener('wheel', onWindowWheelCapture, { capture: true });
   window.removeEventListener('pointermove', onWindowPointerMove);
@@ -2287,17 +2358,18 @@ watch(
       editOrientationOverride.value = null;
       pendingInspectBtnId = null;
       pendingOpenAction = null;
-      editSessionBaseline = null;
-      clearInspectorSession();
+      editSession.end();
+      askingDiscard.value = false;
       pendingControlUndoSnapshot = null;
-      openedViaQuickRightHold.value = false;
       clearRightHold();
       clearSelection();
-      editorDrawerOpen.value = false;
+      editorCollapsed.value = false;
+      editorTab.value = 'edit';
       multiSelectMode.value = false;
       transferModal.open = false;
       dragState.value = null;
       resizeState = null;
+      isResizingButton.value = false;
       guideX.value = null;
       guideY.value = null;
     }
@@ -2346,8 +2418,8 @@ function containsNode(node) {
 
 function openProfileManager() {
   if (props.editing) {
-    editorDrawerTab.value = 'profiles';
-    editorDrawerOpen.value = true;
+    editorTab.value = 'profiles';
+    editorCollapsed.value = false;
     transferModal.open = false;
   } else {
     pendingOpenAction = { kind: 'profiles' };
@@ -2663,7 +2735,7 @@ defineExpose({
 }
 
 .cb-dock-count {
-  font-size: 10px;
+  font-size: var(--play-font-note);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   opacity: 0.85;
@@ -2694,7 +2766,7 @@ defineExpose({
   border-radius: 6px;
   background: transparent;
   color: var(--play-text);
-  font-size: 11.5px;
+  font-size: var(--play-font-note);
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
@@ -2742,8 +2814,8 @@ defineExpose({
   align-items: center;
   gap: 6px;
   padding: 0 4px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: var(--play-font-note);
+  font-weight: 600;
   color: var(--play-text);
   white-space: nowrap;
   cursor: default;
@@ -2769,7 +2841,7 @@ defineExpose({
   border: 1px solid var(--play-border-strong);
   background: rgba(255, 255, 255, 0.08);
   color: var(--play-text);
-  font-size: 12px;
+  font-size: var(--play-font-note);
   font-weight: 600;
   cursor: pointer !important;
   white-space: nowrap;
@@ -2811,7 +2883,7 @@ defineExpose({
     min-width: 36px;
     height: 36px;
     padding: 0 10px;
-    font-size: 13px;
+    font-size: var(--play-font-body);
   }
 
   .cb-sw-btn-confirm { padding: 0 13px; }

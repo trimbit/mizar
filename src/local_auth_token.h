@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -21,6 +22,9 @@ namespace confighttp::local_auth_token {
 
   /** Whether an in-memory credential is currently active. */
   bool is_initialized();
+
+  /** Monotonic generation counter incremented on each successful token publish/rotation. */
+  std::uint64_t generation();
 
   /** Return the path of the currently published token file, or empty if inactive. */
   std::string current_path();

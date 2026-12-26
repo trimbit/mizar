@@ -5,6 +5,9 @@
 #pragma once
 
 // lib includes
+#include <cstdint>
+#include <string>
+
 #include <boost/log/common.hpp>
 #include <boost/log/sinks.hpp>
 
@@ -45,8 +48,18 @@ namespace logging {
 
   void formatter(const boost::log::record_view &view, boost::log::formatting_ostream &os);
 
+  /// Lines of earlier runs stay in the log file up to this size, so a past stream can still be looked up.
+  inline constexpr std::uintmax_t MAX_KEPT_LOG_BYTES = 16 * 1024 * 1024;
+
   /**
-   * @brief Initialize the logging system.
+   * @brief Drop the oldest lines of a log file that has grown too large.
+   * @param path The log file. Nothing happens when it does not exist.
+   * @param max_bytes Size to keep at most. The first line kept is always a complete one.
+   */
+  void trim_log_file(const std::string &path, std::uintmax_t max_bytes);
+
+  /**
+   * @brief Initialize the logging system. Adds to the log file of earlier runs.
    * @param min_log_level The minimum log level to output.
    * @param log_file The log file to write to.
    * @return An object that will deinitialize the logging system when it goes out of scope.

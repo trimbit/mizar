@@ -110,7 +110,7 @@ test('parseImportedProfilesJson enforces size, profile count, and button count c
   assert.throws(() => parseImportedProfilesJson(oversized), /exceeds maximum size/i);
 
   const manyProfiles = {
-    schema: 'lumen.customButtons.bundle.v1',
+    schema: 'mizar.customButtons.bundle.v1',
     globalOpacity: 0.72,
     profiles: Array.from({ length: MAX_PROFILES_COUNT + 10 }, (_, i) => ({
       name: `P${i}`,
@@ -135,17 +135,73 @@ test('parseImportedProfilesJson enforces size, profile count, and button count c
 });
 
 test('export and import single profile / bundle round-trip cleanly', () => {
+  assert.equal(CUSTOM_BUTTONS_STORAGE_KEY, 'mizar.play.customButtons.v1');
   const def = createDefaultCustomButtonsState();
   const singleJson = exportProfileJson(def.profiles[0]);
+  assert.equal(JSON.parse(singleJson).schema, 'mizar.customButtons.profile.v1');
   const parsedSingle = parseImportedProfileJson(singleJson);
   assert.equal(parsedSingle.name, def.profiles[0].name);
   assert.equal(parsedSingle.buttons.length, def.profiles[0].buttons.length);
 
   const bundleJson = exportAllProfilesJson({ ...def, globalOpacity: 0.65 });
+  assert.equal(JSON.parse(bundleJson).schema, 'mizar.customButtons.bundle.v1');
   const parsedBundle = parseImportedProfilesJson(bundleJson);
   assert.equal(parsedBundle.isBundle, true);
   assert.equal(parsedBundle.globalOpacity, 0.65);
   assert.equal(parsedBundle.profiles.length, def.profiles.length);
+
+  // Side docks and drawer button bindings must survive export/import round-trip with remapped dock IDs
+  const dockedProfile = {
+    id: 'p-docked',
+    name: 'Docked Mobile',
+    docks: [
+      { id: 'dock-a', label: 'Window', xPct: 98, yPct: 32, autoCollapse: true },
+      { id: 'dock-b', label: 'Clip', xPct: 98, yPct: 50, autoCollapse: false },
+    ],
+    buttons: [
+      { id: 'b1', label: 'Esc', type: 'key', vk: 0x1b, dockId: 'dock-a', placement: 'drawer' },
+      { id: 'b2', label: 'Copy', type: 'action', action: 'clipboard_copy', dockId: 'dock-b', placement: 'drawer' },
+      { id: 'b3', label: 'KB', type: 'action', action: 'soft_keyboard', dockId: null, placement: 'pinned' },
+    ],
+  };
+  const exportedDocked = exportProfileJson(dockedProfile);
+  const importedDocked = parseImportedProfileJson(exportedDocked);
+  assert.equal(importedDocked.docks.length, 2);
+  assert.equal(importedDocked.docks[0].label, 'Window');
+  assert.equal(importedDocked.docks[0].yPct, 32);
+  assert.equal(importedDocked.docks[0].autoCollapse, true);
+  assert.equal(importedDocked.docks[1].label, 'Clip');
+  assert.equal(importedDocked.docks[1].autoCollapse, false);
+  assert.notEqual(importedDocked.docks[0].id, 'dock-a');
+  assert.notEqual(importedDocked.docks[1].id, 'dock-b');
+  assert.equal(importedDocked.buttons[0].placement, 'drawer');
+  assert.equal(importedDocked.buttons[0].dockId, importedDocked.docks[0].id);
+  assert.equal(importedDocked.buttons[1].placement, 'drawer');
+  assert.equal(importedDocked.buttons[1].dockId, importedDocked.docks[1].id);
+  assert.equal(importedDocked.buttons[2].placement, 'pinned');
+  assert.equal(importedDocked.buttons[2].dockId, null);
+
+  // Legacy Lumen schemas must be rejected cleanly (no dual-format parsing)
+  assert.throws(
+    () =>
+      parseImportedProfilesJson(
+        JSON.stringify({
+          schema: 'lumen.customButtons.profile.v1',
+          profile: { name: 'Legacy', buttons: [{ label: 'A', type: 'key', vk: 0x41 }] },
+        })
+      ),
+    /unsupported button layout schema/i
+  );
+  assert.throws(
+    () =>
+      parseImportedProfilesJson(
+        JSON.stringify({
+          schema: 'lumen.customButtons.bundle.v1',
+          profiles: [{ name: 'Legacy', buttons: [{ label: 'A', type: 'key', vk: 0x41 }] }],
+        })
+      ),
+    /unsupported button layout schema/i
+  );
 });
 
 test('loadCustomButtonsState survives null elements and saveCustomButtonsState clamps globalOpacity', () => {

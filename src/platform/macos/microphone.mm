@@ -2,9 +2,8 @@
  * @file src/platform/macos/microphone.mm
  * @brief Definitions for microphone/audio capture and virtual microphone output on macOS.
  * @details Supports:
- *   - System audio capture via Core Audio System Tap (macOS 14.2+, preferred, with drift compensation & host mute)
- *   - System audio capture via ScreenCaptureKit (macOS 12.3+, fallback)
- *   - BlackHole / physical microphone capture via AVFoundation
+ *   - System audio capture via Core Audio System Tap (preferred, with drift compensation & host mute)
+ *   - BlackHole / explicit audio device capture via AVFoundation
  *   - Virtual microphone output via CoreAudio AUHAL (e.g. BlackHole 2ch / Mizar Microphone)
  */
 // standard includes
@@ -160,7 +159,7 @@ namespace platf {
       return AudioObjectSetPropertyData(kAudioObjectSystemObject, &addr, 0, nullptr, size, &device_id) == noErr;
     }
 
-    struct audio_device_info_t {
+    struct coreaudio_device_info_t {
       AudioDeviceID id {kAudioObjectUnknown};
       std::string name;
       std::string uid;
@@ -168,7 +167,7 @@ namespace platf {
       std::uint32_t output_channels {0};
     };
 
-    std::vector<audio_device_info_t> enumerate_audio_devices() {
+    std::vector<coreaudio_device_info_t> enumerate_coreaudio_devices() {
       AudioObjectPropertyAddress addr {
         kAudioHardwarePropertyDevices,
         kAudioObjectPropertyScopeGlobal,
@@ -183,10 +182,10 @@ namespace platf {
       if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, nullptr, &size, ids.data()) != noErr) {
         return {};
       }
-      std::vector<audio_device_info_t> devices;
+      std::vector<coreaudio_device_info_t> devices;
       devices.reserve(count);
       for (AudioDeviceID id : ids) {
-        audio_device_info_t info;
+        coreaudio_device_info_t info;
         info.id = id;
         info.name = get_audio_device_string_property(id, kAudioObjectPropertyName);
         info.uid = get_audio_device_string_property(id, kAudioDevicePropertyDeviceUID);
@@ -197,8 +196,8 @@ namespace platf {
       return devices;
     }
 
-    std::optional<audio_device_info_t> find_virtual_mic_device(std::string_view configured_virtual_sink) {
-      const auto devices = enumerate_audio_devices();
+    std::optional<coreaudio_device_info_t> find_virtual_mic_device(std::string_view configured_virtual_sink) {
+      const auto devices = enumerate_coreaudio_devices();
       if (!configured_virtual_sink.empty()) {
         for (const auto &dev : devices) {
           if (dev.output_channels > 0 && (dev.name == configured_virtual_sink || dev.uid == configured_virtual_sink)) {
@@ -572,7 +571,7 @@ namespace platf {
     }
 
     int init_mic_redirect_device() override {
-      std::optional<audio_device_info_t> target;
+      std::optional<coreaudio_device_info_t> target;
       std::shared_ptr<mic_ring_state_t> ring_state;
       std::shared_ptr<std::atomic<bool>> in_flight_flag;
       {
@@ -897,13 +896,8 @@ namespace platf {
           BOOST_LOG(error) << "\t"sv << [name UTF8String];
         }
 
-        if (@available(macOS 14.2, *)) {
-          BOOST_LOG(info) << "Tip: For system audio capture, grant System Audio Recording permission in System Settings -> Privacy & Security."sv;
-          BOOST_LOG(info) << "     Set audio_sink = system in your config to use Core Audio System Tap."sv;
-        } else {
-          BOOST_LOG(info) << "Tip: To capture system audio on older macOS, install BlackHole (brew install blackhole-2ch)"sv;
-          BOOST_LOG(info) << "     Then set it as the output device in System Settings, or use a Multi-Output Device."sv;
-        }
+        BOOST_LOG(info) << "Tip: For system audio capture, grant System Audio Recording permission in System Settings -> Privacy & Security."sv;
+        BOOST_LOG(info) << "     Set audio_sink = system in your config to use Core Audio System Tap."sv;
 
         return nullptr;
       }
@@ -918,28 +912,39 @@ namespace platf {
 
     bool is_sink_available(const std::string &sink) override {
       if (macos::is_system_audio_sink(sink)) {
-        if (@available(macOS 14.2, *)) {
-          return true;
-        }
+        return true;
       }
 
-      // Check for physical input devices
+      // Check for physical or virtual input devices
       return [AVAudio findMicrophone:[NSString stringWithUTF8String:sink.c_str()]] != nil;
     }
 
     std::optional<sink_t> sink_info() override {
       sink_t sink;
-
-      // Report available audio sources
-      if (@available(macOS 14.2, *)) {
-        sink.host = "System Audio (Core Audio Tap)";
-      }
-
+      sink.host = "System Audio (Core Audio Tap)";
       return sink;
     }
   };
 
   std::unique_ptr<audio_control_t> audio_control() {
     return std::make_unique<macos_audio_control_t>();
+  }
+
+  std::vector<audio_device_info_t> enumerate_audio_devices() {
+    const auto raw = enumerate_coreaudio_devices();
+    std::vector<audio_device_info_t> out;
+    out.reserve(raw.size());
+    for (const auto &dev : raw) {
+      if (dev.name.empty()) {
+        continue;
+      }
+      out.push_back(audio_device_info_t {
+        dev.name,
+        dev.uid,
+        dev.input_channels,
+        dev.output_channels,
+      });
+    }
+    return out;
   }
 }  // namespace platf

@@ -1,6 +1,6 @@
 /**
  * @file src/main.cpp
- * @brief Definitions for the main entry point for Sunshine.
+ * @brief Definitions for the main entry point for Mizar.
  */
 // standard includes
 #include <atomic>
@@ -30,6 +30,7 @@
 #endif
 #include "logging.h"
 #include "main.h"
+#include "mizar_build_version.h"
 #include "nvhttp.h"
 #include "process.h"
 #include "system_tray.h"
@@ -169,8 +170,15 @@ int main(int argc, char *argv[]) {
   mail::man = std::make_shared<safe::mail_raw_t>();
 
   // parse config file
-  if (config::parse(argc, argv)) {
-    return 0;
+  if (const int result = config::parse(argc, argv); result != 0) {
+    if (result > 0) {
+      return 0;  // --help
+    }
+#ifdef __APPLE__
+    return result == config::missing_apps_asset ? local_control::kExitCodeMissingAsset : local_control::kExitCodeInvalidConfig;
+#else
+    return EXIT_FAILURE;
+#endif
   }
 
   auto log_deinit_guard = logging::init(config::sunshine.min_log_level, config::sunshine.log_file);
@@ -191,9 +199,6 @@ int main(int argc, char *argv[]) {
     BOOST_LOG(info) << "config: '"sv << name << "' = "sv << val;
   }
   config::modified_config_settings.clear();
-
-  // Initialize display_cursor from config
-  display_cursor = config::video.show_cursor;
 
   if (!config::sunshine.cmd.name.empty()) {
     auto fn = cmd_to_func.find(config::sunshine.cmd.name);
@@ -260,7 +265,7 @@ int main(int argc, char *argv[]) {
     BOOST_LOG(info) << label << " handler called"sv;
 
     auto task = []() {
-      BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
+      BOOST_LOG(fatal) << "10 seconds passed, yet "sv << PROJECT_NAME << " is still running: Forcing shutdown"sv;
       logging::log_flush();
       lifetime::debug_trap();
     };
@@ -286,7 +291,7 @@ int main(int argc, char *argv[]) {
 
   proc::refresh(config::stream.file_apps);
 
-  // If any of the following fail, we log an error and continue event though sunshine will not function correctly.
+  // If any of the following fail, we log an error and continue even though Mizar will not function correctly.
   // This allows access to the UI to fix configuration problems or view the logs.
 
   auto platf_deinit_guard = platf::init();
@@ -362,7 +367,7 @@ int main(int argc, char *argv[]) {
 #endif
 
   bool tray_started = false;
-  if (tray_is_enabled && config::sunshine.system_tray && !host_managed && !shutdown_event->peek()) {
+  if (tray_is_enabled && !host_managed && !shutdown_event->peek()) {
     BOOST_LOG(info) << "Starting system tray"sv;
     tray_started = (system_tray::init_tray() == 0);
   }
@@ -373,11 +378,11 @@ int main(int argc, char *argv[]) {
   local_control_guard.reset();
 #endif
 
-  clipboard::stop();
-  clipboard_deinit_guard.disable();
-
   httpThread.join();
   configThread.join();
+  // No configuration writer can restart the clipboard worker after this point.
+  clipboard::stop();
+  clipboard_deinit_guard.disable();
   rtspThread.join();
 
   cancel_signal_sources();

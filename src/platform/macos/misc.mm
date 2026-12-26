@@ -40,7 +40,9 @@
 // local includes
 #include "misc.h"
 #include "virtual_display.h"
+#include "src/config.h"
 #include "src/entry_handler.h"
+#include "src/local_control.h"
 #include "src/logging.h"
 #include "src/platform/common.h"
 
@@ -52,54 +54,39 @@ namespace bp = boost::process::v1;
 
 namespace platf {
 
-// Even though the following two functions are available starting in macOS 10.15, they weren't
-// actually in the Mac SDK until Xcode 12.2, the first to include the SDK for macOS 11
-#if __MAC_OS_X_VERSION_MAX_ALLOWED < 110000  // __MAC_11_0
-  // If they're not in the SDK then we can use our own function definitions.
-  // Need to use weak import so that this will link in macOS 10.14 and earlier
-  extern "C" bool CGPreflightScreenCaptureAccess(void) __attribute__((weak_import));
-  extern "C" bool CGRequestScreenCaptureAccess(void) __attribute__((weak_import));
-#endif
-
   namespace {
     auto screen_capture_allowed = std::atomic<bool> {false};
   }  // namespace
 
   // Return whether screen capture is allowed for this process.
   bool is_screen_capture_allowed() {
-    return screen_capture_allowed;
+    return screen_capture_allowed.load(std::memory_order_acquire);
+  }
+
+  void report_screen_capture_permission_revoked(std::string reason) {
+    const bool was_allowed = screen_capture_allowed.exchange(false, std::memory_order_acq_rel);
+    if (reason.empty()) {
+      reason = "Screen Recording permission was revoked";
+    }
+    if (was_allowed) {
+      BOOST_LOG(error) << "Screen capture permission revoked: "sv << reason;
+      local_control::notify_permission_revoked("screenRecording", std::move(reason));
+    }
   }
 
   std::unique_ptr<deinit_t> init() {
-    // This will generate a warning about CGPreflightScreenCaptureAccess and
-    // CGRequestScreenCaptureAccess being unavailable before macOS 10.15, but
-    // we have a guard to prevent it from being called on those earlier systems.
-    // Unfortunately the supported way to silence this warning, using @available,
-    // produces linker errors for __isPlatformVersionAtLeast, so we have to use
-    // a different method.
-    // We also ignore "tautological-pointer-compare" because when compiling with
-    // Xcode 12.2 and later, these functions are not weakly linked and will never
-    // be null, and therefore generate this warning. Since we are weakly linking
-    // when compiling with earlier Xcode versions, the check for null is
-    // necessary, and so we ignore the warning.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
-#pragma clang diagnostic ignored "-Wtautological-pointer-compare"
-    if ([[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:((NSOperatingSystemVersion) {10, 15, 0})] &&
-        // Double check that these weakly-linked symbols have been loaded:
-        CGPreflightScreenCaptureAccess != nullptr && CGRequestScreenCaptureAccess != nullptr &&
-        !CGPreflightScreenCaptureAccess()) {
+    if (!CGPreflightScreenCaptureAccess()) {
       BOOST_LOG(error) << "No screen capture permission!"sv;
-      BOOST_LOG(error) << "Please activate it in 'System Preferences' -> 'Privacy' -> 'Screen Recording'"sv;
+      BOOST_LOG(error) << "Please activate it in 'System Settings' -> 'Privacy & Security' -> 'Screen & System Audio Recording'"sv;
       const char *host_managed = std::getenv("MIZAR_HOST_MANAGED");
       if (host_managed == nullptr || std::string_view(host_managed) != "1") {
         CGRequestScreenCaptureAccess();
       }
       return nullptr;
     }
-#pragma clang diagnostic pop
     // Record that we determined that we have the screen capture permission.
-    screen_capture_allowed = true;
+    screen_capture_allowed.store(true, std::memory_order_release);
+    local_control::notify_state_changed();
     return std::make_unique<deinit_t>();
   }
 
@@ -110,6 +97,34 @@ namespace platf {
     }
 
     return fs::path {homedir} / "Library" / "Application Support" / "Mizar";
+  }
+
+  fs::path assets_dir_for_executable(const fs::path &executable_path) {
+    const auto exe_dir = executable_path.parent_path();
+    if (exe_dir.filename() == "MacOS" && exe_dir.parent_path().filename() == "Contents") {
+      return exe_dir.parent_path() / "Resources" / "assets";
+    }
+    return fs::path {SUNSHINE_ASSETS_DIR};
+  }
+
+  fs::path assets_dir() {
+    static const fs::path resolved = []() -> fs::path {
+      uint32_t size = 0;
+      _NSGetExecutablePath(nullptr, &size);
+      if (size > 0) {
+        std::string buf(size, '\0');
+        if (_NSGetExecutablePath(buf.data(), &size) == 0) {
+          std::error_code ec;
+          auto exe_path = fs::weakly_canonical(fs::path(buf.c_str()), ec);
+          if (ec) {
+            exe_path = fs::path(buf.c_str());
+          }
+          return assets_dir_for_executable(exe_path);
+        }
+      }
+      return fs::path {SUNSHINE_ASSETS_DIR};
+    }();
+    return resolved;
   }
 
   using ifaddr_t = util::safe_ptr<ifaddrs, freeifaddrs>;
@@ -401,6 +416,12 @@ namespace platf {
     platf::wake_display();
   }
 
+  extern "C" void macos_report_screen_capture_permission_revoked(const char *reason) {
+    platf::report_screen_capture_permission_revoked(
+      (reason != nullptr && reason[0] != '\0') ? std::string(reason) : std::string("Screen Recording permission was revoked")
+    );
+  }
+
   bool is_screen_locked() {
     CFDictionaryRef session = CGSessionCopyCurrentDictionary();
     if (session) {
@@ -415,7 +436,7 @@ namespace platf {
   }
 
   void streaming_will_start() {
-    ::virtual_display_cancel_destroy();
+    ::virtual_display_on_streaming_started();
 
     // 1. Explicitly wake up the display if it is sleeping (e.g., at lock screen or idle sleep)
     wake_display();
@@ -473,10 +494,13 @@ namespace platf {
   }
 
   void streaming_will_stop() {
-    // Keep the virtual display warm for 30 minutes after disconnect so quick reconnects
-    // reuse it in 0ms; power assertions are still released immediately below so macOS can sleep.
-    constexpr int kVirtualDisplayKeepAliveSeconds = 30 * 60;
-    ::virtual_display_schedule_destroy(kVirtualDisplayKeepAliveSeconds);
+    // On a headless host with virtual_display enabled (and no explicit physical output_name),
+    // retain the virtual display as a persistent anchor so disconnects leave no display gap and
+    // reconnects reshape in-place. When a physical display is present, keep it warm for 30 min.
+    constexpr int kVirtualDisplayKeepAliveSeconds = MIZAR_VD_DEFAULT_WARM_STANDBY_SECONDS;
+    const auto display_cfg = config::display_runtime_config();
+    const bool anchor_policy_enabled = display_cfg.virtual_display_enabled && display_cfg.output_name.empty();
+    ::virtual_display_on_streaming_stopped(anchor_policy_enabled, kVirtualDisplayKeepAliveSeconds);
 
     std::lock_guard lg {power_assertion_mutex};
 
@@ -557,13 +581,14 @@ namespace platf {
   }
 
   void restart() {
-    // Mizar.app supervises mizar-core directly; exit cleanly so the host shell can relaunch it.
-    BOOST_LOG(info) << "Requesting Mizar engine restart"sv;
-    lifetime::exit_sunshine(0, true);
+    // Exit cleanly with the dedicated restart exit code so Mizar.app relaunches mizar-core
+    // without treating an intentional restart as a crash, while keeping standalone teardown clean.
+    BOOST_LOG(info) << "Requesting Mizar engine restart (exit code "sv << local_control::kExitCodeRestartRequested << ')';
+    lifetime::exit_sunshine(local_control::kExitCodeRestartRequested, true);
   }
 
   void quit() {
-    lifetime::exit_sunshine(0, true);
+    lifetime::exit_sunshine(local_control::kExitCodeCleanShutdown, true);
   }
 
   int set_env(const std::string &name, const std::string &value) {
@@ -1059,7 +1084,7 @@ namespace platf {
       return boost::asio::ip::host_name();
     } catch (boost::system::system_error &err) {
       BOOST_LOG(error) << "Failed to get hostname: "sv << err.what();
-      return "Sunshine"s;
+      return "Mizar"s;
     }
   }
 

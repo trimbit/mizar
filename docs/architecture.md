@@ -1,6 +1,6 @@
-# Lumen Architecture & Technical Deep Dive
+# Mizar Architecture & Technical Deep Dive
 
-This document describes Lumen's macOS Apple Silicon streaming architecture,
+This document describes Mizar's macOS Apple Silicon streaming architecture,
 subsystem internals, and key source files. For installation and user
 configuration, see [README.md](../README.md).
 
@@ -20,13 +20,13 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
   │    ├─ ScreenCaptureKit (SCStream) captures virtual display (NV12 / P010 IOSurface)
   │    ├─ Optional Metal MPS downscaler (Lanczos luma + Bilinear 4:2:0 chroma for fractional HiDPI; bypassed on 1:1 / 2x)
   │    ├─ Optional 2-pass Metal luminance analyzer (HDR10+ / Dolby Vision RPU)
-  │    ├─ Native VTCompressionSession (H.264 / HEVC / AV1, zero-copy CVPixelBuffer)
+  │    ├─ Native VTCompressionSession (H.264 / HEVC, zero-copy CVPixelBuffer)
   │    ├─ Parallel capture/encode threads + bounded 2-frame async backpressure
   │    └─ Moonlight UDP (with dynamic/auto FEC & video pacing) or WebRTC DTLS-SRTP
   │
   ├─ Audio Pipeline
-  │    ├─ Core Audio System Tap (macOS 14.2+, drift compensation & host mute)
-  │    ├─ ScreenCaptureKit minimal SCStream fallback (macOS 12.3+)
+  │    ├─ Core Audio System Tap (macOS 15+, drift compensation & host mute)
+  │    ├─ AVFoundation explicit/virtual device capture (e.g. BlackHole)
   │    ├─ TPCircularBuffer → FEC-aligned silence gate → Opus → Network
   │    └─ Client microphone stream → mic_mixer → CoreAudio AUHAL virtual mic
   │
@@ -38,7 +38,8 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
   │    └─ Web UI & Signaling: HTTPS listener on :47990
   │
   └─ Last client disconnects
-       └─ vd_helper receives SIGTERM and destroys the virtual display
+       ├─ Headless host (virtual_display enabled): keeps vd_helper alive as a persistent anchor for in-place reuse
+       └─ Physical display present: enters 30 min warm standby before sending SIGTERM to vd_helper
 ```
 
 ---
@@ -52,9 +53,9 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 | `src/platform/macos/vt_encoder.h` / `.mm` | Native `VTCompressionSession` encoder — async callback output, `kMaxInFlight = 2` backpressure, zero-copy IOSurface `CVPixelBuffer` submission, AVCC/HVCC → Annex-B framing, HDR10 ST.2086/CLLI metadata, `MaxKeyFrameInterval = INT_MAX`, live bitrate control, and race-free teardown |
 | `src/platform/macos/av_audio.h` / `.mm` | Core Audio System Tap (macOS 14.2+) with clock drift compensation, host-mute support, and lock-free consumer wakeup (`audio_capture.h`, `audio_consumer_gate.h`, `coreaudio_helpers.h`), plus AVFoundation device capture |
 | `src/platform/macos/microphone.mm` | Unified audio capture backend (Core Audio Tap → AVFoundation explicit device) plus client-mic CoreAudio AUHAL output mixer |
-| `src/platform/macos/virtual_display.h` / `.m` & `vd_helper.m` | On-demand `CGVirtualDisplay` subprocess lifecycle, SkyLight activation, Retina/HiDPI geometry (`virtual_display_geometry.*`), and bounded ColorSync identity (`virtual_display_identity.h`) |
-| `src/platform/macos/display.mm` & `sc_capture.h` / `.m` | Virtual display detection, zero-copy `CVPixelBuffer` capture, 10-bit EDR/HDR10 capture, and idle frame / dirty-rect filtering |
-| `src/platform/macos/metal_downscaler.h` / `.mm` | Zero-copy Metal Performance Shaders (`MPSImageLanczosScale` luma + `MPSImageBilinearScale` 4:2:0 chroma) downscaler for fractional HiDPI (`1.25×`/`1.33×`/`1.5×`/`1.75×`) without `VTPixelTransfer`; bypassed on exact `1.0×`/`2.0×`, overrideable via `LUMEN_MACOS_DOWNSCALE` (`auto`/`lanczos`/`bilinear`/`off`) |
+| `src/platform/macos/virtual_display.h` / `.m`, `virtual_display_lifecycle.h`, `virtual_display_barrier.h` & `vd_helper.m` | On-demand `CGVirtualDisplay` subprocess lifecycle with headless persistent display anchor state machine, CoreGraphics reconfiguration synchronization barrier, SkyLight activation, Retina/HiDPI geometry (`virtual_display_geometry.*`), and bounded ColorSync identity (`virtual_display_identity.h`) |
+| `src/platform/macos/display.mm` & `sc_capture.h` / `.m` / `sc_capture_pacing.h` / `sc_capture_pipeline.h` | Virtual display detection, zero-copy `CVPixelBuffer` capture, 10-bit EDR/HDR10 capture, software fractional pacing, idle frame / dirty-rect filtering, and high-refresh WindowServer pipeline selection via `MIZAR_MACOS_SCK_PIPELINE` (`auto`/`direct`/`ignore_shadows`/`opaque`/`opaque_noshadow`/`exclude_indicator`), documented in [docs/macos-sck-capture.md](macos-sck-capture.md) |
+| `src/platform/macos/metal_downscaler.h` / `.mm` | Zero-copy Metal Performance Shaders (`MPSImageLanczosScale` luma + `MPSImageBilinearScale` 4:2:0 chroma) downscaler for fractional HiDPI (`1.25×`/`1.33×`/`1.5×`/`1.75×`) without `VTPixelTransfer`; bypassed on exact `1.0×`/`2.0×`, overrideable via `MIZAR_MACOS_DOWNSCALE` (`auto`/`lanczos`/`bilinear`/`off`) |
 | `src/platform/macos/hdr_capture.h`, `hdr_dynamic_metadata.*`, `hdr_luminance_analyzer.*` | EDR mastering luminance derivation, zero-copy 2-pass Metal compute luminance analysis, HDR10+ ST 2094-40 Type-35 prefix SEI, and Dolby Vision 8.1/8.4 `UNSPEC62` RPU generation |
 | `src/platform/macos/input.mm`, `keyboard_input.h`, `unicode_input.h` | Dynamic virtual display targeting, native Caps Lock toggle/input-source switching, volume/media transport keys, and Unicode input |
 | `src/platform/macos/hid_gamepad.h` / `.m` | Optional virtual USB gamepad via `IOHIDUserDevice` with generic VID/PID for SDL IOKit HID compatibility |
@@ -64,14 +65,15 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 
 | File(s) | Responsibility |
 |---------|----------------|
-| `src/video.h` / `.cpp` & `src/cbs.h` / `.cpp` | Native `VTCompressionSession` integration (`h264_vt`/`hevc_vt`/`av1_vt`), raw-buffer CBS VUI validation/patching, `PARALLEL_ENCODING`, and staged idle FPS ramp-down |
+| `src/video.h` / `.cpp` & `src/cbs.h` / `.cpp` | Native `VTCompressionSession` integration (`h264_vt`/`hevc_vt`; default macOS build does not enable AV1 encoding), raw-buffer CBS VUI validation/patching, `PARALLEL_ENCODING`, and staged idle FPS ramp-down |
 | `src/audio_silence_gate.h` & `src/audio.h` / `.cpp` | Cross-platform `silence_gate_t` (`1000 ms` initial warmup, `500 ms` silence hangover, 4-packet audio FEC block alignment, `CONTINUOUS_AUDIO` bypass) |
 | `src/abr.*`, `src/video_fec.*`, `src/video_pacing.h` | Adaptive bitrate (host ceiling clamping/restoration), sliding-window Reed-Solomon dynamic/auto video FEC, and UDP large-frame video pacing |
 | `src/hdr_negotiation.h` | Dynamic HDR RTSP negotiation (`X-SS-Dynamic-HDR`) |
 | `src/clipboard.*`, `src/clipboard_file_offer.*`, `src/clipboard_file_pull.*` | Foundation `0x5508` clipboard protocol and paired mTLS chunked file offer/pull endpoints |
 | `src/web_files/web_files.h` / `.cpp` | Zero-host-dependency sandboxed HTTPS `/api/files/*` transfer core (canonical path checks, symlink escape rejection, Windows reserved-name filtering, injected sensitive-path blacklist) |
+| `src/mizar_diagnostics.h` / `.cpp` | Mizar-specific non-realtime diagnostics, endpoint discovery, log/config secret redaction, and host health checks extracted from `confighttp.cpp` |
 | `src/webrtc/webrtc_protocol.*`, `webrtc_rtp.*`, `webrtc_host.*`, `src/webrtc_transport.*` | `libdatachannel` WebRTC transport split into pure protocol/SDP/ICE/TURN and RTP/RTCP/RTX cores plus a macOS host session bridge |
-| `src_assets/common/assets/web/play/*` & `play.html` | Modular Vue 3 `/play` WebRTC client consuming `/api/webrtc/config` (`platform`, `apps`, `capabilities`) |
+| `src_assets/common/assets/web/admin/*` & `play/*` | Unified Vue 3 SPA (`index.html`): `admin/*` is strictly type-checked via `tsconfig.json` and lazy-loaded `/play` (`play/*`, zero reverse dependency on `admin/*`) is type-checked via `tsconfig.play.json` (`checkJs`) |
 | `cmake/compile_definitions/macos.cmake` & `cmake/dependencies/common.cmake` | macOS frameworks (ScreenCaptureKit, VideoToolbox, Core Audio, Metal, MetalPerformanceShaders, IOKit), helper targets, and Opus include path fix |
 
 ---
@@ -80,33 +82,59 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 
 ### 1. Virtual Display System (`CGVirtualDisplay`)
 
-Lumen creates virtual displays on demand via Apple's private `CGVirtualDisplay`
+Mizar creates virtual displays on demand via Apple's private `CGVirtualDisplay`
 API (macOS 14+), eliminating third-party virtual display apps.
 
 **Why a dedicated subprocess (`vd_helper`)?** Creating a `CGVirtualDisplay`
 directly inside the main streaming daemon hits TCC and WindowServer context
 constraints. Spawning `vd_helper` isolates display ownership in a clean process:
 
-1. Builds a `CGVirtualDisplayDescriptor` matching the requested resolution and
-   geometry-derived Retina backing mode first so WindowServer selects the
-   target HiDPI mode immediately upon creation.
+1. Builds a `CGVirtualDisplayDescriptor` with a 4096×4096 pixel limit (raised for
+   larger requests) so later geometries fit without recreating the display, and
+   lists the requested backing mode first.
 2. Creates the `CGVirtualDisplay` and activates it via `SLSConfigureDisplayEnabled`
    (SkyLight private API).
 3. Forces extend mode (macOS may otherwise auto-mirror new virtual displays,
    hiding them from `CGGetActiveDisplayList`).
-4. Validates the resulting logical/pixel dimensions (`CGDisplaySetDisplayMode`
-   is kept only as a native 1x fallback; HiDPI never relies on post-create mode
-   switching).
-5. Writes `<displayID> <potentialEDR>` to stdout (consumed by Lumen).
+4. Validates the resulting logical/pixel dimensions. A new display may start in
+   the 1x twin of a HiDPI mode; `vd_helper` then switches it explicitly, after a
+   short settle window so WindowServer does not revert the switch. If the
+   HiDPI mode is not synthesized, creation is retried with a descriptor sized
+   exactly to the request, then with native 1x.
+5. Writes `<displayID> <potentialEDR>` to stdout (consumed by Mizar).
 6. Stays alive holding the display reference until terminated with `SIGTERM`.
 
+**Headless Persistent Anchor & In-Place Reshape:** On a headless Mac (no
+physical non-virtual display online) with `virtual_display` enabled, Mizar
+transitions the live virtual display to a persistent `headless_anchor` state on
+disconnect instead of destroying `vd_helper`, preventing headless cursor-reset
+storms and WindowServer fence stalls on cold create/destroy. Subsequent
+connections, orientation changes, and HiDPI/scale switches send `RESIZE` to the
+live `vd_helper`, which applies new settings and commits a display
+configuration in place while keeping the same `CGDirectDisplayID` and running
+`SCStream`. Clean teardown still runs on `mizar-core` exit, when
+`virtual_display` is disabled, or after a short grace period when a physical
+monitor is attached while idle; `FD_CLOEXEC` pipes plus a parent-exit kqueue
+source in `vd_helper` prevent orphan processes.
+
+**Reconfiguration Synchronization Barrier:** Before mutating display modes,
+`video::begin_virtual_display_resize()` quiesces ScreenCaptureKit callbacks
+and parks `captureThread` at an explicit barrier (`capture_quiesce_barrier_t`).
+After `vd_helper` creates or reshapes the display, `mizar-core` waits on a
+bounded CoreGraphics reconfiguration confirmation barrier
+(`CGDisplayRegisterReconfigurationCallback` + online status + non-empty bounds
+matching the new geometry) and confirms `SCShareableContent` geometry before
+updating or resuming `SCStream`, rejecting any stale `displayID = 0` or
+zero-rect capture target.
+
 **Physical Dimensions & ColorSync Identity:** `CGVirtualDisplay` rejects
-excessive pixel densities relative to declared physical size, so Lumen declares
+excessive pixel densities relative to declared physical size, so Mizar declares
 a fixed 27-inch equivalent (`597×336 mm`) purely as display metadata. To prevent
 macOS ColorSync from accumulating duplicate ICC profiles across sessions,
-native 1x modes share a single product ID (`0x5678`), while HiDPI modes derive
+native 1x modes share a single product ID (`0x4D01`), while HiDPI modes derive
 a deterministic product ID from `(logical, backing)` geometry alone (excluding
-refresh rate and HDR state).
+refresh rate and HDR state). A display keeps the identity it was created with
+across in-place resizes.
 
 ### 2. Native System Audio Capture
 
@@ -120,7 +148,7 @@ refresh rate and HDR state).
 
 ### 3. Native VideoToolbox Encoder & Parallel Pipeline
 
-Lumen encodes directly with Apple's native `VTCompressionSession` API
+Mizar encodes directly with Apple's native `VTCompressionSession` API
 (`src/platform/macos/vt_encoder.{h,mm}`), replacing FFmpeg's `videotoolboxenc`
 wrapper:
 
@@ -137,7 +165,7 @@ wrapper:
 - **Apple Silicon H.264 reference buffer fix:** Setting
   `kVTCompressionPropertyKey_ReferenceBufferCount = 1` on Apple Silicon H.264
   forces every frame to become an IDR (~10x frame size), whereas leaving it
-  unset can stall M1 after the initial IDR. Lumen sets
+  unset can stall M1 after the initial IDR. Mizar sets
   `ReferenceBufferCount = max(2, numRefFrames)` for H.264 and `1` for HEVC.
 
 ### 4. Adaptive Bitrate (ABR), Dynamic/Auto FEC & Video Pacing
@@ -175,10 +203,10 @@ HEVC 4:4:4 10-bit), player configuration, and HDCP/DRM limitations.
 
 ### 6. Idle Bandwidth & Power Optimizations
 
-- **Staged Idle FPS Ramp-Down & Micro-Motion Throttling:** With
-  `minimum_fps_target = 0`, static screens ramp down to 5 FPS after 2 seconds
-  and 0.25 FPS (1 frame every 4 seconds) after 10 seconds. Idle ScreenCaptureKit
-  callbacks without new content are ignored, and tiny non-interactive dirty
+- **Staged Idle FPS Ramp-Down & Micro-Motion Throttling:** Controlled by
+  `idle_fps_enabled`, `idle_stage1_delay` / `idle_stage1_fps` (default 2s / 5 FPS),
+  and `idle_stage2_delay` / `idle_stage2_fps` (default 10s / 0.25 FPS). Idle
+  ScreenCaptureKit callbacks without new content are ignored, and tiny non-interactive dirty
   regions (e.g., blinking carets or sidebar spinners) stay throttled until user
   input or substantial visual change arrives.
 - **FEC-Aligned Audio Silence Gate (`src/audio_silence_gate.h`):** Unless the
@@ -188,7 +216,7 @@ HEVC 4:4:4 10-bit), player configuration, and HDCP/DRM limitations.
 
 ### 7. Virtual HID Gamepad (`IOHIDUserDevice`)
 
-When AMFI is disabled and `hid_entitlements.plist` is attached, Lumen exposes a
+When AMFI is disabled and `hid_entitlements.plist` is attached, Mizar exposes a
 generic virtual USB gamepad (`VID 0x1209` / `PID 0x5853`, 16 digital buttons,
 4 stick axes + 2 triggers). A generic VID/PID is chosen deliberately so SDL uses
 its IOKit HID backend directly instead of deferring to Apple's Game Controller
@@ -197,14 +225,18 @@ framework (which ignores `IOHIDEventDummyService`).
 ### 8. Browser WebRTC (`/play`) & Sandboxed File Transfer
 
 - **WebRTC Core (`src/webrtc/`):** Uses `libdatachannel` (`libjuice` ICE,
-  `libsrtp`, `usrsctp`) for AV1/H.265/H.264 video up to 500 Mbps, configurable
+  `libsrtp`, `usrsctp`) for H.265/H.264 video up to 500 Mbps (AV1 protocol
+  constants are reserved for multi-host compatibility; default macOS builds
+  encode H.264/HEVC), configurable
   Opus audio, RTX retransmission cache, RTCP NACK/PLI/FIR/RR handling,
   input/clipboard data channels, and remote/local synced cursor shapes. See
   [docs/webrtc-public-direct.md](webrtc-public-direct.md) for STUN/TURN and
   remote deployment details.
 - **Sandboxed File Transfer (`src/web_files/`):** Confined by default to
-  `~/Downloads/Lumen` (`web_file_transfer_dir`). Optional `$HOME` browsing
-  requires explicit `web_files_allow_home = enabled` and enforces canonical path
+  `~/Downloads/Mizar`. Uploads default to that root. Explicitly setting
+  `web_files_allow_home = enabled` expands browsing to `$HOME` and changes the
+  default upload folder to `~/Downloads/Mizar/webplay`. A custom
+  `web_file_transfer_dir` must stay within the active root. The service enforces canonical path
   validation, symlink escape checks, and a sensitive-path blacklist.
 
 ### 9. macOS Build Fixes
@@ -214,12 +246,12 @@ working around several toolchain quirks (handled automatically by
 `scripts/build.sh`):
 
 1. **SDK C++ Headers:** `/Library/Developer/CommandLineTools/usr/include/c++/v1/`
-   may contain only a marker file; Lumen passes `-nostdinc++ -cxx-isystem "$SDK_PATH/usr/include/c++/v1"`
+   may contain only a marker file; Mizar passes `-nostdinc++ -cxx-isystem "$SDK_PATH/usr/include/c++/v1"`
    and `-DCMAKE_OSX_SYSROOT="$SDK_PATH"`.
 2. **OpenSSL 3 Headers:** Explicitly adds `$(brew --prefix openssl@3)/include`
    to C/C++ flags and sets `OPENSSL_ROOT_DIR`.
 3. **Opus Include Path:** `cmake/dependencies/common.cmake` resolves the parent
    include directory so `#include <opus/opus_multistream.h>` compiles cleanly.
 
-For maintainer details on cross-platform shared modules, see
-[docs/dual-platform-sync.md](dual-platform-sync.md).
+For the modular Web streaming package design, see
+[docs/maintenance/web-module.md](maintenance/web-module.md).

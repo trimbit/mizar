@@ -304,14 +304,10 @@ namespace abr {
     g_sessions[client_key] = std::move(state);
   }
 
-  void apply_host_ceiling(int host_max_bitrate_kbps) {
+  void apply_ceiling(const std::string &client_key, int ceiling_kbps) {
     std::lock_guard lg {g_mutex};
-    for (auto &[client_key, state] : g_sessions) {
-      (void) client_key;
-      if (!state.config.enabled) {
-        continue;
-      }
-      apply_range(state, host_max_bitrate_kbps);
+    if (const auto it = g_sessions.find(client_key); it != g_sessions.end() && it->second.config.enabled) {
+      apply_range(it->second, ceiling_kbps);
     }
   }
 

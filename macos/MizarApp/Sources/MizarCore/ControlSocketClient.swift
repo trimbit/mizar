@@ -1,45 +1,63 @@
 import Darwin
 import Foundation
 
-public enum ControlSocketError: LocalizedError {
+public enum ControlSocketError: LocalizedError, Equatable, Sendable {
     case invalidPath
     case socketCreateFailed(Int32)
     case connectFailed(Int32)
     case sendFailed(Int32)
     case receiveFailed(Int32)
     case emptyResponse
-    case remoteError(String)
-    case decodingFailed(String)
+    case remoteError(code: String, message: String)
+    case contractViolation(String)
 
     public var errorDescription: String? {
         switch self {
         case .invalidPath:
-            return "本机控制通道路径无效"
+            return MizarStrings.text("Invalid local control socket path")
         case .socketCreateFailed(let code):
-            return "创建本机通信通道失败 (errno \(code))"
+            return MizarStrings.text("Couldn’t create the control socket (errno %@)", "\(code)")
         case .connectFailed(let code):
-            return "无法连接到 Mizar 核心服务 (errno \(code))"
+            return MizarStrings.text("Couldn’t connect to Mizar Core (errno %@)", "\(code)")
         case .sendFailed(let code):
-            return "发送控制指令失败 (errno \(code))"
+            return MizarStrings.text("Couldn’t send the control request (errno %@)", "\(code)")
         case .receiveFailed(let code):
-            return "读取核心服务响应失败 (errno \(code))"
+            return MizarStrings.text("Couldn’t read the core response (errno %@)", "\(code)")
         case .emptyResponse:
-            return "核心服务未返回响应"
-        case .remoteError(let msg):
-            return msg
-        case .decodingFailed(let msg):
-            return "解析核心服务响应失败: \(msg)"
+            return MizarStrings.text("No response from the core")
+        case .remoteError(let code, let message):
+            return "[\(code)] \(message)"
+        case .contractViolation(let detail):
+            return MizarStrings.text("Unexpected control protocol response (%@)", "\(detail)")
         }
     }
 }
 
-public final class ControlSocketClient: @unchecked Sendable {
+public enum SocketOccupationStatus: Equatable, Sendable {
+    case available
+    case occupiedByLiveCore(pid: Int32, instanceId: String)
+    case occupiedByUnknownProcess
+    case nonSocketPath
+}
+
+public protocol ControlTransport: Sendable {
+    func fetchStatus() throws -> EngineStatusPayload
+    func pairWithPin(_ pin: String, name: String) throws -> PinResult
+    func setupInitialCredentials(username: String, password: String) throws -> CredentialsSetupResult
+    func disconnectAll() throws -> DisconnectResult
+    func unpair(uuid: String) throws -> UnpairResult
+    func requestRestart() throws -> RestartResult
+    func requestShutdown() throws -> ShutdownResult
+    func probeSocketOccupation() -> SocketOccupationStatus
+}
+
+public final class ControlSocketClient: ControlTransport, @unchecked Sendable {
     public let socketPath: String
     private let timeoutSeconds: Int
 
     public init(socketPath: String, timeoutSeconds: Int = 2) {
         self.socketPath = socketPath
-        self.timeoutSeconds = timeoutSeconds
+        self.timeoutSeconds = max(1, timeoutSeconds)
     }
 
     public func sendRawJSON(_ requestObject: [String: Any]) throws -> Data {
@@ -131,21 +149,32 @@ public final class ControlSocketClient: @unchecked Sendable {
         return responseData
     }
 
-    public func request<T: Decodable>(_ object: [String: Any], as type: T.Type) throws -> T {
-        let raw = try sendRawJSON(object)
+    public static func decodeEnvelope<T: Decodable>(_ raw: Data, as type: T.Type) throws -> T {
         let envelope: ControlResponse<T>
         do {
             envelope = try JSONDecoder().decode(ControlResponse<T>.self, from: raw)
+        } catch let err as DecodingError {
+            throw ControlSocketError.contractViolation(describeDecodingError(err))
         } catch {
-            throw ControlSocketError.decodingFailed(error.localizedDescription)
+            throw ControlSocketError.contractViolation(error.localizedDescription)
         }
-        guard envelope.ok else {
-            throw ControlSocketError.remoteError(envelope.error ?? "操作失败")
+
+        if envelope.ok {
+            guard let data = envelope.data else {
+                throw ControlSocketError.contractViolation("ok=true response is missing required 'data' object")
+            }
+            return data
         }
-        guard let data = envelope.data else {
-            throw ControlSocketError.decodingFailed("响应缺少 data 字段")
+
+        guard let remoteErr = envelope.error else {
+            throw ControlSocketError.contractViolation("ok=false response is missing required 'error' object {code, message}")
         }
-        return data
+        throw ControlSocketError.remoteError(code: remoteErr.code, message: remoteErr.message)
+    }
+
+    public func request<T: Decodable>(_ object: [String: Any], as type: T.Type) throws -> T {
+        let raw = try sendRawJSON(object)
+        return try Self.decodeEnvelope(raw, as: type)
     }
 
     public func fetchStatus() throws -> EngineStatusPayload {
@@ -171,7 +200,67 @@ public final class ControlSocketClient: @unchecked Sendable {
         try request(["cmd": "unpair", "uuid": uuid], as: UnpairResult.self)
     }
 
-    public func requestShutdown() throws {
-        _ = try request(["cmd": "shutdown"], as: [String: Bool].self)
+    public func requestRestart() throws -> RestartResult {
+        try request(["cmd": "restart"], as: RestartResult.self)
+    }
+
+    public func requestShutdown() throws -> ShutdownResult {
+        try request(["cmd": "shutdown"], as: ShutdownResult.self)
+    }
+
+    public func ping() throws -> PongResult {
+        try request(["cmd": "ping"], as: PongResult.self)
+    }
+
+    public func probeSocketOccupation() -> SocketOccupationStatus {
+        guard !socketPath.isEmpty else { return .available }
+
+        var st = stat()
+        if lstat(socketPath, &st) != 0 {
+            return errno == ENOENT ? .available : .nonSocketPath
+        }
+        if (st.st_mode & S_IFMT) != S_IFSOCK {
+            return .nonSocketPath
+        }
+
+        do {
+            let status = try fetchStatus()
+            return .occupiedByLiveCore(pid: status.pid, instanceId: status.instanceId)
+        } catch let err as ControlSocketError {
+            switch err {
+            case .connectFailed(let code) where code == ECONNREFUSED || code == ENOENT:
+                return .available
+            case .connectFailed:
+                return .occupiedByUnknownProcess
+            case .invalidPath, .socketCreateFailed:
+                return .available
+            case .sendFailed, .receiveFailed, .emptyResponse, .remoteError, .contractViolation:
+                return .occupiedByUnknownProcess
+            }
+        } catch {
+            return .occupiedByUnknownProcess
+        }
+    }
+
+    internal static func describeDecodingError(_ error: DecodingError) -> String {
+        func formatPath(_ path: [CodingKey]) -> String {
+            let joined = path.map(\.stringValue).joined(separator: ".")
+            return joined.isEmpty ? "<root>" : joined
+        }
+
+        switch error {
+        case .keyNotFound(let key, let ctx):
+            let prefix = formatPath(ctx.codingPath)
+            let field = prefix == "<root>" ? key.stringValue : "\(prefix).\(key.stringValue)"
+            return "missing required field '\(field)'"
+        case .typeMismatch(let expected, let ctx):
+            return "type mismatch at '\(formatPath(ctx.codingPath))' (expected \(expected))"
+        case .valueNotFound(let expected, let ctx):
+            return "null value at '\(formatPath(ctx.codingPath))' (expected \(expected))"
+        case .dataCorrupted(let ctx):
+            return "invalid value at '\(formatPath(ctx.codingPath))': \(ctx.debugDescription)"
+        @unknown default:
+            return error.localizedDescription
+        }
     }
 }

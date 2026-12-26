@@ -136,9 +136,9 @@ TEST(MacosPixelBufferLock, DestroyWithoutLockingIsSafe) {
  * make the check flaky.
  */
 TEST(MacosPixelBufferLock, CpuAccessCostsNoLessThanZeroCopyHandoff) {
-  const char *opt_in = std::getenv("LUMEN_RUN_BENCHMARKS");
+  const char *opt_in = std::getenv("MIZAR_RUN_BENCHMARKS");
   if (!opt_in || std::string_view(opt_in) != "1") {
-    GTEST_SKIP() << "Set LUMEN_RUN_BENCHMARKS=1 to run CVPixelBuffer lock microbenchmark";
+    GTEST_SKIP() << "Set MIZAR_RUN_BENCHMARKS=1 to run CVPixelBuffer lock microbenchmark";
   }
   constexpr int iterations = 20000;
 

@@ -28,6 +28,8 @@ export interface ParsedLogLine {
   index: number;
   raw: string;
   level: LogLevel;
+  module: string;
+  timestamp: string;
 }
 
 export function detectLogLevel(line: string): LogLevel {
@@ -69,16 +71,32 @@ export function parseLogPayload(payload: unknown): { lines: ParsedLogLine[]; log
       index,
       raw,
       level: detectLogLevel(raw),
+      ...logFields(raw),
     })),
   };
 }
 
-export function filterLogs(lines: ParsedLogLine[], level: 'ALL' | LogLevel, query: string): ParsedLogLine[] {
-  const needle = String(query ?? '').trim().toLowerCase();
+// Logs use the host's local clock. Compare ISO wall times without applying
+// the browser's time zone, which can be different on a remote client.
+function logFields(line: string) {
+  const timestamp = line.match(/^\[?(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)/);
+  const tag = line.match(/(?:^|(?:Info|Warning|Error|Fatal|Debug|Verbose):\s*)\[([A-Za-z][\w.-]{1,32})\]/i);
+  const module = tag?.[1] ?? line.match(/\b(WebRTC|RTSP|NVHTTP|Moonlight|VideoToolbox|encoder|display|audio|video|clipboard|input|network|stream|microphone|capture|mDNS)\b/i)?.[1];
+  return {
+    module: module?.toLowerCase() || '',
+    timestamp: timestamp ? timestamp[1] + 'T' + timestamp[2] : '',
+  };
+}
+
+export function filterLogs(lines: ParsedLogLine[], level: 'ALL' | LogLevel, query: string,
+  filters: { module?: string; from?: string; until?: string } = {}): ParsedLogLine[] {
+  const needle = query.trim().toLowerCase();
   return lines.filter((line) => {
     if (level !== 'ALL' && line.level !== level) return false;
-    if (needle && !line.raw.toLowerCase().includes(needle)) return false;
-    return true;
+    if (filters.module && line.module !== filters.module) return false;
+    if (filters.from && (!line.timestamp || line.timestamp < filters.from)) return false;
+    if (filters.until && (!line.timestamp || line.timestamp.slice(0, 16) > filters.until)) return false;
+    return !needle || line.raw.toLowerCase().includes(needle);
   });
 }
 

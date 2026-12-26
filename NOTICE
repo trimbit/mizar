@@ -8,8 +8,8 @@ See the LICENSE file in the root of this repository for the full license text.
 ===============================================================================
 
 Mizar is a derivative work originally forked from LizardByte/Sunshine
-(https://github.com/LizardByte/Sunshine), via saxlamen/Mizar
-(https://github.com/saxlamen/Mizar), and substantially modified in 2026 by
+(https://github.com/LizardByte/Sunshine), via saxlamen/Lumen
+(https://github.com/saxlamen/Lumen), and substantially modified in 2026 by
 Mizar Contributors (https://github.com/trimbit/mizar).
 
 Major modifications and additions made in 2026 include:
@@ -36,7 +36,7 @@ Major modifications and additions made in 2026 include:
   handling, and optional virtual HID gamepad support (`IOHIDUserDevice`).
 - Pure GPL-3.0-only dependency hygiene (removal of AGPL-licensed
   `libdisplaydevice` and `@lizardbyte/shared-web` dependencies) and dedicated
-  macOS bundle identity (`io.github.trimbit.lumen`).
+  macOS bundle identity (`io.github.trimbit.mizar`).
 
 ===============================================================================
 2. Trademark Notices
@@ -123,18 +123,8 @@ bundled and linked dependencies are compatible with GPL-3.0-only.
   Copyright (c) Michael Tyson
   Path: third-party/TPCircularBuffer/TPCircularBuffer.h
 
-- nv-codec-headers
-  License: MIT License
-  Path: third-party/nv-codec-headers/include/ffnvcodec/nvEncodeAPI.h
-
 --- Web UI (npm) Dependencies ---
 
-- bootstrap — MIT License
 - vue — MIT License
 - vue-i18n — MIT License
-- marked — MIT License
-- date-fns — MIT License
-- vue3-simple-icons — MIT License
 - lucide-vue-next — ISC License
-- dompurify — Dual-licensed under MPL-2.0 or Apache-2.0 (used under terms
-  compatible with GPL-3.0-only)

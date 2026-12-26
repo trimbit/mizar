@@ -15,16 +15,33 @@
 // local includes
 #include "thread_safe.h"
 
-#define WEB_DIR SUNSHINE_ASSETS_DIR "/web/"
-
 namespace confighttp {
   constexpr auto PORT_HTTPS = 1;
   void start();
 
   /**
+   * @brief Return true once the loopback-reachable Admin HTTPS server is bound and accepting requests.
+   */
+  bool is_http_ready();
+
+  struct remote_access_t {
+    bool allowed;
+    bool listening;
+    bool enabled;
+  };
+
+  remote_access_t remote_access(bool credentials_configured);
+
+  /**
+   * @brief Return the resolved Web UI assets directory (`MIZAR_WEB_DIR` override when valid, else `<assets_dir>/web`).
+   */
+  std::filesystem::path web_dir();
+
+  /**
    * @brief Return the path where persistent Web UI sessions are stored, or empty when FRESH_STATE is enabled.
    */
   std::filesystem::path session_store_path();
+  std::string browser_display_name(const std::string &id, const std::string &fallback);
 
   /**
    * @brief Strictly test whether a numeric IP string is loopback (`127.0.0.1`, `::1`, or `::ffff:127.0.0.1`).

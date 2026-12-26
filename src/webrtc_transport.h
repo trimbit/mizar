@@ -1,13 +1,15 @@
 /**
  * @file src/webrtc_transport.h
- * @brief Native WebRTC media/input/clipboard/mic transport reusing Lumen's Moonlight pipeline.
+ * @brief Native WebRTC media/input/clipboard/mic transport reusing Mizar's Moonlight pipeline.
  */
 #pragma once
 
 // standard includes
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,6 +19,7 @@
 // local includes
 #include "abr.h"
 #include "clipboard.h"
+#include "session_history.h"
 #include "webrtc/webrtc_host.h"
 #include "webrtc/webrtc_protocol.h"
 #include "webrtc/webrtc_rtp.h"
@@ -24,7 +27,31 @@
 #include "webrtc_startup_idr.h"
 
 namespace webrtc {
+  inline constexpr int min_stream_fps = 15;
+  inline constexpr int max_stream_fps = 500;
+  inline constexpr int min_bitrate_kbps = dynamic_param::min_bitrate_kbps;
+  inline constexpr int max_bitrate_kbps = 500000;
+
+  constexpr int clamp_offer_fps(int fps) noexcept {
+    return std::clamp(fps, min_stream_fps, max_stream_fps);
+  }
+
+  // A zero live cap restores the negotiated rate. Background caps can go below 15 FPS.
+  constexpr int clamp_fps_cap(int fps) noexcept {
+    return std::clamp(fps, 0, max_stream_fps);
+  }
+
+  constexpr int effective_max_bitrate_kbps(int host_max_kbps) noexcept {
+    return host_max_kbps > 0 ? std::clamp(host_max_kbps, min_bitrate_kbps, max_bitrate_kbps) : max_bitrate_kbps;
+  }
+
+  constexpr int clamp_bitrate_kbps(int req_kbps, int host_max_kbps = 0) noexcept {
+    return std::clamp(req_kbps, min_bitrate_kbps, effective_max_bitrate_kbps(host_max_kbps));
+  }
+
   struct offer_request_t {
+    std::string login_id;  // Web login that sent the offer. Empty for the native console.
+    std::string browser_id;
     std::string sdp;
     std::string type = "offer";
     std::string client_id;
@@ -35,6 +62,8 @@ namespace webrtc {
     double scale = 1.0;
     std::string codec = "auto";  // "auto" | "hevc" | "h264"
     int appid = 0;
+    std::optional<bool> use_vdd;
+    std::string display_name;
     bool enable_mic = false;
     bool enable_clipboard = true;
     bool host_audio = false;
@@ -275,6 +304,9 @@ namespace webrtc {
   class session_sink_t {
   public:
     virtual ~session_sink_t() = default;
+#ifdef MIZAR_DEV_PROBES
+    virtual std::uint64_t sent_frames() const { return 0; }
+#endif
 
     virtual void send_video(
       const std::uint8_t *data,
@@ -375,11 +407,26 @@ namespace webrtc {
 
   /**
    * @brief Stop and clean up a WebRTC session by ID.
+   * @param reason Recorded in the history instead of the reason the transport observed.
    */
-  bool stop_session(const std::string &session_id);
+  bool stop_session(const std::string &session_id, std::optional<session_history::end_reason> reason = std::nullopt);
 
   /**
    * @brief Terminate all active WebRTC sessions.
    */
   void terminate_sessions();
+
+  /**
+   * @brief Terminate the sessions, including ones still starting, whose web login matches.
+   */
+  void terminate_login_sessions(
+    const std::function<bool(const std::string &login_id)> &matches,
+    session_history::end_reason reason
+  );
+
+#ifdef SUNSHINE_TESTS
+  namespace test_support {
+    void insert_session(const std::string &session_id, const std::string &login_id);
+  }  // namespace test_support
+#endif
 }  // namespace webrtc

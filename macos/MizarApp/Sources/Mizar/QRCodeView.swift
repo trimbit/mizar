@@ -9,8 +9,8 @@ struct QRCodeView: View {
     @State private var copied = false
 
     private enum TargetMode: String, CaseIterable, Identifiable {
-        case play = "/play 串流"
-        case admin = "管理控制台"
+        case play, admin
+        var label: String { self == .play ? MizarStrings.text("Stream (/play)") : MizarStrings.text("Admin Console") }
         var id: String { rawValue }
     }
 
@@ -30,62 +30,64 @@ struct QRCodeView: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Text(targetMode == .play ? "扫码在浏览器打开 /play" : "扫码打开 Mizar 控制台")
-                .font(.headline)
+            if !engine.canShareRemoteLinks {
+                Text(MizarStrings.text("No web address is available. Check your remote account, access settings, and network."))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(targetMode == .play ? MizarStrings.text("Scan to open /play in your browser") : MizarStrings.text("Scan to open Mizar Console"))
+                    .font(.headline)
 
-            Picker("目标页面", selection: $targetMode) {
-                ForEach(TargetMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            if engine.endpoints.count > 1 {
-                Picker("网络地址", selection: Binding(
-                    get: { activeEndpoint?.id ?? "" },
-                    set: { selectedEndpointID = $0 }
-                )) {
-                    ForEach(engine.endpoints) { ep in
-                        Text("\(ep.kind.rawValue) · \(ep.address)")
-                            .tag(ep.id)
+                Picker(MizarStrings.text("Destination"), selection: $targetMode) {
+                    ForEach(TargetMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
-            }
 
-            if let qr = NetworkDiscovery.makeQRCodeImage(from: targetURL, size: 210) {
-                Image(nsImage: qr)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 210, height: 210)
-                    .padding(12)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 12))
-            }
-
-            Text(targetURL)
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
-
-            if let ep = activeEndpoint {
-                Text("Moonlight / VoidLink 客户端添加主机地址：\(ep.address)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Button(copied ? "已复制链接" : "复制链接") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(targetURL, forType: .string)
-                copied = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                    copied = false
+                if engine.endpoints.count > 1 {
+                    Picker(MizarStrings.text("Network Address"), selection: Binding(
+                        get: { activeEndpoint?.id ?? "" },
+                        set: { selectedEndpointID = $0 }
+                    )) {
+                        ForEach(engine.endpoints) { ep in
+                            Text("\(ep.kind.label) · \(ep.address)")
+                                .tag(ep.id)
+                        }
+                    }
+                    .pickerStyle(.segmented)
                 }
+
+                if let qr = NetworkDiscovery.makeQRCodeImage(from: targetURL, size: 210) {
+                    Image(nsImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 210, height: 210)
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                }
+
+                Text(targetURL)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+
+                if let ep = activeEndpoint {
+                    Text(MizarStrings.text("Add %@ as the host in Moonlight or VoidLink.", "\(ep.address)"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Button(copied ? MizarStrings.text("Link copied") : MizarStrings.text("Copy Link")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(targetURL, forType: .string)
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                        copied = false
+                    }
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
         }
         .padding(22)
         .frame(width: 360)
-        .onAppear {
-            engine.refreshLocalEnvironment()
-        }
     }
 }

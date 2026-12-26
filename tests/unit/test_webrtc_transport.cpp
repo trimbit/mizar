@@ -358,6 +358,19 @@ TEST(WebRtcTransportTest, AbrFollowsFoundationPacketLossPolicyNotRttJitter) {
   abr::cleanup(client);
 }
 
+TEST(WebRtcTransportTest, HighRefreshOffersAndLiveCapsShareTheSameCeiling) {
+  for (const int fps : {240, 300, 500}) {
+    EXPECT_EQ(webrtc::clamp_offer_fps(fps), fps);
+    EXPECT_EQ(webrtc::clamp_fps_cap(fps), fps);
+  }
+  EXPECT_EQ(webrtc::clamp_offer_fps(501), 500);
+  EXPECT_EQ(webrtc::clamp_fps_cap(501), 500);
+  EXPECT_EQ(webrtc::clamp_offer_fps(1), 15);
+  EXPECT_EQ(webrtc::clamp_fps_cap(1), 1);
+  EXPECT_EQ(webrtc::clamp_fps_cap(0), 0);
+  EXPECT_EQ(webrtc::clamp_fps_cap(-1), 0);
+}
+
 TEST(WebRtcTransportTest, CreateSessionHandlesSparseExtmapOfferWithoutThrowing) {
   webrtc::offer_request_t req {};
   req.sdp =
@@ -384,8 +397,8 @@ TEST(WebRtcTransportTest, SameOriginValidation) {
   EXPECT_TRUE(webrtc::is_same_origin("HTTPS://MyHost.Example:47990", "myhost.example:47990"));
   EXPECT_TRUE(webrtc::is_same_origin("https://192.168.1.10:47990", "192.168.1.10:47990"));
   EXPECT_TRUE(webrtc::is_same_origin("https://[::1]:47990", "[::1]:47990"));
-  EXPECT_TRUE(webrtc::is_same_origin("https://lumen.example", "lumen.example:443"));
-  EXPECT_TRUE(webrtc::is_same_origin("https://lumen.example:443", "lumen.example"));
+  EXPECT_TRUE(webrtc::is_same_origin("https://mizar.example", "mizar.example:443"));
+  EXPECT_TRUE(webrtc::is_same_origin("https://mizar.example:443", "mizar.example"));
 
   EXPECT_FALSE(webrtc::is_same_origin("http://localhost:47990", "localhost:47990"));
   EXPECT_FALSE(webrtc::is_same_origin("https://localhost:47991", "localhost:47990"));
@@ -417,17 +430,17 @@ TEST(WebRtcTransportTest, ParsePortRangeValidAndInvalid) {
 }
 
 TEST(WebRtcTransportTest, GenerateTurnRestCredentialsDeterministicHmacSha1) {
-  const auto [user1, cred1] = webrtc::generate_turn_rest_credentials("my-shared-secret", 1700000000, 3600, "lumen");
-  EXPECT_EQ(user1, "1700003600:lumen");
+  const auto [user1, cred1] = webrtc::generate_turn_rest_credentials("my-shared-secret", 1700000000, 3600, "mizar");
+  EXPECT_EQ(user1, "1700003600:mizar");
   EXPECT_EQ(cred1.size(), 28u);  // Base64 of 20-byte SHA-1 digest
-  // Known-answer RFC 2104 HMAC-SHA1("my-shared-secret", "1700003600:lumen")
-  EXPECT_EQ(cred1, "QpnxArA9gwUccwY8NgU8kWBSJho=");
+  // Known-answer RFC 2104 HMAC-SHA1("my-shared-secret", "1700003600:mizar")
+  EXPECT_EQ(cred1, "KCgOyoP6iedc+t83vYvQR4EmM7U=");
 
-  const auto [user2, cred2] = webrtc::generate_turn_rest_credentials("my-shared-secret", 1700000000, 3600, "lumen");
+  const auto [user2, cred2] = webrtc::generate_turn_rest_credentials("my-shared-secret", 1700000000, 3600, "mizar");
   EXPECT_EQ(user1, user2);
   EXPECT_EQ(cred1, cred2);
 
-  const auto [user3, cred3] = webrtc::generate_turn_rest_credentials("different-secret", 1700000000, 3600, "lumen");
+  const auto [user3, cred3] = webrtc::generate_turn_rest_credentials("different-secret", 1700000000, 3600, "mizar");
   EXPECT_EQ(user1, user3);
   EXPECT_NE(cred1, cred3);
 
@@ -768,6 +781,27 @@ TEST(WebRtcTransportTest, HostCursorOverrideRestoresBaselineAndRespectsMultiSess
   const auto after_s3 = mgr.clear_session("s3", true);
   ASSERT_TRUE(after_s3.has_value());
   EXPECT_FALSE(*after_s3);
+}
+
+TEST(WebRtcTransportTest, MoonlightSessionStartsWithCursorAfterShortcutHidIt) {
+  const bool original = display_cursor;
+  auto restore = util::fail_guard([&] {
+    display_cursor = original;
+  });
+
+  // A shortcut hid the cursor earlier: a new session must still start with it visible.
+  display_cursor = false;
+  EXPECT_TRUE(webrtc::apply_session_host_cursor_pref("moonlight", webrtc::session_cursor_pref_e::show));
+  EXPECT_TRUE(display_cursor);
+
+  // A browser drawing its own cursor cannot hide it from the Moonlight client.
+  EXPECT_TRUE(webrtc::apply_session_host_cursor_pref("web", webrtc::session_cursor_pref_e::hide));
+  webrtc::release_session_host_cursor_pref("web");
+
+  // Hidden mid-session: ending the session restores the visible baseline.
+  display_cursor = false;
+  webrtc::release_session_host_cursor_pref("moonlight");
+  EXPECT_TRUE(display_cursor);
 }
 
 TEST(WebRtcTransportTest, BuildResolutionLadderPreservesAspectAndFloor) {
@@ -1838,6 +1872,7 @@ TEST(WebRtcTransportTest, NegotiateVideoProfileSupports10Bit444DisplayP3AndHdrWi
     .supports_10bit = true,
     .supports_yuv444 = true,
     .supports_10bit_yuv444 = true,
+    .supports_hdr = true,
   };
 
   // 1) 10-bit Display P3 Full Range selects Main10 PT=51 and Display P3 CICP (12, 13, 1)
@@ -2002,6 +2037,21 @@ TEST(WebRtcTransportTest, NegotiateVideoProfileSupports10Bit444DisplayP3AndHdrWi
   EXPECT_FALSE(video::colorspace_is_hdr(bt2020_sdr10_cs));
   EXPECT_EQ(bt2020_sdr10_cs.bit_depth, 10u);
   EXPECT_TRUE(bt2020_sdr10_cs.full_range);
+}
+
+TEST(WebRtcTransportLimits, BitrateAndFpsBoundsRespectHostCeiling) {
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(0), webrtc::max_bitrate_kbps);
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(-100), webrtc::max_bitrate_kbps);
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(80000), 80000);
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(900000), webrtc::max_bitrate_kbps);
+  EXPECT_EQ(webrtc::effective_max_bitrate_kbps(200), webrtc::min_bitrate_kbps);
+
+  EXPECT_EQ(webrtc::clamp_bitrate_kbps(500, 0), webrtc::min_bitrate_kbps);
+  EXPECT_EQ(webrtc::clamp_bitrate_kbps(120000, 80000), 80000);
+  EXPECT_EQ(webrtc::clamp_bitrate_kbps(600000, 0), webrtc::max_bitrate_kbps);
+  EXPECT_EQ(webrtc::clamp_offer_fps(10), webrtc::min_stream_fps);
+  EXPECT_EQ(webrtc::clamp_offer_fps(500), 500);
+  EXPECT_EQ(webrtc::clamp_offer_fps(1000), webrtc::max_stream_fps);
 }
 #endif
 

@@ -78,33 +78,55 @@ namespace video {
     av_buffer_unref(&ref);
   }
 
-  min_fps_pacing_t compute_min_fps_pacing(double configured_min_fps, int framerate, int framerateX100) {
+  min_fps_pacing_t compute_min_fps_pacing(const idle_fps_config_t &idle_cfg, int framerate, int framerateX100) {
     double target_fps = (framerateX100 > 0) ? (static_cast<double>(framerateX100) / 100.0) : static_cast<double>(framerate);
     if (target_fps <= 0.0) {
       target_fps = 60.0;
     }
 
     const double target_frametime_ms = 1000.0 / target_fps;
+    const double clamped_stage1_fps = std::clamp(idle_cfg.stage1_fps, 0.1, target_fps);
+    const double clamped_stage2_fps = std::clamp(idle_cfg.stage2_fps, 0.1, target_fps);
     // Keep duplicate-frame timeouts at least 1.5x the target frame period, and at least
-    // 25ms (<=40 FPS) unless an explicit >40 FPS minimum_fps_target was requested. At
-    // 120/144Hz a 10.4-12.5ms duplicate timer injects fake frames between 60Hz real frames
-    // (16.67ms), causing encoder backpressure/JIT waits and extra WebRTC packets.
-    const double min_active_timeout_ms = (configured_min_fps > 40.0) ? (target_frametime_ms * 1.5) : 25.0;
+    // 25ms (<=40 FPS) unless idle power saving is disabled or an explicit >40 FPS floor was requested.
+    const bool high_floor = !idle_cfg.enabled || clamped_stage2_fps > 40.0 || clamped_stage1_fps > 40.0;
+    const double min_active_timeout_ms = high_floor ? (target_frametime_ms * 1.5) : 25.0;
     const double active_timeout_ms = std::max(target_frametime_ms * 1.5, min_active_timeout_ms);
     const double active_min_fps = 1000.0 / active_timeout_ms;
 
-    // Default (0) ramps down to 0.25 FPS (1 frame / 4s) in deep idle; explicit > 0 sets the deep-idle floor.
-    const double requested_deep_fps = (configured_min_fps > 0.0) ?
-                                        std::clamp(configured_min_fps, 0.1, target_fps) :
-                                        std::min(0.25, target_fps);
-    const double deep_idle_timeout_ms = std::max(1000.0 / requested_deep_fps, active_timeout_ms);
+    if (!idle_cfg.enabled) {
+      min_fps_pacing_t pacing {
+        target_fps,
+        active_min_fps,
+        active_min_fps,
+        active_min_fps,
+        std::chrono::duration<double, std::milli> {target_frametime_ms},
+        std::chrono::duration<double, std::milli> {active_timeout_ms},
+        std::chrono::duration<double, std::milli> {active_timeout_ms},
+        std::chrono::duration<double, std::milli> {active_timeout_ms},
+      };
+      pacing.idle_enabled = false;
+      return pacing;
+    }
+
+    const auto stage1_ms = std::chrono::milliseconds {
+      static_cast<std::int64_t>(std::llround(std::clamp(idle_cfg.stage1_delay_sec, 0.5, 60.0) * 1000.0))
+    };
+    const auto stage2_ms = std::max(
+      stage1_ms,
+      std::chrono::milliseconds {
+        static_cast<std::int64_t>(std::llround(std::clamp(idle_cfg.stage2_delay_sec, 1.0, 300.0) * 1000.0))
+      }
+    );
+
+    const double deep_idle_timeout_ms = std::max(1000.0 / clamped_stage2_fps, active_timeout_ms);
     const double deep_idle_min_fps = 1000.0 / deep_idle_timeout_ms;
 
-    const double requested_half_fps = std::max(std::min(5.0, target_fps / 2.0), deep_idle_min_fps);
+    const double requested_half_fps = std::max(clamped_stage1_fps, deep_idle_min_fps);
     const double half_timeout_ms = std::max(1000.0 / requested_half_fps, active_timeout_ms);
     const double half_min_fps = 1000.0 / half_timeout_ms;
 
-    return min_fps_pacing_t {
+    min_fps_pacing_t pacing {
       target_fps,
       active_min_fps,
       half_min_fps,
@@ -114,6 +136,10 @@ namespace video {
       std::chrono::duration<double, std::milli> {half_timeout_ms},
       std::chrono::duration<double, std::milli> {deep_idle_timeout_ms},
     };
+    pacing.idle_enabled = true;
+    pacing.stage1_hold = stage1_ms;
+    pacing.stage2_hold = stage2_ms;
+    return pacing;
   }
 
   std::size_t compute_micro_pframe_byte_threshold(int width, int height, int bitrate_kbps, double target_fps) noexcept {
@@ -161,7 +187,7 @@ namespace video {
   std::chrono::duration<double, std::milli> duplicate_frame_pacer_t::current_stage_timeout(
     std::chrono::steady_clock::time_point now
   ) const {
-    if (!_last_active_time) {
+    if (!_pacing.idle_enabled || !_last_active_time) {
       return _pacing.active_timeout;
     }
 
@@ -186,6 +212,16 @@ namespace video {
       return std::min(stage_timeout, probe_cap);
     }
     return stage_timeout;
+  }
+
+  void duplicate_frame_pacer_t::set_idle_pacing(min_fps_pacing_t pacing) {
+    _pacing = pacing;
+    _next_allowed_duplicate.reset();
+    _last_active_time = std::chrono::steady_clock::now();
+    _recent_motion_frames.clear();
+    _consecutive_small_pframes = 0;
+    _small_pframe_streak_start.reset();
+    _bitstream_micro_idle = false;
   }
 
   void duplicate_frame_pacer_t::set_fps_cap(double max_fps) noexcept {
@@ -289,7 +325,7 @@ namespace video {
     bool dirty_was_micro
   ) {
     constexpr std::size_t kSmallPframeConfirmCount = 6;
-    if (input_active || dirty_was_micro || micro_threshold_bytes == 0) {
+    if (!_pacing.idle_enabled || input_active || dirty_was_micro || micro_threshold_bytes == 0) {
       _consecutive_small_pframes = 0;
       _small_pframe_streak_start.reset();
       _bitstream_micro_idle = false;
@@ -334,7 +370,7 @@ namespace video {
   }
 
   bool duplicate_frame_pacer_t::is_micro_update_frame(float dirty_area_ratio, bool input_active) const noexcept {
-    if (input_active) {
+    if (!_pacing.idle_enabled || input_active) {
       return false;
     }
     if (dirty_area_ratio >= 0.0f && dirty_area_ratio <= _pacing.micro_dirty_area_threshold) {
@@ -651,7 +687,11 @@ namespace video {
     // inject sps/vps data into idr pictures
     int inject;
 
-    std::map<int64_t, std::chrono::steady_clock::time_point> pts_to_timestamp;
+    struct frame_timing_t {
+      std::optional<std::chrono::steady_clock::time_point> captured;
+      std::chrono::steady_clock::time_point submitted;
+    };
+    std::map<int64_t, frame_timing_t> pts_to_timestamp;
   };
 
   struct capture_ctx_t {
@@ -821,13 +861,14 @@ namespace video {
     platf::mem_type_e dev_type,
     std::vector<std::string> &display_names,
     int &current_display_index,
-    const std::string &preferred_output = {}
+    const std::string &preferred_output = {},
+    bool allow_host_output_fallback = true
   ) {
     // It is possible that the output name may be empty even if it wasn't before (device disconnected) or vice-versa
     const auto output_name {
-      preferred_output.empty()
-        ? display_device::map_output_name(config::video.output_name)
-        : display_device::map_output_name(preferred_output)
+      !preferred_output.empty()
+        ? display_device::map_output_name(preferred_output)
+        : (allow_host_output_fallback ? display_device::map_output_name(config::display_runtime_config().output_name) : std::string {})
     };
     std::string current_display_name;
 
@@ -875,17 +916,274 @@ namespace video {
 
   namespace {
     std::mutex active_display_mutex;
+    std::condition_variable active_display_cv;
     std::string active_display_name_value;
+    std::atomic<std::uint32_t> active_display_id_value {0};
+    active_display_observer_t active_display_observer;
 
-    void set_active_display_name(std::string name) {
-      std::lock_guard lg {active_display_mutex};
-      active_display_name_value = std::move(name);
+    capture_quiesce_barrier_t g_vd_resize_barrier;
+
+    void set_active_display(std::string name, std::uint32_t id) {
+      active_display_observer_t observer_copy;
+      std::string notified_name;
+      bool changed = false;
+      {
+        std::lock_guard lg {active_display_mutex};
+        const auto prev_id = active_display_id_value.load(std::memory_order_acquire);
+        changed = (prev_id != id || active_display_name_value != name);
+        active_display_id_value.store(id, std::memory_order_release);
+        active_display_name_value = std::move(name);
+        if (changed && (!active_display_name_value.empty() || id != 0) && active_display_observer) {
+          observer_copy = active_display_observer;
+          notified_name = active_display_name_value;
+        }
+      }
+      active_display_cv.notify_all();
+      if (observer_copy) {
+        observer_copy(notified_name, id);
+      }
+    }
+
+    void sync_active_display_from_backend(
+      const std::shared_ptr<platf::display_t> &disp,
+      const std::vector<std::string> &display_names,
+      int &display_p
+    ) {
+      const std::uint32_t native_id = disp ? disp->native_display_id() : 0;
+      std::string name;
+      if (native_id != 0) {
+        const std::string id_str = std::to_string(native_id);
+        for (int i = 0; i < static_cast<int>(display_names.size()); ++i) {
+          if (display_names[i] == id_str) {
+            display_p = i;
+            break;
+          }
+        }
+        name = id_str;
+      } else if (display_p >= 0 && display_p < static_cast<int>(display_names.size())) {
+        name = display_names[display_p];
+      }
+      set_active_display(std::move(name), native_id);
     }
   }  // namespace
 
   std::string active_display_name() {
     std::lock_guard lg {active_display_mutex};
     return active_display_name_value;
+  }
+
+  std::uint32_t active_display_id() {
+    return active_display_id_value.load(std::memory_order_acquire);
+  }
+
+  bool wait_for_active_display(
+    std::string_view expected_id,
+    std::chrono::milliseconds timeout,
+    const std::atomic<bool> *cancel
+  ) {
+    if (expected_id.empty()) {
+      return false;
+    }
+    auto matches_locked = [&]() -> bool {
+      const auto id = active_display_id_value.load(std::memory_order_acquire);
+      if (id != 0) {
+        return std::to_string(id) == expected_id;
+      }
+      return active_display_name_value == expected_id;
+    };
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    std::unique_lock lk {active_display_mutex};
+    while (!matches_locked()) {
+      if (cancel && cancel->load(std::memory_order_acquire)) {
+        return false;
+      }
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= deadline) {
+        return false;
+      }
+      const auto step = cancel
+        ? std::min(deadline - now, std::chrono::steady_clock::duration(50ms))
+        : (deadline - now);
+      active_display_cv.wait_for(lk, step, [&]() {
+        return matches_locked() || (cancel && cancel->load(std::memory_order_acquire));
+      });
+    }
+    return true;
+  }
+
+  void capture_quiesce_barrier_t::set_capture_active(bool active) {
+    {
+      std::lock_guard lg {mutex_};
+      capture_active_ = active;
+      if (!active) {
+        capture_parked_ = false;
+      }
+    }
+    quiesce_cv_.notify_all();
+  }
+
+  void capture_quiesce_barrier_t::set_wake_callback(wake_cb_t cb) {
+    std::lock_guard lg {mutex_};
+    wake_cb_ = std::move(cb);
+  }
+
+  void capture_quiesce_barrier_t::clear_wake_callback() {
+    std::lock_guard lg {mutex_};
+    wake_cb_ = {};
+  }
+
+  bool capture_quiesce_barrier_t::begin_reconfig(std::chrono::milliseconds quiesce_timeout) {
+    wake_cb_t wake;
+    bool need_wait = false;
+    {
+      std::lock_guard lg {mutex_};
+      in_flight_count_.fetch_add(1, std::memory_order_acq_rel);
+      wake = wake_cb_;
+      need_wait = capture_active_ && !capture_parked_;
+    }
+
+    if (wake) {
+      wake();
+    }
+
+    if (!need_wait) {
+      return true;
+    }
+
+    std::unique_lock lk {mutex_};
+    return quiesce_cv_.wait_for(lk, quiesce_timeout, [&]() {
+      return !capture_active_ || capture_parked_;
+    });
+  }
+
+  void capture_quiesce_barrier_t::end_reconfig() {
+    {
+      std::lock_guard lg {mutex_};
+      const int cur = in_flight_count_.load(std::memory_order_acquire);
+      if (cur > 0) {
+        in_flight_count_.store(cur - 1, std::memory_order_release);
+      }
+    }
+    reconfig_done_cv_.notify_all();
+  }
+
+  bool capture_quiesce_barrier_t::is_reconfig_in_flight() const {
+    return in_flight_count_.load(std::memory_order_acquire) > 0;
+  }
+
+  bool capture_quiesce_barrier_t::is_capture_parked() const {
+    std::lock_guard lg {mutex_};
+    return capture_parked_;
+  }
+
+  bool capture_quiesce_barrier_t::park_until_reconfig_done(
+    std::chrono::milliseconds timeout,
+    const std::function<bool()> &keep_running
+  ) {
+    const auto running = [&]() {
+      return !keep_running || keep_running();
+    };
+    const auto wait_deadline = std::chrono::steady_clock::now() + timeout;
+    std::unique_lock lk {mutex_};
+    if (in_flight_count_.load(std::memory_order_acquire) == 0) {
+      return true;
+    }
+    capture_parked_ = true;
+    quiesce_cv_.notify_all();
+
+    bool completed = false;
+    while (in_flight_count_.load(std::memory_order_acquire) > 0 && running()) {
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= wait_deadline) {
+        break;
+      }
+      const auto step = std::min(wait_deadline - now, std::chrono::steady_clock::duration(50ms));
+      reconfig_done_cv_.wait_for(lk, step, [&]() {
+        return in_flight_count_.load(std::memory_order_acquire) == 0 || !running();
+      });
+    }
+    completed = (in_flight_count_.load(std::memory_order_acquire) == 0);
+    capture_parked_ = false;
+    return completed;
+  }
+
+  void register_virtual_display_quiesce_callback(capture_quiesce_barrier_t::wake_cb_t cb) {
+    g_vd_resize_barrier.set_wake_callback(std::move(cb));
+  }
+
+  void clear_virtual_display_quiesce_callback() {
+    g_vd_resize_barrier.clear_wake_callback();
+  }
+
+  void begin_virtual_display_resize() {
+    if (!g_vd_resize_barrier.begin_reconfig(500ms)) {
+      BOOST_LOG(warning) << "Timed out waiting for captureThread to quiesce before virtual display resize"sv;
+    }
+  }
+
+  void end_virtual_display_resize() {
+    g_vd_resize_barrier.end_reconfig();
+  }
+
+  bool is_virtual_display_resize_in_flight() {
+    return g_vd_resize_barrier.is_reconfig_in_flight();
+  }
+
+  void set_active_display_observer(active_display_observer_t observer) {
+    std::lock_guard lg {active_display_mutex};
+    active_display_observer = std::move(observer);
+  }
+
+  bool wait_for_active_display_change(
+    std::uint32_t excluded_id,
+    std::chrono::milliseconds timeout,
+    const std::atomic<bool> *cancel
+  ) {
+    auto changed_locked = [&]() -> bool {
+      const auto id = active_display_id_value.load(std::memory_order_acquire);
+      return id != 0 && id != excluded_id;
+    };
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    std::unique_lock lk {active_display_mutex};
+    while (!changed_locked()) {
+      if (cancel && cancel->load(std::memory_order_acquire)) {
+        return false;
+      }
+      const auto now = std::chrono::steady_clock::now();
+      if (now >= deadline) {
+        return false;
+      }
+      const auto step = cancel
+        ? std::min(deadline - now, std::chrono::steady_clock::duration(50ms))
+        : (deadline - now);
+      active_display_cv.wait_for(lk, step, [&]() {
+        return changed_locked() || (cancel && cancel->load(std::memory_order_acquire));
+      });
+    }
+    return true;
+  }
+
+  std::string resolve_initial_display_output(
+    const config_t &capture_config,
+    const std::string &host_output_name,
+    std::uint32_t active_virtual_display_id
+  ) {
+    if (capture_config.useVdd.has_value()) {
+      if (*capture_config.useVdd) {
+        return active_virtual_display_id != 0 ? std::to_string(active_virtual_display_id) : std::string {};
+      }
+      return display_device::map_output_name(capture_config.outputName);
+    }
+    if (!capture_config.outputName.empty()) {
+      return display_device::map_output_name(capture_config.outputName);
+    }
+    if (!host_output_name.empty()) {
+      return display_device::map_output_name(host_output_name);
+    }
+    if (active_virtual_display_id != 0) {
+      return std::to_string(active_virtual_display_id);
+    }
+    return {};
   }
 
   void captureThread(
@@ -909,12 +1207,14 @@ namespace video {
     });
 
     auto switch_display_event = mail::man->event<int>(mail::switch_display);
-    auto switch_cursor_event = mail::man->event<bool>(mail::switch_cursor);
+    auto switch_display_target_event = mail::man->event<std::string>(mail::switch_display_target);
     auto reinit_capture_event = mail::man->event<resize_t>(mail::reinit_capture);
 
     auto clear_active_display = util::fail_guard([]() {
-      set_active_display_name({});
+      g_vd_resize_barrier.set_capture_active(false);
+      set_active_display({}, 0);
     });
+    g_vd_resize_barrier.set_capture_active(true);
 
     // Wait for the initial capture context or a request to stop the queue
     auto initial_capture_ctx = capture_ctx_queue->pop();
@@ -927,17 +1227,22 @@ namespace video {
     // get the most up-to-date list available monitors
     std::vector<std::string> display_names;
     int display_p = -1;
-    const auto &requested_output = capture_ctxs.front().config.outputName;
-    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, requested_output);
+    const std::string resolved_output = resolve_initial_display_output(
+      capture_ctxs.front().config,
+      config::display_runtime_config().output_name,
+      platf::virtual_display_get_id()
+    );
+    const bool allow_host_fallback = !capture_ctxs.front().config.useVdd.has_value();
+    refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, resolved_output, allow_host_fallback);
     const std::string initial_display_name =
-      (!requested_output.empty() && display_names[display_p] != requested_output)
-        ? requested_output
+      (!resolved_output.empty() && display_names[display_p] != resolved_output)
+        ? resolved_output
         : display_names[display_p];
     auto disp = platf::display(encoder.platform_formats->dev_type, initial_display_name, capture_ctxs.front().config);
     if (!disp) {
       return;
     }
-    set_active_display_name(display_names[display_p]);
+    sync_active_display_from_backend(disp, display_names, display_p);
     display_wp = disp;
 
     struct pool_slot_t {
@@ -1017,7 +1322,7 @@ namespace video {
 
     auto pull_free_image_callback = [&](std::shared_ptr<platf::img_t> &img_out) -> bool {
       img_out.reset();
-      if (reinit_capture_event->peek()) {
+      if (reinit_capture_event->peek() || switch_display_event->peek() || switch_display_target_event->peek() || is_virtual_display_resize_in_flight()) {
         artificial_reinit = true;
         return false;
       }
@@ -1075,13 +1380,13 @@ namespace video {
     platf::adjust_thread_priority(platf::thread_priority_e::critical);
 
     bool capture_cursor = true;
-    {
-      std::lock_guard lg {display_cursor_mutex};
-      capture_cursor = display_cursor;
-    }
 
     while (capture_ctx_queue->running()) {
       artificial_reinit = false;
+      {
+        std::lock_guard lg {display_cursor_mutex};
+        capture_cursor = display_cursor;
+      }
 
       auto push_captured_image_callback = [&](std::shared_ptr<platf::img_t> &&img, bool frame_captured) -> bool {
         KITTY_WHILE_LOOP(auto capture_ctx = std::begin(capture_ctxs), capture_ctx != std::end(capture_ctxs), {
@@ -1092,6 +1397,11 @@ namespace video {
           }
 
           if (frame_captured) {
+#ifdef MIZAR_DEV_PROBES
+            if (capture_ctx->config.captured) {
+              capture_ctx->config.captured->fetch_add(1, std::memory_order_relaxed);
+            }
+#endif
             capture_ctx->images->raise(img);
           }
 
@@ -1106,18 +1416,7 @@ namespace video {
           capture_ctxs.emplace_back(std::move(*capture_ctx_queue->pop()));
         }
 
-        if (switch_display_event->peek()) {
-          artificial_reinit = true;
-          return false;
-        }
-
-        if (switch_cursor_event->peek()) {
-          // Consume the event and trigger reinit to restart capture with new cursor setting
-          (void) switch_cursor_event->pop();
-          {
-            std::lock_guard lg {display_cursor_mutex};
-            capture_cursor = display_cursor;
-          }
+        if (switch_display_event->peek() || switch_display_target_event->peek()) {
           artificial_reinit = true;
           return false;
         }
@@ -1172,22 +1471,90 @@ namespace video {
               std::this_thread::sleep_for(20ms);
             }
 
+            // If a dynamic virtual display resize is currently in flight, park at the quiesce
+            // barrier until vd_helper + CoreGraphics confirmation finish and reinit_capture is queued.
+            if (!g_vd_resize_barrier.park_until_reconfig_done(8000ms, [&]() { return capture_ctx_queue->running(); }) &&
+                capture_ctx_queue->running()) {
+              BOOST_LOG(warning) << "Timed out waiting for in-flight virtual display resize before reinitializing capture"sv;
+            }
+
+            // Drain any pending dynamic resize requests before deciding between live update and full rebuild.
+            bool has_resize_request = false;
+            int target_resize_w = 0;
+            int target_resize_h = 0;
+            while (reinit_capture_event->peek()) {
+              if (auto req = reinit_capture_event->pop(0ms); req && req->width > 0 && req->height > 0) {
+                has_resize_request = true;
+                target_resize_w = req->width;
+                target_resize_h = req->height;
+                for (auto &c : capture_ctxs) {
+                  c.config.width = req->width;
+                  c.config.height = req->height;
+                }
+              }
+            }
+
+            const capture_binding_t binding {disp->native_display_id(), disp->is_virtual_display()};
+
+            // Fast path: when staying on the exact same active display (e.g. in-place virtual display
+            // resize or adaptive encode scale), update the live capture stream in-place without
+            // stopping SCStream or re-querying SCShareableContent.
+            if (capture_ctx_queue->running() && has_resize_request &&
+                !switch_display_event->peek() && !switch_display_target_event->peek()) {
+              if (binding.still_attached(platf::virtual_display_get_id()) && disp->try_live_resize(target_resize_w, target_resize_h)) {
+                display_wp = disp;
+                reinit_event.reset();
+                continue;
+              }
+            }
+
+            // The last session can leave while its successor has not reached this thread yet.
+            if (capture_ctxs.empty()) {
+              auto next = capture_ctx_queue->pop();
+              if (!next) {
+                return;
+              }
+              capture_ctxs.emplace_back(std::move(*next));
+            }
+
             while (capture_ctx_queue->running()) {
               // Release the display before reenumerating displays, since some capture backends
               // only support a single display session per device/application.
               disp.reset();
 
-              // Refresh display names since a display removal might have caused the reinitialization
+              // Refresh display names since a display removal or virtual display creation might have caused the reinitialization
               refresh_displays(
                 encoder.platform_formats->dev_type,
                 display_names,
                 display_p,
-                capture_ctxs.front().config.outputName
+                capture_ctxs.front().config.outputName,
+                !capture_ctxs.front().config.useVdd.has_value()
               );
 
-              // Process any pending display switch with the new list of displays
-              if (switch_display_event->peek()) {
+              // Process any pending display switch (target ID takes precedence over index)
+              std::string target_display_name;
+              bool explicit_display_switch = false;
+              while (switch_display_target_event->peek()) {
+                if (auto req = switch_display_target_event->pop(0ms); req && !req->empty()) {
+                  target_display_name = *req;
+                  explicit_display_switch = true;
+                }
+              }
+              if (!target_display_name.empty()) {
+                for (int i = 0; i < static_cast<int>(display_names.size()); ++i) {
+                  if (display_names[i] == target_display_name) {
+                    display_p = i;
+                    break;
+                  }
+                }
+                while (switch_display_event->peek()) {
+                  (void) switch_display_event->pop(0ms);
+                }
+              } else if (switch_display_event->peek()) {
                 display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
+                explicit_display_switch = true;
+              } else if (const auto followed = binding.followed_display(platf::virtual_display_get_id())) {
+                target_display_name = std::to_string(followed);
               }
 
               // Drain any pending dynamic resize requests before recreating display capture
@@ -1200,10 +1567,25 @@ namespace video {
                 }
               }
 
+              const std::string chosen_display_name =
+                (!target_display_name.empty() && display_names[display_p] != target_display_name)
+                  ? target_display_name
+                  : display_names[display_p];
+
               // reset_display() will sleep between retries
-              reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
+              reset_display(disp, encoder.platform_formats->dev_type, chosen_display_name, capture_ctxs.front().config);
               if (disp) {
-                set_active_display_name(display_names[display_p]);
+                sync_active_display_from_backend(disp, display_names, display_p);
+                const std::string synced_name = active_display_name();
+                const auto &prev_output = capture_ctxs.front().config.outputName;
+                const bool prev_output_gone = !prev_output.empty() &&
+                  std::find(display_names.begin(), display_names.end(), prev_output) == display_names.end();
+                if (!synced_name.empty() && (explicit_display_switch || prev_output_gone)) {
+                  for (auto &c : capture_ctxs) {
+                    c.config.outputName = synced_name;
+                    c.config.useVdd.reset();
+                  }
+                }
                 break;
               }
             }
@@ -1232,9 +1614,7 @@ namespace video {
     auto &frame = session.device->frame;
     frame->pts = frame_nr;
 
-    if (frame_timestamp) {
-      session.pts_to_timestamp[frame_nr] = *frame_timestamp;
-    }
+    session.pts_to_timestamp[frame_nr] = {frame_timestamp, std::chrono::steady_clock::now()};
 
     auto &ctx = session.avcodec_ctx;
 
@@ -1298,7 +1678,10 @@ namespace video {
       if (av_packet) {
         auto ts_it = session.pts_to_timestamp.find(av_packet->pts);
         if (ts_it != session.pts_to_timestamp.end()) {
-          packet->frame_timestamp = ts_it->second;
+          packet->frame_timestamp = ts_it->second.captured;
+          packet->encode_us = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - ts_it->second.submitted
+          ).count();
           session.pts_to_timestamp.erase(ts_it);
         } else if (av_packet->pts == frame_nr) {
           packet->frame_timestamp = frame_timestamp;
@@ -1316,6 +1699,7 @@ namespace video {
         );
       }
 
+      packet->encoder = "FFmpeg";
       packet->replacements = session.replacements;
       packet->channel_data = channel_data;
       packets->raise(std::move(packet));
@@ -1711,7 +2095,18 @@ namespace video {
     return nullptr;
   }
 
+  idle_fps_config_t host_idle_fps_config() {
+    return {
+      config::video.idle_fps_enabled,
+      config::video.idle_stage1_delay,
+      config::video.idle_stage1_fps,
+      config::video.idle_stage2_delay,
+      config::video.idle_stage2_fps,
+    };
+  }
+
   void encode_run(
+    idle_fps_config_t &idle_cfg,
     int &frame_nr,  // Store progress of the frame number
     safe::mail_t mail,
     img_event_t images,
@@ -1728,7 +2123,7 @@ namespace video {
     }
 
     // set max frame time based on client-requested target framerate.
-    const auto pacing = compute_min_fps_pacing(config::video.minimum_fps_target, config.framerate, config.framerateX100);
+    auto pacing = compute_min_fps_pacing(idle_cfg, config.framerate, config.framerateX100);
     duplicate_frame_pacer_t pacer {pacing};
     BOOST_LOG(info) << "Minimum FPS pacing: active ~"sv << pacing.active_min_fps
                     << "fps ("sv << pacing.active_timeout.count() << "ms) -> "sv
@@ -1863,6 +2258,14 @@ namespace video {
         }
       }
 
+      if (config.idle_updates && config.idle_updates->peek()) {
+        if (auto update = config.idle_updates->pop(0ms)) {
+          idle_cfg = *update;
+          pacing = compute_min_fps_pacing(idle_cfg, config.framerate, config.framerateX100);
+          pacer.set_idle_pacing(pacing);
+        }
+      }
+
       if (fps_cap_events->peek()) {
         if (auto new_fps_cap = fps_cap_events->pop(0ms)) {
           const bool was_capped = pacer.has_fps_cap();
@@ -1906,9 +2309,9 @@ namespace video {
       auto wait_timeout = (waiting_for_first_real_frame && !dummy_frame_sent) ?
                             std::chrono::duration<double, std::milli> {1000.0} :
                             pacer.next_wait_timeout(now, deferred_micro_img != nullptr, deferred_by_fps_cap);
-      const bool chunked_cap_wait = !waiting_for_first_real_frame && pacer.has_fps_cap() &&
+      const bool chunked_control_wait = !waiting_for_first_real_frame && (pacer.has_fps_cap() || config.idle_updates) &&
                                     wait_timeout > std::chrono::duration<double, std::milli> {50.0};
-      const auto pop_timeout = chunked_cap_wait ? std::chrono::duration<double, std::milli> {50.0} : wait_timeout;
+      const auto pop_timeout = chunked_control_wait ? std::chrono::duration<double, std::milli> {50.0} : wait_timeout;
 
       // Encode at a minimum FPS to avoid image quality issues with static content,
       // while throttling idle micro-updates (e.g. a small sidebar spinner) when user input is idle.
@@ -1962,7 +2365,7 @@ namespace video {
           deferred_micro_img.reset();
           deferred_by_fps_cap = false;
           break;
-        } else if (chunked_cap_wait &&
+        } else if (chunked_control_wait &&
                    pacer.next_wait_timeout(std::chrono::steady_clock::now(), deferred_micro_img != nullptr, deferred_by_fps_cap) >
                      std::chrono::duration<double, std::milli> {0.0}) {
           continue;
@@ -2089,12 +2492,12 @@ namespace video {
 
       BOOST_LOG(info) << "Creating encoder " << logging::bracket(encoder_name);
 
-      auto color_coding = colorspace.colorspace == colorspace_e::bt2020    ? "HDR (Rec. 2020 + SMPTE 2084 PQ)" :
-                          colorspace.colorspace == colorspace_e::bt2020hlg ? "HDR (Rec. 2020 + HLG)" :
-                          colorspace.colorspace == colorspace_e::rec601    ? "SDR (Rec. 601)" :
-                          colorspace.colorspace == colorspace_e::rec709    ? "SDR (Rec. 709)" :
+      auto color_coding = colorspace.colorspace == colorspace_e::bt2020    ? "HDR (Rec.2020 + SMPTE 2084 PQ)" :
+                          colorspace.colorspace == colorspace_e::bt2020hlg ? "HDR (Rec.2020 + HLG)" :
+                          colorspace.colorspace == colorspace_e::rec601    ? "SDR (Rec.601)" :
+                          colorspace.colorspace == colorspace_e::rec709    ? "SDR (Rec.709)" :
                           colorspace.colorspace == colorspace_e::display_p3 ? "SDR (Display P3)" :
-                          colorspace.colorspace == colorspace_e::bt2020sdr ? "SDR (Rec. 2020)" :
+                          colorspace.colorspace == colorspace_e::bt2020sdr ? "SDR (Rec.2020)" :
                                                                              "unknown";
 
       BOOST_LOG(info) << "Color coding: " << color_coding;
@@ -2139,6 +2542,7 @@ namespace video {
       return;
     }
 
+    auto idle_cfg = host_idle_fps_config();
     int frame_nr = 1;
 
     auto touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
@@ -2194,6 +2598,7 @@ namespace video {
       hdr_event->raise(std::move(hdr_info));
 
       encode_run(
+        idle_cfg,
         frame_nr,
         mail,
         images,
@@ -2283,7 +2688,7 @@ namespace video {
   }
 
   bool validate_encoder(encoder_t &encoder, bool expect_failure) {
-    const auto output_name {display_device::map_output_name(config::video.output_name)};
+    const auto output_name {display_device::map_output_name(config::display_runtime_config().output_name)};
     std::shared_ptr<platf::display_t> disp;
 
     BOOST_LOG(info) << "Trying encoder ["sv << encoder.name << ']';
@@ -2535,8 +2940,24 @@ namespace video {
                                                                      encoder.av1[encoder_t::DYNAMIC_RANGE_YUV444];
   }
 
+  namespace {
+    std::mutex encoder_status_mutex;
+    encoder_status_t last_encoder_status;
+
+    void publish_encoder_status(encoder_status_t value) {
+      std::lock_guard lock {encoder_status_mutex};
+      last_encoder_status = std::move(value);
+    }
+  }  // namespace
+
+  encoder_status_t encoder_status() {
+    std::lock_guard lock {encoder_status_mutex};
+    return last_encoder_status;
+  }
+
   int probe_encoders() {
     if (!allow_encoder_probing()) {
+      publish_encoder_status({"display", ""});
       // Error already logged
       return -1;
     }
@@ -2545,6 +2966,7 @@ namespace video {
 
     // If we already have a good encoder, check to see if another probe is required
     if (chosen_encoder && !(chosen_encoder->flags & ALWAYS_REPROBE) && !platf::needs_encoder_reenumeration()) {
+      publish_encoder_status({"ready", std::string(chosen_encoder->name), active_hevc_mode, active_av1_mode});
       return 0;
     }
 
@@ -2689,7 +3111,8 @@ namespace video {
     }
 
     if (chosen_encoder == nullptr) {
-      const auto output_name {display_device::map_output_name(config::video.output_name)};
+      const auto output_name {display_device::map_output_name(config::display_runtime_config().output_name)};
+      publish_encoder_status({"failed", ""});
       BOOST_LOG(fatal) << "Unable to find display or encoder during startup."sv;
       if (!output_name.empty()) {
         BOOST_LOG(fatal) << "Please ensure your manually chosen monitor is connected and powered on."sv;
@@ -2770,6 +3193,7 @@ namespace video {
       BOOST_LOG(debug) << "ENCODER STATUS ACTIVE_AV1_MODE: "sv << active_av1_mode;
     }
 
+    publish_encoder_status({"ready", std::string(encoder.name), active_hevc_mode, active_av1_mode});
     return 0;
   }
 

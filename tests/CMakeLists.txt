@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.13)
 
 project(test_mizar)
 
-include_directories("${CMAKE_SOURCE_DIR}")
+include_directories("${CMAKE_SOURCE_DIR}" "${MIZAR_GENERATED_INCLUDE_DIR}")
 
 enable_testing()
 

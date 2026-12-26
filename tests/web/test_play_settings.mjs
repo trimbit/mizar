@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import {
+  AUDIO_BITRATE_PRESETS,
+  AUDIO_PTIME_PRESETS,
   BITRATE_MAX_MBPS,
   BUILTIN_SCENE_PRESETS,
   FPS_MAX,
@@ -8,7 +11,12 @@ import {
   HIDPI_SCALE_OPTIONS,
   HUD_DOCK_EDGES,
   HUD_POS_STORAGE_KEY,
+  PACKETSIZE_PRESETS,
+  PLAY_SCENE_PRESETS_STORAGE_KEY,
+  PLAY_SCENE_PRESETS_V2_STORAGE_KEY,
   PLAY_SETTINGS_STORAGE_KEY,
+  QUICK_RESOLUTION_PRESETS,
+  RESOLUTION_PRESETS,
   SCALE_MAX,
   SCALE_MIN,
   SHARPNESS_MAX,
@@ -29,27 +37,39 @@ import {
   computeLogicalResolution,
   computeMacOsMaxHidpiScale,
   computeNormalizedHudPosition,
+  computeRenderMatchInfo,
   computeVideoPresentationStyle,
   computeViewportGesture,
   computeWindowResolution,
   createDefaultPlayForm,
+  createDefaultScenePresets,
   createInitialStats,
   createScenePresetFromForm,
   deleteCustomScenePreset,
+  deleteScenePreset,
+  formatDprValue,
   deriveEffectivePlayOptions,
   exportFullPlayBackup,
+  formatResolution,
   formatScaleLabel,
+  formatVideoProfileSummary,
+  getVideoProfileFallbacks,
   getViewportOrientation,
   loadCustomScenePresets,
   loadHudPosition,
   loadPlaySettings,
+  loadScenePresets,
   mapHudModeToHudState,
+  mapHudStateToHudMode,
   normalizePlaySettings,
   parseFullPlayBackup,
   resetStats,
   resolveHudAutoHideEdge,
   resolveHudPixelPosition,
   resolveStreamDimensions,
+  restoreDefaultScenePresets,
+  saveScenePresets,
+  updateScenePreset,
   sanitizeStreamResolution,
   saveCustomScenePresets,
   saveHudPosition,
@@ -77,7 +97,7 @@ test('createDefaultPlayForm adapts touchMode and hudMode to pointer coarseness',
   assert.equal(desktop.fps, 60);
 
   const mobile = createDefaultPlayForm({ isCoarsePointer: true });
-  assert.equal(mobile.touchMode, 'ios');
+  assert.equal(mobile.touchMode, 'native');
   assert.equal(mobile.hudMode, 'collapsed');
 });
 
@@ -89,7 +109,7 @@ test('normalizePlaySettings validates ranges, rounds sharpness, migrates cursorM
       resolution: '2560x1440',
       customWidth: 99999, // invalid -> default
       customHeight: 1440,
-      fps: 75, // custom FPS within [15, 240]
+      fps: 75, // custom FPS
       bitrateMbps: 85,
       scale: 1.5,
       codec: 'hevc',
@@ -141,6 +161,7 @@ test('normalizePlaySettings validates ranges, rounds sharpness, migrates cursorM
   assert.equal(normalized.hideLocalCursor, false);
   assert.equal(normalized.captureShortcuts, 'always');
   assert.equal(normalized.touchMode, 'trackpad');
+  assert.equal(normalizePlaySettings({ touchMode: 'ios' }, defaults).touchMode, 'native');
   assert.equal(normalized.trackpadSensitivity, 2.2);
   assert.equal(normalized.hudMode, 'icon');
   assert.equal(normalized.appid, 42);
@@ -148,7 +169,7 @@ test('normalizePlaySettings validates ranges, rounds sharpness, migrates cursorM
   // Rejects out-of-range / bogus values cleanly
   const rejected = normalizePlaySettings(
     {
-      fps: 300,
+      fps: 501,
       bitrateMbps: 999,
       scale: 4.0,
       codec: 'vp9',
@@ -166,7 +187,9 @@ test('normalizePlaySettings validates ranges, rounds sharpness, migrates cursorM
   assert.equal(rejected.fps, defaults.fps);
   assert.equal(normalizePlaySettings({ fps: 14 }, defaults).fps, defaults.fps);
   assert.equal(normalizePlaySettings({ fps: 15 }, defaults).fps, 15);
-  assert.equal(normalizePlaySettings({ fps: 240 }, defaults).fps, 240);
+  for (const fps of [240, 300, 500]) {
+    assert.equal(normalizePlaySettings({ fps }, defaults).fps, fps);
+  }
   assert.equal(normalizePlaySettings({ fps: 59.6 }, defaults).fps, 60);
   assert.equal(normalizePlaySettings({ fps: '75' }, defaults).fps, defaults.fps);
   assert.equal(rejected.bitrateMbps, defaults.bitrateMbps);
@@ -186,11 +209,11 @@ test('loadPlaySettings / savePlaySettings and loadHudPosition / saveHudPosition 
   const storage = createMemoryStorage();
   const form = createDefaultPlayForm();
   form.bitrateMbps = 45;
-  form.fps = 165;
+  form.fps = 500;
   assert.equal(savePlaySettings(form, { storage }), true);
   const loaded = loadPlaySettings({ storage });
   assert.equal(loaded.bitrateMbps, 45);
-  assert.equal(loaded.fps, 165);
+  assert.equal(loaded.fps, 500);
 
   storage.setItem(PLAY_SETTINGS_STORAGE_KEY, '{corrupt json');
   const recovered = loadPlaySettings({ storage });
@@ -248,11 +271,21 @@ test('resolution, HiDPI logical preview, and buildConnectOptions respect capabil
   assert.equal(mapHudModeToHudState('icon'), 'icon');
   assert.equal(mapHudModeToHudState('collapsed'), 'compact');
   assert.equal(mapHudModeToHudState('expanded'), 'expanded');
+  assert.equal(mapHudStateToHudMode('icon'), 'icon');
+  assert.equal(mapHudStateToHudMode('compact'), 'collapsed');
+  assert.equal(mapHudStateToHudMode('expanded'), 'expanded');
+  assert.equal(mapHudStateToHudMode('unknown'), 'expanded');
+  assert.equal(mapHudStateToHudMode(undefined), 'expanded');
+  for (const mode of ['icon', 'collapsed', 'expanded']) {
+    assert.equal(mapHudStateToHudMode(mapHudModeToHudState(mode)), mode);
+  }
 
   assert.equal(clampStreamFps(75), 75);
   assert.equal(clampStreamFps(165), 165);
   assert.equal(clampStreamFps(10), FPS_MIN);
-  assert.equal(clampStreamFps(300), FPS_MAX);
+  assert.equal(clampStreamFps(300), 300);
+  assert.equal(FPS_MAX, 500);
+  assert.equal(clampStreamFps(501), FPS_MAX);
   assert.equal(clampStreamFps(59.6), 60);
   assert.equal(clampStreamFps(''), 60);
   assert.equal(clampStreamFps(Number.NaN), 60);
@@ -260,10 +293,10 @@ test('resolution, HiDPI logical preview, and buildConnectOptions respect capabil
   assert.equal(clampStreamFps(null), 60);
 
   const form = createDefaultPlayForm();
-  form.fps = 165;
+  form.fps = 300;
   form.bitrateMbps = 700; // clamped to BITRATE_MAX_MBPS (500)
   form.scale = 1.5;
-  form.useVdd = true;
+  form.targetDisplay = 'virtual';
   form.customScreenMode = 3;
   form.enableAdaptiveResolution = true;
   form.enableMic = true;
@@ -284,7 +317,7 @@ test('resolution, HiDPI logical preview, and buildConnectOptions respect capabil
     { width: 2560, height: 1440, iceServers: [{ urls: 'turn:example.com' }], hasTurnRelay: true }
   );
   assert.equal(winBuilt.bitrateMbps, BITRATE_MAX_MBPS);
-  assert.equal(winBuilt.options.fps, 165);
+  assert.equal(winBuilt.options.fps, 300);
   assert.equal(winBuilt.options.bitrateKbps, BITRATE_MAX_MBPS * 1000);
   assert.equal(winBuilt.options.scale, 1.0);
   assert.equal(winBuilt.options.useVdd, true);
@@ -293,6 +326,66 @@ test('resolution, HiDPI logical preview, and buildConnectOptions respect capabil
   assert.equal(winBuilt.options.enableMic, true);
   assert.equal(winBuilt.options.enableClipboard, false);
   assert.equal(winBuilt.options.forceRelay, true);
+
+  // Target display selection maps cleanly into useVdd / displayName tri-state
+  const autoForm = createDefaultPlayForm();
+  const autoBuilt = buildConnectOptions(
+    autoForm,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(autoBuilt.options.useVdd, null);
+  assert.equal(autoBuilt.options.displayName, '');
+
+  autoForm.targetDisplay = 'virtual';
+  const vdBuilt = buildConnectOptions(
+    autoForm,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(vdBuilt.options.useVdd, true);
+  assert.equal(vdBuilt.options.displayName, '');
+
+  autoForm.targetDisplay = 'primary';
+  const primaryBuilt = buildConnectOptions(
+    autoForm,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(primaryBuilt.options.useVdd, false);
+  assert.equal(primaryBuilt.options.displayName, '');
+
+  autoForm.targetDisplay = '69733248';
+  const physicalBuilt = buildConnectOptions(
+    autoForm,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(physicalBuilt.options.useVdd, false);
+  assert.equal(physicalBuilt.options.displayName, '69733248');
+
+  // Legacy saved useVdd=true migrates once when targetDisplay was not saved,
+  // and stale useVdd=true must never hijack an explicit targetDisplay='auto'.
+  const migrated = normalizePlaySettings({ useVdd: true });
+  assert.equal(migrated.targetDisplay, 'virtual');
+  const explicitAuto = normalizePlaySettings({ targetDisplay: 'auto', useVdd: true });
+  assert.equal(explicitAuto.targetDisplay, 'auto');
+  const explicitAutoBuilt = buildConnectOptions(
+    explicitAuto,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false }
+  );
+  assert.equal(explicitAutoBuilt.options.useVdd, null);
+  assert.equal(explicitAutoBuilt.options.displayName, '');
+
+  // Reconnect/restart preserves live hot-switched display via targetDisplayOverride.
+  const overrideBuilt = buildConnectOptions(
+    explicitAuto,
+    { capabilities: { virtualDisplay: true } },
+    { width: 1920, height: 1080, iceServers: [], hasTurnRelay: false, targetDisplayOverride: '69734406' }
+  );
+  assert.equal(overrideBuilt.options.useVdd, false);
+  assert.equal(overrideBuilt.options.displayName, '69734406');
 });
 
 test('stats helpers, HUD clamping, viewport gesture, and keyboard lift math behave accurately', () => {
@@ -309,6 +402,7 @@ test('stats helpers, HUD clamping, viewport gesture, and keyboard lift math beha
     nackCount: 2,
     pliCount: 1,
     freezeCount: 0,
+    idleFreezeCount: 12,
     videoWidth: 1920,
     videoHeight: 1080,
     renderWidth: 1920,
@@ -319,10 +413,12 @@ test('stats helpers, HUD clamping, viewport gesture, and keyboard lift math beha
     iceProtocol: 'udp',
   });
   assert.equal(stats.fps, 59.9);
+  assert.equal(stats.idleFreezeCount, 12);
   assert.equal(stats.iceRoute, 'direct');
 
   resetStats(stats);
   assert.equal(stats.fps, 0);
+  assert.equal(stats.idleFreezeCount, 0);
   assert.equal(stats.videoWidth, 0);
   assert.equal(stats.iceRoute, 'direct');
 
@@ -790,7 +886,13 @@ test('AV1 codec, 500Mbps cap, videoFitMode coordinate math, scene presets, and f
   assert.equal(normalized.videoFitMode, 'cover');
 
   const form = createDefaultPlayForm();
-  applyScenePresetToForm(form, BUILTIN_SCENE_PRESETS[1], ['hevc', 'h264']); // esports_144
+  const preset720 = BUILTIN_SCENE_PRESETS.find((p) => p.id === '720p_60');
+  const preset1080 = BUILTIN_SCENE_PRESETS.find((p) => p.id === '1080p_60');
+  const preset1440High = BUILTIN_SCENE_PRESETS.find((p) => p.id === '1440p_144');
+  assert.equal(preset720?.label, '720p 60Hz');
+  assert.equal(preset1080?.label, '1080p 60Hz');
+  assert.equal(preset1440High?.label, '1440p 144Hz');
+  applyScenePresetToForm(form, preset1440High, ['hevc', 'h264']);
   assert.equal(form.fps, 144);
   assert.equal(form.bitrateMbps, 100);
   assert.equal(form.resolution, '2560x1440');
@@ -814,18 +916,24 @@ test('AV1 codec, 500Mbps cap, videoFitMode coordinate math, scene presets, and f
   assert.equal(formNoAv1.codec, 'auto');
   assert.equal(deleteCustomScenePreset(loaded, custom.id).length, 0);
 
-  // Full backup export/import roundtrip & invalid schema rejection
+  // Storage keys and full backup export/import roundtrip & invalid/legacy schema rejection
+  assert.equal(PLAY_SETTINGS_STORAGE_KEY, 'mizar.play.settings.v1');
+  assert.equal(HUD_POS_STORAGE_KEY, 'mizar.play.hudPos.v1');
+  assert.equal(PLAY_SCENE_PRESETS_STORAGE_KEY, 'mizar.play.scenePresets.v1');
+
   const backup = exportFullPlayBackup({
     form,
     customPresets: [custom],
     hudConfig: { scale: 1.1 },
     customButtons: { enabled: true },
   });
+  assert.equal(backup.schema, 'mizar-play-backup');
   const parsed = parseFullPlayBackup(JSON.stringify(backup));
   assert.equal(parsed.ok, true);
   assert.equal(parsed.data.settings.bitrateMbps, 250);
   assert.equal(parsed.data.scenePresets.length, 1);
   assert.equal(parsed.data.hudConfig.scale, 1.1);
+  assert.equal(parseFullPlayBackup(JSON.stringify({ ...backup, schema: 'lumen-play-backup' })).ok, false);
   assert.equal(parseFullPlayBackup('{"schema":"other"}').ok, false);
   assert.equal(parseFullPlayBackup('not json').ok, false);
 
@@ -980,7 +1088,7 @@ test('unlocked colorSpace, bitDepth, chromaSubsampling, and hdrMode normalize an
 });
 
 test('deriveEffectivePlayOptions is pure (does not mutate persisted form) and schema constants stay aligned', () => {
-  assert.deepEqual(TOUCH_MODES, ['ios', 'direct', 'trackpad']);
+  assert.deepEqual(TOUCH_MODES, ['native', 'direct', 'trackpad']);
   assert.equal(SCALE_MIN, 1.0);
   assert.equal(SCALE_MAX, 2.0);
   assert.equal(SHARPNESS_MIN, 0);
@@ -1043,4 +1151,253 @@ test('saveHudPosition reuses in-memory orientation cache without re-reading stor
   assert.equal(landscape.rx, 0.2);
   assert.equal(portrait.custom, true);
   assert.equal(portrait.rx, 0.5);
+});
+
+test('resolution presets, video profile formatter, and play locale keys stay consistent', () => {
+  assert.deepEqual(
+    QUICK_RESOLUTION_PRESETS.map((p) => p.label),
+    ['720p', '1080p', '1440p', '2160p']
+  );
+  assert.equal(RESOLUTION_PRESETS.at(-1)?.label, '3840×2160 (2160p)');
+  assert.ok(RESOLUTION_PRESETS.every((p) => !/\b4K\b/i.test(p.label)));
+  assert.equal(formatResolution(2560, 1440), '2560×1440');
+  assert.equal(formatResolution(0, 1080), '');
+
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'hevc', bitDepth: 8, chromaSubsampling: '420', colorSpace: 'bt709', hdrMode: 'sdr' },
+      { includeCodec: true }
+    ),
+    'HEVC'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'hevc', bitDepth: 8, chromaSubsampling: '420', colorSpace: 'bt709', hdrMode: 'sdr' },
+      { includeCodec: true, includeChroma: true }
+    ),
+    'HEVC 4:2:0'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'hevc', bitDepth: 8, chromaSubsampling: '444', colorSpace: 'bt709', hdrMode: 'sdr' },
+      { includeCodec: true, includeChroma: true }
+    ),
+    'HEVC 4:4:4'
+  );
+  assert.deepEqual(
+    getVideoProfileFallbacks(
+      { chromaSubsampling: '444', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' },
+      { chromaSubsampling: '420', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' }
+    ),
+    { missing: ['4:4:4'], actualLabel: '8-bit 4:2:0', hasFallback: true }
+  );
+  assert.deepEqual(
+    getVideoProfileFallbacks(
+      { chromaSubsampling: '444', bitDepth: 10, hdrMode: 'pq', colorSpace: 'bt2020' },
+      { chromaSubsampling: '420', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' }
+    ),
+    { missing: ['4:4:4', '10-bit', 'HDR10'], actualLabel: '8-bit 4:2:0', hasFallback: true }
+  );
+  assert.deepEqual(
+    getVideoProfileFallbacks(
+      { chromaSubsampling: '444', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' },
+      { chromaSubsampling: '444', bitDepth: 8, hdrMode: 'sdr', colorSpace: 'bt709' }
+    ),
+    { missing: [], actualLabel: '8-bit 4:4:4', hasFallback: false }
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'hevc', bitDepth: 10, chromaSubsampling: '444', colorSpace: 'bt2020', hdrMode: 'sdr' },
+      { includeCodec: true }
+    ),
+    'HEVC 10-bit 4:4:4 Rec.2020'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'av1', bitDepth: 10, chromaSubsampling: '420', colorSpace: 'bt2020', hdrMode: 'pq' },
+      { includeBaseline: true }
+    ),
+    '10-bit 4:2:0 Rec.2020 HDR10'
+  );
+  assert.equal(
+    formatVideoProfileSummary(
+      { codec: 'h264', bitDepth: 8, chromaSubsampling: '420', colorSpace: 'bt709', hdrMode: 'sdr' },
+      { includeBaseline: true }
+    ),
+    '8-bit 4:2:0 Rec.709'
+  );
+
+  const zh = JSON.parse(
+    fs.readFileSync(new URL('../../src_assets/common/assets/web/public/assets/locale/zh.json', import.meta.url), 'utf8')
+  );
+  const en = JSON.parse(
+    fs.readFileSync(new URL('../../src_assets/common/assets/web/public/assets/locale/en.json', import.meta.url), 'utf8')
+  );
+  assert.deepEqual(Object.keys(zh.play).sort(), Object.keys(en.play).sort());
+
+  for (const preset of [...PACKETSIZE_PRESETS, ...AUDIO_BITRATE_PRESETS, ...AUDIO_PTIME_PRESETS]) {
+    const key = preset.i18nKey.replace(/^play\./, '');
+    assert.ok(zh.play[key], `Missing zh play.${key}`);
+    assert.ok(en.play[key], `Missing en play.${key}`);
+  }
+  for (const opt of HIDPI_SCALE_OPTIONS) {
+    if (!opt.noteKey) continue;
+    const key = opt.noteKey.replace(/^play\./, '');
+    assert.ok(zh.play[key], `Missing zh play.${key}`);
+    assert.ok(en.play[key], `Missing en play.${key}`);
+  }
+});
+
+test('formatDprValue and computeRenderMatchInfo classify perf overlay render ratios accurately', () => {
+  assert.equal(formatDprValue(3), '3');
+  assert.equal(formatDprValue(2), '2');
+  assert.equal(formatDprValue(1.2500001), '1.25');
+  assert.equal(formatDprValue(1.5), '1.5');
+  assert.equal(formatDprValue(0), '1');
+  assert.equal(formatDprValue(NaN), '1');
+
+  assert.equal(computeRenderMatchInfo(0, 1080, 1920, 1080), null);
+  assert.equal(computeRenderMatchInfo(1920, 1080, 0, 0), null);
+
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 1920, 1080), {
+    status: 'exact',
+    ratio: 1,
+    ratioText: '1',
+    severity: 'ok',
+  });
+  assert.deepEqual(computeRenderMatchInfo(2560, 1440, 2559, 1440), {
+    status: 'exact',
+    ratio: 1,
+    ratioText: '1',
+    severity: 'ok',
+  });
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 1940, 1091), {
+    status: 'near',
+    ratio: 1.01,
+    ratioText: '1.01',
+    severity: 'ok',
+  });
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 2096, 1179), {
+    status: 'upscaled',
+    ratio: 1.09,
+    ratioText: '1.09',
+    severity: 'muted',
+  });
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 2560, 1440), {
+    status: 'upscaled',
+    ratio: 1.33,
+    ratioText: '1.33',
+    severity: 'warn',
+  });
+  assert.deepEqual(computeRenderMatchInfo(1920, 1080, 1179, 663), {
+    status: 'downscaled',
+    ratio: 0.61,
+    ratioText: '0.61',
+    severity: 'muted',
+  });
+});
+
+test('unified scene presets support v1 migration, editing/deleting built-ins, empty persistence, and restore defaults', () => {
+  const storage = createMemoryStorage();
+  const form = createDefaultPlayForm();
+  form.resolution = '2560x1440';
+  form.fps = 120;
+  form.bitrateMbps = 95;
+
+  // Migrate legacy v1 custom preset alongside defaults
+  const legacyCustom = createScenePresetFromForm('Desk Pro', form);
+  saveCustomScenePresets([legacyCustom], { storage });
+  let list = loadScenePresets({ storage });
+  assert.equal(list.length, createDefaultScenePresets().length + 1);
+  assert.equal(list[list.length - 1].name, 'Desk Pro');
+
+  // Rename and overwrite a built-in preset from current form
+  list = updateScenePreset(list, '1080p_60', { name: 'Office 1440p', form });
+  const edited = list.find((p) => p.id === '1080p_60');
+  assert.equal(edited?.name, 'Office 1440p');
+  assert.equal(edited?.patch.resolution, '2560x1440');
+  assert.equal(edited?.patch.bitrateMbps, 95);
+  assert.equal(saveScenePresets(list, { storage }), true);
+  assert.equal(storage.getItem(PLAY_SCENE_PRESETS_V2_STORAGE_KEY) !== null, true);
+
+  // Delete a built-in preset and verify persistence
+  list = deleteScenePreset(list, '720p_60');
+  saveScenePresets(list, { storage });
+  const reloaded = loadScenePresets({ storage });
+  assert.equal(reloaded.some((p) => p.id === '720p_60'), false);
+  assert.equal(reloaded.find((p) => p.id === '1080p_60')?.name, 'Office 1440p');
+
+  // Restoring defaults resets built-ins back to factory values while preserving custom presets
+  const restored = restoreDefaultScenePresets(reloaded);
+  assert.equal(restored.some((p) => p.id === '720p_60'), true);
+  assert.equal(restored.find((p) => p.id === '1080p_60')?.name, '1080p 60Hz');
+  assert.equal(restored.find((p) => p.id === '1080p_60')?.patch.resolution, '1920x1080');
+  assert.equal(restored.some((p) => p.id === legacyCustom.id && p.name === 'Desk Pro'), true);
+
+  // Deleting every preset persists as empty list instead of reverting to defaults
+  saveScenePresets([], { storage });
+  assert.deepEqual(loadScenePresets({ storage }), []);
+
+  // Full backup roundtrip preserves scenePresetsV2 and hudPresets
+  const backup = exportFullPlayBackup({
+    form,
+    scenePresets: reloaded,
+    hudPresets: [{ id: 'full', name: 'My HUD', builtin: true, config: { scale: 1.1 } }],
+  });
+  const parsed = parseFullPlayBackup(JSON.stringify(backup));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.data.scenePresetsV2?.length, reloaded.length);
+  assert.equal(parsed.data.hudPresets?.length, 1);
+
+  // New preset management locale keys exist in both zh.json and en.json
+  const zh = JSON.parse(fs.readFileSync('src_assets/common/assets/web/public/assets/locale/zh.json', 'utf8'));
+  const en = JSON.parse(fs.readFileSync('src_assets/common/assets/web/public/assets/locale/en.json', 'utf8'));
+  for (const key of [
+    'preset_manage',
+    'preset_manage_hint',
+    'preset_done',
+    'preset_rename',
+    'preset_update_current',
+    'preset_delete',
+    'preset_empty',
+    'preset_restore_defaults',
+    'preset_updated_toast',
+    'preset_restored_toast',
+    'cancel',
+  ]) {
+    assert.ok(zh.play[key], `Missing zh play.${key}`);
+    assert.ok(en.play[key], `Missing en play.${key}`);
+  }
+});
+
+test('idle policy inherits by default and validates both stages independently of background limits', () => {
+  const defaults = createDefaultPlayForm();
+  assert.equal(defaults.idlePolicy.mode, 'host');
+  const policy = { mode: 'on', stage1Delay: 0.5, stage1Fps: 12, stage2Delay: 10, stage2Fps: 0.25 };
+  const restored = normalizePlaySettings({ idlePolicy: policy, backgroundFpsMode: 'blur' }, defaults);
+  assert.deepEqual(restored.idlePolicy, policy);
+  assert.equal(restored.backgroundFpsMode, 'blur');
+  for (const patch of [{ mode: 'bad' }, { stage2Delay: 0 }, { stage1Delay: 11 }, { stage2Fps: 13 }, { stage1Fps: Infinity }]) {
+    const form = normalizePlaySettings({ idlePolicy: { ...policy, ...patch } }, defaults);
+    assert.deepEqual(form.idlePolicy, defaults.idlePolicy);
+  }
+});
+
+test('idle policy and background frame cap use separate WebRTC messages', async () => {
+  const { WebRtcStreamSession } = await import('../../src_assets/common/assets/web/play/webrtc_session.js');
+  const sent = [];
+  let reply;
+  const session = Object.create(WebRtcStreamSession.prototype);
+  session.sendControlJson = (msg) => sent.push(msg);
+  session.callbacks = { onIdleFpsChanged: (msg) => { reply = msg; } };
+  session.setIdleFps({ mode: 'off' });
+  session.setFpsCap(15);
+  session.setIdleFps({ mode: 'host' });
+  assert.deepEqual(sent, [
+    { type: 'set_idle_fps', mode: 'off' },
+    { type: 'set_fps_cap', fps: 15 },
+    { type: 'set_idle_fps', mode: 'host' },
+  ]);
+  session._handleControlMessage('{"type":"idle_fps","ok":true}');
+  assert.equal(reply.ok, true);
 });

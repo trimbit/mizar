@@ -5,14 +5,14 @@ import {
   createCursorShapeCache,
   normalizeCursorMode,
   resolveEffectiveCursorMode,
+  resolveHostCursorCommand,
   shouldSyncCursorShape,
   shouldUseVirtualTouchCursor,
   supportsLocalCursorMode,
 } from './cursor_controller.js';
 import { StreamInputHandler, getVideoContentRect } from './input_handler.js';
 import {
-  BITRATE_MAX_MBPS,
-  BITRATE_MIN_MBPS,
+  resolveHostStreamLimits,
   RESOLUTION_PRESETS,
   SCALE_MAX,
   SCALE_MIN,
@@ -21,13 +21,19 @@ import {
   computeEffectiveBackgroundFpsCap,
   computeLogicalResolution,
   createInitialStats,
+  formatResolution,
   formatScaleLabel,
+  getVideoProfileFallbacks,
   mapHudModeToHudState,
   resetStats,
   resolveStreamDimensions,
   sanitizeStreamResolution,
   snapScaleOption,
+  pickReconnectSettings,
 } from './play_settings.js';
+import { requestErrorText } from './play_http.js';
+import { DEFAULT_AUDIBLE_VOLUME, toggleSound, volumeAdjustable } from './sound_state.js';
+import { createStreamQualityTracker } from './stream_quality.js';
 import { ReconnectController } from './reconnect_controller.js';
 import { WebGlVideoRenderer, shouldBypassWebGlForVideoProfile } from './webgl_renderer.js';
 import {
@@ -37,6 +43,7 @@ import {
 } from './webrtc_session.js';
 
 const BACKGROUND_FPS_DEBOUNCE_MS = 800;
+export const PICTURE_OVERDUE_MS = 5000;
 
 export function createStreamState() {
   const phase = ref('idle');
@@ -45,22 +52,27 @@ export function createStreamState() {
     // Keep the stage mounted while changing profiles or recovering a connection.
     isStreaming: computed(() => ['waiting', 'streaming', 'restarting', 'recovering'].includes(phase.value)),
     connectionLost: computed(() => phase.value === 'recovering'),
+    // The session is set up, but the user still sees black.
+    awaitingPicture: computed(() => phase.value === 'waiting'),
+    pictureOverdue: ref(false),
     multiSessionResizeLocked: ref(false),
     negotiated: ref(null),
     stats: reactive(createInitialStats()),
+    streamQuality: shallowRef({ level: 'good', reason: '', value: 0 }),
   };
 }
 
 export function useStreamSession({
   form,
   serverConfig,
-  t,
+  t = (key, _params) => key,
   playRootRef,
   stageRef,
   videoRef,
   canvasRef,
   customOverlayRef,
   isHudElement,
+  ownsKeyboard,
   hudState,
   hudKeysOpen,
   activeDrawer,
@@ -70,6 +82,7 @@ export function useStreamSession({
   closeDrawer,
   clampHudPosition,
   showHudToast,
+  clearHudToast = () => {},
   errorMsg,
   warningMsg,
   clipboardController,
@@ -86,10 +99,13 @@ export function useStreamSession({
   isUnmounted,
   streamState,
 }) {
-  const { phase, isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats } = streamState;
+  const { phase, isStreaming, connectionLost, awaitingPicture, pictureOverdue, multiSessionResizeLocked, negotiated, stats, streamQuality } =
+    streamState;
+  const qualityTracker = createStreamQualityTracker();
   const connecting = computed(() => phase.value === 'starting' || phase.value === 'stopping');
   const disconnectingAll = ref(false);
   const connectionState = ref('new');
+  /** @type {Record<string, any>} */
   const reconnectState = reactive({});
   const reconnecting = computed(() => reconnectState.status === 'attempting');
   const adaptiveResState = reactive({
@@ -106,6 +122,8 @@ export function useStreamSession({
   const scaleUpdating = ref(false);
   const abrPulse = ref(false);
   const micMuted = ref(false);
+  /** The user asked for the microphone but the browser or system did not hand one over. */
+  const micBlocked = ref(false);
   const hasActiveMic = ref(false);
   const hostCursorEnabled = ref(true);
   const localCursorCss = ref('auto');
@@ -137,16 +155,13 @@ export function useStreamSession({
   let manualResizePending = false;
   let pendingRequestedScale = null;
 
-  const effectiveCursorMode = computed(() => {
-    if (!serverConfig.capabilities.localCursor) {
-      return CURSOR_MODE_REMOTE;
-    }
-    return resolveEffectiveCursorMode({
+  const effectiveCursorMode = computed(() =>
+    resolveEffectiveCursorMode({
       mode: form.cursorMode,
       mouseMode: form.mouseMode,
       pointerLocked: isPointerLocked.value,
-    });
-  });
+    })
+  );
 
   const stageCursorStyle = computed(() =>
     !customButtonsEditing.value &&
@@ -158,7 +173,6 @@ export function useStreamSession({
 
   const useVirtualTouchCursor = computed(() =>
     shouldUseVirtualTouchCursor({
-      capabilitiesLocalCursor: serverConfig.capabilities.localCursor,
       effectiveCursorMode: effectiveCursorMode.value,
       localCursorSupported,
       touchMode: form.touchMode,
@@ -226,24 +240,6 @@ export function useStreamSession({
   const isExactOneToOne = computed(() => {
     if (!stats.videoWidth || !stats.renderWidth) return false;
     return Math.abs(stats.videoWidth - stats.renderWidth) <= 1 && Math.abs(stats.videoHeight - stats.renderHeight) <= 1;
-  });
-
-  const negotiatedSummary = computed(() => {
-    if (!negotiated.value) return '';
-    const n = negotiated.value;
-    const ren =
-      stats.renderWidth > 0 ? ` | render ${stats.renderWidth}×${stats.renderHeight} (${viewportCtx.windowSize.dpr}× DPR)` : '';
-    const hidpi = liveScale.value > 1.005 ? ` · ${formatScaleLabel(liveScale.value)} HiDPI` : '';
-    const profileTags = [];
-    if (n.bitDepth === 10) profileTags.push('10-bit');
-    if (n.chromaSubsampling === '444') profileTags.push('4:4:4');
-    if (n.hdrMode === 'pq') profileTags.push('HDR10');
-    else if (n.hdrMode === 'hlg') profileTags.push('HLG');
-    else if (n.colorSpace === 'p3') profileTags.push('P3');
-    else if (n.colorSpace === 'bt2020') profileTags.push('BT.2020');
-    const profileStr = profileTags.length > 0 ? ` ${profileTags.join(' ')}` : '';
-    const mode = webglActive.value ? 'WebGL2' : 'Native';
-    return `${(n.codec || '').toUpperCase()}${profileStr} ${stats.videoWidth || n.width}×${stats.videoHeight || n.height} @ ${n.fps}fps${hidpi} (${mode}${ren})`;
   });
 
   function resolveDimensions() {
@@ -361,7 +357,7 @@ export function useStreamSession({
     }
     if (shouldBypassWebGlForVideoProfile(negotiated.value)) {
       if (notifyBypass) {
-        showHudToast('Native <video> active for 10-bit/HDR/BT.2020');
+        showHudToast(t('play.renderer_native_active_profile'));
       }
       return;
     }
@@ -377,7 +373,7 @@ export function useStreamSession({
       onFallback: (reason) => {
         webglActive.value = false;
         webglRenderer = null;
-        showHudToast(`Fallback to Native <video>: ${reason}`);
+        showHudToast(t('play.renderer_native_fallback', { reason }));
       },
     });
     if (renderer.start()) {
@@ -423,8 +419,21 @@ export function useStreamSession({
   });
   Object.assign(reconnectState, reconnectController.getSnapshot());
 
-  function onStreamReady() {
-    phase.value = 'streaming';
+  // A connected stream without a picture usually means the host cannot capture its screen.
+  let pictureTimer = null;
+  watch(
+    () => awaitingPicture.value && connectionState.value === 'connected',
+    (waiting) => {
+      clearTimeout(pictureTimer);
+      pictureOverdue.value = false;
+      if (waiting) pictureTimer = setTimeout(() => (pictureOverdue.value = true), PICTURE_OVERDUE_MS);
+    },
+    { flush: 'sync' }
+  );
+
+  function onConnected(hasPicture) {
+    phase.value = hasPicture ? 'streaming' : 'waiting';
+    clearHudToast();
     reconnectController.onConnected();
     syncBackgroundFpsCap({ immediate: true });
   }
@@ -458,11 +467,14 @@ export function useStreamSession({
       if (isCurrent()) return fn(...args);
     };
     const newSession = new WebRtcStreamSession({
-      onStreamReady: guard(onStreamReady),
+      onStreamReady: guard(() => onConnected(true)),
+      onFirstFrame: guard(() => {
+        if (awaitingPicture.value) phase.value = 'streaming';
+      }),
       onStateChange: guard((state) => {
         connectionState.value = state;
         if (state === 'connected') {
-          onStreamReady();
+          onConnected(newSession.hasPicture);
         } else if (state === 'disconnected' && isStreaming.value) {
           reconnectController.onDisconnected();
         } else if ((state === 'failed' || state === 'closed') && isStreaming.value) {
@@ -476,6 +488,8 @@ export function useStreamSession({
       }),
       onStats: guard((s) => {
         applySessionStats(stats, s);
+        // Good latency says nothing while there is no picture to judge.
+        if (!awaitingPicture.value) streamQuality.value = qualityTracker.push(stats, performance.now());
       }),
       getRenderDimensions: () => (webglActive.value && webglRenderer ? webglRenderer.getRenderDimensions() : null),
       getVideoFitMode: () => viewportCtx.effectiveVideoFitMode.value,
@@ -514,22 +528,41 @@ export function useStreamSession({
           const actualScale = Number(liveScale.value) || 1.0;
           const scaleChanged = hasScale && Math.abs(msg.scale - prevScale) >= 0.005;
           if (scaleChanged || wasScaleUpdating) {
-            const w = msg.width || negotiated.value?.width || 0;
-            const h = msg.height || negotiated.value?.height || 0;
-            const dimLabel = w > 0 && h > 0 ? `${w}×${h}` : '';
+            const dimLabel = formatResolution(
+              msg.width || negotiated.value?.width || 0,
+              msg.height || negotiated.value?.height || 0
+            );
+            const scaleLabel = formatScaleLabel(actualScale);
             if (requestedScale && requestedScale > 1.005 && actualScale < requestedScale - 0.02) {
               if (actualScale <= 1.005) {
                 showHudToast(
-                  `HiDPI: ${formatScaleLabel(actualScale)} (${formatScaleLabel(requestedScale)} unsupported${dimLabel ? ` for ${dimLabel}` : ''})`
+                  dimLabel
+                    ? t('play.hidpi_unsupported_for_res_toast', {
+                        scale: scaleLabel,
+                        requested: formatScaleLabel(requestedScale),
+                        res: dimLabel,
+                      })
+                    : t('play.hidpi_unsupported_toast', {
+                        scale: scaleLabel,
+                        requested: formatScaleLabel(requestedScale),
+                      })
                 );
               } else {
-                showHudToast(`HiDPI: ${formatScaleLabel(actualScale)}${dimLabel ? ` (max for ${dimLabel})` : ' (max)'}`);
+                showHudToast(
+                  dimLabel
+                    ? t('play.hidpi_clamped_for_res_toast', { scale: scaleLabel, res: dimLabel })
+                    : t('play.hidpi_clamped_toast', { scale: scaleLabel })
+                );
               }
             } else {
-              showHudToast(`HiDPI: ${formatScaleLabel(actualScale)}${dimLabel ? ` (${dimLabel})` : ''}`);
+              showHudToast(
+                dimLabel
+                  ? t('play.hidpi_updated_with_res_toast', { scale: scaleLabel, res: dimLabel })
+                  : t('play.hidpi_updated_toast', { scale: scaleLabel })
+              );
             }
           } else if (msg.width > 0 && msg.height > 0) {
-            showHudToast(`Resized: ${msg.width}×${msg.height}`);
+            showHudToast(t('play.resized_toast', { res: formatResolution(msg.width, msg.height) }));
           }
         } else {
           if (hasScale) {
@@ -542,13 +575,20 @@ export function useStreamSession({
             if (manualResizePending || wasScaleUpdating) {
               showHudToast(t('play.multi_session_resize_skipped'));
             }
+          } else if (msg?.reason === 'not_virtual_display') {
+            if (manualResizePending || wasScaleUpdating) {
+              showHudToast(t('play.resize_virtual_only_hint'));
+            }
           } else if (wasScaleUpdating) {
-            showHudToast('HiDPI switch failed (virtual display off or multi-session)');
+            showHudToast(t('play.hidpi_switch_failed'));
           } else if (manualResizePending) {
             showHudToast(t('play.resize_failed_toast'));
           }
           manualResizePending = false;
         }
+      }),
+      onIdleFpsChanged: guard((msg) => {
+        if (!msg.ok) showHudToast(t('play.idle_failed'));
       }),
       onFpsCapChanged: guard((msg) => {
         if (msg.fps === pendingBackgroundFpsCap) pendingBackgroundFpsCap = null;
@@ -559,7 +599,7 @@ export function useStreamSession({
           const nextMbps = Math.max(1, Math.round(msg.bitrateKbps / 1000));
           confirmedBitrateMbps = nextMbps;
           liveBitrateMbps.value = nextMbps;
-          if (msg.ok && !msg.reason) showHudToast(`Bitrate: ${nextMbps} Mbps`);
+          if (msg.ok && !msg.reason) showHudToast(t('play.bitrate_updated_toast', { mbps: nextMbps }));
           if (msg.reason) {
             abrPulse.value = true;
             clearTimeout(abrPulseTimer);
@@ -572,14 +612,24 @@ export function useStreamSession({
       onAbrChanged: guard((msg) => {
         if (typeof msg?.enabled === 'boolean') {
           form.enableAbr = msg.enabled;
-          showHudToast(`ABR: ${msg.enabled ? 'ON' : 'OFF'}`);
+          showHudToast(
+            t('play.toggle_state_toast', {
+              label: 'ABR',
+              state: t(msg.enabled ? 'play.custom_enabled' : 'play.custom_disabled'),
+            })
+          );
         }
       }),
       onAdaptiveResolutionChanged: guard((msg) => {
         if (typeof msg?.enabled === 'boolean') {
           if (form.enableAdaptiveResolution !== msg.enabled) {
             form.enableAdaptiveResolution = msg.enabled;
-            showHudToast(`${t('play.adaptive_resolution_chip')}: ${msg.enabled ? 'ON' : 'OFF'}`);
+            showHudToast(
+              t('play.toggle_state_toast', {
+                label: t('play.adaptive_resolution_chip'),
+                state: t(msg.enabled ? 'play.custom_enabled' : 'play.custom_disabled'),
+              })
+            );
           }
         }
         if (typeof msg?.scaled === 'boolean') {
@@ -603,21 +653,31 @@ export function useStreamSession({
           }
         }
       }),
-      onDisplaySwitched: guard((msg) => displaysCtx.handleDisplaySwitched(msg)),
+      onDisplaySwitched: guard((msg) => {
+        displaysCtx.handleDisplaySwitched(msg);
+        if (
+          msg?.ok !== false &&
+          typeof msg?.scale === 'number' &&
+          msg.scale >= SCALE_MIN &&
+          msg.scale <= SCALE_MAX
+        ) {
+          const snapped = snapScaleOption(msg.scale);
+          liveScale.value = snapped;
+          if (negotiated.value) {
+            negotiated.value = { ...negotiated.value, scale: msg.scale };
+          }
+        }
+      }),
       onDisplaysChanged: guard((msg) => displaysCtx.handleDisplaysChanged(msg)),
+      onVirtualDisplayDestroyed: guard((msg) => displaysCtx.handleVirtualDisplayDestroyed(msg)),
       onChannelReady: guard((label) => {
         if (label === 'control') {
           cursorShapeCache.clear();
           localCursorCss.value = 'auto';
           localCursorShape.value = null;
           activeBackgroundFpsCap = 0;
-          if (serverConfig.capabilities.localCursor) {
-            newSession.setCursorMode(
-              effectiveCursorMode.value,
-              cursorShapeSyncEnabled.value,
-              desiredCursorScale.value
-            );
-          }
+          if (form.idlePolicy?.mode && form.idlePolicy.mode !== 'host') newSession.setIdleFps(form.idlePolicy);
+          syncHostCursorMode(newSession);
           if (useVirtualTouchCursor.value) {
             nextTick(() => {
               syncVirtualCursorScreenPos();
@@ -658,17 +718,17 @@ export function useStreamSession({
       }),
       onAutoplayMuted: guard(() => {
         autoplayMuted.value = true;
-        showHudToast('Muted for autoplay — tap volume to unmute');
+        showHudToast(t('play.autoplay_muted_toast'));
       }),
-      onWarning: guard((msg) => {
-        warningMsg.value = msg;
+      onMicUnavailable: guard(() => {
+        warningMsg.value = t('play.mic_unavailable');
       }),
       onError: guard((msg) => {
         if (isStreaming.value) {
           handleUnexpectedDisconnect(msg);
-          showHudToast(msg);
         } else {
-          errorMsg.value = msg;
+          console.warn('[play]', msg);
+          errorMsg.value = t('play.connect_failed');
         }
       }),
     });
@@ -699,7 +759,9 @@ export function useStreamSession({
         height,
         iceServers: activeIceServers,
         hasTurnRelay: activeHasTurn,
+        targetDisplayOverride: isReconnect ? displaysCtx.liveDisplayOverride?.value || '' : '',
       });
+      const requested = pickReconnectSettings(form);
       connectOptions.clipboardBlob = serverConfig.clipboardBlobSupported;
       connectOptions.clipboardAck = serverConfig.clipboardAck;
       confirmedBitrateMbps = bitrateMbps;
@@ -712,26 +774,23 @@ export function useStreamSession({
         }
         return { ok: false, error: 'Session cancelled' };
       }
-      negotiated.value = result.negotiated;
-      const reqMissing = [];
-      if (form.chromaSubsampling === '444' && result.negotiated?.chromaSubsampling !== '444') {
-        reqMissing.push('4:4:4');
-      }
-      if (
-        (form.bitDepth === 10 || form.hdrMode !== 'sdr' || form.colorSpace === 'bt2020') &&
-        result.negotiated?.bitDepth !== 10
-      ) {
-        reqMissing.push('10-bit');
-      }
-      if (reqMissing.length > 0) {
-        const actualLabel = `${result.negotiated?.bitDepth || 8}-bit ${result.negotiated?.chromaSubsampling === '444' ? '4:4:4' : '4:2:0'}`;
-        showHudToast(t('play.video_profile_fallback_toast', { actual: actualLabel, requested: reqMissing.join(' / ') }));
-      }
+      negotiated.value = {
+        ...(result.negotiated || {}),
+        audioBitrateKbps: result.negotiated?.audioBitrateKbps ?? connectOptions.audioBitrateKbps,
+        audioPacketDurationMs: result.negotiated?.audioPacketDurationMs ?? connectOptions.audioPacketDurationMs,
+        audioVbr: result.negotiated?.audioVbr ?? connectOptions.audioVbr,
+        audioSilenceSuppression:
+          result.negotiated?.audioSilenceSuppression ?? connectOptions.audioSilenceSuppression,
+        hostAudio: result.negotiated?.hostAudio ?? connectOptions.hostAudio,
+        enableMic: Boolean(newSession.hasMic()),
+        requested,
+      };
+      const profileFallback = getVideoProfileFallbacks(form, result.negotiated);
       liveScale.value = snapScaleOption(result.negotiated?.scale ?? form.scale);
       scaleUpdating.value = false;
-      if (newSession.getConnectionHealth() === 'dead') throw new Error('WebRTC connection failed');
+      if (newSession.getConnectionHealth() === 'dead') throw new Error(t('play.connect_failed'));
       if (phase.value === 'starting' || phase.value === 'restarting' || phase.value === 'recovering') {
-        phase.value = 'waiting';
+        phase.value = newSession.hasPicture ? 'streaming' : 'waiting';
       }
       activeBackgroundFpsCap = 0;
       syncBackgroundFpsCap({ immediate: true });
@@ -749,6 +808,7 @@ export function useStreamSession({
         hudState.value = mapHudModeToHudState(form.hudMode);
       }
       hasActiveMic.value = newSession.hasMic();
+      micBlocked.value = Boolean(connectOptions.enableMic) && !hasActiveMic.value;
       micMuted.value = false;
       hudKeysOpen.value = false;
       if (form.keepAwake) {
@@ -758,6 +818,15 @@ export function useStreamSession({
       await nextTick();
       if (!isCurrent() || !isStreaming.value) {
         return { ok: false, error: 'Session cancelled' };
+      }
+      if (profileFallback.hasFallback) {
+        showHudToast(
+          t('play.video_profile_fallback_toast', {
+            actual: profileFallback.actualLabel,
+            requested: profileFallback.missing.join(' / '),
+          }),
+          { durationMs: 5500, priority: 1 }
+        );
       }
       if (typeof window !== 'undefined') {
         window.scrollTo(0, 0);
@@ -784,6 +853,7 @@ export function useStreamSession({
         onRequestPointerLock: () => {
           togglePointerLock();
         },
+        ownsKeyboard,
         onShortcut: handleShortcut,
         onPasteShortcut: (e, combo) => clipboardController.handlePasteShortcut(e, combo),
         onCancelPaste: () => clipboardController.cancelPendingPaste(),
@@ -825,7 +895,8 @@ export function useStreamSession({
       }
       return { ok: true };
     } catch (err) {
-      const msg = err?.message || 'Failed to establish WebRTC session';
+      console.warn('[play] Could not start the stream:', err);
+      const msg = requestErrorText(err, t, 'play.connect_failed');
       if (isCurrent()) {
         if (!isReconnect) errorMsg.value = msg;
         await cleanupLocalSession({ keepStage: isReconnect });
@@ -838,7 +909,7 @@ export function useStreamSession({
    * Intentional in-stream renegotiation (e.g. changing 10-bit / 4:4:4 / HDR video profile).
    * Separate from fault ReconnectController so it does NOT flash the "Connection lost" overlay.
    */
-  async function restartStream() {
+  async function restartStream({ preserveToast = false } = {}) {
     if (connecting.value || reconnecting.value || phase.value === 'restarting') return { ok: false, error: 'Stream busy' };
     reconnectController.cancel();
     if (!isStreaming.value) {
@@ -849,6 +920,7 @@ export function useStreamSession({
       notifyServer: true,
       keepStage: true,
       showDisconnectOverlay: false,
+      preserveToast,
     });
     if (isUnmounted() || phase.value !== 'restarting') {
       return { ok: false, error: 'Restart cancelled' };
@@ -869,10 +941,10 @@ export function useStreamSession({
     await startStream();
   }
 
-  async function applyVideoProfileInStream() {
+  async function reconnectWithNewSettings() {
     closeDrawer();
-    showHudToast(t('play.applying_video_profile_toast'));
-    await restartStream();
+    showHudToast(t('play.reconnect_applying_toast'), { durationMs: 3000 });
+    await restartStream({ preserveToast: true });
   }
 
   async function cleanupLocalSession({
@@ -880,6 +952,7 @@ export function useStreamSession({
     notifyServer = true,
     keepStage = false,
     showDisconnectOverlay = keepStage,
+    preserveToast = false,
   } = {}) {
     clearTimeout(scaleUpdateTimer);
     scaleUpdateTimer = null;
@@ -888,7 +961,10 @@ export function useStreamSession({
     clearTimeout(abrPulseTimer);
     abrPulseTimer = null;
     abrPulse.value = false;
-    displaysCtx.resetDisplayState();
+    if (!preserveToast) {
+      clearHudToast();
+    }
+    displaysCtx.resetDisplayState({ preserveLiveOverride: keepStage });
     clipboardController.resetSessionState();
     dismissClipboardFileOffer();
     resetClipboardFileOffersMuted();
@@ -935,6 +1011,7 @@ export function useStreamSession({
     viewportCtx.resetViewportState();
     resetStickyMods();
     hasActiveMic.value = false;
+    micBlocked.value = false;
     micMuted.value = false;
     isPointerLocked.value = false;
     autoplayMuted.value = false;
@@ -943,6 +1020,7 @@ export function useStreamSession({
     negotiated.value = null;
     connectionState.value = keepStage ? 'connecting' : 'new';
     resetStats(stats, { keepIceRoute: false });
+    streamQuality.value = qualityTracker.reset();
     // No session-owned UI writes after waiting on the remote stop request.
     await stopped;
     if (!keepStage && phase.value === 'stopping') phase.value = 'idle';
@@ -967,7 +1045,7 @@ export function useStreamSession({
       await loadConfig();
       showHudToast(t('play.disconnect_all_done'));
     } catch (err) {
-      errorMsg.value = err?.message || t('play.disconnect_all_failed');
+      errorMsg.value = requestErrorText(err, t, 'play.disconnect_all_failed');
     } finally {
       disconnectingAll.value = false;
     }
@@ -975,7 +1053,7 @@ export function useStreamSession({
 
   function toggleScaleMode() {
     form.scaleMode = form.scaleMode === 'native' ? 'fit' : 'native';
-    showHudToast(form.scaleMode === 'native' ? '1:1 Native Pixels' : 'Fit Window');
+    showHudToast(t(form.scaleMode === 'native' ? 'play.scale_native' : 'play.scale_fit'));
   }
 
   function toggleRenderer() {
@@ -984,33 +1062,41 @@ export function useStreamSession({
       nextTick(() => {
         if (shouldBypassWebGlForVideoProfile(negotiated.value)) {
           stopRenderer();
-          showHudToast('Native <video> required for 10-bit/HDR/BT.2020');
+          showHudToast(t('play.renderer_native_required_profile'));
           return;
         }
         startRendererIfNeeded();
-        showHudToast(webglActive.value ? 'Renderer: WebGL2 Crisp' : 'WebGL2 unavailable');
+        showHudToast(
+          webglActive.value
+            ? t('play.renderer_switched_toast', { renderer: t('play.renderer_webgl_short') })
+            : t('play.renderer_webgl_unavailable')
+        );
       });
     } else {
       stopRenderer();
-      showHudToast('Renderer: Native <video>');
+      showHudToast(t('play.renderer_switched_toast', { renderer: t('play.renderer_native') }));
     }
   }
 
   function toggleAudioMute() {
-    if (autoplayMuted.value && !form.muteAudio) {
-      autoplayMuted.value = false;
-      applyAudioMute(false);
-      activeSession.value?.ensureVideoPlayback();
-      showHudToast('Audio Unmuted');
-      return;
-    }
+    const next = toggleSound(form, {
+      autoplayMuted: autoplayMuted.value,
+      volumeAdjustable: volumeAdjustable.value,
+      lastAudibleVolume,
+    });
     autoplayMuted.value = false;
-    form.muteAudio = !form.muteAudio;
-    applyAudioMute(form.muteAudio);
-    showHudToast(form.muteAudio ? 'Audio Muted' : 'Audio Unmuted');
+    form.muteAudio = next.muteAudio;
+    form.volume = next.volume;
+    if (videoRef.value) videoRef.value.volume = next.volume / 100;
+    applyAudioMute(next.muteAudio);
+    if (!next.muteAudio) activeSession.value?.ensureVideoPlayback();
+    showHudToast(t(form.muteAudio ? 'play.audio_muted_toast' : 'play.audio_unmuted_toast'));
   }
 
+  let lastAudibleVolume = Number(form.volume) || DEFAULT_AUDIBLE_VOLUME;
+
   function onVolumeChange() {
+    if (form.volume > 0) lastAudibleVolume = form.volume;
     if (videoRef.value) {
       videoRef.value.volume = Math.max(0, Math.min(1, Number(form.volume) / 100));
       if (form.volume > 0 && (form.muteAudio || autoplayMuted.value)) {
@@ -1026,13 +1112,14 @@ export function useStreamSession({
     if (!activeSession.value) return;
     micMuted.value = !micMuted.value;
     activeSession.value.setMicMuted(micMuted.value);
-    showHudToast(micMuted.value ? 'Mic Muted' : 'Mic Live');
+    showHudToast(t(micMuted.value ? 'play.mic_muted_toast' : 'play.mic_live_toast'));
   }
 
   function commitLiveBitrate(nextMbps) {
     const candidate =
       typeof nextMbps === 'number' && Number.isFinite(nextMbps) ? nextMbps : Number(liveBitrateMbps.value);
-    const mbps = Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(candidate || 20)));
+    const { minBitrateMbps, maxBitrateMbps } = resolveHostStreamLimits(serverConfig);
+    const mbps = Math.max(minBitrateMbps, Math.min(maxBitrateMbps, Math.round(candidate || 20)));
     if (activeSession.value?.setBitrate(mbps * 1000)) {
       form.bitrateMbps = mbps;
     } else {
@@ -1050,12 +1137,13 @@ export function useStreamSession({
 
   function fitWindowNow() {
     if (!activeSession.value) return;
+    if (displaysCtx.canResizeActiveDisplay && !displaysCtx.canResizeActiveDisplay.value) {
+      showHudToast(t('play.resize_virtual_only_hint'));
+      return;
+    }
     viewportCtx.syncWindowMetrics();
     const target = viewportCtx.windowResolution.value;
     form.resolution = 'window';
-    if (!form.dynamicResize) {
-      form.dynamicResize = true;
-    }
     viewportCtx.clearResizeTimers();
     manualResizePending = true;
     if (activeSession.value.requestResize(target.width, target.height)) {
@@ -1067,6 +1155,10 @@ export function useStreamSession({
 
   function applyLiveResolution(payload) {
     if (!activeSession.value || !payload) return false;
+    if (displaysCtx.canResizeActiveDisplay && !displaysCtx.canResizeActiveDisplay.value) {
+      showHudToast(t('play.resize_virtual_only_hint'));
+      return false;
+    }
     const safe = sanitizeStreamResolution(payload.width, payload.height);
     if (!safe) return false;
     form.customWidth = safe.width;
@@ -1099,7 +1191,7 @@ export function useStreamSession({
       scaleUpdating.value = false;
     }, 8000);
     if (activeSession.value.setScale(target)) {
-      showHudToast(`HiDPI: ${formatScaleLabel(target)}...`);
+      showHudToast(t('play.hidpi_switching_toast', { scale: formatScaleLabel(target) }));
     } else {
       pendingRequestedScale = null;
       clearTimeout(scaleUpdateTimer);
@@ -1114,6 +1206,22 @@ export function useStreamSession({
     }
   }
 
+  function syncHostCursorMode(session = activeSession.value) {
+    if (!session) return;
+    const cmd = resolveHostCursorCommand({
+      capabilitiesLocalCursor: serverConfig.capabilities.localCursor,
+      effectiveCursorMode: effectiveCursorMode.value,
+      syncShape: cursorShapeSyncEnabled.value,
+      cursorScale: desiredCursorScale.value,
+    });
+    if (cmd.type === 'set_cursor_mode') {
+      session.setCursorMode(cmd.mode, cmd.syncShape, cmd.cursorScale);
+    } else {
+      hostCursorEnabled.value = cmd.enabled;
+      session.setHostCursor(cmd.enabled);
+    }
+  }
+
   function toggleHostCursor() {
     const next = !hostCursorEnabled.value;
     hostCursorEnabled.value = next;
@@ -1121,9 +1229,9 @@ export function useStreamSession({
   }
 
   function selectCursorMode(mode) {
-    if (!serverConfig.capabilities.localCursor) return;
     const next = normalizeCursorMode(mode);
     form.cursorMode = next;
+    form.hideLocalCursor = next === CURSOR_MODE_REMOTE;
     if (next === CURSOR_MODE_LOCAL && (form.mouseMode === 'gaming' || isPointerLocked.value)) {
       showHudToast(t('play.cursor_gaming_locked_hint'));
       return;
@@ -1132,7 +1240,13 @@ export function useStreamSession({
       showHudToast(t('play.cursor_local_touch_hint'));
       return;
     }
-    showHudToast(next === CURSOR_MODE_LOCAL ? t('play.cursor_local') : t('play.cursor_remote'));
+    showHudToast(
+      next === CURSOR_MODE_LOCAL
+        ? serverConfig.capabilities.localCursor
+          ? t('play.cursor_local')
+          : t('play.cursor_local_basic')
+        : t('play.cursor_remote')
+    );
   }
 
   async function toggleFullscreen() {
@@ -1151,7 +1265,7 @@ export function useStreamSession({
         }
       }
     } catch (err) {
-      showHudToast('Fullscreen unavailable');
+      showHudToast(t('play.fullscreen_unavailable'));
     }
   }
 
@@ -1170,14 +1284,14 @@ export function useStreamSession({
       try {
         stageRef.value.requestPointerLock();
       } catch (__) {
-        showHudToast('Pointer lock unavailable');
+        showHudToast(t('play.pointer_lock_unavailable'));
       }
     }
   }
 
   function requestIdr() {
     if (activeSession.value?.requestIdr()) {
-      showHudToast('Keyframe requested');
+      showHudToast(t('play.keyframe_requested_toast'));
     }
   }
 
@@ -1195,6 +1309,7 @@ export function useStreamSession({
         } catch (_) {}
       }
     }
+    viewportCtx?.onResize?.();
   }
 
   function onWindowFocus() {
@@ -1328,20 +1443,35 @@ export function useStreamSession({
   );
 
   watch(
+    () => form.idlePolicy,
+    (policy) => {
+      if (policy && activeSession.value) activeSession.value.setIdleFps(policy);
+    },
+    { deep: true }
+  );
+
+  watch(
     () => [form.backgroundFpsMode, form.backgroundFps],
     () => {
       syncBackgroundFpsCap({ immediate: true });
     }
   );
 
-  watch([effectiveCursorMode, cursorShapeSyncEnabled, desiredCursorScale], ([nextMode, nextSync, nextScale]) => {
+  watch(
+    () => form.cursorMode,
+    (mode) => {
+      form.hideLocalCursor = normalizeCursorMode(mode) === CURSOR_MODE_REMOTE;
+    }
+  );
+
+  watch([effectiveCursorMode, cursorShapeSyncEnabled, desiredCursorScale], ([nextMode, nextSync]) => {
     if (nextMode !== CURSOR_MODE_LOCAL || !nextSync) {
       cursorShapeCache.clear();
       localCursorCss.value = 'auto';
       localCursorShape.value = null;
     }
-    if (isStreaming.value && activeSession.value && serverConfig.capabilities.localCursor) {
-      activeSession.value.setCursorMode(nextMode, nextSync, nextScale);
+    if (isStreaming.value && activeSession.value) {
+      syncHostCursorMode(activeSession.value);
     }
   });
 
@@ -1377,6 +1507,7 @@ export function useStreamSession({
     reconnectController.destroy();
     clearTimeout(scaleUpdateTimer);
     clearTimeout(abrPulseTimer);
+    clearTimeout(pictureTimer);
     clearBackgroundFpsTimer();
     activeBackgroundFpsCap = 0;
     onPageUnload();
@@ -1400,6 +1531,8 @@ export function useStreamSession({
     scaleUpdating,
     abrPulse,
     micMuted,
+    micBlocked,
+    autoplayMuted,
     hasActiveMic,
     hostCursorEnabled,
     localCursorSupported,
@@ -1419,11 +1552,10 @@ export function useStreamSession({
     logicalPreview,
     liveLogicalPreview,
     isExactOneToOne,
-    negotiatedSummary,
     startStream,
     restartStream,
     reconnectStream,
-    applyVideoProfileInStream,
+    reconnectWithNewSettings,
     disconnectStream,
     disconnectAllSessions,
     toggleScaleMode,

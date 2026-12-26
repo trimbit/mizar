@@ -2,8 +2,9 @@
  * Cursor mode and dynamic host cursor shape cache for the /play WebRTC client.
  *
  * Modes:
- * - 'remote': show Mac host cursor inside the video stream, hide browser cursor.
- * - 'local':  hide Mac host cursor from video, show browser cursor synced with Mac OS cursor shape.
+ * - 'remote': show host cursor inside the video stream, hide browser cursor.
+ * - 'local':  hide host cursor from video; show browser cursor (synced with host cursor shape
+ *             when `capabilities.localCursor` is true, or native browser cursor otherwise).
  */
 
 export const CURSOR_MODE_REMOTE = 'remote';
@@ -22,7 +23,8 @@ export function normalizeCursorMode(mode, legacyHideLocalCursor) {
   return CURSOR_MODE_REMOTE;
 }
 
-export function supportsLocalCursorMode(env = {}) {
+/** iPhone / iPad / iPod, including iPadOS desktop-mode Safari (MacIntel + maxTouchPoints > 1). */
+export function isAppleTouchDevice(env = {}) {
   const ua =
     typeof env.userAgent === 'string'
       ? env.userAgent
@@ -42,9 +44,12 @@ export function supportsLocalCursorMode(env = {}) {
         ? navigator.maxTouchPoints || 0
         : 0;
 
-  // iPhone / iPad / iPod (including iPadOS desktop-mode Safari: MacIntel + maxTouchPoints > 1)
-  // do not render custom CSS cursor images and rely on the remote host cursor.
-  if (/iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1)) {
+  return /iPhone|iPad|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
+
+export function supportsLocalCursorMode(env = {}) {
+  // These do not render custom CSS cursor images and rely on the remote host cursor.
+  if (isAppleTouchDevice(env)) {
     return false;
   }
 
@@ -74,26 +79,27 @@ export function resolveEffectiveCursorMode({ mode, mouseMode, pointerLocked }) {
 }
 
 /**
- * Whether the client should render a DOM virtual cursor overlay (used on touch / iOS devices
+ * Whether the client should render a DOM virtual cursor overlay (used on touch devices
  * where CSS cursors are unavailable while operating in relative trackpad mode with local cursor).
+ * Hosts advertising `localCursor` render synced host cursor PNGs; legacy/Sunshine hosts fall back
+ * to the built-in crisp SVG pointer overlay.
  */
 export function shouldUseVirtualTouchCursor({
-  capabilitiesLocalCursor = true,
   effectiveCursorMode,
   localCursorSupported,
   touchMode,
 }) {
   return Boolean(
-    capabilitiesLocalCursor &&
-      effectiveCursorMode === CURSOR_MODE_LOCAL &&
+    effectiveCursorMode === CURSOR_MODE_LOCAL &&
       !localCursorSupported &&
       touchMode === 'trackpad'
   );
 }
 
 /**
- * Whether the host should stream macOS cursor shape PNGs to the client.
- * Enabled for desktop CSS local cursor as well as mobile/touch virtual trackpad cursor.
+ * Whether the host should stream cursor shape PNGs to the client.
+ * Enabled for desktop CSS local cursor as well as mobile/touch virtual trackpad cursor
+ * when the host advertises `capabilities.localCursor`.
  */
 export function shouldSyncCursorShape({
   capabilitiesLocalCursor = true,
@@ -106,6 +112,33 @@ export function shouldSyncCursorShape({
       effectiveCursorMode === CURSOR_MODE_LOCAL &&
       (localCursorSupported || touchMode === 'trackpad')
   );
+}
+
+/**
+ * Build the control-channel command used to apply the desired cursor mode to a host.
+ * - Hosts advertising `localCursor` use `set_cursor_mode` with optional shape sync.
+ * - Legacy / Sunshine-compatible hosts without `localCursor` fall back to `set_host_cursor`
+ *   so remote/local cursor toggling still works cleanly without double cursors.
+ */
+export function resolveHostCursorCommand({
+  capabilitiesLocalCursor = false,
+  effectiveCursorMode,
+  syncShape = false,
+  cursorScale = 1,
+}) {
+  const mode = normalizeCursorMode(effectiveCursorMode);
+  if (capabilitiesLocalCursor) {
+    return {
+      type: 'set_cursor_mode',
+      mode,
+      syncShape: Boolean(syncShape && mode === CURSOR_MODE_LOCAL),
+      cursorScale,
+    };
+  }
+  return {
+    type: 'set_host_cursor',
+    enabled: mode === CURSOR_MODE_REMOTE,
+  };
 }
 
 /**

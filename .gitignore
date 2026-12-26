@@ -38,3 +38,10 @@ __pycache__/
 *.mobileprovision
 *.provisionprofile
 sunshine_state.json
+mizar_state.json
+mizar.conf
+mizar.lock
+local-auth.token
+
+# CI compiler cache
+.ccache/

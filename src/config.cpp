@@ -28,6 +28,7 @@
 
 // local includes
 #include "config.h"
+#include "config_schema.h"
 #include "entry_handler.h"
 #include "file_handler.h"
 #include "logging.h"
@@ -86,14 +87,6 @@ namespace config {
       return 0;
     }
 
-    int rt_from_view(const std::string_view &rt) {
-      if (rt == "disabled" || rt == "off" || rt == "0") {
-        return 0;
-      }
-
-      return 1;
-    }
-
   }  // namespace vt
 
   namespace sw {
@@ -116,15 +109,11 @@ namespace config {
   }  // namespace sw
 
   video_t video {
-    28,  // qp
-
     0,  // hevc_mode
     0,  // av1_mode
 
     2,  // min_threads
 
-    0,  // max_stream_width
-    0,  // max_stream_height
     {
       "superfast"s,  // preset
       "zerolatency"s,  // tune
@@ -134,7 +123,6 @@ namespace config {
     {
       0,
       0,
-      1,
       -1,
       "auto"s,
       -1.0,
@@ -153,10 +141,13 @@ namespace config {
     "enabled"s,  // virtual_display
     1.0,  // virtual_display_scale
     {},  // virtual_display_scale_overrides
-    true,  // show_cursor
 
     0,  // max_bitrate
-    0,  // minimum_fps_target (0 = staged ramp-down to 0.25fps)
+    true,  // idle_fps_enabled
+    2.0,  // idle_stage1_delay (seconds)
+    5.0,  // idle_stage1_fps
+    10.0,  // idle_stage2_delay (seconds)
+    0.25,  // idle_stage2_fps
     64 * 1024  // video_pacing_threshold (bytes; protect small-queue paths from large frame bursts)
   };
 
@@ -209,11 +200,6 @@ namespace config {
     500ms,  // key_repeat_delay
     std::chrono::duration<double> {1 / 24.9},  // key_repeat_period
 
-    {
-      platf::supported_gamepads(nullptr).front().name.data(),
-      platf::supported_gamepads(nullptr).front().name.size(),
-    },  // Default gamepad
-
     true,  // keyboard enabled
     true,  // mouse enabled
     true,  // mouse_confine_to_stream_display
@@ -224,7 +210,6 @@ namespace config {
   };
 
   sunshine_t sunshine {
-    "en",  // locale
     2,  // min_log_level
     0,  // flags
     {},  // User file
@@ -237,8 +222,7 @@ namespace config {
     "ipv4",  // Address family
     {},  // Bind address
     platf::appdata().string() + "/mizar.log",  // log file
-    false,  // notify_pre_releases
-    true,  // system_tray
+    true,  // web_file_transfer
     false,  // web_files_allow_home
     {},  // prep commands
   };
@@ -498,17 +482,30 @@ namespace config {
     }
   }
 
-  bool to_bool(std::string &boolean) {
-    std::for_each(std::begin(boolean), std::end(boolean), [](char &ch) {
-      ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    });
+  std::optional<bool> parse_bool_strict(std::string_view value) {
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) {
+      value.remove_prefix(1);
+    }
+    while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) {
+      value.remove_suffix(1);
+    }
+    if (value.empty()) {
+      return std::nullopt;
+    }
 
-    return boolean == "true"sv ||
-           boolean == "yes"sv ||
-           boolean == "enable"sv ||
-           boolean == "enabled"sv ||
-           boolean == "on"sv ||
-           (std::find(std::begin(boolean), std::end(boolean), '1') != std::end(boolean));
+    std::string lower;
+    lower.reserve(value.size());
+    for (const char ch : value) {
+      lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+
+    if (lower == "true"sv || lower == "yes"sv || lower == "enable"sv || lower == "enabled"sv || lower == "on"sv || lower == "1"sv) {
+      return true;
+    }
+    if (lower == "false"sv || lower == "no"sv || lower == "disable"sv || lower == "disabled"sv || lower == "off"sv || lower == "0"sv) {
+      return false;
+    }
+    return std::nullopt;
   }
 
   void bool_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, bool &input) {
@@ -519,7 +516,18 @@ namespace config {
       return;
     }
 
-    input = to_bool(tmp);
+    if (const auto parsed = parse_bool_strict(tmp)) {
+      input = *parsed;
+    } else {
+      BOOST_LOG(warning) << "Config ["sv << name << "]: ignoring invalid boolean value '"sv << tmp
+                         << "' (keeping "sv << (input ? "enabled"sv : "disabled"sv) << ")"sv;
+    }
+  }
+
+  void bool_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, std::atomic_bool &input) {
+    bool value = input.load();
+    bool_f(vars, name, value);
+    input.store(value);
   }
 
   void double_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, double &input) {
@@ -609,37 +617,35 @@ namespace config {
 
   namespace {
     std::mutex g_virtual_display_scale_overrides_mutex;
+    std::mutex g_display_config_mutex;
   }  // namespace
+
+  display_runtime_config_t display_runtime_config() {
+    std::lock_guard lg {g_display_config_mutex};
+    return display_runtime_config_t {
+      .virtual_display_enabled = (video.virtual_display == "enabled"),
+      .output_name = video.output_name,
+      .virtual_display_scale = video.virtual_display_scale,
+    };
+  }
+
+  void update_display_runtime_config(
+    bool virtual_display_enabled,
+    std::string output_name,
+    double virtual_display_scale
+  ) {
+    std::lock_guard lg {g_display_config_mutex};
+    video.virtual_display = virtual_display_enabled ? "enabled" : "disabled";
+    video.output_name = std::move(output_name);
+    if (std::isfinite(virtual_display_scale) && virtual_display_scale >= 1.0 && virtual_display_scale <= 2.0) {
+      video.virtual_display_scale = virtual_display_scale;
+    }
+  }
 
   void virtual_display_scale_overrides_f(std::unordered_map<std::string, std::string> &vars,
                                          std::unordered_map<std::string, double> &overrides) {
     std::unordered_map<std::string, double> parsed;
-    // This compact form is convenient in the Web UI:
-    //   virtual_display_scale_clients = client-a=1.25,client-b=1.5
-    std::string list;
-    string_f(vars, "virtual_display_scale_clients", list);
-    if (!list.empty()) {
-      auto begin = std::size_t {0};
-      while (begin <= list.size()) {
-        const auto separator = list.find(',', begin);
-        const auto token = list.substr(begin, separator == std::string::npos ? std::string::npos : separator - begin);
-        const auto assignment = token.find_first_of("=:");
-        if (assignment == std::string::npos) {
-          BOOST_LOG(warning) << "Invalid virtual_display_scale_clients entry [" << token
-                             << "]; expected uniqueid=scale";
-        } else {
-          add_virtual_display_scale_override(token.substr(0, assignment), token.substr(assignment + 1), parsed,
-                                             "virtual_display_scale_clients");
-        }
-        if (separator == std::string::npos) {
-          break;
-        }
-        begin = separator + 1;
-      }
-    }
-
-    // The keyed form is preferred for hand-editing because it supports one
-    // client per line and avoids escaping a long comma-separated value:
+    // Keyed per-client overrides for hand-edited config files:
     //   virtual_display_scale.<uniqueid> = 1.5
     constexpr std::string_view prefix = "virtual_display_scale.";
     for (auto it = vars.begin(); it != vars.end();) {
@@ -693,29 +699,31 @@ namespace config {
   }
 
   double virtual_display_scale_for_client(std::string_view unique_id, std::string_view client_uuid, std::string_view client_name) {
-    std::lock_guard lg {g_virtual_display_scale_overrides_mutex};
-    auto check = [](std::string_view id) -> std::optional<double> {
-      if (id.empty()) {
+    {
+      std::lock_guard lg {g_virtual_display_scale_overrides_mutex};
+      auto check = [](std::string_view id) -> std::optional<double> {
+        if (id.empty()) {
+          return std::nullopt;
+        }
+        const auto normalized_id = normalize_virtual_display_client_id(id);
+        const auto it = video.virtual_display_scale_overrides.find(normalized_id);
+        if (it != video.virtual_display_scale_overrides.end()) {
+          return it->second;
+        }
         return std::nullopt;
-      }
-      const auto normalized_id = normalize_virtual_display_client_id(id);
-      const auto it = video.virtual_display_scale_overrides.find(normalized_id);
-      if (it != video.virtual_display_scale_overrides.end()) {
-        return it->second;
-      }
-      return std::nullopt;
-    };
+      };
 
-    if (auto s = check(client_uuid)) {
-      return *s;
+      if (auto s = check(client_uuid)) {
+        return *s;
+      }
+      if (auto s = check(unique_id)) {
+        return *s;
+      }
+      if (auto s = check(client_name)) {
+        return *s;
+      }
     }
-    if (auto s = check(unique_id)) {
-      return *s;
-    }
-    if (auto s = check(client_name)) {
-      return *s;
-    }
-    return video.virtual_display_scale;
+    return display_runtime_config().virtual_display_scale;
   }
 
   void list_string_f(std::unordered_map<std::string, std::string> &vars, const std::string &name, std::vector<std::string> &input) {
@@ -862,16 +870,6 @@ namespace config {
     return ret;
   }
 
-  std::vector<std::string_view> &get_supported_gamepad_options() {
-    const auto options = platf::supported_gamepads(nullptr);
-    static std::vector<std::string_view> opts {};
-    opts.reserve(options.size());
-    for (auto &opt : options) {
-      opts.emplace_back(opt.name);
-    }
-    return opts;
-  }
-
   int parse_max_bitrate(std::string_view value) {
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
     while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
@@ -896,62 +894,6 @@ namespace config {
 
   void set_host_max_bitrate_kbps(int kbps) {
     std::atomic_ref<int>(video.max_bitrate).store(std::max(0, kbps), std::memory_order_relaxed);
-  }
-
-  bool cap_stream_resolution(int &width, int &height) {
-    if (video.max_stream_width <= 0 || video.max_stream_height <= 0 || width <= 0 || height <= 0 || (width <= video.max_stream_width && height <= video.max_stream_height)) {
-      return false;
-    }
-
-    // Scale by whichever dimension is further over its limit, in integer math so that dimension
-    // lands exactly on the cap.
-    const std::int64_t w = width;
-    const std::int64_t h = height;
-    const bool width_limited = w * video.max_stream_height >= h * video.max_stream_width;
-    const auto scaled_width = width_limited ? video.max_stream_width : static_cast<int>(w * video.max_stream_height / h);
-    const auto scaled_height = width_limited ? static_cast<int>(h * video.max_stream_width / w) : video.max_stream_height;
-    // Encoders and decoders expect even dimensions
-    const int capped_width = std::max(2, scaled_width & ~1);
-    const int capped_height = std::max(2, scaled_height & ~1);
-    BOOST_LOG(info) << "Capping stream resolution: "sv << width << 'x' << height
-                    << " -> "sv << capped_width << 'x' << capped_height;
-    width = capped_width;
-    height = capped_height;
-    return true;
-  }
-
-  /**
-   * @brief Parse a `<width>x<height>` resolution string.
-   *
-   * @param value Resolution text such as `2560x1440`.
-   * @param width Parsed width, written only on success.
-   * @param height Parsed height, written only on success.
-   * @return `true` when both dimensions are at least 2, the smallest even size the cap can produce.
-   */
-  bool parse_stream_resolution(const std::string_view &value, int &width, int &height) {
-    const auto separator = value.find('x');
-    if (separator == std::string::npos) {
-      return false;
-    }
-
-    const auto *const begin = value.data();
-    const auto *const end = begin + value.size();
-
-    int parsed_width = 0;
-    const auto [width_end, width_ec] = std::from_chars(begin, begin + separator, parsed_width);
-    if (width_ec != std::errc {} || width_end != begin + separator || parsed_width < 2) {
-      return false;
-    }
-
-    int parsed_height = 0;
-    const auto [height_end, height_ec] = std::from_chars(begin + separator + 1, end, parsed_height);
-    if (height_ec != std::errc {} || height_end != end || parsed_height < 2) {
-      return false;
-    }
-
-    width = parsed_width;
-    height = parsed_height;
-    return true;
   }
 
   namespace {
@@ -1020,16 +962,9 @@ namespace config {
       modified_config_settings[name] = is_sensitive_config_key(name) ? "<redacted>"s : val;
     }
 
-    int_f(vars, "qp", video.qp);
     int_between_f(vars, "hevc_mode", video.hevc_mode, {0, 3});
     int_between_f(vars, "av1_mode", video.av1_mode, {0, 3});
     int_f(vars, "min_threads", video.min_threads);
-
-    std::string max_stream_resolution;
-    string_f(vars, "max_stream_resolution", max_stream_resolution);
-    if (!max_stream_resolution.empty() && !parse_stream_resolution(max_stream_resolution, video.max_stream_width, video.max_stream_height)) {
-      BOOST_LOG(warning) << "max_stream_resolution must be formatted as <width>x<height>, e.g. 2560x1440: "sv << max_stream_resolution;
-    }
 
     string_f(vars, "sw_preset", video.sw.sw_preset);
     if (!video.sw.sw_preset.empty()) {
@@ -1046,7 +981,6 @@ namespace config {
         video.vt.vt_require_sw = vt::force_software_from_view(vt_software);
       }
     }
-    int_f(vars, "vt_realtime", video.vt.vt_realtime, vt::rt_from_view);
 
     // The macOS capture switch selects how ScreenCaptureKit and virtual displays handle HDR.
     // `auto` (default) follows client HDR negotiation with canonical Rec.2100 HDR on Apple Silicon
@@ -1055,23 +989,29 @@ namespace config {
 
     // The HDR10 luminances are configuration options so a tuned value survives a reboot, which an
     // environment override does not. -1 means "derive it", see `macos_hdr::mastering_defaults()`; the
-    // `LUMEN_HDR_*` variables still win over these when they are set.
+    // `MIZAR_HDR_*` variables still win over these when they are set.
     double_between_f(vars, "hdr_max_luminance_macos", video.vt.hdr_max_luminance_macos, {-1.0, 10000.0});
     double_between_f(vars, "hdr_min_luminance_macos", video.vt.hdr_min_luminance_macos, {-1.0, 100.0});
     double_between_f(vars, "hdr_max_cll_macos", video.vt.hdr_max_cll_macos, {-1.0, 10000.0});
     double_between_f(vars, "hdr_max_fall_macos", video.vt.hdr_max_fall_macos, {-1.0, 10000.0});
 
     string_f(vars, "encoder", video.encoder);
-    string_f(vars, "output_name", video.output_name);
-    string_f(vars, "virtual_display", video.virtual_display);
-    virtual_display_scale_f(vars, video.virtual_display_scale);
+    {
+      std::lock_guard lg {g_display_config_mutex};
+      string_f(vars, "output_name", video.output_name);
+      string_f(vars, "virtual_display", video.virtual_display);
+      virtual_display_scale_f(vars, video.virtual_display_scale);
+    }
     virtual_display_scale_overrides_f(vars, video.virtual_display_scale_overrides);
-    BOOST_LOG(info) << "Virtual display UI scale: " << video.virtual_display_scale
+    BOOST_LOG(info) << "Virtual display UI scale: " << display_runtime_config().virtual_display_scale
                     << ", per-client overrides: " << virtual_display_scale_override_count();
-    bool_f(vars, "show_cursor", video.show_cursor);
 
     int_f(vars, "max_bitrate", video.max_bitrate, parse_max_bitrate);
-    double_between_f(vars, "minimum_fps_target", video.minimum_fps_target, {0.0, 1000.0});
+    bool_f(vars, "idle_fps_enabled", video.idle_fps_enabled);
+    double_between_f(vars, "idle_stage1_delay", video.idle_stage1_delay, {0.5, 60.0});
+    double_between_f(vars, "idle_stage1_fps", video.idle_stage1_fps, {0.1, 240.0});
+    double_between_f(vars, "idle_stage2_delay", video.idle_stage2_delay, {1.0, 300.0});
+    double_between_f(vars, "idle_stage2_fps", video.idle_stage2_fps, {0.1, 240.0});
     int_between_f(vars, "video_pacing_threshold", video.video_pacing_threshold, {0, 16 * 1024 * 1024});
 
     path_f(vars, "pkey", nvhttp.pkey);
@@ -1114,7 +1054,11 @@ namespace config {
 
     path_f(vars, "file_apps", stream.file_apps);
     if (!fs::exists(stream.file_apps.c_str())) {
-      fs::copy_file(SUNSHINE_ASSETS_DIR "/apps.json", stream.file_apps);
+      const auto bundled_apps = platf::assets_dir() / "apps.json";
+      if (!fs::exists(bundled_apps)) {
+        throw fs::filesystem_error("Missing bundled application list", bundled_apps, std::make_error_code(std::errc::no_such_file_or_directory));
+      }
+      fs::copy_file(bundled_apps, stream.file_apps);
       fs::permissions(
         stream.file_apps,
         fs::perms::owner_read | fs::perms::owner_write,
@@ -1145,7 +1089,7 @@ namespace config {
     }
 
     double repeat_frequency {0};
-    double_between_f(vars, "key_repeat_frequency", repeat_frequency, {0, std::numeric_limits<double>::max()});
+    double_between_f(vars, "key_repeat_frequency", repeat_frequency, {0.0, 200.0});
 
     if (repeat_frequency > 0) {
       config::input.key_repeat_period = std::chrono::duration<double> {1 / repeat_frequency};
@@ -1157,8 +1101,6 @@ namespace config {
       input.key_repeat_delay = std::chrono::milliseconds {to};
     }
 
-    string_restricted_f(vars, "gamepad"s, input.gamepad, get_supported_gamepad_options());
-
     bool_f(vars, "mouse", input.mouse);
     bool_f(vars, "mouse_confine_to_stream_display", input.mouse_confine_to_stream_display);
     bool_f(vars, "keyboard", input.keyboard);
@@ -1168,12 +1110,13 @@ namespace config {
     bool_f(vars, "native_pen_touch", input.native_pen_touch);
     bool_f(vars, "clipboard_sync", input.clipboard_sync);
 
-    bool_f(vars, "notify_pre_releases", sunshine.notify_pre_releases);
-    bool_f(vars, "system_tray", sunshine.system_tray);
+    bool_f(vars, "web_file_transfer", sunshine.web_file_transfer);
     bool_f(vars, "web_files_allow_home", sunshine.web_files_allow_home);
 
+    static_assert(1024 - nvhttp::PORT_HTTPS == min_base_port, "Derived min_base_port must map HTTPS port to >= 1024");
+    static_assert(65535 - rtsp_stream::RTSP_SETUP_PORT == max_base_port, "Derived max_base_port must map RTSP port to <= 65535");
     int port = sunshine.port;
-    int_between_f(vars, "port"s, port, {1024 + nvhttp::PORT_HTTPS, 65535 - rtsp_stream::RTSP_SETUP_PORT});
+    int_between_f(vars, "port"s, port, {min_base_port, max_base_port});
     sunshine.port = (std::uint16_t) port;
 
     string_restricted_f(vars, "address_family", sunshine.address_family, {"ipv4"sv, "both"sv});
@@ -1185,11 +1128,6 @@ namespace config {
     if (upnp) {
       config::sunshine.flags[config::flag::UPNP].flip();
     }
-
-    string_restricted_f(vars, "locale", config::sunshine.locale, {
-                                                                   "en"sv,  // English
-                                                                   "zh"sv,  // Chinese
-                                                                 });
 
     std::string log_level_string;
     string_f(vars, "min_log_level", log_level_string);
@@ -1298,10 +1236,14 @@ namespace config {
       // Apply the config. Note: This will try to create any paths
       // referenced in the config, so we may receive exceptions if
       // the path is incorrect or inaccessible.
+      remember_startup_settings(vars);
       apply_config(std::move(vars));
       config_loaded = true;
     } catch (const std::filesystem::filesystem_error &err) {
       BOOST_LOG(fatal) << "Failed to apply config: "sv << err.what();
+      if (err.code() == std::errc::no_such_file_or_directory && err.path1() == platf::assets_dir() / "apps.json") {
+        return missing_apps_asset;
+      }
     } catch (const boost::filesystem::filesystem_error &err) {
       BOOST_LOG(fatal) << "Failed to apply config: "sv << err.what();
     }
@@ -1316,36 +1258,5 @@ namespace config {
   std::mutex &config_file_mutex() {
     static std::mutex mutex;
     return mutex;
-  }
-
-  void save_show_cursor(bool show_cursor) {
-    std::lock_guard<std::mutex> lock(config_file_mutex());
-    auto &path = sunshine.config_file;
-    auto content = file_handler::read_file(path.c_str());
-
-    std::string search = "show_cursor = ";
-    auto pos = content.find(search);
-
-    std::string new_value = std::string(search) + (show_cursor ? "true" : "false");
-
-    if (pos != std::string::npos) {
-      // Find end of line after the found position
-      auto line_end = content.find('\n', pos);
-      if (line_end == std::string::npos) line_end = content.size();
-      // Replace existing line
-      content.replace(pos, line_end - pos, new_value);
-    } else {
-      // Add new line at end
-      if (!content.empty() && content.back() != '\n') {
-        content += '\n';
-      }
-      content += new_value + '\n';
-    }
-
-    try {
-      file_handler::write_file_atomic(path, content);
-    } catch (const std::exception &e) {
-      BOOST_LOG(error) << "Failed to persist show_cursor setting: "sv << e.what();
-    }
   }
 }  // namespace config

@@ -46,7 +46,7 @@ test('PlayClipboardController syncs local clipboard on granted paste shortcut an
   const ctrl = new PlayClipboardController({
     isStreaming: () => true,
     isEnabled: () => true,
-    isCustomButtonsEditing: () => false,
+    ownsKeyboard: () => false,
     getSession: () => ({
       sendClipboardText(text) {
         sentTexts.push(text);
@@ -131,7 +131,7 @@ test('PlayClipboardController handles windowed native paste, copy/cut fallback s
   const ctrl = new PlayClipboardController({
     isStreaming: () => true,
     isEnabled: () => true,
-    isCustomButtonsEditing: () => false,
+    ownsKeyboard: () => false,
     getHostPlatform: () => 'windows',
     getSession: () => ({
       sendClipboardText(text) {
@@ -494,7 +494,7 @@ test('host pasteboard acknowledgement controls paste, retries and disconnect', a
   await session.disconnect({ notifyServer: false });
   assert.equal(await pending, false);
   assert.equal(session._clipboardPending.size, 0);
-  assert.deepEqual(notices, ['Clipboard sync failed']);
+  assert.deepEqual(notices, ['play.clipboard_sync_failed']);
 });
 
 test('PlayClipboardController supports virtual smart paste, virtual copy, and bidirectional sync', async () => {
@@ -576,13 +576,13 @@ test('PlayClipboardController supports virtual smart paste, virtual copy, and bi
   await ctrl.syncBidirectional(true);
   assert.deepEqual(writtenLocal, ['remote-fresh']);
   assert.equal(ctrl.hasPendingRemoteClipboard(), false);
-  assert.equal(toasts.at(-1), 'Remote clipboard copied locally');
+  assert.equal(toasts.at(-1), 'play.clipboard_text_received');
 
   // 4. With nothing pending from remote, syncBidirectional pushes local -> host
   localText = 'pushed-from-local';
   await ctrl.syncBidirectional(true);
   assert.deepEqual(sentTexts, ['local-snippet', 'pushed-from-local']);
-  assert.equal(toasts.at(-1), 'Clipboard text synced');
+  assert.equal(toasts.at(-1), 'play.clipboard_text_sent');
 
   // 5. Virtual copy flushes pending remote text and sends host copy combo (Ctrl+C on Windows)
   ctrl.pendingRemoteClipboardText = 'queued-remote';
@@ -628,4 +628,17 @@ test('legacy hosts skip settle delay when clipboard content is already cached', 
   assert.equal(sendCount, 1);
   assert.equal(pastes, 2);
   assert.ok(secondElapsed < 30, `expected cache hit to skip settle delay, got ${secondElapsed}ms`);
+});
+
+test('paste, copy and cut stay in the page while the interface owns the keyboard', () => {
+  let owned = true;
+  const ctrl = new PlayClipboardController({
+    isStreaming: () => true,
+    getSession: () => ({}),
+    ownsKeyboard: () => owned,
+    documentObj: { activeElement: { tagName: 'BUTTON' } },
+  });
+  assert.equal(ctrl.shouldGuardStageEvent({ tagName: 'BUTTON' }), false);
+  owned = false;
+  assert.equal(ctrl.shouldGuardStageEvent({ tagName: 'BUTTON' }), true);
 });

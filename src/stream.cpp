@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <format>
+#include <deque>
 #include <fstream>
 #include <future>
 #include <list>
@@ -41,7 +42,9 @@ extern "C" {
 #include "network.h"
 #include "platform/common.h"
 #ifdef __APPLE__
+  #include "local_control.h"
   #include "platform/macos/hdr_capture.h"
+  #include "platform/macos/virtual_display.h"
 #endif
 #include "process.h"
 #include "stream.h"
@@ -49,8 +52,10 @@ extern "C" {
 #include "system_tray.h"
 #include "thread_safe.h"
 #include "utility.h"
+#include "uuid.h"
 #include "video_fec.h"
 #include "video_pacing.h"
+#include "webrtc/webrtc_host.h"
 #include "webrtc_transport.h"
 
 #define IDX_START_A 0
@@ -433,7 +438,21 @@ namespace stream {
     std::deque<webrtc_mic_packet_t> webrtc_mic_queue;
   };
 
-  struct session_t {
+  struct session_t: std::enable_shared_from_this<session_t> {
+    session::metrics_t metrics;
+#ifdef MIZAR_DEV_PROBES
+    std::shared_ptr<std::atomic<std::uint64_t>> captured = std::make_shared<std::atomic<std::uint64_t>>(0);
+    std::atomic<std::uint64_t> sent {0};
+#endif
+    devices::profile_t profile;
+    int bitrate_limit() const {
+      return profile.bitrate_limit(config::host_max_bitrate_kbps());
+    }
+    std::string admin_id;
+    std::atomic<session_history::end_reason> end_reason {session_history::end_reason::ended};
+    std::atomic<std::int64_t> stopped_after_ms {-1};
+    std::string browser_id;
+    std::int64_t started_at_ms = 0;
     config_t config;
 
     safe::mail_t mail;
@@ -649,7 +668,7 @@ namespace stream {
           session.wanted_total_bitrate_kbps.store(total_bitrate_kbps, std::memory_order_relaxed);
         }
 
-        const int host_max = config::host_max_bitrate_kbps();
+        const int host_max = session.bitrate_limit();
         effective_total = total_bitrate_kbps;
         if (host_max > 0) {
           effective_total = std::min(effective_total, host_max);
@@ -684,6 +703,9 @@ namespace stream {
           (static_cast<std::uint32_t>(session.config.mlFeatureFlags) & platf::platform_caps::bitrate_callback) != 0) {
         session.control.host_bitrate_notify_events->raise(effective_total);
       }
+#ifdef __APPLE__
+      local_control::notify_telemetry_changed();
+#endif
       return true;
     }
 
@@ -716,7 +738,7 @@ namespace stream {
           prev_fec,
           session.config.audio.channels,
           session.config.audio.flags[audio::config_t::HIGH_QUALITY],
-          config::host_max_bitrate_kbps()
+          session.bitrate_limit()
         );
         if (!recomputed) {
           return false;
@@ -1155,7 +1177,7 @@ namespace stream {
           BOOST_LOG(info) << "CLIENT DISCONNECTED"sv;
           // No more clients to send video data to ^_^
           if (session->state == session::state_e::RUNNING) {
-            session::stop(*session);
+            session::stop(*session, session_history::end_reason::peer);
           }
           break;
         case ENET_EVENT_TYPE_NONE:
@@ -1753,6 +1775,12 @@ namespace stream {
         << "---end stats---";
 
       const auto sent = session->packets_sent_since_loss_stats.exchange(0, std::memory_order_relaxed);
+      const auto *peer = session->control.peer;
+      session::report_network(
+        *session,
+        peer && peer->lastReceiveTime ? peer->roundTripTime : 0,
+        count >= 0 && sent ? std::min(100.0, 100.0 * count / sent) : -1.0
+      );
       const auto now = std::chrono::steady_clock::now();
       const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
 
@@ -1877,7 +1905,7 @@ namespace stream {
         case dynamic_param::type_e::bitrate:
           if (apply_session_total_bitrate(*session, param_value, true)) {
             const int applied = session->current_total_bitrate_kbps.load(std::memory_order_relaxed);
-            abr::update_current_bitrate(session->client_key, param_value, config::host_max_bitrate_kbps());
+            abr::update_current_bitrate(session->client_key, param_value, session->bitrate_limit());
             BOOST_LOG(info) << "Dynamic 0x5506 bitrate change -> total="sv << applied
                             << " Kbps, video="sv << session->current_video_bitrate_kbps.load(std::memory_order_relaxed) << " Kbps"sv;
           } else {
@@ -1912,9 +1940,8 @@ namespace stream {
       if (cipher.decrypt(tagged_cipher, plaintext, &iv)) {
         // something went wrong :(
 
-        BOOST_LOG(error) << "Failed to verify tag"sv;
-
-        session::stop(*session);
+        BOOST_LOG(error) << "[stream] session=" << session->admin_id << " failed to verify tag";
+        session::stop(*session, session_history::end_reason::protocol);
         return;
       }
 
@@ -1926,8 +1953,9 @@ namespace stream {
     });
 
     server->map(packetTypes[IDX_CLIPBOARD], [](session_t *session, const std::string_view &payload) {
-      if (!config::input.clipboard_sync || !clipboard::available() ||
-          payload.size() > clipboard::max_control_payload_bytes) {
+      if (!config::input.clipboard_sync || !session->profile.clipboard || !clipboard::available() ||
+          payload.size() > clipboard::max_control_payload_bytes ||
+          (!session->profile.files && !clipboard::text_or_image_frame(payload))) {
         return;
       }
       clipboard::payload_t bytes(payload.begin(), payload.end());
@@ -1976,9 +2004,8 @@ namespace stream {
       if (cipher.decrypt(tagged_cipher, plaintext, &iv)) {
         // something went wrong :(
 
-        BOOST_LOG(error) << "Failed to verify tag"sv;
-
-        session::stop(*session);
+        BOOST_LOG(error) << "[stream] session=" << session->admin_id << " failed to verify tag";
+        session::stop(*session, session_history::end_reason::protocol);
         return;
       }
 
@@ -1986,8 +2013,8 @@ namespace stream {
       std::string_view next_payload {(char *) plaintext.data() + 4, plaintext.size() - 4};
 
       if (type == packetTypes[IDX_ENCRYPTED]) {
-        BOOST_LOG(error) << "Bad packet type [IDX_ENCRYPTED] found"sv;
-        session::stop(*session);
+        BOOST_LOG(error) << "[stream] session=" << session->admin_id << " bad packet type";
+        session::stop(*session, session_history::end_reason::protocol);
         return;
       }
 
@@ -2028,8 +2055,8 @@ namespace stream {
 
           if (!session->webrtc && now > session->pingTimeout) {
             auto address = session->control.peer ? platf::from_sockaddr((sockaddr *) &session->control.peer->address.address) : session->control.expected_peer_address;
-            BOOST_LOG(info) << address << ": Ping Timeout"sv;
-            session::stop(*session);
+            BOOST_LOG(info) << "[stream] session=" << session->admin_id << " ping timeout";
+            session::stop(*session, session_history::end_reason::timeout);
           }
 
           if (session->state.load(std::memory_order_acquire) == session::state_e::STOPPING) {
@@ -2089,7 +2116,14 @@ namespace stream {
         std::deque<clipboard::outbound_msg_t> clipboard_messages;
         clipboard::bridge_t::instance().drain_outbound(clipboard_messages);
         for (auto &message : clipboard_messages) {
+          if (!config::input.clipboard_sync) {
+            break;
+          }
           for (auto *session : *server->_sessions) {
+            if (!session->profile.clipboard || (!session->profile.files && !clipboard::text_or_image_frame(
+                  {reinterpret_cast<const char *>(message.bytes.data()), message.bytes.size()}))) {
+              continue;
+            }
             if (message.target != clipboard::broadcast_session && message.target != session->launch_session_id) {
               continue;
             }
@@ -3012,6 +3046,7 @@ namespace stream {
         }
       }
 
+      session->metrics.frame(payload.size(), packet->encoder, packet->encode_us);
       if (session->webrtc) {
         session->webrtc->send_video(
           reinterpret_cast<const std::uint8_t *>(payload.data()),
@@ -3366,6 +3401,9 @@ namespace stream {
 
         video_pacer.end_frame(pacing, ratecontrol_frame_packets_sent, blocksize, std::chrono::steady_clock::now());
         session->video.lowseq = lowseq;
+#ifdef MIZAR_DEV_PROBES
+        session->sent.fetch_add(1, std::memory_order_relaxed);
+#endif
 
         const auto measured_now = std::chrono::steady_clock::now();
         if (session->measured_video_window_start == std::chrono::steady_clock::time_point {}) {
@@ -3695,7 +3733,8 @@ namespace stream {
     }
 
     if (session->state.load(std::memory_order_acquire) == session::state_e::RUNNING) {
-      BOOST_LOG(error) << "Initial Ping Timeout"sv;
+      BOOST_LOG(error) << "[stream] session=" << session->admin_id << " initial ping timeout";
+      session::stop(*session, session_history::end_reason::timeout);
     }
     return -1;
   }
@@ -3721,6 +3760,9 @@ namespace stream {
     }
 
     BOOST_LOG(debug) << "Start capturing Video"sv;
+#ifdef MIZAR_DEV_PROBES
+    session->config.monitor.captured = session->captured;
+#endif
     video::capture(session->mail, session->config.monitor, session);
   }
 
@@ -3749,26 +3791,86 @@ namespace stream {
   }
 
   namespace session {
+    namespace {
+      std::mutex events_mutex;
+      std::deque<lifecycle_event_t> events;
+      std::uint64_t sequence = 0;
+
+      void record_event(const std::string &id, const char *kind) {
+        std::lock_guard lock {events_mutex};
+        events.push_back({++sequence, id, kind});
+        if (events.size() > 32) events.pop_front();
+      }
+    }  // namespace
+
+    std::vector<lifecycle_event_t> recent_events() {
+      std::lock_guard lock {events_mutex};
+      return {events.begin(), events.end()};
+    }
     std::atomic_uint running_sessions;
 
     state_e state(session_t &session) {
       return session.state.load(std::memory_order_relaxed);
     }
 
-    void stop(session_t &session) {
-      while_starting_do_nothing(session.state);
+    static bool begin_stop(session_t &session, session_history::end_reason reason) {
       auto expected = state_e::RUNNING;
       auto already_stopping = !session.state.compare_exchange_strong(expected, state_e::STOPPING);
       if (already_stopping) {
-        return;
+        return false;
       }
 
+      session.end_reason.store(reason);
+      record_event(session.admin_id, session_history::reason_name(reason));
+      session.stopped_after_ms.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - session.started_at).count());
       session.shutdown_event->raise(true);
       clipboard::bridge_t::instance().session_stopped(session.launch_session_id);
       clipboard_file_pull::session_stopped(session.launch_session_id);
       if (session.webrtc) {
         session.webrtc->close();
       }
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
+      return true;
+    }
+
+    void stop(session_t &session, session_history::end_reason reason) {
+      while_starting_do_nothing(session.state);
+      begin_stop(session, reason);
+    }
+
+    void report_network(session_t &session, double rtt_ms, double loss_pct) {
+      session.metrics.network(rtt_ms, loss_pct, std::chrono::steady_clock::now());
+    }
+
+    template<class Match>
+    static bool disconnect_matching(Match &&matches) {
+      // Keep the selected sessions alive without holding the registry lock during
+      // transport shutdown. Never resolve a stale selection by address or index.
+      std::vector<std::shared_ptr<session_t>> selected;
+      {
+        std::lock_guard lg {g_active_sessions_mutex};
+        for (auto *session : g_active_sessions) {
+          if (session && matches(*session)) {
+            selected.push_back(session->shared_from_this());
+          }
+        }
+      }
+      bool stopped = false;
+      for (const auto &session : selected) {
+        stopped |= begin_stop(*session, session_history::end_reason::administrator);
+      }
+      return stopped;
+    }
+
+    bool disconnect(std::string_view id) {
+      return disconnect_matching([&](const session_t &session) { return session.admin_id == id; });
+    }
+
+    void disconnect_client(std::string_view client_uuid) {
+      disconnect_matching([&](const session_t &session) { return session.client_uuid == client_uuid; });
     }
 
     void join(session_t &session) {
@@ -3827,6 +3929,10 @@ namespace stream {
                          << (was_mic_registered ? " released"sv : " was already absent"sv);
       }
 
+      if (!session.webrtc) {
+        webrtc::release_session_host_cursor_pref(session.admin_id);
+      }
+
       // If this is the last session, invoke the platform callbacks under the lifecycle lock
       // before decrementing running_sessions to 0 so new session startup cannot interleave.
       if (was_registered) {
@@ -3864,11 +3970,24 @@ namespace stream {
         }
       }
 
-      BOOST_LOG(debug) << "Session ended"sv;
+      const auto duration = session.stopped_after_ms.load();
+      if (duration >= 0) {
+        const auto reason = session.end_reason.load();
+        BOOST_LOG(info) << "[stream] session=" << session.admin_id << " ended: " << session_history::reason_name(reason);
+        session_history::record({
+          session.admin_id, session.webrtc ? session.browser_id : session.client_uuid,
+          session.client_name, session.webrtc ? "webrtc" : "moonlight", session.started_at_ms, duration,
+          session.config.monitor.width, session.config.monitor.height,
+          session.metrics.snapshot(std::chrono::steady_clock::now()).video_bytes, reason,
+        });
+      }
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
     }
 
     int start(session_t &session, const std::string &addr_string) {
-      session.input = input::alloc(session.mail);
+      session.input = input::alloc(session.mail, session.profile.input);
 
       session.broadcast_ref = broadcast.ref();
       if (!session.broadcast_ref) {
@@ -3892,6 +4011,10 @@ namespace stream {
       const auto normalized_addr = net::addr_to_normalized_string(addr);
       session.client_address = normalized_addr;
       session.client_key = !session.client_name.empty() ? session.client_name : normalized_addr;
+      session.admin_id = uuid_util::uuid_t::generate().string();
+      session.started_at_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()
+      ).count();
       session.started_at = std::chrono::steady_clock::now();
 
       if (session.webrtc ? session.webrtc->abr_enabled() : config::stream.auto_bitrate) {
@@ -3908,7 +4031,7 @@ namespace stream {
           session.client_key,
           cfg,
           initial_kbps,
-          config::host_max_bitrate_kbps()
+          session.bitrate_limit()
         );
       }
 
@@ -3920,6 +4043,10 @@ namespace stream {
 
       session.state.store(state_e::STARTING, std::memory_order_relaxed);
       register_channel_session(session);
+      if (!session.webrtc) {
+        // Moonlight clients rely on the cursor in the video and may have no way to toggle it.
+        webrtc::apply_session_host_cursor_pref(session.admin_id, webrtc::session_cursor_pref_e::show);
+      }
       session.audioThread = std::thread {audioThread, &session};
       session.videoThread = std::thread {videoThread, &session};
 
@@ -3933,7 +4060,11 @@ namespace stream {
         session.pingTimeout = std::chrono::steady_clock::now() + config::stream.ping_timeout;
         session.broadcast_ref->control_server._sessions->push_back(&session);
         session.control_registered = true;
+        record_event(session.admin_id, "started");
         session.state.store(state_e::RUNNING, std::memory_order_release);
+        BOOST_LOG(info) << "[stream] session=" << session.admin_id << " started via "
+                        << (session.webrtc ? "WebRTC" : "Moonlight") << " "
+                        << session.config.monitor.width << "x" << session.config.monitor.height;
       }
       {
         std::lock_guard lg {g_active_sessions_mutex};
@@ -3955,6 +4086,9 @@ namespace stream {
         system_tray::update_tray_playing(proc::proc.get_last_run_app_name());
 #endif
       }
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
 
       return 0;
     }
@@ -3968,9 +4102,11 @@ namespace stream {
       session->launch_session_id = launch_session.id;
       session->client_name = launch_session.client_name;
       session->client_uuid = launch_session.client_uuid;
+      session->browser_id = launch_session.browser_id;
       session->keep_alive_without_app = (launch_session.appid == 0);
 
       session->config = config;
+      session->profile = launch_session.profile;
       session->enable_hdr = launch_session.enable_hdr && config.monitor.requests_hdr();
       const double requested_scale = config::virtual_display_scale_for_client(
         launch_session.unique_id,
@@ -3990,7 +4126,7 @@ namespace stream {
       const int initial_total_kbps = (config.configuredBitrateKbps > 0) ?
                                        config.configuredBitrateKbps :
                                        config.monitor.bitrate;
-      const int host_max = config::host_max_bitrate_kbps();
+      const int host_max = session->bitrate_limit();
       int effective_initial_kbps = initial_total_kbps;
       if (host_max > 0) {
         effective_initial_kbps = std::min(effective_initial_kbps, host_max);
@@ -4116,7 +4252,21 @@ namespace stream {
         if (st != state_e::RUNNING && st != state_e::STARTING) {
           continue;
         }
+        const auto now = std::chrono::steady_clock::now();
+        auto metrics = session->metrics.snapshot(now);
+#ifdef MIZAR_DEV_PROBES
+        metrics.captured = session->captured->load(std::memory_order_relaxed);
+        metrics.sent = session->webrtc ? session->webrtc->sent_frames() : session->sent.load(std::memory_order_relaxed);
+#endif
         out.push_back(running_session_summary_t {
+          .id = session->admin_id,
+          .device_id = session->webrtc ? session->browser_id : session->client_uuid,
+          .started_at_ms = session->started_at_ms,
+          .elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            now - session->started_at
+          ).count(),
+          .video_format = session->config.monitor.videoFormat,
+          .metrics = metrics,
           .client_name = session->client_name,
           .client_address = session->client_address,
           .transport = session->webrtc ? "webrtc" : "moonlight",
@@ -4130,6 +4280,18 @@ namespace stream {
       return out;
     }
 
+    static active_session_info_t make_info(const session_t &session) {
+      return {
+        session.client_key,
+        session.client_name,
+        session.client_address,
+        session.current_total_bitrate_kbps.load(std::memory_order_relaxed),
+        session.current_video_bitrate_kbps.load(std::memory_order_relaxed),
+        session.bitrate_limit(),
+        session.launch_session_id,
+      };
+    }
+
     std::optional<active_session_info_t> find_running_session_by_address(const std::string &normalized_address) {
       std::lock_guard lg {g_active_sessions_mutex};
       for (auto *session : g_active_sessions) {
@@ -4137,14 +4299,7 @@ namespace stream {
           continue;
         }
         if (session->client_address == normalized_address) {
-          return active_session_info_t {
-            session->client_key,
-            session->client_name,
-            session->client_address,
-            session->current_total_bitrate_kbps.load(std::memory_order_relaxed),
-            session->current_video_bitrate_kbps.load(std::memory_order_relaxed),
-            session->launch_session_id,
-          };
+          return make_info(*session);
         }
       }
       return std::nullopt;
@@ -4155,24 +4310,13 @@ namespace stream {
       const std::string &normalized_address
     ) {
       std::lock_guard lg {g_active_sessions_mutex};
-      auto make_info = [](const session_t *session) {
-        return active_session_info_t {
-          session->client_key,
-          session->client_name,
-          session->client_address,
-          session->current_total_bitrate_kbps.load(std::memory_order_relaxed),
-          session->current_video_bitrate_kbps.load(std::memory_order_relaxed),
-          session->launch_session_id,
-        };
-      };
-
       if (!client_name.empty()) {
         for (auto *session : g_active_sessions) {
           if (!session || session->state.load(std::memory_order_acquire) != state_e::RUNNING) {
             continue;
           }
           if (session->client_name == client_name) {
-            return make_info(session);
+            return make_info(*session);
           }
         }
       }
@@ -4182,7 +4326,7 @@ namespace stream {
           continue;
         }
         if (session->client_address == normalized_address) {
-          return make_info(session);
+          return make_info(*session);
         }
       }
       return std::nullopt;
@@ -4202,21 +4346,20 @@ namespace stream {
     }
 
     void apply_host_bitrate_cap() {
-      const int cap = config::host_max_bitrate_kbps();
-      abr::apply_host_ceiling(cap);
-
       std::lock_guard lg {g_active_sessions_mutex};
       for (auto *session : g_active_sessions) {
         if (!session || session->state.load(std::memory_order_acquire) != state_e::RUNNING) {
           continue;
         }
+        const int limit = session->bitrate_limit();
+        abr::apply_ceiling(session->client_key, limit);
         const int current = session->current_total_bitrate_kbps.load(std::memory_order_relaxed);
         const bool abr_active = abr::is_enabled(session->client_key);
         const int abr_kbps = abr_active ? abr::current_bitrate(session->client_key) : 0;
         const int wanted = session->wanted_total_bitrate_kbps.load(std::memory_order_relaxed);
-        const int target = abr::resolve_host_ceiling_target_kbps(abr_active, abr_kbps, wanted, cap);
+        const int target = abr::resolve_host_ceiling_target_kbps(abr_active, abr_kbps, wanted, limit);
         if (target > 0 && target != current) {
-          BOOST_LOG(info) << "Host bitrate ceiling ("sv << cap << " Kbps): adjusting session "sv
+          BOOST_LOG(info) << "Bitrate ceiling ("sv << limit << " Kbps): adjusting session "sv
                           << session->client_key << " "sv << current << " -> "sv << target << " Kbps"sv;
           apply_session_total_bitrate(*session, target, true, false);
         }
@@ -4254,7 +4397,24 @@ namespace stream {
       }
     }
 
+#ifdef SUNSHINE_TESTS
+    /// List a session as running without opening its sockets or starting its threads.
+    void test_publish_running(session_t &session) {
+      session.client_key = session.client_name;
+      session.state.store(state_e::RUNNING, std::memory_order_release);
+      std::lock_guard lg {g_active_sessions_mutex};
+      g_active_sessions.push_back(&session);
+    }
+
+    void test_withdraw(session_t &session) {
+      std::lock_guard lg {g_active_sessions_mutex};
+      std::erase(g_active_sessions, &session);
+      session.state.store(state_e::STOPPED, std::memory_order_release);
+    }
+#endif
+
     void attach_webrtc(session_t &session, std::shared_ptr<webrtc::session_sink_t> sink) {
+      session.config.monitor.idle_updates = std::make_shared<safe::event_t<video::idle_fps_config_t>>();
       session.webrtc = std::move(sink);
     }
 
@@ -4268,13 +4428,34 @@ namespace stream {
       }
     }
 
+    bool set_idle_fps(session_t &session, const video::idle_fps_config_t &policy) {
+      const auto &updates = session.config.monitor.idle_updates;
+      // The control channel may open while the host is still preparing its display.
+      // The per-session event is created at attach time and retains the latest policy.
+      if (!updates || session.state.load(std::memory_order_acquire) == state_e::STOPPING) {
+        return false;
+      }
+      updates->raise(policy);
+      return true;
+    }
+
     bool set_fps_cap(session_t &session, int max_fps) {
       if (session.state.load(std::memory_order_acquire) != state_e::RUNNING || !session.video.fps_cap_events) {
         return false;
       }
-      const int sanitized = (max_fps > 0) ? std::clamp(max_fps, 1, 240) : 0;
-      session.video.fps_cap_events->raise(sanitized);
+      session.video.fps_cap_events->raise(webrtc::clamp_fps_cap(max_fps));
+#ifdef __APPLE__
+      local_control::notify_telemetry_changed();
+#endif
       return true;
+    }
+
+    /// Only the session's display thread changes its size and scale. Other threads read them through the session list.
+    static void publish_geometry(session_t &session, int width, int height, double scale) {
+      std::lock_guard lg {g_active_sessions_mutex};
+      session.config.monitor.width = width;
+      session.config.monitor.height = height;
+      session.virtual_display_scale = scale;
     }
 
     bool resize_session(session_t &session, int &width_io, int &height_io, double &scale_io) {
@@ -4297,7 +4478,6 @@ namespace stream {
       const int requested_h = (height_io > 0) ? height_io : session.config.monitor.height;
       int width = std::clamp(requested_w, 640, 7680) & ~1;
       int height = std::clamp(requested_h, 360, 4320) & ~1;
-      config::cap_stream_resolution(width, height);
 
       const double requested_scale = (std::isfinite(scale_io) && scale_io >= 1.0 && scale_io <= 2.0)
         ? scale_io
@@ -4317,6 +4497,21 @@ namespace stream {
         return true;
       }
 
+      // Only resize the virtual display when it is active and currently being captured.
+      const auto vd_id = platf::virtual_display_get_id();
+      const auto active_id = video::active_display_id();
+      if (vd_id == 0 || (active_id != 0 && active_id != vd_id)) {
+        width_io = session.config.monitor.width;
+        height_io = session.config.monitor.height;
+        scale_io = session.virtual_display_scale;
+        return false;
+      }
+
+      video::begin_virtual_display_resize();
+      auto finish_vd_resize = util::fail_guard([]() {
+        video::end_virtual_display_resize();
+      });
+
       double actual_scale = target_effective_scale;
       const bool vd_ok = display_device::resize_virtual_display(
         config::video,
@@ -4334,15 +4529,25 @@ namespace stream {
         return false;
       }
 
-      session.config.monitor.width = width;
-      session.config.monitor.height = height;
-      session.virtual_display_scale = actual_scale;
+      publish_geometry(session, width, height, actual_scale);
       width_io = width;
       height_io = height;
       scale_io = actual_scale;
       session.mail->event<video::resize_t>(mail::video_resize)->raise(video::resize_t {width, height});
       mail::man->event<video::resize_t>(mail::reinit_capture)->raise(video::resize_t {width, height});
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
       return true;
+    }
+
+    void set_virtual_display_scale(session_t &session, double scale) {
+      if (std::isfinite(scale) && scale >= 1.0 && scale <= 2.0) {
+        publish_geometry(session, session.config.monitor.width, session.config.monitor.height, scale);
+#ifdef __APPLE__
+        local_control::notify_state_changed();
+#endif
+      }
     }
 
     bool scale_encode_resolution(session_t &session, int &width_io, int &height_io) {
@@ -4363,7 +4568,6 @@ namespace stream {
       const int requested_h = (height_io > 0) ? height_io : session.config.monitor.height;
       int width = std::clamp(requested_w, 640, 7680) & ~1;
       int height = std::clamp(requested_h, 360, 4320) & ~1;
-      config::cap_stream_resolution(width, height);
 
       if (width == session.config.monitor.width && height == session.config.monitor.height) {
         width_io = width;
@@ -4371,12 +4575,14 @@ namespace stream {
         return true;
       }
 
-      session.config.monitor.width = width;
-      session.config.monitor.height = height;
+      publish_geometry(session, width, height, session.virtual_display_scale);
       width_io = width;
       height_io = height;
       session.mail->event<video::resize_t>(mail::video_resize)->raise(video::resize_t {width, height});
       mail::man->event<video::resize_t>(mail::reinit_capture)->raise(video::resize_t {width, height});
+#ifdef __APPLE__
+      local_control::notify_state_changed();
+#endif
       return true;
     }
 
@@ -4476,6 +4682,21 @@ namespace stream {
     return combined_session_count(rtsp_stream::session_count(), webrtc::session_count());
   }
 
+  int test_launch_app(int app_id, bool restart) {
+    // Test a saved catalog entry without changing display or capture state.
+    std::lock_guard lock {g_host_prepare_mutex};
+    if (!has_no_active_or_pending_sessions_locked(std::chrono::steady_clock::now())) return 409;
+    const int running = proc::proc.running();
+    if ((restart && running != app_id) || (!restart && running > 0)) return 409;
+    auto launch = std::make_shared<rtsp_stream::launch_session_t>();
+    launch->appid = app_id;
+    launch->width = 1920;
+    launch->height = 1080;
+    launch->fps = 60;
+    launch->surround_info = 2;
+    return proc::proc.execute(app_id, std::move(launch));
+  }
+
   host_session_prepare_result_t prepare_host_session(
     std::shared_ptr<rtsp_stream::launch_session_t> launch_session,
     int appid,
@@ -4513,7 +4734,13 @@ namespace stream {
       if (revert_on_failure) {
         display_device::revert_configuration();
         if (created_virtual_display) {
+#ifdef __APPLE__
+          const auto display_cfg = config::display_runtime_config();
+          const bool anchor_policy_enabled = display_cfg.virtual_display_enabled && display_cfg.output_name.empty();
+          ::virtual_display_on_streaming_stopped(anchor_policy_enabled, 0);
+#else
           platf::virtual_display_destroy();
+#endif
         }
       }
     });
@@ -4579,7 +4806,13 @@ namespace stream {
     }
     if (revert_display_if_idle) {
       display_device::revert_configuration();
+#ifdef __APPLE__
+      const auto display_cfg = config::display_runtime_config();
+      const bool anchor_policy_enabled = display_cfg.virtual_display_enabled && display_cfg.output_name.empty();
+      ::virtual_display_on_streaming_stopped(anchor_policy_enabled, 0);
+#else
       platf::virtual_display_destroy();
+#endif
     }
   }
 

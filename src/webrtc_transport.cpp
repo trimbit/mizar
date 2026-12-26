@@ -1,6 +1,6 @@
 /**
  * @file src/webrtc_transport.cpp
- * @brief Native WebRTC media/input/clipboard/mic transport reusing Lumen's Moonlight pipeline.
+ * @brief Native WebRTC media/input/clipboard/mic transport reusing Mizar's Moonlight pipeline.
  */
 
 // standard includes
@@ -13,6 +13,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -39,8 +40,12 @@ extern char **environ;
 #include "clipboard.h"
 #include "config.h"
 #include "crypto.h"
+#include "display_device.h"
 #include "globals.h"
 #include "input.h"
+#ifdef __APPLE__
+  #include "local_control.h"
+#endif
 #include "logging.h"
 #include "network.h"
 #include "platform/common.h"
@@ -101,6 +106,7 @@ namespace webrtc {
 
     struct managed_session_t {
       std::string session_id;
+      std::string login_id;
       std::string scale_override_key;
       std::shared_ptr<stream::session_t> stream_session;
       std::shared_ptr<webrtc_session_sink_t> sink;
@@ -237,6 +243,7 @@ namespace webrtc {
                 !s->ever_connected_.load(std::memory_order_acquire)) {
               BOOST_LOG(warning) << "WebRTC ["sv << s->cfg_.session_id
                                  << "]: PeerConnection failed to reach Connected within 30s, stopping session"sv;
+              s->end_reason_.store(session_history::end_reason::timeout);
               schedule_async_stop(s->cfg_.session_id);
             }
           }
@@ -413,6 +420,7 @@ namespace webrtc {
                     if (!s->closed_.load(std::memory_order_acquire) &&
                         s->disconnect_gen_.load(std::memory_order_acquire) == gen) {
                       BOOST_LOG(warning) << "WebRTC ["sv << s->cfg_.session_id << "]: ICE still disconnected after 5s grace period, stopping session"sv;
+                      s->end_reason_.store(session_history::end_reason::timeout);
                       schedule_async_stop(s->cfg_.session_id);
                     }
                   }
@@ -423,6 +431,9 @@ namespace webrtc {
               self->peer_failed_.store(true, std::memory_order_release);
               self->cancel_connect_timeout();
               if (!self->closed_.load(std::memory_order_acquire)) {
+                if (state == rtc::PeerConnection::State::Failed) {
+                  self->end_reason_.store(session_history::end_reason::transport);
+                }
                 schedule_async_stop(self->cfg_.session_id);
               }
             }
@@ -487,6 +498,11 @@ namespace webrtc {
         return true;
       }
 
+#ifdef MIZAR_DEV_PROBES
+      std::uint64_t sent_frames() const override {
+        return video_frames_sent_.load(std::memory_order_relaxed);
+      }
+#endif
       void send_video(
         const std::uint8_t *data,
         std::size_t size,
@@ -624,7 +640,7 @@ namespace webrtc {
       }
 
       void send_clipboard(const clipboard::payload_t &wire_bytes) override {
-        if (closed_.load(std::memory_order_acquire) || !cfg_.enable_clipboard) {
+        if (closed_.load(std::memory_order_acquire) || !config::input.clipboard_sync || !cfg_.enable_clipboard) {
           return;
         }
         auto dc = get_control_dc();
@@ -713,6 +729,10 @@ namespace webrtc {
         return enable_abr_.load(std::memory_order_relaxed);
       }
 
+      session_history::end_reason end_reason() const noexcept {
+        return end_reason_.load();
+      }
+
       void mark_stopping_by_manager() noexcept {
         stopping_by_manager_.store(true, std::memory_order_release);
       }
@@ -727,7 +747,20 @@ namespace webrtc {
         }
         stream_started_notified_.store(true, std::memory_order_release);
         on_startup_stream_started();
-        push_displays_async();
+        // Only push immediately when captureThread has already committed an active display;
+        // otherwise video::set_active_display()'s observer broadcasts the complete snapshot as soon as it binds.
+        if (video::active_display_id() != 0 || !video::active_display_name().empty()) {
+          push_displays_async();
+        }
+      }
+
+      void notify_active_display_changed() {
+        if (closed_.load(std::memory_order_acquire)) {
+          return;
+        }
+        if (stream_started_notified_.load(std::memory_order_acquire)) {
+          push_displays_async();
+        }
       }
 
       void close() override {
@@ -786,13 +819,12 @@ namespace webrtc {
                         << " startup_idr="sv << startup_reinforce_count_.load(std::memory_order_relaxed);
 
         {
-          std::lock_guard lg {resize_mutex_};
-          resize_stopping_ = true;
-          has_pending_resize_ = false;
+          std::lock_guard lg {display_mutex_};
+          display_jobs_.clear();
         }
-        resize_cv_.notify_all();
-        if (resize_thread_.joinable() && resize_thread_.get_id() != std::this_thread::get_id()) {
-          resize_thread_.join();
+        display_cv_.notify_all();
+        if (display_thread_.joinable() && display_thread_.get_id() != std::this_thread::get_id()) {
+          display_thread_.join();
         }
 
         {
@@ -1051,7 +1083,8 @@ namespace webrtc {
           }
           dc->onOpen([self_weak]() {
             if (auto self = self_weak.lock()) {
-              if (self->stream_started_notified_.load(std::memory_order_acquire)) {
+              if (self->stream_started_notified_.load(std::memory_order_acquire) &&
+                  (video::active_display_id() != 0 || !video::active_display_name().empty())) {
                 self->push_displays_async();
               }
             }
@@ -1068,7 +1101,9 @@ namespace webrtc {
               }
             }
           );
-          if (dc->isOpen() && stream_started_notified_.load(std::memory_order_acquire)) {
+          if (dc->isOpen() &&
+              stream_started_notified_.load(std::memory_order_acquire) &&
+              (video::active_display_id() != 0 || !video::active_display_name().empty())) {
             push_displays_async();
           }
         } else if (label == "motion") {
@@ -1205,7 +1240,7 @@ namespace webrtc {
               }
             }
           } else if (type == "set_bitrate") {
-            const int req_kbps = std::clamp(json_int_or(msg, "bitrateKbps", 0), 1000, 500000);
+            const int req_kbps = clamp_bitrate_kbps(json_int_or(msg, "bitrateKbps", 0), config::host_max_bitrate_kbps());
             {
               std::lock_guard glock {gate_mutex_};
               oversized_idr_guard_.cancel();
@@ -1225,9 +1260,36 @@ namespace webrtc {
                 {"bitrateKbps", actual},
               });
             }
+          } else if (type == "set_idle_fps") {
+            const auto mode = json_string_or(msg, "mode", "");
+            auto policy = video::host_idle_fps_config();
+            bool valid = mode == "host" || mode == "off";
+            if (mode == "off") {
+              policy.enabled = false;
+            } else if (mode == "on") {
+              const auto read = [&](const char *key, double &value, double low, double high) {
+                const auto it = msg.find(key);
+                if (it == msg.end() || !it->is_number()) {
+                  return false;
+                }
+                value = it->get<double>();
+                return value >= low && value <= high;
+              };
+              policy.enabled = true;
+              valid = read("stage1Delay", policy.stage1_delay_sec, 0.5, 60) &&
+                      read("stage1Fps", policy.stage1_fps, 0.1, 240) &&
+                      read("stage2Delay", policy.stage2_delay_sec, 1, 300) &&
+                      read("stage2Fps", policy.stage2_fps, 0.1, 240) &&
+                      policy.stage2_delay_sec >= policy.stage1_delay_sec &&
+                      policy.stage2_fps <= policy.stage1_fps;
+            }
+            auto ss = lock_stream_session();
+            send_control_json({
+              {"type", "idle_fps"},
+              {"ok", valid && ss && stream::session::set_idle_fps(*ss, policy)},
+            });
           } else if (type == "set_fps_cap") {
-            const int raw_fps = json_int_or(msg, "fps", 0);
-            const int req_fps = (raw_fps > 0) ? std::clamp(raw_fps, 1, 240) : 0;
+            const int req_fps = clamp_fps_cap(json_int_or(msg, "fps", 0));
             bool ok = false;
             if (auto ss = lock_stream_session()) {
               ok = stream::session::set_fps_cap(*ss, req_fps);
@@ -1316,21 +1378,14 @@ namespace webrtc {
           } else if (type == "list_displays") {
             push_displays_async();
           } else if (type == "switch_display") {
+            const std::string target = json_string_or(msg, "target", "");
+            const std::string display_id = json_string_or(msg, "displayId", "");
             const int idx = json_int_or(msg, "index", -1);
-            if (idx >= 0) {
-              BOOST_LOG(info) << "WebRTC ["sv << cfg_.session_id << "]: switching display to index="sv << idx;
-              mail::man->event<int>(mail::switch_display)->raise(idx);
-              send_control_json({
-                {"type", "display_switched"},
-                {"index", idx},
-              });
-              auto self_weak = weak_from_this();
-              task_pool.pushDelayed([self_weak]() {
-                if (auto self = self_weak.lock()) {
-                  self->push_displays_async();
-                }
-              }, 250ms);
+            if (target == "virtual" || !display_id.empty() || idx >= 0) {
+              handle_switch_display_target_async(target, display_id, idx);
             }
+          } else if (type == "destroy_virtual_display") {
+            handle_destroy_virtual_display_async();
           } else if (type == "host_action") {
             const auto action = json_string_or(msg, "action", "");
             bool ok = false;
@@ -1431,6 +1486,9 @@ namespace webrtc {
               return;
             }
             const auto stats = parse_control_stats_object(msg);
+            stream::session::report_network(
+              *ss, stats.rtt_ms, msg.contains("lossPct") && msg["lossPct"].is_number() ? stats.loss_pct : -1.0
+            );
             if (stats.fps > 0.0) {
               last_stats_fps_.store(stats.fps, std::memory_order_relaxed);
             }
@@ -1746,51 +1804,259 @@ namespace webrtc {
         }
       }
 
-      void push_displays_async() {
-        if (closed_.load(std::memory_order_acquire)) {
-          return;
-        }
-        if (list_displays_in_flight_.exchange(true, std::memory_order_acq_rel)) {
-          list_displays_requeue_.store(true, std::memory_order_release);
-          return;
-        }
-        auto self_weak = weak_from_this();
-        task_pool.push([self_weak]() {
-          auto self = self_weak.lock();
-          if (!self) {
+      /// Run a job that lists or changes displays. These jobs run one at a time and in order. They can take
+      /// seconds, so they have a thread of their own instead of holding up input and timers in task_pool.
+      void post_display_job(std::function<void()> job) {
+        {
+          std::lock_guard lg {display_mutex_};
+          if (closed_.load(std::memory_order_acquire)) {
             return;
           }
-          bool again = false;
-          {
-            auto reset_guard = util::fail_guard([&self, &again]() {
-              self->list_displays_in_flight_.store(false, std::memory_order_release);
-              again = self->list_displays_requeue_.exchange(false, std::memory_order_acq_rel);
+          display_jobs_.push_back(std::move(job));
+          if (!display_thread_.joinable()) {
+            display_thread_ = std::thread([this]() {
+              display_loop();
             });
-            if (self->closed_.load(std::memory_order_acquire)) {
+          }
+        }
+        display_cv_.notify_one();
+      }
+
+      void display_loop() {
+        platf::set_thread_name("webrtc::display");
+        std::unique_lock lk {display_mutex_};
+        while (true) {
+          display_cv_.wait(lk, [this]() {
+            return closed_.load(std::memory_order_acquire) || !display_jobs_.empty();
+          });
+          if (closed_.load(std::memory_order_acquire)) {
+            return;
+          }
+          const auto job = std::move(display_jobs_.front());
+          display_jobs_.pop_front();
+          lk.unlock();
+          job();
+          lk.lock();
+        }
+      }
+
+      void push_displays_async() {
+        if (list_displays_queued_.exchange(true, std::memory_order_acq_rel)) {
+          return;
+        }
+        post_display_job([this]() {
+          list_displays_queued_.store(false, std::memory_order_release);
+          const auto snap = display_device::snapshot_displays();
+          nlohmann::json displays_json = nlohmann::json::array();
+          for (std::size_t i = 0; i < snap.displays.size(); ++i) {
+            const auto &d = snap.displays[i];
+            const std::string &label = d.friendly_name.empty() ? d.display_name : d.friendly_name;
+            displays_json.push_back({
+              {"index", static_cast<int>(i)},
+              {"id", d.display_name},
+              {"name", d.display_name},
+              {"label", label},
+              {"isPrimary", d.is_primary},
+              {"isVirtual", d.is_virtual},
+            });
+          }
+          send_control_json({
+            {"type", "displays"},
+            {"displays", std::move(displays_json)},
+            {"activeIndex", snap.active_index},
+            {"activeDisplayId", snap.active_display_id},
+            {"hasVirtualDisplay", snap.has_virtual_display},
+            {"virtualDisplayId", snap.virtual_display_id},
+          });
+        });
+      }
+
+      void handle_switch_display_target_async(std::string target, std::string display_id, int index = -1) {
+        if (stream::total_active_session_count() > 1) {
+          send_control_json({
+            {"type", "display_switched"},
+            {"ok", false},
+            {"reason", "multiple_sessions"},
+          });
+          return;
+        }
+        if (display_op_in_flight_.exchange(true, std::memory_order_acq_rel)) {
+          send_control_json({
+            {"type", "display_switched"},
+            {"ok", false},
+            {"reason", "busy"},
+          });
+          return;
+        }
+        post_display_job([this, target = std::move(target), display_id = std::move(display_id), index]() {
+          auto reset_guard = util::fail_guard([this]() {
+            display_op_in_flight_.store(false, std::memory_order_release);
+          });
+          if (stream::total_active_session_count() > 1) {
+            send_control_json({
+              {"type", "display_switched"},
+              {"ok", false},
+              {"reason", "multiple_sessions"},
+            });
+            return;
+          }
+
+          std::string resolved_id = display_id;
+          bool created_vd = false;
+          std::optional<double> switched_scale;
+          if (target == "virtual") {
+            const auto prev_vd_id = platf::virtual_display_get_id();
+            int w = cfg_.initial_width;
+            int h = cfg_.initial_height;
+            int fps = cfg_.target_fps;
+            {
+              std::lock_guard alg {adaptive_res_mutex_};
+              const auto base = adaptive_res_.base_step();
+              if (base.width > 0 && base.height > 0) {
+                w = base.width;
+                h = base.height;
+              }
+            }
+            const bool enable_hdr = (cfg_.rtp_color_space.transfer == 16 || cfg_.rtp_color_space.transfer == 18);
+            double actual_scale = cfg_.scale;
+            const auto vd_id = display_device::ensure_virtual_display(
+              config::video,
+              w,
+              h,
+              fps,
+              cfg_.scale,
+              enable_hdr,
+              &actual_scale,
+              cfg_.session_id
+            );
+            if (vd_id == 0) {
+              BOOST_LOG(warning) << "WebRTC ["sv << cfg_.session_id << "]: failed to create virtual display on demand"sv;
+              send_control_json({
+                {"type", "display_switched"},
+                {"ok", false},
+                {"target", "virtual"},
+                {"reason", "virtual_display_create_failed"},
+              });
+              push_displays_async();
               return;
             }
-            nlohmann::json displays_json = nlohmann::json::array();
-            const auto disp_names = platf::display_names(platf::mem_type_e::unknown);
-            const auto active_disp_name = video::active_display_name();
-            int active_idx = -1;
-            for (std::size_t i = 0; i < disp_names.size(); ++i) {
-              if (!active_disp_name.empty() && disp_names[i] == active_disp_name) {
-                active_idx = static_cast<int>(i);
-              }
-              displays_json.push_back({
-                {"index", static_cast<int>(i)},
-                {"name", disp_names[i]},
-              });
+            cfg_.scale = actual_scale;
+            if (auto ss = lock_stream_session()) {
+              stream::session::set_virtual_display_scale(*ss, actual_scale);
             }
-            self->send_control_json({
-              {"type", "displays"},
-              {"displays", std::move(displays_json)},
-              {"activeIndex", active_idx},
+            switched_scale = actual_scale;
+            created_vd = (prev_vd_id == 0 || vd_id != prev_vd_id);
+            resolved_id = std::to_string(vd_id);
+          } else if (resolved_id.empty() && index >= 0) {
+            const auto snap = display_device::snapshot_displays();
+            if (static_cast<std::size_t>(index) < snap.displays.size()) {
+              resolved_id = snap.displays[static_cast<std::size_t>(index)].display_name;
+            }
+          }
+
+          if (resolved_id.empty()) {
+            send_control_json({
+              {"type", "display_switched"},
+              {"ok", false},
+              {"reason", "invalid_target"},
             });
+            return;
           }
-          if (again && !self->closed_.load(std::memory_order_acquire)) {
-            self->push_displays_async();
+
+          // Skip redundant capture reinit if captureThread has already converged on resolved_id
+          // (for example, on headless Macs where creating a virtual display immediately removes
+          // the fallback framebuffer and triggers captureThread recovery onto the new virtual display).
+          auto current_active_str = []() {
+            const auto active_id = video::active_display_id();
+            return active_id != 0 ? std::to_string(active_id) : video::active_display_name();
+          };
+          bool switched = (current_active_str() == resolved_id);
+          if (!switched) {
+            BOOST_LOG(info) << "WebRTC ["sv << cfg_.session_id << "]: hot-switching capture display to id="sv
+                            << resolved_id << (created_vd ? " (created virtual display)"sv : ""sv);
+            mail::man->event<std::string>(mail::switch_display_target)->raise(resolved_id);
+            switched = video::wait_for_active_display(resolved_id, 2500ms, &closed_);
+          } else {
+            BOOST_LOG(info) << "WebRTC ["sv << cfg_.session_id << "]: capture already active on display id="sv
+                            << resolved_id << (created_vd ? " (created virtual display)"sv : ""sv);
           }
+
+          const std::string actual_active = current_active_str();
+          if (!switched) {
+            BOOST_LOG(warning) << "WebRTC ["sv << cfg_.session_id << "]: timed out switching capture display to id="sv
+                               << resolved_id << " (active="sv << actual_active << ")"sv;
+            send_control_json({
+              {"type", "display_switched"},
+              {"ok", false},
+              {"reason", "switch_timeout"},
+              {"displayId", actual_active},
+            });
+            push_displays_async();
+            return;
+          }
+
+          const auto snap = display_device::snapshot_displays();
+          int switched_idx = -1;
+          for (std::size_t i = 0; i < snap.displays.size(); ++i) {
+            if (snap.displays[i].display_name == resolved_id) {
+              switched_idx = static_cast<int>(i);
+              break;
+            }
+          }
+          const bool is_virtual =
+            target == "virtual" || (snap.has_virtual_display && resolved_id == snap.virtual_display_id);
+          nlohmann::json reply {
+            {"type", "display_switched"},
+            {"ok", true},
+            {"index", switched_idx},
+            {"displayId", resolved_id},
+            {"isVirtual", is_virtual},
+            {"createdVirtualDisplay", created_vd},
+          };
+          if (switched_scale.has_value()) {
+            reply["scale"] = *switched_scale;
+          }
+          send_control_json(std::move(reply));
+          push_displays_async();
+        });
+      }
+
+      void handle_destroy_virtual_display_async() {
+        if (stream::total_active_session_count() > 1) {
+          send_control_json({
+            {"type", "virtual_display_destroyed"},
+            {"ok", false},
+            {"reason", "multiple_sessions"},
+          });
+          return;
+        }
+        if (display_op_in_flight_.exchange(true, std::memory_order_acq_rel)) {
+          send_control_json({
+            {"type", "virtual_display_destroyed"},
+            {"ok", false},
+            {"reason", "busy"},
+          });
+          return;
+        }
+        post_display_job([this]() {
+          auto reset_guard = util::fail_guard([this]() {
+            display_op_in_flight_.store(false, std::memory_order_release);
+          });
+
+          const auto res = display_device::destroy_virtual_display_safely(cfg_.session_id, &closed_);
+          if (closed_.load(std::memory_order_acquire)) {
+            return;
+          }
+          nlohmann::json reply {
+            {"type", "virtual_display_destroyed"},
+            {"ok", res.ok},
+            {"existed", res.existed},
+          };
+          if (!res.ok && !res.reason.empty()) {
+            reply["reason"] = res.reason;
+          }
+          send_control_json(std::move(reply));
+          push_displays_async();
         });
       }
 
@@ -2201,6 +2467,7 @@ namespace webrtc {
       }
 
       init_t cfg_;
+      std::atomic<session_history::end_reason> end_reason_ {session_history::end_reason::ended};
       std::atomic<bool> closed_ {false};
       std::atomic<bool> stopping_by_manager_ {false};
       std::atomic<bool> video_open_ {false};
@@ -2232,116 +2499,104 @@ namespace webrtc {
       std::atomic<bool> video_epoch_ready_ {false};
       std::atomic<std::int64_t> video_epoch_steady_ns_ {0};
 
-      void resize_loop() {
-        platf::set_thread_name("webrtc::resize");
-        while (true) {
-          int w = 0;
-          int h = 0;
-          double target_scale = 1.0;
-          bool is_adaptive_scale = false;
-          int adaptive_base_w = 0;
-          int adaptive_base_h = 0;
-          bool adaptive_scaled = false;
-          std::string adaptive_reason;
-          {
-            std::unique_lock lk {resize_mutex_};
-            resize_cv_.wait(lk, [this]() {
-              return resize_stopping_ || closed_.load(std::memory_order_acquire) || has_pending_resize_;
-            });
-            if (resize_stopping_ || closed_.load(std::memory_order_acquire)) {
-              return;
-            }
-            w = pending_resize_w_;
-            h = pending_resize_h_;
-            target_scale = pending_resize_scale_.value_or(cfg_.scale);
-            is_adaptive_scale = pending_resize_is_adaptive_;
-            adaptive_base_w = pending_adaptive_base_w_;
-            adaptive_base_h = pending_adaptive_base_h_;
-            adaptive_scaled = pending_adaptive_scaled_;
-            adaptive_reason = std::move(pending_adaptive_reason_);
-            pending_resize_w_ = 0;
-            pending_resize_h_ = 0;
-            pending_resize_scale_.reset();
-            pending_resize_is_adaptive_ = false;
-            pending_adaptive_reason_.clear();
-            has_pending_resize_ = false;
-          }
-          auto ss = lock_stream_session();
-          if (closed_.load(std::memory_order_acquire)) {
-            return;
-          }
-          if (!ss) {
-            continue;
-          }
-          if (is_adaptive_scale) {
-            const bool ok = stream::session::scale_encode_resolution(*ss, w, h);
-            if (!ok) {
-              std::lock_guard alg {adaptive_res_mutex_};
-              adaptive_res_.reset_to_base();
-              const auto base = adaptive_res_.base_step();
-              w = base.width;
-              h = base.height;
-              adaptive_scaled = false;
-            }
-            if (closed_.load(std::memory_order_acquire)) {
-              return;
-            }
-            send_control_json({
-              {"type", "adaptive_resolution"},
-              {"ok", ok},
-              {"enabled", enable_adaptive_resolution_.load(std::memory_order_acquire)},
-              {"scaled", ok && adaptive_scaled},
-              {"width", w},
-              {"height", h},
-              {"baseWidth", adaptive_base_w},
-              {"baseHeight", adaptive_base_h},
-              {"reason", adaptive_reason},
-            });
-            continue;
-          }
-          const bool ok = stream::session::resize_session(*ss, w, h, target_scale);
-          if (ok) {
-            {
-              std::lock_guard lg {resize_mutex_};
-              cfg_.scale = target_scale;
-            }
-            {
-              std::lock_guard alg {adaptive_res_mutex_};
-              adaptive_res_.set_base_resolution(w, h);
-            }
+      void apply_pending_resize() {
+        int w = 0;
+        int h = 0;
+        double target_scale = 1.0;
+        bool is_adaptive_scale = false;
+        int adaptive_base_w = 0;
+        int adaptive_base_h = 0;
+        bool adaptive_scaled = false;
+        std::string adaptive_reason;
+        {
+          std::lock_guard lg {display_mutex_};
+          w = pending_resize_w_;
+          h = pending_resize_h_;
+          target_scale = pending_resize_scale_.value_or(cfg_.scale);
+          is_adaptive_scale = pending_resize_is_adaptive_;
+          adaptive_base_w = pending_adaptive_base_w_;
+          adaptive_base_h = pending_adaptive_base_h_;
+          adaptive_scaled = pending_adaptive_scaled_;
+          adaptive_reason = std::move(pending_adaptive_reason_);
+          pending_resize_w_ = 0;
+          pending_resize_h_ = 0;
+          pending_resize_scale_.reset();
+          pending_resize_is_adaptive_ = false;
+          pending_adaptive_reason_.clear();
+          has_pending_resize_ = false;
+        }
+        auto ss = lock_stream_session();
+        if (!ss) {
+          return;
+        }
+        if (is_adaptive_scale) {
+          const bool ok = stream::session::scale_encode_resolution(*ss, w, h);
+          if (!ok) {
+            std::lock_guard alg {adaptive_res_mutex_};
+            adaptive_res_.reset_to_base();
+            const auto base = adaptive_res_.base_step();
+            w = base.width;
+            h = base.height;
+            adaptive_scaled = false;
           }
           if (closed_.load(std::memory_order_acquire)) {
             return;
           }
-          auto dc = get_control_dc();
-          if (dc && dc->isOpen()) {
-            nlohmann::json reply {
-              {"type", "resized"},
-              {"ok", ok},
-              {"width", w},
-              {"height", h},
-              {"scale", target_scale},
-            };
-            if (!ok && stream::total_active_session_count() > 1) {
+          send_control_json({
+            {"type", "adaptive_resolution"},
+            {"ok", ok},
+            {"enabled", enable_adaptive_resolution_.load(std::memory_order_acquire)},
+            {"scaled", ok && adaptive_scaled},
+            {"width", w},
+            {"height", h},
+            {"baseWidth", adaptive_base_w},
+            {"baseHeight", adaptive_base_h},
+            {"reason", adaptive_reason},
+          });
+          return;
+        }
+        const bool ok = stream::session::resize_session(*ss, w, h, target_scale);
+        if (ok) {
+          cfg_.scale = target_scale;
+          std::lock_guard alg {adaptive_res_mutex_};
+          adaptive_res_.set_base_resolution(w, h);
+        }
+        if (closed_.load(std::memory_order_acquire)) {
+          return;
+        }
+        auto dc = get_control_dc();
+        if (dc && dc->isOpen()) {
+          nlohmann::json reply {
+            {"type", "resized"},
+            {"ok", ok},
+            {"width", w},
+            {"height", h},
+            {"scale", target_scale},
+          };
+          if (!ok) {
+            if (stream::total_active_session_count() > 1) {
               reply["reason"] = "multi_session";
-            }
-            try {
-              dc->send(reply.dump());
-            } catch (...) {
+            } else {
+              const auto vd_id = platf::virtual_display_get_id();
+              const auto active_id = video::active_display_id();
+              if (vd_id == 0 || (active_id != 0 && active_id != vd_id)) {
+                reply["reason"] = "not_virtual_display";
+              }
             }
           }
-          if (ok) {
-            push_displays_async();
+          try {
+            dc->send(reply.dump());
+          } catch (...) {
           }
+        }
+        if (ok) {
+          push_displays_async();
         }
       }
 
       void schedule_resize(int width, int height, std::optional<double> scale = std::nullopt) {
         {
-          std::lock_guard lg {resize_mutex_};
-          if (resize_stopping_ || closed_.load(std::memory_order_acquire)) {
-            return;
-          }
+          std::lock_guard lg {display_mutex_};
           if (width > 0 && height > 0) {
             pending_resize_w_ = width;
             pending_resize_h_ = height;
@@ -2350,14 +2605,13 @@ namespace webrtc {
             pending_resize_scale_ = *scale;
           }
           pending_resize_is_adaptive_ = false;
-          has_pending_resize_ = true;
-          if (!resize_thread_.joinable()) {
-            resize_thread_ = std::thread([this]() {
-              resize_loop();
-            });
+          if (std::exchange(has_pending_resize_, true)) {
+            return;
           }
         }
-        resize_cv_.notify_one();
+        post_display_job([this]() {
+          apply_pending_resize();
+        });
       }
 
       void schedule_adaptive_scale(
@@ -2369,10 +2623,7 @@ namespace webrtc {
         std::string reason
       ) {
         {
-          std::lock_guard lg {resize_mutex_};
-          if (resize_stopping_ || closed_.load(std::memory_order_acquire)) {
-            return;
-          }
+          std::lock_guard lg {display_mutex_};
           // Never overwrite an explicit user virtual-display resize that is already queued.
           if (has_pending_resize_ && !pending_resize_is_adaptive_) {
             return;
@@ -2385,14 +2636,13 @@ namespace webrtc {
           pending_adaptive_base_h_ = base_height;
           pending_adaptive_scaled_ = scaled;
           pending_adaptive_reason_ = std::move(reason);
-          has_pending_resize_ = true;
-          if (!resize_thread_.joinable()) {
-            resize_thread_ = std::thread([this]() {
-              resize_loop();
-            });
+          if (std::exchange(has_pending_resize_, true)) {
+            return;
           }
         }
-        resize_cv_.notify_one();
+        post_display_job([this]() {
+          apply_pending_resize();
+        });
       }
 
       std::mutex video_send_mutex_;
@@ -2409,8 +2659,12 @@ namespace webrtc {
       startup_idr_reinforcer_t startup_idr_;
       std::vector<task_pool_util::TaskPool::task_id_t> startup_idr_task_ids_;
 
-      std::mutex resize_mutex_;
-      std::condition_variable resize_cv_;
+      std::mutex display_mutex_;
+      std::condition_variable display_cv_;
+      std::deque<std::function<void()>> display_jobs_;
+      std::thread display_thread_;
+      std::atomic<bool> list_displays_queued_ {false};
+      std::atomic<bool> display_op_in_flight_ {false};
       int pending_resize_w_ {0};
       int pending_resize_h_ {0};
       std::optional<double> pending_resize_scale_;
@@ -2420,8 +2674,6 @@ namespace webrtc {
       bool pending_adaptive_scaled_ {false};
       std::string pending_adaptive_reason_;
       bool has_pending_resize_ {false};
-      bool resize_stopping_ {false};
-      std::thread resize_thread_;
 
       std::uint16_t rtx_seq_ {static_cast<std::uint16_t>(random_u32() & 0xFFFFu)};
 
@@ -2468,8 +2720,6 @@ namespace webrtc {
       std::atomic<std::uint64_t> pacer_window_max_pkts_ {0};
       std::atomic<std::uint64_t> pacer_session_max_pkts_ {0};
       std::atomic<bool> stream_started_notified_ {false};
-      std::atomic<bool> list_displays_in_flight_ {false};
-      std::atomic<bool> list_displays_requeue_ {false};
       std::atomic<bool> host_action_in_flight_ {false};
       mutable std::mutex pacer_path_mutex_;
       pacer_path_state_t pacer_path_state_;
@@ -2651,9 +2901,9 @@ namespace webrtc {
       if (rtx_negotiated) {
         video_desc.addRtxCodec(video_rtx_pt, video_pt, 90000);
       }
-      video_desc.addSSRC(opts.video_ssrc, opts.cname, opts.msid, "lumen-video");
+      video_desc.addSSRC(opts.video_ssrc, opts.cname, opts.msid, "mizar-video");
       if (rtx_negotiated) {
-        video_desc.addSSRC(opts.video_rtx_ssrc, opts.cname, opts.msid, "lumen-video");
+        video_desc.addSSRC(opts.video_rtx_ssrc, opts.cname, opts.msid, "mizar-video");
         video_desc.addAttribute("ssrc-group:FID " + std::to_string(opts.video_ssrc) + " " + std::to_string(opts.video_rtx_ssrc));
       }
       if (video_info.playout_delay_ext_id > 0) {
@@ -3001,7 +3251,6 @@ namespace webrtc {
     caps.h264.supports_10bit = video::last_encoder_probe_supported_dynamic_range_for_codec[0];
     caps.h264.supports_yuv444 = video::last_encoder_probe_supported_yuv444_for_codec[0];
     caps.h264.supports_10bit_yuv444 = video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[0];
-    caps.h264.supports_hdr = false;
 
     // HEVC (index 1): active_hevc_mode encoding from video.cpp:
     // 0/1=disabled, 2=SDR, 3=+HDR 4:2:0, 4=+HDR 4:4:4, 5=+HDR 4:2:0 & 4:4:4.
@@ -3041,6 +3290,33 @@ namespace webrtc {
     );
   }
 
+  namespace {
+    void broadcast_displays_to_sessions() {
+      std::vector<std::shared_ptr<webrtc_session_sink_t>> sinks;
+      {
+        std::lock_guard lg {g_sessions_mutex};
+        sinks.reserve(g_sessions.size());
+        for (const auto &[_, managed] : g_sessions) {
+          if (managed && managed->sink && !managed->sink->is_closed()) {
+            sinks.push_back(managed->sink);
+          }
+        }
+      }
+      for (const auto &sink : sinks) {
+        sink->notify_active_display_changed();
+      }
+    }
+
+    void ensure_active_display_observer_registered() {
+      static std::once_flag once;
+      std::call_once(once, []() {
+        video::set_active_display_observer([](const std::string &, std::uint32_t) {
+          broadcast_displays_to_sessions();
+        });
+      });
+    }
+  }  // namespace
+
   int session_count() {
     std::lock_guard lg {g_sessions_mutex};
     int active = 0;
@@ -3053,6 +3329,7 @@ namespace webrtc {
   }
 
   offer_response_t create_session(const offer_request_t &req) {
+    ensure_active_display_observer_registered();
     constexpr std::size_t kMaxConcurrentSessions = 8;
     offer_response_t resp {};
 
@@ -3151,9 +3428,8 @@ namespace webrtc {
     int height = std::clamp(req.height, 240, 4320);
     width &= ~1;
     height &= ~1;
-    config::cap_stream_resolution(width, height);
-    const int fps = std::clamp(req.fps, 15, 240);
-    const int bitrate_kbps = std::clamp(req.bitrate_kbps, dynamic_param::min_bitrate_kbps, 500000);
+    const int fps = clamp_offer_fps(req.fps);
+    const int bitrate_kbps = clamp_bitrate_kbps(req.bitrate_kbps, config::host_max_bitrate_kbps());
     double scale = (req.scale >= 1.0 && req.scale <= 2.0) ? req.scale : 1.0;
     const int packetsize = (req.packetsize >= 512 && req.packetsize <= 1392) ? req.packetsize : kDefaultPacketsize;
 
@@ -3166,7 +3442,6 @@ namespace webrtc {
         const int requested_h = height;
         width = std::clamp(primary.width, 320, 7680) & ~1;
         height = std::clamp(primary.height, 240, 4320) & ~1;
-        config::cap_stream_resolution(width, height);
         if (primary.scale >= 1.0 && primary.scale <= 2.0) {
           scale = primary.scale;
         }
@@ -3191,6 +3466,7 @@ namespace webrtc {
     auto launch_session = std::make_shared<rtsp_stream::launch_session_t>();
     launch_session->id = launch_session_id;
     launch_session->unique_id = identity.unique_id;
+    launch_session->browser_id = req.browser_id;
     launch_session->client_uuid = identity.client_cert_uuid;
     launch_session->client_name = identity.client_name;
     launch_session->width = width;
@@ -3198,6 +3474,8 @@ namespace webrtc {
     launch_session->fps = fps;
     launch_session->gcmap = 0;
     launch_session->appid = resolved_appid;
+    launch_session->use_vdd = req.use_vdd;
+    launch_session->display_name = req.display_name;
     const auto audio_cfg = normalize_audio_settings(
       req.audio_bitrate_kbps,
       req.audio_packet_duration_ms,
@@ -3293,11 +3571,11 @@ namespace webrtc {
 
     // Use separate CNAME/MSID for video and audio so WebRTC RtpStreamsSynchronizer
     // does not force video jitter buffer to match high-latency OS audio sinks (e.g. Linux/UOS PulseAudio).
-    const std::string cname_base = "lumen-" + session_id.substr(0, std::min<std::size_t>(8, session_id.size()));
+    const std::string cname_base = "mizar-" + session_id.substr(0, std::min<std::size_t>(8, session_id.size()));
     const std::string video_cname = cname_base + "-v";
     const std::string audio_cname = cname_base + "-a";
-    const std::string video_msid = "lumen-video-stream";
-    const std::string audio_msid = "lumen-audio-stream";
+    const std::string video_msid = "mizar-video-stream";
+    const std::string audio_msid = "mizar-audio-stream";
     const std::uint32_t video_ssrc = random_u32() | 1u;
     const std::uint32_t video_rtx_ssrc = (video_ssrc + 1u) | 1u;
     const std::uint32_t audio_ssrc = (video_rtx_ssrc + 1u) | 1u;
@@ -3363,7 +3641,7 @@ namespace webrtc {
                                  rtc::Description::Direction::SendOnly;
         rtc::Description::Audio audio_desc(audio_info.mid, audio_dir);
         audio_desc.addOpusCodec(audio_info.opus_pt, std::string(kOpusFmtp));
-        audio_desc.addSSRC(audio_ssrc, audio_cname, audio_msid, "lumen-audio");
+        audio_desc.addSSRC(audio_ssrc, audio_cname, audio_msid, "mizar-audio");
         audio_track = pc->addTrack(audio_desc);
       }
     } catch (const std::exception &e) {
@@ -3373,7 +3651,7 @@ namespace webrtc {
       return resp;
     }
 
-    // Build standard stream::config_t reusing Lumen's Moonlight pipeline
+    // Build standard stream::config_t reusing Mizar's Moonlight pipeline
     stream::config_t stream_cfg {};
     stream_cfg.audio.channels = 2;
     stream_cfg.audio.mask = 0x3;
@@ -3405,6 +3683,8 @@ namespace webrtc {
     stream_cfg.monitor.allowHdr = (negotiated_profile.hdr_mode != "sdr");
     stream_cfg.monitor.chromaSamplingType = negotiated_profile.chroma_sampling_type;
     stream_cfg.monitor.enableIntraRefresh = 0;
+    stream_cfg.monitor.useVdd = req.use_vdd;
+    stream_cfg.monitor.outputName = (req.use_vdd && *req.use_vdd) ? std::string {} : req.display_name;
 
     stream_cfg.packetsize = packetsize;
     stream_cfg.minRequiredFecPackets = 0;
@@ -3423,7 +3703,7 @@ namespace webrtc {
     sink_cfg.enable_clipboard = req.enable_clipboard;
     double effective_scale = scale;
 #ifdef __APPLE__
-    if (config::video.virtual_display == "enabled") {
+    if (display_device::should_use_virtual_display(config::video, *launch_session)) {
       if (const auto geom = virtual_display::calculate(width, height, fps, scale)) {
         effective_scale = geom->effective_scale;
       }
@@ -3539,6 +3819,7 @@ namespace webrtc {
     const std::string remote_addr = !req.remote_address.empty() ? req.remote_address : "127.0.0.1";
     auto managed = std::make_shared<managed_session_t>();
     managed->session_id = session_id;
+    managed->login_id = req.login_id;
     managed->scale_override_key = scale_override_key;
     managed->stream_session = stream_session;
     managed->sink = sink;
@@ -3691,7 +3972,7 @@ namespace webrtc {
     return resp;
   }
 
-  bool stop_session(const std::string &session_id) {
+  bool stop_session(const std::string &session_id, std::optional<session_history::end_reason> reason) {
     std::shared_ptr<managed_session_t> managed;
     {
       std::lock_guard lg {g_sessions_mutex};
@@ -3728,11 +4009,15 @@ namespace webrtc {
     }
 
     if (managed->stream_session && managed->stream_started.load(std::memory_order_acquire)) {
-      stream::session::stop(*managed->stream_session);
+      const auto observed = managed->sink ? managed->sink->end_reason() : session_history::end_reason::ended;
+      stream::session::stop(*managed->stream_session, reason.value_or(observed));
       stream::session::join(*managed->stream_session);
     }
     managed->host_prepared.store(false, std::memory_order_release);
     clear_virtual_display_scale_override(managed->scale_override_key);
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
     return true;
   }
 
@@ -3749,4 +4034,32 @@ namespace webrtc {
       stop_session(id);
     }
   }
+
+  void terminate_login_sessions(
+    const std::function<bool(const std::string &login_id)> &matches,
+    session_history::end_reason reason
+  ) {
+    std::vector<std::string> ids;
+    {
+      std::lock_guard lg {g_sessions_mutex};
+      for (const auto &[id, managed] : g_sessions) {
+        if (!managed->login_id.empty() && matches(managed->login_id)) {
+          ids.push_back(id);
+        }
+      }
+    }
+    for (const auto &id : ids) {
+      stop_session(id, reason);
+    }
+  }
+
+#ifdef SUNSHINE_TESTS
+  void test_support::insert_session(const std::string &session_id, const std::string &login_id) {
+    auto managed = std::make_shared<managed_session_t>();
+    managed->session_id = session_id;
+    managed->login_id = login_id;
+    std::lock_guard lg {g_sessions_mutex};
+    g_sessions.emplace(session_id, std::move(managed));
+  }
+#endif
 }  // namespace webrtc

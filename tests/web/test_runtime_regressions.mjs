@@ -3,13 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { effectScope, ref } from 'vue';
-import { createDefaultPlayForm } from '../../src_assets/common/assets/web/play/play_settings.js';
-import { createStreamState, useStreamSession } from '../../src_assets/common/assets/web/play/use_stream_session.js';
+import {
+  buildConnectOptions,
+  clampFormToHostLimits,
+  createDefaultPlayForm,
+  resolveHostStreamLimits,
+} from '../../src_assets/common/assets/web/play/play_settings.js';
+import { PICTURE_OVERDUE_MS, createStreamState, useStreamSession } from '../../src_assets/common/assets/web/play/use_stream_session.js';
 import { fileURLToPath } from 'node:url';
 import {
   CLIENT_ID_STORAGE_KEY,
   WebRtcStreamSession,
   buildOfferPayload,
+  classifyFreezeDelta,
   getOrCreateClientId,
   jitterTargetForMode,
   normalizeHostDisplays,
@@ -115,7 +121,7 @@ test('WebRtcStreamSession disconnect({ beacon: true }) uses keepalive fetch with
   }
 });
 
-test('StreamInputHandler iOS mode allows pinching back down when already zoomed', () => {
+test('StreamInputHandler native touch mode allows pinching back down when already zoomed', () => {
   const gestures = [];
   const sent = [];
   const handler = new StreamInputHandler({
@@ -128,7 +134,7 @@ test('StreamInputHandler iOS mode allows pinching back down when already zoomed'
     session: { sendControlBinary: (b) => sent.push(b), sendMotionBinary: () => {} },
     onViewportGesture: (g) => gestures.push(g),
     getViewportScale: () => 2.0,
-    options: { touchMode: 'ios' },
+    options: { touchMode: 'native' },
   });
 
   const makeTouchEvent = (type, pts) => ({
@@ -199,7 +205,7 @@ test('StreamInputHandler handles touchcancel without synthetic clicks and preser
   handler.pressedMouseButtons.add(1);
   handler._onPointerUp({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
   assert.equal(handler.pressedMouseButtons.size, 0);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2, 'release sends its position, then the button');
 
   // Real mouse pointerdown works immediately after touch while touch pointerdown & emulated touch mouse events are ignored
   sent.length = 0;
@@ -216,7 +222,7 @@ test('StreamInputHandler handles touchcancel without synthetic clicks and preser
     });
     assert.equal(sent.length, 0, 'emulated touch mouse events and touch pointerdowns must not fire mouse clicks');
     handler._onPointerDown({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
-    assert.equal(sent.length, 1, 'real mouse pointerdown must fire immediately without 500ms touch cooldown');
+    assert.equal(sent.length, 2, 'real mouse pointerdown must fire immediately without 500ms touch cooldown');
     handler._onPointerUp({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
   } finally {
     if (prevDoc === undefined) delete globalThis.document;
@@ -421,7 +427,7 @@ test('shouldBypassWebGlForVideoProfile bypasses 8-bit WebGL2 for 10-bit, HDR, an
   assert.equal(shouldBypassWebGlForVideoProfile({ bitDepth: 10, colorSpace: 'bt2020', hdrMode: 'hlg' }), true);
 });
 
-function createTestStream(t, { hasTurnRelay = false } = {}) {
+function createTestStream(t, { hasTurnRelay = false, showHudToast, clearHudToast } = {}) {
   const scope = effectScope();
   const state = createStreamState();
   const noop = () => {};
@@ -435,7 +441,7 @@ function createTestStream(t, { hasTurnRelay = false } = {}) {
   });
   const stream = scope.run(() => useStreamSession({
     streamState: state, form, serverConfig: { hasTurnRelay, capabilities: {} },
-    showHudToast: noop, closeActiveDrawer: noop, clampHudPosition: noop,
+    showHudToast: showHudToast || noop, clearHudToast: clearHudToast || noop, closeActiveDrawer: noop, clampHudPosition: noop,
     stageRef: ref(null), hudState: ref('expanded'),
     isUnmounted: () => false, isStatsUiVisible: ref(false), videoRef: ref(null),
     errorMsg: ref(''), warningMsg: ref(''), activeDrawer: ref(null), customOverlayRef: ref(null),
@@ -481,7 +487,7 @@ test('stream readiness and background FPS follow host events, including a reject
   const session = stream.getSession();
   assert.equal(state.phase.value, 'waiting');
   session.callbacks.onStateChange('connected');
-  assert.equal(state.phase.value, 'streaming');
+  assert.equal(state.phase.value, 'waiting', 'connected is not the same as having a picture');
 
   const sent = [];
   session.sendControlJson = (msg) => { sent.push(msg); return true; };
@@ -507,7 +513,7 @@ test('stream readiness and background FPS follow host events, including a reject
   const reconnected = stream.getSession();
   reconnected.sendControlJson = (msg) => { sent.push(msg); return true; };
   reconnected.callbacks.onStateChange('connected');
-  assert.equal(state.phase.value, 'streaming');
+  assert.equal(state.phase.value, 'waiting');
   assert.equal(stream.reconnectState.attempt, 0);
   document.visibilityState = 'hidden';
   reconnected.callbacks.onChannelReady('control');
@@ -533,6 +539,78 @@ test('stream readiness and background FPS follow host events, including a reject
 
   await stream.disconnectStream();
   assert.equal(state.phase.value, 'idle');
+});
+
+test('a connected stream without a picture says so, explains itself after five seconds and is not judged', async (t) => {
+  const { stream, state } = createTestStream(t);
+  t.mock.method(WebRtcStreamSession.prototype, 'connect', async () => ({ negotiated: { fps: 60 } }));
+  t.mock.method(StreamInputHandler.prototype, 'attach', () => {});
+  t.mock.method(StreamInputHandler.prototype, 'detach', () => {});
+  assert.equal((await stream.startStream()).ok, true);
+  const session = stream.getSession();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+
+  // Still negotiating: a slow network must not be blamed on the host's screen permission.
+  assert.equal(state.awaitingPicture.value, true);
+  t.mock.timers.tick(PICTURE_OVERDUE_MS * 2);
+  assert.equal(state.pictureOverdue.value, false);
+
+  session.callbacks.onStateChange('connected');
+  assert.equal(state.awaitingPicture.value, true);
+  t.mock.timers.tick(PICTURE_OVERDUE_MS - 1);
+  assert.equal(state.pictureOverdue.value, false);
+  t.mock.timers.tick(1);
+  assert.equal(state.pictureOverdue.value, true);
+
+  const lossy = { bitrateMbps: 20, lossPct: 50 };
+  t.mock.method(performance, 'now', () => 0);
+  session.callbacks.onStats(lossy);
+  performance.now.mock.mockImplementation(() => 60_000);
+  session.callbacks.onStats(lossy);
+  assert.equal(state.streamQuality.value.level, 'good', 'no verdict without a picture');
+
+  // The picture counts even while the control channel is still closed.
+  session._firstFrameReady = true;
+  session.callbacks.onFirstFrame();
+  assert.equal(state.awaitingPicture.value, false);
+  assert.equal(state.pictureOverdue.value, false);
+  assert.equal(state.phase.value, 'streaming');
+  session.callbacks.onStats(lossy);
+  performance.now.mock.mockImplementation(() => 120_000);
+  session.callbacks.onStats(lossy);
+  assert.equal(state.streamQuality.value.reason, 'loss');
+
+  // A short network drop keeps the last picture on screen.
+  session.callbacks.onStateChange('disconnected');
+  session.callbacks.onStateChange('connected');
+  assert.equal(state.phase.value, 'streaming');
+});
+
+test('in-stream ICE disconnect error does not emit stale HUD toast and clears previous toasts on recovery/cleanup', async (t) => {
+  const toasts = [];
+  let clearCount = 0;
+  const { stream, state } = createTestStream(t, {
+    showHudToast: (msg) => toasts.push(msg),
+    clearHudToast: () => { clearCount += 1; },
+  });
+  t.mock.method(WebRtcStreamSession.prototype, 'connect', async () => ({ negotiated: { fps: 60 } }));
+  t.mock.method(StreamInputHandler.prototype, 'attach', () => {});
+  t.mock.method(StreamInputHandler.prototype, 'detach', () => {});
+
+  const connected = await stream.startStream();
+  assert.equal(connected.ok, true, connected.error);
+  const session = stream.getSession();
+  session.callbacks.onStateChange('connected');
+  assert.equal(state.phase.value, 'waiting');
+  assert.equal(clearCount, 1);
+
+  session.callbacks.onError('WebRTC ICE connection failed');
+  assert.equal(state.phase.value, 'recovering');
+  assert.equal(stream.reconnectState.lastError, 'WebRTC ICE connection failed');
+  assert.deepEqual(toasts, []);
+
+  await stream.disconnectStream();
+  assert.equal(clearCount, 2);
 });
 
 test('fetchWebRtcConfig works without AbortSignal.any/timeout and forwards external abort', async (t) => {
@@ -630,13 +708,17 @@ test('waitForIceGathering settles early on usable candidates without waiting ful
 });
 
 test('getOrCreateClientId persists stable UUID and buildOfferPayload forwards useVdd, customScreenMode, and enableAdaptiveResolution', () => {
+  assert.equal(CLIENT_ID_STORAGE_KEY, 'mizar.play.clientId.v1');
   const backing = new Map();
   const storage = {
     getItem: (k) => (backing.has(k) ? backing.get(k) : null),
     setItem: (k, v) => backing.set(k, String(v)),
   };
 
+  // Legacy Lumen clientId key must be ignored; Mizar generates a fresh identity under its own key.
+  backing.set('lumen.play.clientId.v1', 'legacy-lumen-id');
   const first = getOrCreateClientId(storage);
+  assert.notEqual(first, 'legacy-lumen-id');
   assert.match(first, /^[A-Za-z0-9_-]{8,64}$/);
   assert.equal(backing.get(CLIENT_ID_STORAGE_KEY), first);
 
@@ -671,6 +753,7 @@ test('getOrCreateClientId persists stable UUID and buildOfferPayload forwards us
       codec: 'hevc',
       appid: 0,
       useVdd: true,
+      displayName: '69733248',
       customScreenMode: 3,
       enableClipboard: true,
       enableAdaptiveResolution: true,
@@ -680,11 +763,13 @@ test('getOrCreateClientId persists stable UUID and buildOfferPayload forwards us
   );
   assert.equal(payload.clientId, first);
   assert.equal(payload.useVdd, true);
+  assert.equal(payload.displayName, '69733248');
   assert.equal(payload.customScreenMode, 3);
   assert.equal(payload.enableAdaptiveResolution, true);
 
   const fallbackPayload = buildOfferPayload({ customScreenMode: 99 }, 'v=0...', { clientId: 'bad!' });
-  assert.equal(fallbackPayload.useVdd, false);
+  assert.equal(fallbackPayload.useVdd, null);
+  assert.equal(fallbackPayload.displayName, '');
   assert.equal(fallbackPayload.customScreenMode, -1);
   assert.equal(fallbackPayload.enableAdaptiveResolution, false);
   assert.match(fallbackPayload.clientId, /^[A-Za-z0-9_-]{8,64}$/);
@@ -697,6 +782,9 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
     tenBit: { h264: false, hevc: false, av1: false },
     yuv444: { h264: false, hevc: false, av1: false },
     tenBitYuv444: { h264: false, hevc: false, av1: false },
+    maxFps: 500,
+    minBitrateKbps: 1000,
+    maxBitrateKbps: 500000,
   };
   // Explicit capabilities from new backend (Windows)
   assert.deepEqual(
@@ -712,6 +800,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
         mic: true,
         clipboard: false,
         fileTransfer: true,
+        canConfigureUploadDir: true,
       },
     }),
     {
@@ -722,6 +811,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: true,
       clipboard: false,
       fileTransfer: true,
+      canConfigureUploadDir: true,
       ...defaultVideoCaps,
       displayP3: false,
     }
@@ -737,10 +827,11 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       hidpiScale: true,
       localCursor: true,
       adaptiveResolution: true,
-      virtualDisplay: false,
+      virtualDisplay: true,
       mic: false,
       clipboard: true,
       fileTransfer: true,
+      canConfigureUploadDir: false,
       ...defaultVideoCaps,
     }
   );
@@ -760,6 +851,7 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: true,
       clipboard: false,
       fileTransfer: true,
+      canConfigureUploadDir: false,
       ...defaultVideoCaps,
       displayP3: false,
     }
@@ -778,10 +870,139 @@ test('normalizeServerCapabilities respects explicit capabilities and falls back 
       mic: false,
       clipboard: false,
       fileTransfer: true,
+      canConfigureUploadDir: false,
       ...defaultVideoCaps,
       displayP3: false,
     }
   );
+
+  // Minimal modern host declaring an empty capabilities object must fail closed on optional features
+  // even if legacy top-level flags are set.
+  assert.deepEqual(
+    normalizeServerCapabilities({
+      micEnabled: true,
+      clipboardEnabled: true,
+      fileTransferEnabled: true,
+      capabilities: {},
+    }),
+    {
+      hidpiScale: false,
+      localCursor: false,
+      adaptiveResolution: false,
+      virtualDisplay: false,
+      mic: false,
+      clipboard: false,
+      fileTransfer: false,
+      canConfigureUploadDir: false,
+      ...defaultVideoCaps,
+      displayP3: false,
+    }
+  );
+
+  // Explicit capabilities enforce host bitrate/FPS limits and override legacy top-level flags
+  assert.deepEqual(
+    normalizeServerCapabilities({
+      platform: 'macos',
+      fileTransferEnabled: true,
+      capabilities: {
+        fileTransfer: false,
+        maxFps: 240,
+        minBitrateKbps: 2000,
+        maxBitrateKbps: 80000,
+      },
+    }),
+    {
+      hidpiScale: false,
+      localCursor: false,
+      adaptiveResolution: false,
+      virtualDisplay: false,
+      mic: false,
+      clipboard: false,
+      fileTransfer: false,
+      canConfigureUploadDir: false,
+      ...defaultVideoCaps,
+      displayP3: false,
+      maxFps: 240,
+      minBitrateKbps: 2000,
+      maxBitrateKbps: 80000,
+    }
+  );
+});
+
+test('resolveHostStreamLimits and buildConnectOptions enforce host bitrate and FPS ceilings', () => {
+  const serverConfig = {
+    codecs: ['h264', 'hevc'],
+    capabilities: normalizeServerCapabilities({
+      capabilities: {
+        maxFps: 120,
+        minBitrateKbps: 2500,
+        maxBitrateKbps: 50000,
+      },
+    }),
+  };
+
+  assert.deepEqual(resolveHostStreamLimits(serverConfig), {
+    minBitrateMbps: 3,
+    maxBitrateMbps: 50,
+    maxFps: 120,
+  });
+
+  const highForm = {
+    ...createDefaultPlayForm(),
+    fps: 300,
+    bitrateMbps: 200,
+  };
+  const highBuilt = buildConnectOptions(highForm, serverConfig, {
+    width: 1920,
+    height: 1080,
+    iceServers: [],
+    hasTurnRelay: false,
+  });
+  assert.equal(highBuilt.bitrateMbps, 50);
+  assert.equal(highBuilt.options.bitrateKbps, 50000);
+  assert.equal(highBuilt.options.fps, 120);
+
+  const lowForm = {
+    ...createDefaultPlayForm(),
+    fps: 60,
+    bitrateMbps: 1,
+  };
+  const lowBuilt = buildConnectOptions(lowForm, serverConfig, {
+    width: 1920,
+    height: 1080,
+    iceServers: [],
+    hasTurnRelay: false,
+  });
+  assert.equal(lowBuilt.bitrateMbps, 3);
+  assert.equal(lowBuilt.options.bitrateKbps, 3000);
+
+  // Saved form values exceeding tighter host limits clamp cleanly when capabilities arrive.
+  const clampedHigh = { ...createDefaultPlayForm(), fps: 144, bitrateMbps: 100 };
+  clampFormToHostLimits(clampedHigh, serverConfig);
+  assert.equal(clampedHigh.fps, 120);
+  assert.equal(clampedHigh.bitrateMbps, 50);
+
+  const clampedLow = { ...createDefaultPlayForm(), fps: 60, bitrateMbps: 1 };
+  clampFormToHostLimits(clampedLow, serverConfig);
+  assert.equal(clampedLow.fps, 60);
+  assert.equal(clampedLow.bitrateMbps, 3);
+
+  // Boolean capability values must not coerce via Number(true)=1 into bogus low ceilings.
+  const boolCaps = normalizeServerCapabilities({
+    capabilities: {
+      maxFps: true,
+      minBitrateKbps: false,
+      maxBitrateKbps: true,
+    },
+  });
+  assert.equal(boolCaps.maxFps, 500);
+  assert.equal(boolCaps.minBitrateKbps, 1000);
+  assert.equal(boolCaps.maxBitrateKbps, 500000);
+  assert.deepEqual(resolveHostStreamLimits({ capabilities: { maxFps: true, minBitrateKbps: true, maxBitrateKbps: true } }), {
+    minBitrateMbps: 1,
+    maxBitrateMbps: 500,
+    maxFps: 500,
+  });
 });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -927,9 +1148,29 @@ test('PlayHudBar floats attachments out-of-flow for bottom flip-up and CustomBut
   const editorSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsEditor.vue'), 'utf8');
   assert.match(
     editorSrc,
-    /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.cb-top-toolbar\s*\{[\s\S]*?top:\s*max\(60px,\s*calc\(env\(safe-area-inset-top\)\s*\+\s*52px\)\);/,
-    'Mobile .cb-top-toolbar must clear the 45px mobile HUD pill cleanly'
+    /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*?\.cb-editor-window\s*\{[\s\S]*?top:\s*max\(60px,\s*calc\(env\(safe-area-inset-top\)\s*\+\s*52px\)\);/,
+    'Mobile .cb-editor-window must clear the 45px mobile HUD pill cleanly'
   );
+  assert.ok(
+    !editorSrc.includes('cb-top-toolbar') && !editorSrc.includes('cb-context-bar'),
+    'CustomButtonsEditor must consolidate all controls into one unified window without stacked top toolbars'
+  );
+  assert.match(
+    editorSrc,
+    /\.cb-editor-window-dodging\s*\{[\s\S]*?pointer-events:\s*none;/,
+    'CustomButtonsEditor must become click-through while dragging/resizing canvas buttons'
+  );
+  assert.ok(
+    editorSrc.includes('cb-sheet-dock-top') && editorSrc.includes('cb-side-dock-left'),
+    'CustomButtonsEditor must support top/bottom portrait docking and left/right landscape docking'
+  );
+});
+
+test('A button editor that fails to load leaves edit mode and tells the user to refresh', () => {
+  const overlaySrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsOverlay.vue'), 'utf8');
+  const onError = overlaySrc.match(/onError: \([^)]*\) => \{([\s\S]*?)\n  \},/)?.[1] || '';
+  assert.match(onError, /emit\('update:editing', false\)/);
+  assert.match(onError, /emit\('toast', t\('play\.custom_editor_load_failed'\)/);
 });
 
 test('Custom buttons editor and streaming stage block accidental browser page zoom', () => {
@@ -940,24 +1181,21 @@ test('Custom buttons editor and streaming stage block accidental browser page zo
     '.cb-edit-backdrop must disable browser pinch/double-tap zoom via touch-action: none'
   );
 
-  const sharedCss = fs.readFileSync(path.join(PLAY_DIR, 'custom_buttons_ui.css'), 'utf8');
+  const tokensCss = fs.readFileSync(path.join(PLAY_DIR, 'play_ui.css'), 'utf8');
   assert.match(
-    sharedCss,
-    /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.cb-select,\s*\.cb-input\s*\{[\s\S]*?font-size:\s*16px;/,
-    'Touch-device .cb-input and .cb-select must use font-size >= 16px to prevent iOS focus auto-zoom'
+    tokensCss,
+    /@media \(pointer: coarse\) \{\s*:root \{[^}]*--play-font-field: 16px;/,
+    'Fields must be at least 16px on touch devices to prevent iOS focus auto-zoom'
   );
+  const sharedCss = fs.readFileSync(path.join(PLAY_DIR, 'custom_buttons_ui.css'), 'utf8');
+  assert.match(sharedCss, /font-size: var\(--play-font-field\)/);
 
   const modalSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsTransferModal.vue'), 'utf8');
-  assert.match(
-    modalSrc,
-    /\.cb-modal-backdrop\s*\{[\s\S]*?touch-action:\s*none;/,
-    '.cb-modal-backdrop must set touch-action: none'
+  assert.ok(
+    !modalSrc.includes('cb-modal-backdrop'),
+    'CustomButtonsTransferModal must render inline inside the unified editor window without a separate backdrop modal'
   );
-  assert.match(
-    modalSrc,
-    /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.cb-textarea\s*\{[\s\S]*?font-size:\s*16px;/,
-    'Touch-device .cb-textarea must use font-size >= 16px to prevent iOS focus auto-zoom'
-  );
+  assert.match(modalSrc, /\.cb-textarea \{[^}]*font-size: var\(--play-font-field\)/);
 
   const viewportSrc = fs.readFileSync(path.join(PLAY_DIR, 'use_stage_viewport.js'), 'utf8');
   assert.ok(
@@ -977,25 +1215,14 @@ test('Custom buttons editor and streaming stage block accidental browser page zo
       viewportSrc.includes("viewportMeta.setAttribute('content', defaultViewportContent)"),
     'useStageViewport must lock viewport meta while streaming and restore on disconnect'
   );
-  const macPlayHtmlPath = path.join(PLAY_DIR, '..', 'play.html');
-  const winIndexHtmlPath = path.join(PLAY_DIR, '..', 'index.html');
-  if (fs.existsSync(macPlayHtmlPath)) {
-    const playHtmlSrc = fs.readFileSync(macPlayHtmlPath, 'utf8');
-    assert.ok(
-      playHtmlSrc.includes('viewport-fit=cover') &&
-        playHtmlSrc.includes('black-translucent') &&
-        playHtmlSrc.includes('replace(/<meta\\s+name="viewport"'),
-      'play.html must strip duplicate header viewport meta and enforce viewport-fit=cover + black-translucent'
-    );
-  } else {
-    const indexHtmlSrc = fs.readFileSync(winIndexHtmlPath, 'utf8');
-    const viewportTags = indexHtmlSrc.match(/<meta\s+name="viewport"/gi) || [];
-    assert.equal(viewportTags.length, 1, 'Windows index.html must contain exactly one viewport meta tag');
-    assert.ok(
-      indexHtmlSrc.includes('viewport-fit=cover') && indexHtmlSrc.includes('black-translucent'),
-      'Windows index.html must enforce viewport-fit=cover + black-translucent'
-    );
-  }
+  const indexHtmlPath = path.join(PLAY_DIR, '..', 'index.html');
+  const indexHtmlSrc = fs.readFileSync(indexHtmlPath, 'utf8');
+  const viewportTags = indexHtmlSrc.match(/<meta\s+name="viewport"/gi) || [];
+  assert.equal(viewportTags.length, 1, 'SPA index.html must contain exactly one viewport meta tag');
+  assert.ok(
+    indexHtmlSrc.includes('viewport-fit=cover') && indexHtmlSrc.includes('black-translucent'),
+    'SPA index.html must enforce viewport-fit=cover + black-translucent'
+  );
 });
 
 test('Switcher micro-bar forces visible cursor across non-button gaps and isolates mousemove/wheel', () => {
@@ -1280,6 +1507,7 @@ test('Play overlay architecture uses a single stacking root, pointer-events pass
   // Verify scattered translate3d/translateZ(0) band-aids have been removed from overlay subcomponents.
   for (const file of [
     'PlayHudBar.vue',
+    'PlayHudAction.vue',
     'PlayHudPopovers.vue',
     'CustomButtonsOverlay.vue',
     'CustomButtonsEditor.vue',
@@ -1520,15 +1748,21 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
   assert.equal(normalized.displays.length, 3);
   assert.deepEqual(normalized.displays[0], {
     index: 0,
+    id: '\\\\.\\DISPLAY1',
     name: '\\\\.\\DISPLAY1',
     label: 'ROG PG27AQDM',
     primary: true,
+    isPrimary: true,
+    isVirtual: false,
   });
   assert.deepEqual(normalized.displays[1], {
     index: 1,
+    id: '\\\\.\\DISPLAY2',
     name: '\\\\.\\DISPLAY2',
     label: 'ZakoHDR',
     primary: false,
+    isPrimary: false,
+    isVirtual: false,
   });
   // Identical label and name collapses label to empty to avoid duplicate text in chips
   assert.equal(normalized.displays[2].label, '');
@@ -1539,9 +1773,13 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
 
   const sent = [];
   let receivedDisplays = null;
+  let receivedDestroy = null;
   const session = new WebRtcStreamSession({
     onDisplaysChanged: (msg) => {
       receivedDisplays = msg;
+    },
+    onVirtualDisplayDestroyed: (msg) => {
+      receivedDestroy = msg;
     },
   });
   session.controlChannel = {
@@ -1552,20 +1790,38 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
     },
   };
   assert.equal(session.requestDisplays(), true);
-  assert.deepEqual(sent, [{ type: 'list_displays' }]);
+  assert.equal(session.switchDisplayTarget({ target: 'virtual' }), true);
+  assert.equal(session.switchDisplayTarget({ displayId: '69734406', index: 1 }), true);
+  assert.equal(session.destroyVirtualDisplay(), true);
+  assert.deepEqual(sent, [
+    { type: 'list_displays' },
+    { type: 'switch_display', target: 'virtual' },
+    { type: 'switch_display', displayId: '69734406', index: 1 },
+    { type: 'destroy_virtual_display' },
+  ]);
 
   session._handleControlMessage(
     JSON.stringify({
       type: 'displays',
       displays: [
         { index: 0, name: '\\\\.\\DISPLAY1', label: 'Primary', primary: true },
-        { index: 1, name: '\\\\.\\DISPLAY2', label: 'ZakoHDR', primary: false },
+        { index: 1, name: '\\\\.\\DISPLAY2', label: 'ZakoHDR', primary: false, isVirtual: true },
       ],
       activeIndex: 1,
     })
   );
   assert.equal(receivedDisplays?.activeIndex, 1);
   assert.equal(receivedDisplays?.displays?.length, 2);
+
+  session._handleControlMessage(
+    JSON.stringify({
+      type: 'virtual_display_destroyed',
+      ok: true,
+      existed: true,
+    })
+  );
+  assert.equal(receivedDestroy?.ok, true);
+  assert.equal(receivedDestroy?.existed, true);
 
   // Source wiring check: useHostDisplays + useStreamSession refresh displays on drawer open / control ready and never default activeDisplayIndex to 0
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1581,10 +1837,26 @@ test('normalizeHostDisplays and WebRtcStreamSession live display list control ch
     path.resolve(here, '../../src_assets/common/assets/web/play/PlayQuickSettingsDrawer.vue'),
     'utf8'
   );
+  const resPickerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayResolutionPicker.vue'), 'utf8');
   assert.match(displaysSrc, /const activeDisplayIndex = ref\(-1\)/);
   assert.match(displaysSrc, /function refreshHostDisplays\(/);
+  assert.match(displaysSrc, /DISPLAY_OP_TIMEOUT_MS/);
+  assert.match(displaysSrc, /multiple_sessions/);
+  assert.match(displaysSrc, /display_switch_failed/);
+  assert.doesNotMatch(displaysSrc, /no_physical_display/);
   assert.match(streamSrc, /onDisplaysChanged:/);
+  assert.match(streamSrc, /targetDisplayOverride:/);
+  assert.match(streamSrc, /not_virtual_display/);
   assert.match(drawerSrc, /emit\('refresh-host-displays'\)/);
+  assert.match(drawerSrc, /@confirm="emit\('destroy-virtual-display'\)"/);
+  assert.match(resPickerSrc, /hidpi_virtual_only_hint/);
+  assert.match(resPickerSrc, /resize_locked_note/);
+  const playAppSrc = fs.readFileSync(
+    path.resolve(here, '../../src_assets/common/assets/web/play/PlayApp.vue'),
+    'utf8'
+  );
+  assert.match(playAppSrc, /form\.targetDisplay = 'auto'/);
+  assert.match(playAppSrc, /can-resize-active-display/);
 });
 
 test('HUD live custom resolution and portrait split adaptation/no-lift wiring', () => {
@@ -1596,21 +1868,23 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
   const resPickerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayResolutionPicker.vue'), 'utf8');
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
   const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
-  const customizerBodySrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerBody.vue'), 'utf8');
 
   // 1. HUD free resolution setting button, popover, and live resize wiring
-  assert.ok(hudBarSrc.includes("btnId === 'resolution'"));
   assert.ok(popoversSrc.includes("activePopover === 'resolution'"));
   assert.ok(resPickerSrc.includes('submitCustom'));
   assert.ok(resPickerSrc.includes('swapCustom'));
   assert.ok(popoversSrc.includes('<PlayResolutionPicker'));
+  assert.ok(popoversSrc.includes("@select-scale=\"emit('select-live-scale', $event)\""));
   assert.ok(drawerSrc.includes('<PlayResolutionPicker'));
+  assert.ok(drawerSrc.includes("@select-scale=\"emit('select-live-scale', $event)\""));
   assert.ok(hudBarSrc.includes("emit('apply-live-resolution'"));
+  assert.ok(hudBarSrc.includes("emit('select-live-scale'"));
   assert.ok(drawerSrc.includes("emit('apply-live-resolution'"));
-  assert.match(customizerBodySrc, /resolution:\s*Monitor/);
+  assert.ok(drawerSrc.includes("emit('select-live-scale'"));
   assert.ok(drawerSrc.includes('<HudCustomizerBody'));
   assert.ok(customizerSrc.includes('<HudCustomizerBody'));
   assert.ok(playAppSrc.includes('@apply-live-resolution="applyLiveResolution"'));
+  assert.ok(playAppSrc.includes('@select-live-scale="selectLiveScale"'));
   assert.ok(playAppSrc.includes('@fit-window-now="fitWindowNow"'));
   assert.ok(playAppSrc.includes(':window-resolution="windowResolution"'));
   assert.match(streamSrc, /function applyLiveResolution\(/);
@@ -1627,7 +1901,6 @@ test('HUD live custom resolution and portrait split adaptation/no-lift wiring', 
 test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual key labels by host platform', () => {
   const hudBarSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayHudBar.vue'), 'utf8');
   const customizerSrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerDrawer.vue'), 'utf8');
-  const customizerBodySrc = fs.readFileSync(path.join(PLAY_DIR, 'HudCustomizerBody.vue'), 'utf8');
   const drawerSrc = fs.readFileSync(path.join(PLAY_DIR, 'PlayQuickSettingsDrawer.vue'), 'utf8');
   const overlaySrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsOverlay.vue'), 'utf8');
   const paletteSrc = fs.readFileSync(path.join(PLAY_DIR, 'CustomButtonsPaletteDrawer.vue'), 'utf8');
@@ -1648,19 +1921,23 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   );
   assert.match(
     beforeMedia768,
-    /\.play-hud-pill\s*\{[\s\S]*?overflow-x:\s*auto;[\s\S]*?overflow-y:\s*hidden;[\s\S]*?max-width:\s*100%;[\s\S]*?min-width:\s*0;/,
-    'base .play-hud-pill must enable overflow-x: auto outside @media (max-width: 768px) so landscape buttons never spill outside the pill'
+    /\.play-hud-track\s*\{[\s\S]*?min-width:\s*44px;[\s\S]*?max-width:\s*100%;[\s\S]*?overflow-x:\s*auto;[\s\S]*?overflow-y:\s*hidden;/,
+    'configured content must scroll inside its own track at every width'
   );
   assert.match(
     beforeMedia768,
-    /\.play-hud-pill\.play-hud-pill-scrollable\s*\{\s*touch-action:\s*pan-x;/,
-    'overflowing HUD pill must switch touch-action to pan-x for landscape swipe scrolling'
+    /\.play-hud-pinned\s*\{[^}]*flex-shrink:\s*0;/,
+    'More and Disconnect must never shrink or scroll out of the toolbar'
   );
-  assert.ok(beforeMedia768.includes('.play-hud-pill-fade-left'), 'scroll edge fade must apply outside @media (max-width: 768px)');
+  assert.match(
+    beforeMedia768,
+    /\.play-hud-track\.play-hud-track-scrollable\s*\{\s*touch-action:\s*pan-x;/,
+    'an overflowing track must switch touch-action to pan-x for swipe scrolling'
+  );
   assert.ok(hudBarSrc.includes('ResizeObserver'), 'PlayHudBar should observe pill resize to keep scroll fade & scrollable state synced');
   assert.match(
-    beforeMedia768,
-    /\.play-hud-btn\s*\{[\s\S]*?margin:\s*0;[\s\S]*?padding:\s*0;/,
+    fs.readFileSync(path.join(PLAY_DIR, 'PlayHudAction.vue'), 'utf8'),
+    /\.play-hud-btn,[^{]*\{[^}]*margin:\s*0;[^}]*padding:\s*0;/,
     '.play-hud-btn must explicitly zero margin/padding so HUD renders identically without Bootstrap Reboot'
   );
   const playUiCssSrc = fs.readFileSync(path.join(PLAY_DIR, 'play_ui.css'), 'utf8');
@@ -1670,12 +1947,8 @@ test('PlayHudBar clamps landscape pill overflow globally and gates Mac virtual k
   );
 
   // 2. Host-platform gating for vkeys bar, toggle icons, profile pickers, palette, and inspector
-  assert.ok(hudBarSrc.includes("isMacHost ? '⌘' : 'Win'"));
-  assert.ok(hudBarSrc.includes('<template v-if="isMacHost">') && hudBarSrc.includes('>Ctrl</button>') && hudBarSrc.includes('>Win</button>'));
   assert.ok(hudBarSrc.includes('visibleCustomProfiles'));
-  assert.ok(customizerBodySrc.includes("isMacHost ? '⌘' : 'Win'"));
   assert.ok(customizerSrc.includes(':is-mac-host="isMacHost"'));
-  assert.ok(drawerSrc.includes("isMacHost ? 'Ctrl ⇄ Cmd' : 'Ctrl ⇄ Win'"));
   assert.ok(drawerSrc.includes(':is-mac-host="isMacHost"'));
   assert.ok(drawerSrc.includes('visibleCustomProfiles'));
   assert.ok(overlaySrc.includes(':profiles="visibleProfiles"'));
@@ -1805,3 +2078,304 @@ test('Shared computeVideoContentRect drives cover/fill render dimensions in WebR
     else globalThis.window = prevWin;
   }
 });
+
+test('classifyFreezeDelta and WebRtcStreamSession filter idle freezes client-side without server signaling', async () => {
+  // 1. Pure classifier checks
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 5, firstFrameReady: true }),
+    { realDelta: 0, idleDelta: 5 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: true, nackDelta: 2, jitterBufferDeltaMs: 1 }),
+    { realDelta: 0, idleDelta: 2 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: true, nackDelta: 2, jitterBufferDeltaMs: 18 }),
+    { realDelta: 2, idleDelta: 0 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: true, packetsLostDelta: 1 }),
+    { realDelta: 2, idleDelta: 0 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: true, jitterBufferMs: 50 }),
+    { realDelta: 2, idleDelta: 0 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: true, inactivePlayback: true, packetsLostDelta: 1 }),
+    { realDelta: 0, idleDelta: 2 }
+  );
+  assert.deepEqual(
+    classifyFreezeDelta({ deltaRawFreezes: 2, firstFrameReady: false, packetsLostDelta: 5 }),
+    { realDelta: 0, idleDelta: 0 }
+  );
+
+  // 2. End-to-end WebRtcStreamSession._pollStats
+  let reported = null;
+  const sess = new WebRtcStreamSession({
+    onStats: (s) => {
+      reported = s;
+    },
+  });
+  sess._firstFrameReady = true;
+  sess.videoEl = {
+    paused: false,
+    videoWidth: 2560,
+    videoHeight: 1236,
+    getBoundingClientRect: () => ({ width: 1280, height: 618 }),
+  };
+  sess._cachedVideoRect = { width: 1280, height: 618 };
+
+  let inbound = {
+    type: 'inbound-rtp',
+    kind: 'video',
+    timestamp: 1000,
+    framesDecoded: 100,
+    totalDecodeTime: 0.04,
+    jitterBufferDelay: 0.02,
+    jitterBufferEmittedCount: 100,
+    packetsReceived: 1000,
+    packetsLost: 0,
+    bytesReceived: 500_000,
+    framesDropped: 0,
+    nackCount: 0,
+    pliCount: 0,
+    freezeCount: 0,
+    framesPerSecond: 60,
+  };
+  sess.pc = {
+    getStats: async () => new Map([['v', { ...inbound }]]),
+  };
+
+  // Baseline poll
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 0);
+  assert.equal(reported.idleFreezeCount, 0);
+
+  // Idle / micro-idle pacing with clean transport (even with 1 recovered NACK & low JB) -> idleFreezeCount only
+  inbound = {
+    ...inbound,
+    timestamp: 2000,
+    framesDecoded: 148,
+    totalDecodeTime: 0.06,
+    jitterBufferDelay: 0.04,
+    jitterBufferEmittedCount: 148,
+    packetsReceived: 1080,
+    bytesReceived: 530_000,
+    nackCount: 1,
+    freezeCount: 5,
+    framesPerSecond: 48,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 0);
+  assert.equal(reported.idleFreezeCount, 5);
+
+  // Real RTX stall (NACK + JB spike >= 15ms) -> counted as real freeze
+  inbound = {
+    ...inbound,
+    timestamp: 3000,
+    framesDecoded: 208,
+    totalDecodeTime: 0.084,
+    jitterBufferDelay: 1.24,
+    jitterBufferEmittedCount: 208,
+    packetsReceived: 1500,
+    bytesReceived: 900_000,
+    nackCount: 12,
+    freezeCount: 7,
+    framesPerSecond: 60,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 2);
+  assert.equal(reported.idleFreezeCount, 5);
+
+  // Real packet loss -> counted as real freeze
+  inbound = {
+    ...inbound,
+    timestamp: 4000,
+    framesDecoded: 258,
+    totalDecodeTime: 0.104,
+    jitterBufferDelay: 1.26,
+    jitterBufferEmittedCount: 258,
+    packetsReceived: 1800,
+    packetsLost: 4,
+    bytesReceived: 1_200_000,
+    freezeCount: 8,
+    framesPerSecond: 50,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 3);
+  assert.equal(reported.idleFreezeCount, 5);
+
+  // Static screen: the browser asks for a keyframe on its own, nothing was lost -> idle
+  inbound = {
+    ...inbound,
+    timestamp: 5000,
+    framesDecoded: 263,
+    jitterBufferDelay: 1.262,
+    jitterBufferEmittedCount: 263,
+    packetsReceived: 1810,
+    pliCount: 3,
+    freezeCount: 11,
+    framesPerSecond: 5,
+  };
+  await sess._pollStats();
+  assert.equal(reported.freezeCount, 3);
+  assert.equal(reported.idleFreezeCount, 8);
+});
+
+test('play/ stays decoupled from admin/ and keeps minimal-capability host downgrade clean', () => {
+  const playDir = fileURLToPath(new URL('../../src_assets/common/assets/web/play', import.meta.url));
+  const entries = fs.readdirSync(playDir).filter((name) => /\.(js|ts|vue)$/.test(name));
+  assert.ok(entries.length >= 38, `expected full play/ module set, got ${entries.length}`);
+
+  for (const name of entries) {
+    const src = fs.readFileSync(path.join(playDir, name), 'utf8');
+    assert.equal(
+      /from\s+['"]\.\.\/admin\b|import\s*\(\s*['"]\.\.\/admin\b/.test(src),
+      false,
+      `play/${name} must not reverse-import admin/`
+    );
+  }
+
+  const overlaySrc = fs.readFileSync(path.join(playDir, 'CustomButtonsOverlay.vue'), 'utf8');
+  assert.equal(
+    /\bclearInspectorSession\b/.test(overlaySrc),
+    false,
+    'CustomButtonsOverlay.vue must not call removed clearInspectorSession()'
+  );
+
+  const minimalCaps = normalizeServerCapabilities({ capabilities: {} });
+  assert.deepEqual(
+    {
+      hidpiScale: minimalCaps.hidpiScale,
+      localCursor: minimalCaps.localCursor,
+      adaptiveResolution: minimalCaps.adaptiveResolution,
+      virtualDisplay: minimalCaps.virtualDisplay,
+      mic: minimalCaps.mic,
+      clipboard: minimalCaps.clipboard,
+      fileTransfer: minimalCaps.fileTransfer,
+      canConfigureUploadDir: minimalCaps.canConfigureUploadDir,
+      displayP3: minimalCaps.displayP3,
+      hdr: minimalCaps.hdr,
+    },
+    {
+      hidpiScale: false,
+      localCursor: false,
+      adaptiveResolution: false,
+      virtualDisplay: false,
+      mic: false,
+      clipboard: false,
+      fileTransfer: false,
+      canConfigureUploadDir: false,
+      displayP3: false,
+      hdr: false,
+    }
+  );
+});
+
+test('useHostDisplays does not block dynamic resize before active display is resolved', async () => {
+  const { reactive, ref } = await import('vue');
+  const { useHostDisplays } = await import('../../src_assets/common/assets/web/play/use_host_displays.js');
+
+  const serverConfig = reactive({ displays: [] });
+  const isStreaming = ref(true);
+  const ctx = useHostDisplays({
+    serverConfig,
+    isStreaming,
+    getSession: () => null,
+    showHudToast: () => {},
+    isUnmounted: () => false,
+    t: (k) => k,
+  });
+
+  // Unresolved active display snapshot (e.g. before captureThread commits active_display_id)
+  // must stay allowed so the first window/fullscreen resize is never silently dropped.
+  ctx.handleDisplaysChanged({
+    displays: [
+      { index: 0, id: '1', name: '1', label: 'Built-in Retina Display', isPrimary: true, isVirtual: false },
+      { index: 1, id: '998', name: '998', label: 'Mizar Virtual Display', isPrimary: false, isVirtual: true },
+    ],
+    activeIndex: -1,
+    activeDisplayId: '',
+    hasVirtualDisplay: true,
+    virtualDisplayId: '998',
+  });
+  assert.equal(ctx.canResizeActiveDisplay.value, true);
+
+  // Explicit physical display active -> block client resize.
+  ctx.handleDisplaysChanged({
+    displays: [
+      { index: 0, id: '1', name: '1', label: 'Built-in Retina Display', isPrimary: true, isVirtual: false },
+      { index: 1, id: '998', name: '998', label: 'Mizar Virtual Display', isPrimary: false, isVirtual: true },
+    ],
+    activeIndex: 0,
+    activeDisplayId: '1',
+    hasVirtualDisplay: true,
+    virtualDisplayId: '998',
+  });
+  assert.equal(ctx.canResizeActiveDisplay.value, false);
+
+  // Explicit virtual display active -> allow client resize.
+  ctx.handleDisplaysChanged({
+    displays: [
+      { index: 0, id: '1', name: '1', label: 'Built-in Retina Display', isPrimary: true, isVirtual: false },
+      { index: 1, id: '998', name: '998', label: 'Mizar Virtual Display', isPrimary: false, isVirtual: true },
+    ],
+    activeIndex: 1,
+    activeDisplayId: '998',
+    hasVirtualDisplay: true,
+    virtualDisplayId: '998',
+  });
+  assert.equal(ctx.canResizeActiveDisplay.value, true);
+});
+
+test('StreamInputHandler accumulates sub-pixel pointer-lock deltas and resets on release', () => {
+  const sent = [];
+  const decodeRel = (bytes) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return {
+      dx: view.getInt16(8, false),
+      dy: view.getInt16(10, false),
+    };
+  };
+
+  const handler = new StreamInputHandler({
+    targetEl: {},
+    videoEl: {},
+    session: {
+      sendMotionBinary(bytes) {
+        sent.push(decodeRel(bytes));
+      },
+      sendControlBinary() {},
+    },
+  });
+
+  handler.pointerLocked = true;
+
+  // Sub-pixel positive deltas accumulate without being rounded away to 0.
+  handler._handleMouseMove({ movementX: 0.4, movementY: -0.4 });
+  handler._handleMouseMove({ movementX: 0.4, movementY: -0.4 });
+  assert.equal(sent.length, 0);
+
+  handler._handleMouseMove({ movementX: 0.4, movementY: -0.4 });
+  assert.deepEqual(sent, [{ dx: 1, dy: -1 }]);
+  assert.ok(Math.abs(handler.relMouseRemX - 0.2) < 1e-9);
+  assert.ok(Math.abs(handler.relMouseRemY + 0.2) < 1e-9);
+
+  // Non-finite values are ignored without poisoning the remainder.
+  handler._handleMouseMove({ movementX: Number.NaN, movementY: Number.POSITIVE_INFINITY });
+  handler._handleMouseMove({ movementX: 0.85, movementY: 0 });
+  assert.deepEqual(sent, [
+    { dx: 1, dy: -1 },
+    { dx: 1, dy: 0 },
+  ]);
+
+  // Releasing inputs drops any leftover fractional remainder.
+  handler._handleMouseMove({ movementX: 0.6, movementY: -0.6 });
+  handler.releaseAllInputs();
+  assert.equal(handler.relMouseRemX, 0);
+  assert.equal(handler.relMouseRemY, 0);
+  handler._handleMouseMove({ movementX: 0.5, movementY: -0.5 });
+  assert.equal(sent.length, 2);
+});
+

@@ -543,6 +543,30 @@ namespace platf {
 
     virtual int dummy_img(img_t *img) = 0;
 
+    /**
+     * @brief Return the platform-native display identifier being captured, or 0 if unavailable.
+     */
+    [[nodiscard]] virtual std::uint32_t native_display_id() const {
+      return 0;
+    }
+
+    /**
+     * @brief Return whether the captured display was the host's virtual display when the capture was opened.
+     */
+    [[nodiscard]] virtual bool is_virtual_display() const {
+      return false;
+    }
+
+    /**
+     * @brief Attempt to resize the active capture stream in-place without tearing down the display.
+     * @return True when capture was updated in-place and can resume without recreating the display.
+     */
+    virtual bool try_live_resize(int width, int height) {
+      (void) width;
+      (void) height;
+      return false;
+    }
+
     virtual std::unique_ptr<avcodec_encode_device_t> make_avcodec_encode_device(pix_fmt_e pix_fmt) {
       return nullptr;
     }
@@ -650,12 +674,25 @@ namespace platf {
 
   std::filesystem::path appdata();
 
+  std::filesystem::path assets_dir();
+
+  std::filesystem::path assets_dir_for_executable(const std::filesystem::path &executable_path);
+
   std::string get_mac_address(const std::string_view &address);
 
   std::string from_sockaddr(const sockaddr *const);
   std::pair<std::uint16_t, std::string> from_sockaddr_ex(const sockaddr *const);
 
   std::unique_ptr<audio_control_t> audio_control();
+
+  struct audio_device_info_t {
+    std::string name;
+    std::string uid;
+    std::uint32_t input_channels {0};
+    std::uint32_t output_channels {0};
+  };
+
+  std::vector<audio_device_info_t> enumerate_audio_devices();
 
   /**
    * @brief Get the display_t instance for the given hwdevice_type.
@@ -675,6 +712,7 @@ namespace platf {
     std::string device_id;
     std::string friendly_name;
     bool is_primary {false};
+    bool is_virtual {false};
     std::optional<int> current_scale_percent;
   };
 

@@ -299,10 +299,13 @@ namespace nvhttp {
    * @examples_end
    */
   bool pin(std::string pin, std::string name);
+  bool pairing_pending();
+  std::string suggested_pairing_name();
 
   /**
-   * @brief Remove single client.
+   * @brief Remove a single client and stop its streams.
    * @param uuid The UUID of the client to remove.
+   * @return `false` if the client is unknown or the change could not be saved. Its pairing is then unchanged.
    * @examples
    * nvhttp::unpair_client("4D7BB2DD-5704-A405-B41C-891A022932E1");
    * @examples_end
@@ -316,6 +319,7 @@ namespace nvhttp {
    * @return `true` if updated, `false` otherwise.
    */
   bool set_client_scale(std::string_view uuid, double scale);
+  bool update_client(const nlohmann::json &body);
 
   /**
    * @brief Get all paired clients.
@@ -328,11 +332,12 @@ namespace nvhttp {
 
   /**
    * @brief Remove all paired clients.
+   * @return `false` if the change could not be saved. The pairings are then unchanged.
    * @examples
    * nvhttp::erase_all_clients();
    * @examples_end
    */
-  void erase_all_clients();
+  bool erase_all_clients();
 
   /**
    * @brief Get codec mode flags.

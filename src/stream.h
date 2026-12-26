@@ -15,6 +15,8 @@
 // local includes
 #include "audio.h"
 #include "crypto.h"
+#include "stream_metrics.h"
+#include "session_history.h"
 #include "video.h"
 
 namespace webrtc {
@@ -49,6 +51,7 @@ namespace stream {
    * @brief Total active streaming sessions across Moonlight (RTSP) and WebRTC.
    */
   int total_active_session_count();
+  int test_launch_app(int app_id, bool restart);
 
   /**
    * @brief Prepare host display, probe encoders, create virtual display, and optionally execute app.
@@ -111,10 +114,27 @@ namespace stream {
       std::string client_address;
       int total_bitrate_kbps = 0;
       int video_bitrate_kbps = 0;
+      int bitrate_limit_kbps = 0;  ///< The lower of the host and device limits (0 = none).
       std::uint32_t launch_session_id = 0;
     };
 
+    // In-memory event sequence lets the local shell observe short sessions
+    // between polls, including when persistent history has been turned off.
+    struct lifecycle_event_t {
+      std::uint64_t sequence;
+      std::string session_id;
+      std::string kind;
+    };
+
+    std::vector<lifecycle_event_t> recent_events();
+
     struct running_session_summary_t {
+      std::string id;
+      std::string device_id;
+      std::int64_t started_at_ms;
+      std::int64_t elapsed_ms;
+      int video_format;
+      metrics_snapshot_t metrics;
       std::string client_name;
       std::string client_address;
       std::string transport;
@@ -127,11 +147,15 @@ namespace stream {
 
     std::shared_ptr<session_t> alloc(config_t &config, rtsp_stream::launch_session_t &launch_session);
     int start(session_t &session, const std::string &addr_string);
-    void stop(session_t &session);
+    void stop(session_t &session, session_history::end_reason reason = session_history::end_reason::ended);
     void join(session_t &session);
     state_e state(session_t &session);
 
     std::vector<running_session_summary_t> list_running_sessions();
+    bool disconnect(std::string_view id);
+    /// Stop every running stream of a paired Moonlight client.
+    void disconnect_client(std::string_view client_uuid);
+    void report_network(session_t &session, double rtt_ms, double loss_pct);
 
     std::optional<active_session_info_t> find_running_session_by_address(const std::string &normalized_address);
     std::optional<active_session_info_t> find_running_session_by_client_or_address(
@@ -152,7 +176,9 @@ namespace stream {
     std::shared_ptr<input::input_t> get_input(session_t &session);
     void request_idr(session_t &session);
     bool set_fps_cap(session_t &session, int max_fps);
+    bool set_idle_fps(session_t &session, const video::idle_fps_config_t &policy);
     bool resize_session(session_t &session, int &width_io, int &height_io, double &scale_io);
+    void set_virtual_display_scale(session_t &session, double scale);
     /**
      * @brief Adjust capture/encode stream output dimensions without modifying the host virtual display mode.
      *

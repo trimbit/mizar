@@ -1136,3 +1136,316 @@ export function partitionProfileButtons(buttons = []) {
   }
   return { pinned, drawer };
 }
+
+export const EDITOR_SHEET_HEIGHT_BOUNDS = Object.freeze({
+  defaultPct: 44,
+  minPct: 26,
+  maxPct: 76,
+  collapseThresholdPct: 21,
+  flipThresholdPct: 80,
+});
+
+/**
+ * Classify editor window layout mode based on viewport size and pointer type.
+ * Desktop & large tablets stay on the free-floating window; phones get adaptive
+ * portrait sheet (top/bottom dockable, resizable) or compact landscape side panel.
+ */
+export function resolveEditorLayoutMode({ viewportW = 1280, viewportH = 720, coarsePointer = false } = {}) {
+  const vw = Math.max(1, Number(viewportW) || 1280);
+  const vh = Math.max(1, Number(viewportH) || 720);
+  const coarse = Boolean(coarsePointer);
+
+  if (vh > vw) {
+    if (vw <= 680 || (coarse && vw <= 768)) {
+      return 'mobile-portrait';
+    }
+    return 'desktop';
+  }
+
+  if (vh <= 500 || (coarse && vh <= 560 && vw <= 960)) {
+    return 'mobile-landscape';
+  }
+  return 'desktop';
+}
+
+export function clampEditorSheetHeightPct(pct) {
+  const num = Number(pct);
+  const base = Number.isFinite(num) ? num : EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct;
+  return roundTenth(clampNumber(base, EDITOR_SHEET_HEIGHT_BOUNDS.minPct, EDITOR_SHEET_HEIGHT_BOUNDS.maxPct));
+}
+
+export function computePortraitSheetDragPreview({
+  dock = 'bottom',
+  startHeightPx = 300,
+  deltaY = 0,
+  viewportH = 720,
+} = {}) {
+  const vh = Math.max(320, Number(viewportH) || 720);
+  const startH = Math.max(120, Number(startHeightPx) || vh * (EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct / 100));
+  const dy = Number(deltaY) || 0;
+  const rawHeightPx = dock === 'top' ? startH + dy : startH - dy;
+  const rawPct = (rawHeightPx / vh) * 100;
+  const minPreviewPx = Math.min(110, vh * 0.16);
+  const maxPreviewPx = vh * (EDITOR_SHEET_HEIGHT_BOUNDS.maxPct / 100);
+  return {
+    rawHeightPx,
+    rawPct: roundTenth(rawPct),
+    previewHeightPx: Math.round(clampNumber(rawHeightPx, minPreviewPx, maxPreviewPx)),
+    wouldCollapse: rawPct < EDITOR_SHEET_HEIGHT_BOUNDS.collapseThresholdPct,
+    wouldFlipDock: rawPct > EDITOR_SHEET_HEIGHT_BOUNDS.flipThresholdPct,
+  };
+}
+
+export function resolvePortraitSheetGestureEnd({
+  dock = 'bottom',
+  startHeightPx = 300,
+  deltaY = 0,
+  viewportH = 720,
+  velocityY = 0,
+} = {}) {
+  const vh = Math.max(320, Number(viewportH) || 720);
+  const startH = Math.max(120, Number(startHeightPx) || vh * (EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct / 100));
+  const dy = Number(deltaY) || 0;
+  const velY = Number(velocityY) || 0;
+  const preview = computePortraitSheetDragPreview({ dock, startHeightPx: startH, deltaY: dy, viewportH: vh });
+  const towardEdgeVel = dock === 'top' ? -velY : velY;
+  const towardOppositeVel = -towardEdgeVel;
+
+  if (
+    preview.wouldCollapse ||
+    (towardEdgeVel > 0.55 && Math.abs(dy) >= 28 && preview.rawPct < 50)
+  ) {
+    return {
+      action: 'collapse',
+      dock,
+      heightPct: clampEditorSheetHeightPct((startH / vh) * 100),
+    };
+  }
+
+  if (
+    preview.wouldFlipDock ||
+    (towardOppositeVel > 0.75 && Math.abs(dy) >= 64 && preview.rawPct > 56)
+  ) {
+    return {
+      action: 'flip',
+      dock: dock === 'top' ? 'bottom' : 'top',
+      heightPct: EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct,
+    };
+  }
+
+  return {
+    action: 'resize',
+    dock,
+    heightPct: clampEditorSheetHeightPct(preview.rawPct),
+  };
+}
+
+export function resolveLandscapeSideDockAfterDrag({
+  currentDock = 'right',
+  windowCenterX = 500,
+  viewportW = 844,
+  deltaX = 0,
+} = {}) {
+  const vw = Math.max(320, Number(viewportW) || 844);
+  if (Math.abs(Number(deltaX) || 0) < 28) {
+    return currentDock === 'left' ? 'left' : 'right';
+  }
+  return Number(windowCenterX) < vw * 0.5 ? 'left' : 'right';
+}
+
+/**
+ * @typedef {{ left: number, top: number, right: number, bottom: number }} Box
+ */
+
+/**
+ * @param {Box} a
+ * @param {Box} b
+ */
+export function boxesOverlap(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/**
+ * Bounding box in viewport px of the given button geometries, using the same
+ * edge clamping as computeButtonStyle.
+ * @param {Array<{ xPct: number, yPct: number, width: number, height: number }>} geoms
+ * @param {number} viewportW
+ * @param {number} viewportH
+ * @returns {Box | null}
+ */
+export function computeButtonsBox(geoms, viewportW, viewportH) {
+  if (!Array.isArray(geoms) || geoms.length === 0) return null;
+  const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (const g of geoms) {
+    const halfW = Math.ceil(g.width / 2) + 6;
+    const halfH = Math.ceil(g.height / 2) + 6;
+    const cx = clampNumber((g.xPct / 100) * viewportW, halfW, Math.max(halfW, viewportW - halfW));
+    const cy = clampNumber((g.yPct / 100) * viewportH, halfH, Math.max(halfH, viewportH - halfH));
+    box.left = Math.min(box.left, cx - g.width / 2);
+    box.right = Math.max(box.right, cx + g.width / 2);
+    box.top = Math.min(box.top, cy - g.height / 2);
+    box.bottom = Math.max(box.bottom, cy + g.height / 2);
+  }
+  return box;
+}
+
+/**
+ * Keep the phone editor panel off the button being edited. The panel stays where
+ * it is while the button is visible, otherwise it moves to the opposite side. If
+ * neither side is free it takes the roomier one and gets shorter.
+ * @param {{
+ *   mode: string,
+ *   dock: string,
+ *   heightPct?: number,
+ *   box: Box | null,
+ *   viewportW: number,
+ *   viewportH: number,
+ *   panelWidth?: number,
+ *   gap?: number,
+ * }} options
+ * @returns {{ dock: string, heightPct: number }}
+ */
+export function resolveEditorDodge({
+  mode,
+  dock,
+  heightPct = EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct,
+  box,
+  viewportW,
+  viewportH,
+  panelWidth = 320,
+  gap = 8,
+}) {
+  if (!box || (mode !== 'mobile-portrait' && mode !== 'mobile-landscape')) return { dock, heightPct };
+  const portrait = mode === 'mobile-portrait';
+  const [startDock, endDock] = portrait ? ['top', 'bottom'] : ['left', 'right'];
+  const panelSize = portrait ? (heightPct / 100) * viewportH : panelWidth + 8;
+  const startRoom = (portrait ? box.top : box.left) - gap;
+  const endRoom = (portrait ? viewportH - box.bottom : viewportW - box.right) - gap;
+  const roomAt = (/** @type {string} */ side) => (side === startDock ? startRoom : endRoom);
+
+  if (roomAt(dock) >= panelSize) return { dock, heightPct };
+  const other = dock === startDock ? endDock : startDock;
+  if (roomAt(other) >= panelSize) return { dock: other, heightPct };
+
+  const best = startRoom > endRoom ? startDock : endDock;
+  return {
+    dock: best,
+    heightPct: portrait
+      ? Math.min(heightPct, clampEditorSheetHeightPct((roomAt(best) / viewportH) * 100))
+      : heightPct,
+  };
+}
+
+export const SELECTION_BAR_HEIGHT = 56;
+
+/**
+ * Place the selection toolbar next to the selected buttons: above, below, then
+ * beside them, skipping spots that leave the screen or hit the top bar. It moves a
+ * little further away when that uncovers other buttons, so they can still be tapped.
+ * @param {{
+ *   box: Box,
+ *   barW: number,
+ *   barH: number,
+ *   viewportW: number,
+ *   viewportH: number,
+ *   obstacle?: Box | null,
+ *   others?: Box[],
+ *   gap?: number,
+ *   pad?: number,
+ * }} options
+ * @returns {{ x: number, y: number }}
+ */
+export function computeSelectionBarPlacement({
+  box,
+  barW,
+  barH,
+  viewportW,
+  viewportH,
+  obstacle = null,
+  others = [],
+  gap = 14,
+  pad = 8,
+}) {
+  const maxX = Math.max(pad, viewportW - barW - pad);
+  const maxY = Math.max(pad, viewportH - barH - pad);
+  const centerX = clampNumber((box.left + box.right) / 2 - barW / 2, pad, maxX);
+  const centerY = clampNumber((box.top + box.bottom) / 2 - barH / 2, pad, maxY);
+  const spots = [
+    { x: centerX, y: box.top - gap - barH },
+    { x: centerX, y: box.bottom + gap },
+    { x: box.left - gap - barW, y: centerY },
+    { x: box.right + gap, y: centerY },
+  ];
+  for (let away = 16; away <= 96; away += 16) {
+    spots.push(
+      { x: centerX, y: box.top - gap - barH - away },
+      { x: centerX, y: box.bottom + gap + away }
+    );
+  }
+  let free = null;
+  let fewestCovered = Infinity;
+  for (const { x, y } of spots) {
+    if (x < pad || x > maxX || y < pad || y > maxY) continue;
+    const bar = { left: x, top: y, right: x + barW, bottom: y + barH };
+    if (obstacle && boxesOverlap(bar, obstacle)) continue;
+    const covered = others.filter((other) => boxesOverlap(bar, other)).length;
+    if (covered < fewestCovered) {
+      free = { x, y };
+      fewestCovered = covered;
+    }
+  }
+  const spot = free || { x: centerX, y: maxY };
+  return { x: Math.round(spot.x), y: Math.round(spot.y) };
+}
+
+/**
+ * Nearest spot to `near` where a button of this size touches no other button.
+ * @param {{
+ *   width: number,
+ *   height: number,
+ *   boxes: Box[],
+ *   viewportW: number,
+ *   viewportH: number,
+ *   near?: { xPct: number, yPct: number },
+ *   topInset?: number,
+ *   gap?: number,
+ * }} options
+ * @returns {{ xPct: number, yPct: number } | null} null when the screen is full
+ */
+export function findFreeButtonSpot({
+  width,
+  height,
+  boxes,
+  viewportW,
+  viewportH,
+  near = { xPct: 50, yPct: 50 },
+  topInset = 0,
+  gap = 10,
+}) {
+  const step = 8;
+  const nearX = (near.xPct / 100) * viewportW;
+  const nearY = (near.yPct / 100) * viewportH;
+  const minX = Math.max(width / 2 + gap, (BUTTON_POS_BOUNDS.minX / 100) * viewportW);
+  const maxX = Math.min(viewportW - width / 2 - gap, (BUTTON_POS_BOUNDS.maxX / 100) * viewportW);
+  const minY = Math.max(topInset + height / 2 + gap, (BUTTON_POS_BOUNDS.minY / 100) * viewportH);
+  const maxY = Math.min(viewportH - height / 2 - gap, (BUTTON_POS_BOUNDS.maxY / 100) * viewportH);
+  let best = null;
+  let bestDistance = Infinity;
+  for (let y = minY; y <= maxY; y += step) {
+    for (let x = minX; x <= maxX; x += step) {
+      const distance = Math.hypot(x - nearX, y - nearY);
+      if (distance >= bestDistance) continue;
+      const taken = boxes.some(
+        (b) =>
+          x - width / 2 < b.right + gap &&
+          x + width / 2 > b.left - gap &&
+          y - height / 2 < b.bottom + gap &&
+          y + height / 2 > b.top - gap
+      );
+      if (taken) continue;
+      best = { x, y };
+      bestDistance = distance;
+    }
+  }
+  return best && { xPct: roundTenth((best.x / viewportW) * 100), yPct: roundTenth((best.y / viewportH) * 100) };
+}

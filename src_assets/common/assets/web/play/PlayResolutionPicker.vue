@@ -1,151 +1,206 @@
 <template>
-  <div class="play-res-picker" :class="`play-res-picker-${variant}`">
-    <div v-if="showHeader" class="play-res-head">
-      <span class="play-res-title">{{ $t('play.resolution') }}</span>
-      <strong v-if="currentResolutionLabel" class="play-res-val">{{ currentResolutionLabel }}</strong>
+  <div class="play-res">
+    <div class="play-ui-card-head play-res-head">
+      <span class="play-ui-card-title">{{ $t('play.resolution') }}</span>
+      <span class="play-ui-value">{{ currentResolutionLabel }}</span>
+    </div>
+    <p v-if="disabled" class="play-ui-note play-res-locked">{{ $t('play.resize_locked_note') }}</p>
+
+    <div class="play-res-set">
+      <PlayChoice
+        :group-label="$t('play.resolution')"
+        :options="presetOptions"
+        :model-value="currentKey"
+        :disabled="disabled"
+        @update:model-value="applyPreset"
+      />
+
+      <form class="play-res-form" @submit.prevent="submitCustom">
+        <input
+          type="number"
+          inputmode="numeric"
+          class="play-ui-input play-res-input"
+          :min="RESOLUTION_MIN_WIDTH"
+          :max="RESOLUTION_MAX_WIDTH"
+          step="2"
+          :disabled="disabled"
+          :aria-label="$t('play.custom_width')"
+          :placeholder="$t('play.custom_width')"
+          v-model.number="customWidth"
+        />
+        <button
+          type="button"
+          class="play-ui-icon-btn"
+          :disabled="disabled"
+          :title="$t('play.swap_resolution')"
+          :aria-label="$t('play.swap_resolution')"
+          @click="swapCustom"
+        >
+          <ArrowLeftRight :size="14" />
+        </button>
+        <input
+          type="number"
+          inputmode="numeric"
+          class="play-ui-input play-res-input"
+          :min="RESOLUTION_MIN_HEIGHT"
+          :max="RESOLUTION_MAX_HEIGHT"
+          step="2"
+          :disabled="disabled"
+          :aria-label="$t('play.custom_height')"
+          :placeholder="$t('play.custom_height')"
+          v-model.number="customHeight"
+        />
+        <button type="submit" class="play-ui-btn play-ui-btn-primary play-res-apply" :disabled="disabled || !draftChanged">
+          {{ $t('play.custom_apply_btn') }}
+        </button>
+      </form>
     </div>
 
-    <div class="play-res-presets">
-      <button
-        v-for="preset in presets"
-        :key="preset.label"
-        type="button"
-        class="play-ui-chip play-ui-chip-compact"
-        :class="{
-          active:
-            currentResolution?.width === preset.width &&
-            currentResolution?.height === preset.height,
-        }"
-        @click="applyPreset(preset.width, preset.height)"
+    <div class="play-ui-rows play-ui-rows-after">
+      <PlayRow
+        :label="$t('play.fit_window_label')"
+        :hint="$t('play.fit_window_hint', { res: windowResolutionLabel })"
       >
-        {{ preset.label }}
-      </button>
+        <button type="button" class="play-ui-btn" :disabled="disabled" @click="emit('fit')">
+          {{ $t('play.fit_window_now') }}
+        </button>
+      </PlayRow>
+      <PlaySwitchRow
+        :label="$t('play.dynamic_resize')"
+        :hint="$t('play.dynamic_resize_hint')"
+        :model-value="followWindow && !disabled"
+        :disabled="disabled"
+        @update:model-value="emit('update:followWindow', $event)"
+      />
     </div>
 
-    <form class="play-res-form" @submit.prevent="submitCustom">
-      <input
-        type="number"
-        inputmode="numeric"
-        class="play-ui-input play-res-input"
-        :min="RESOLUTION_MIN_WIDTH"
-        :max="RESOLUTION_MAX_WIDTH"
-        step="2"
-        :aria-label="$t('play.custom_width')"
-        :placeholder="$t('play.custom_width')"
-        v-model.number="customWidth"
+    <template v-if="showHidpiScale">
+      <div class="play-ui-divider play-res-divider"></div>
+      <PlayChoice
+        :label="$t('play.scale')"
+        :value="scaleUpdating ? '…' : formatScaleLabel(liveScale)"
+        :hint="scaleHint"
+        :options="scaleOptions"
+        :model-value="activeScale"
+        :disabled="scaleUpdating || disabled"
+        @update:model-value="emit('select-scale', $event)"
       />
-      <span class="play-res-sep">×</span>
-      <input
-        type="number"
-        inputmode="numeric"
-        class="play-ui-input play-res-input"
-        :min="RESOLUTION_MIN_HEIGHT"
-        :max="RESOLUTION_MAX_HEIGHT"
-        step="2"
-        :aria-label="$t('play.custom_height')"
-        :placeholder="$t('play.custom_height')"
-        v-model.number="customHeight"
-      />
-      <button
-        type="button"
-        class="play-ui-chip play-ui-chip-compact"
-        :title="$t('play.swap_resolution')"
-        :aria-label="$t('play.swap_resolution')"
-        @click="swapCustom"
-      >
-        <ArrowLeftRight :size="12" />
-      </button>
-      <button type="submit" class="play-ui-chip play-ui-chip-compact active">
-        {{ $t('play.custom_apply_btn') }}
-      </button>
-    </form>
-
-    <slot name="footer" />
+    </template>
   </div>
 </template>
 
 <script setup>
 import { computed, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { ArrowLeftRight } from 'lucide-vue-next';
+import PlayChoice from './PlayChoice.vue';
+import PlayRow from './PlayRow.vue';
+import PlaySwitchRow from './PlaySwitchRow.vue';
 import {
+  HIDPI_SCALE_OPTIONS,
+  QUICK_RESOLUTION_PRESETS,
   RESOLUTION_MAX_HEIGHT,
   RESOLUTION_MAX_WIDTH,
   RESOLUTION_MIN_HEIGHT,
   RESOLUTION_MIN_WIDTH,
+  computeMacOsMaxHidpiScale,
+  formatResolution,
+  formatScaleLabel,
   sanitizeStreamResolution,
 } from './play_settings.js';
 
+const { t } = useI18n();
+
+/** Host resolution and HiDPI scaling: presets, an exact size, one-off fit, or window following. */
 const props = defineProps({
   currentResolution: { type: Object, default: null },
+  windowResolution: { type: Object, default: null },
   fallbackWidth: { type: Number, default: 1920 },
   fallbackHeight: { type: Number, default: 1080 },
-  active: { type: Boolean, default: true },
-  variant: {
-    type: String,
-    default: 'drawer',
-    validator: (v) => ['popover', 'drawer'].includes(v),
-  },
-  presets: {
-    type: Array,
-    default: () => [
-      { label: '720p', width: 1280, height: 720 },
-      { label: '1080p', width: 1920, height: 1080 },
-      { label: '1440p', width: 2560, height: 1440 },
-      { label: '4K', width: 3840, height: 2160 },
-    ],
-  },
-  showHeader: { type: Boolean, default: true },
+  followWindow: { type: Boolean, default: false },
+  disabled: { type: Boolean, default: false },
+  showHidpiScale: { type: Boolean, default: false },
+  liveScale: { type: Number, default: 1.0 },
+  liveLogicalPreview: { type: Object, default: null },
+  scaleUpdating: { type: Boolean, default: false },
+  isMacHost: { type: Boolean, default: true },
 });
 
-const emit = defineEmits(['apply']);
+const emit = defineEmits(['apply', 'fit', 'update:followWindow', 'select-scale']);
 
-const customWidth = ref(1920);
-const customHeight = ref(1080);
+const customWidth = ref(/** @type {number | string} */ (1920));
+const customHeight = ref(/** @type {number | string} */ (1080));
 
-const currentResolutionLabel = computed(() => {
-  const w = Number(props.currentResolution?.width || 0);
-  const h = Number(props.currentResolution?.height || 0);
-  return w > 0 && h > 0 ? `${w}×${h}` : '';
+const currentResolutionLabel = computed(() =>
+  formatResolution(props.currentResolution?.width, props.currentResolution?.height)
+);
+const windowResolutionLabel = computed(() =>
+  formatResolution(props.windowResolution?.width, props.windowResolution?.height)
+);
+
+const keyOf = (size) => `${size?.width}x${size?.height}`;
+const presetOptions = QUICK_RESOLUTION_PRESETS.map((preset) => ({
+  value: keyOf(preset),
+  label: preset.label,
+  title: `${preset.width}×${preset.height}`,
+}));
+const currentKey = computed(() => keyOf(props.currentResolution));
+
+const draftChanged = computed(
+  () =>
+    Number(customWidth.value) !== props.currentResolution?.width ||
+    Number(customHeight.value) !== props.currentResolution?.height
+);
+
+const liveMaxHidpiScale = computed(() => {
+  if (!props.isMacHost || !props.currentResolution) return 2.0;
+  return computeMacOsMaxHidpiScale(props.currentResolution.width, props.currentResolution.height);
 });
 
-function syncDraft() {
-  customWidth.value = Number(props.currentResolution?.width || props.fallbackWidth || 1920);
-  customHeight.value = Number(props.currentResolution?.height || props.fallbackHeight || 1080);
-}
+const activeScale = computed(
+  () => HIDPI_SCALE_OPTIONS.find((opt) => Math.abs(props.liveScale - opt.value) < 0.005)?.value ?? 0
+);
+
+const scaleOptions = computed(() =>
+  HIDPI_SCALE_OPTIONS.map((opt) => {
+    const tooLarge = opt.value > liveMaxHidpiScale.value + 0.015 && opt.value !== activeScale.value;
+    return {
+      value: opt.value,
+      label: opt.label,
+      disabled: tooLarge,
+      title: tooLarge ? t('play.hidpi_max_hint', { scale: formatScaleLabel(liveMaxHidpiScale.value) }) : '',
+    };
+  })
+);
+
+const scaleHint = computed(() => {
+  if (props.disabled) return t('play.hidpi_virtual_only_hint');
+  const logical = props.liveLogicalPreview;
+  return logical
+    ? t('play.scale_logical_hint', { res: `${logical.width}×${logical.height}` })
+    : t('play.scale_hint');
+});
 
 watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive) {
-      syncDraft();
-    }
+  () => [props.currentResolution?.width, props.currentResolution?.height],
+  ([width, height]) => {
+    customWidth.value = Number(width || props.fallbackWidth || 1920);
+    customHeight.value = Number(height || props.fallbackHeight || 1080);
   },
   { immediate: true }
 );
 
-watch(
-  () => [props.currentResolution?.width, props.currentResolution?.height],
-  ([w, h]) => {
-    if (w > 0 && h > 0 && !props.active) {
-      customWidth.value = w;
-      customHeight.value = h;
-    }
-  }
-);
-
-function applyPreset(width, height) {
-  customWidth.value = width;
-  customHeight.value = height;
+function applyPreset(key) {
+  const [width, height] = String(key).split('x').map(Number);
   emit('apply', { width, height });
 }
 
 function swapCustom() {
-  const prev = customWidth.value;
-  customWidth.value = customHeight.value;
-  customHeight.value = prev;
+  [customWidth.value, customHeight.value] = [customHeight.value, customWidth.value];
 }
 
 function submitCustom() {
+  if (props.disabled) return;
   const safe = sanitizeStreamResolution(customWidth.value, customHeight.value);
   if (!safe) return;
   customWidth.value = safe.width;
@@ -155,60 +210,33 @@ function submitCustom() {
 </script>
 
 <style scoped>
-.play-res-picker {
+.play-res-locked {
+  margin-bottom: var(--play-space-3);
+}
+
+.play-res-set {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.play-res-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.play-res-picker-popover .play-res-title {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--play-text-secondary);
-}
-
-.play-res-val {
-  font-size: 11px;
-  color: var(--play-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.play-res-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.play-res-picker-popover .play-res-presets {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--play-space-3);
 }
 
 .play-res-form {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--play-space-1);
 }
 
 .play-res-input {
-  width: 68px;
-  min-width: 0;
-  flex: 1 1 64px;
+  flex: 1 1 0;
+  width: 0;
   text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
-.play-res-sep {
-  font-size: 12px;
-  color: var(--play-text-muted);
-  flex-shrink: 0;
+.play-res-apply {
+  margin-left: var(--play-space-1);
+}
+
+.play-res-divider {
+  margin-top: 0;
 }
 </style>

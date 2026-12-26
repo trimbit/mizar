@@ -5,23 +5,17 @@ import { createApp } from 'vue';
 import { initTheme } from '../theme';
 import App from './App.vue';
 import { createAdminI18n, detectInitialLocale } from './i18n';
-import { api } from './lib/api';
 
 initTheme();
 
-async function bootstrap() {
-  let serverLocale: string | undefined;
-  try {
-    const res = await api.getConfigLocale();
-    serverLocale = res?.locale;
-  } catch (_) {
-    // Fallback to stored or browser locale.
-  }
+// After an upgrade an open page still asks for the previous build's chunks. Load the new page once.
+window.addEventListener('vite:preloadError', () => {
+  const last = Number(sessionStorage.getItem('mizar_chunk_reload')) || 0;
+  if (Date.now() - last < 60_000) return;
+  sessionStorage.setItem('mizar_chunk_reload', String(Date.now()));
+  window.location.reload();
+});
 
-  const i18n = createAdminI18n(detectInitialLocale(serverLocale));
-  const app = createApp(App);
-  app.use(i18n);
-  app.mount('#app');
-}
-
-bootstrap();
+createAdminI18n(detectInitialLocale()).then((i18n) => {
+  createApp(App).use(i18n).mount('#app');
+});

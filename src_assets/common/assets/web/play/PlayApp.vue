@@ -8,7 +8,7 @@
         :server-config="serverConfig"
         :apps="apps"
         :available-codecs="availableCodecs"
-        :custom-scene-presets="customScenePresets"
+        :scene-presets="scenePresets"
         :window-resolution="windowResolution"
         :logical-preview="logicalPreview"
         :local-cursor-supported="localCursorSupported"
@@ -18,6 +18,7 @@
         :active-file-uploads="activeFileUploads"
         :error-msg="errorMsg"
         :warning-msg="warningMsg"
+        :target="target"
         @submit="startStream"
         @disconnect-all="disconnectAllSessions"
         @reset-defaults="resetDefaults"
@@ -26,7 +27,9 @@
         @toggle-hud-customizer="toggleHudCustomizer"
         @apply-scene-preset="applyScenePreset"
         @save-scene-preset="saveScenePreset"
+        @update-scene-preset="editScenePreset"
         @delete-scene-preset="removeScenePreset"
+        @restore-scene-presets="restoreScenePresets"
         @export-full-backup="exportFullBackup"
         @import-full-backup="importFullBackup"
         @clear-error="errorMsg = ''"
@@ -41,11 +44,7 @@
       class="play-stage"
       :class="{
         'play-stage-portrait-split': isPortraitSplitActive,
-        'play-hide-cursor':
-          !customButtonsEditing &&
-          (serverConfig.capabilities.localCursor
-            ? effectiveCursorMode === 'remote'
-            : form.hideLocalCursor || isPointerLocked),
+        'play-hide-cursor': !customButtonsEditing && effectiveCursorMode === 'remote',
         'play-local-cursor':
           !customButtonsEditing &&
           serverConfig.capabilities.localCursor &&
@@ -109,7 +108,7 @@
 
     <!-- Single top-level overlay stacking root above hardware <video> (.play-viewport z-index: 0) -->
     <div class="play-overlay-root" :class="{ 'play-overlay-root-safari': isSafariBrowser }">
-      <!-- Client-rendered local cursor overlay for touch/iOS trackpad mode -->
+      <!-- Client-rendered local cursor overlay for touch trackpad mode -->
       <div
         v-if="showVirtualTouchCursor"
         class="play-virtual-cursor"
@@ -144,7 +143,7 @@
         </svg>
       </div>
 
-      <!-- Subtle fingertip feedback ripples for iOS native touch mode -->
+      <!-- Subtle fingertip feedback ripples for native touch mode -->
       <div v-if="isStreaming && touchRipples.length > 0" class="play-touch-ripples" aria-hidden="true">
         <span
           v-for="r in touchRipples"
@@ -164,13 +163,19 @@
         :hud-pos="hudPos"
         :hud-keys-open="hudKeysOpen"
         :hud-toast="hudToast"
+        :hud-toast-action="hudToastAction?.label"
+        @run-toast-action="runHudToastAction"
         :connection-state="connectionState"
         :connection-lost="connectionLost"
         :negotiated="negotiated"
-        :negotiated-summary="negotiatedSummary"
         :stats="stats"
+        :stream-quality="streamQuality"
+        :awaiting-picture="awaitingPicture"
         :adaptive-res-state="adaptiveResState"
         v-model:live-bitrate-mbps="liveBitrateMbps"
+        :live-scale="liveScale"
+        :live-logical-preview="liveLogicalPreview"
+        :scale-updating="scaleUpdating"
         :abr-pulse="abrPulse"
         :viewport-scale="viewport.scale"
         :soft-keyboard-open="softKeyboardOpen"
@@ -186,6 +191,7 @@
         :custom-buttons-editing="customButtonsEditing"
         :custom-buttons-state="customButtonsState"
         :open-custom-dock-ids="openCustomDockIds"
+        :autoplay-muted="autoplayMuted"
         :has-active-mic="hasActiveMic"
         :mic-muted="micMuted"
         :show-perf-overlay="showPerfOverlay"
@@ -194,9 +200,9 @@
         :sticky-mods="stickyMods"
         :window-size="windowSize"
         :window-resolution="windowResolution"
+        :can-resize-active-display="canResizeActiveDisplay"
         :is-coarse-pointer="isCoarsePointer"
         @set-hud-state="setHudState"
-        @reset-hud-position="resetHudPosition"
         @save-hud-position="onSaveHudPosition"
         @open-hud-customizer="openHudCustomizer"
         @reset-viewport-zoom="resetViewportZoom"
@@ -215,6 +221,7 @@
         @toggle-live-adaptive-resolution="toggleLiveAdaptiveResolution"
         @apply-live-resolution="applyLiveResolution"
         @fit-window-now="fitWindowNow"
+        @select-live-scale="selectLiveScale"
         @toggle-touch-mode="toggleTouchMode"
         @select-touch-mode="selectTouchMode"
         @toggle-hud-keys="hudKeysOpen = !hudKeysOpen"
@@ -235,10 +242,12 @@
       <PlayQuickSettingsDrawer
         ref="quickDrawerRef"
         :open="drawerOpen"
+        :preferred-side="drawerSide"
         :streaming="isStreaming"
         :form="form"
         :server-config="serverConfig"
         :hud-config="hudConfig"
+        :hud-presets="hudPresets"
         :hud-state="hudState"
         :has-custom-hud-pos="hudPos.custom"
         :custom-buttons-state="customButtonsState"
@@ -251,13 +260,19 @@
         :current-resolution="currentStreamResolution"
         :window-resolution="windowResolution"
         :scale-updating="scaleUpdating"
+        :autoplay-muted="autoplayMuted"
         :has-active-mic="hasActiveMic"
         :mic-muted="micMuted"
+        :mic-blocked="micBlocked"
+        :is-coarse-pointer="isCoarsePointer"
         :active-display-index="activeDisplayIndex"
+        :active-display-id="activeDisplayId"
+        :has-virtual-display="hasVirtualDisplay"
+        :can-resize-active-display="canResizeActiveDisplay"
+        :display-busy="displayBusy"
         :displays-refreshing="displaysRefreshing"
         :effective-cursor-mode="effectiveCursorMode"
         :local-cursor-supported="localCursorSupported"
-        :host-cursor-enabled="hostCursorEnabled"
         :webgl-active="webglActive"
         :show-perf-overlay="showPerfOverlay"
         :viewport-scale="viewport.scale"
@@ -277,11 +292,11 @@
         @request-idr="requestIdr"
         @sharpness-change="onSharpnessChange"
         @select-live-scale="selectLiveScale"
-        @apply-video-profile="applyVideoProfileInStream"
+        @reconnect="reconnectWithNewSettings"
         @switch-host-display="switchHostDisplay"
+        @destroy-virtual-display="destroyVirtualDisplay"
         @refresh-host-displays="refreshHostDisplays"
         @select-cursor-mode="selectCursorMode"
-        @toggle-host-cursor="toggleHostCursor"
         @reset-viewport-zoom="resetViewportZoom"
         @toggle-custom-buttons="toggleCustomButtons"
         @open-custom-buttons-edit="openCustomButtonsEditFromDrawer"
@@ -290,6 +305,10 @@
         @open-custom-transfer="openCustomTransferFromDrawer"
         @reset-hud-position="resetHudPosition"
         @reset-hud-defaults="resetHudConfig"
+        @save-hud-preset="saveHudPresetItem"
+        @update-hud-preset="editHudPresetItem"
+        @delete-hud-preset="removeHudPresetItem"
+        @restore-hud-presets="restoreHudPresets"
         @set-hud-state="setHudState"
         @send-host-combo="sendMacCombo"
         @start-host-switcher="startHostSwitcher"
@@ -323,6 +342,9 @@
         v-if="isStreaming"
         ref="statusOverlaysRef"
         :connection-lost="connectionLost"
+        :connection-state="connectionState"
+        :awaiting-picture="awaitingPicture"
+        :picture-overdue="pictureOverdue"
         :reconnecting="reconnecting"
         :reconnect-state="reconnectState"
         :stage-drag-active="stageDragActive"
@@ -331,6 +353,8 @@
         :clipboard-file-offer-countdown="clipboardFileOfferCountdown"
         @reconnect="reconnectStream"
         @disconnect="disconnectStream"
+        @wake-display="sendHostAction('wake_display')"
+        @request-idr="requestIdr"
         @download-file-offer="downloadClipboardFileOffer"
         @dismiss-file-offer="dismissClipboardFileOffer"
         @mute-file-offers="muteClipboardFileOffers"
@@ -340,6 +364,8 @@
       <FileTransferDrawer
         ref="fileDrawerRef"
         :open="fileDrawerOpen"
+        :preferred-side="drawerSide"
+        :can-configure-upload-dir="serverConfig.capabilities.canConfigureUploadDir"
         :streaming="isStreaming"
         @close="closeFileDrawer"
         @toast="showHudToast"
@@ -351,8 +377,10 @@
       <HudCustomizerDrawer
         ref="hudCustomizerRef"
         :open="hudCustomizerOpen"
+        :preferred-side="drawerSide"
         :streaming="isStreaming"
         :config="hudConfig"
+        :presets="hudPresets"
         :hud-state="hudState"
         :has-custom-pos="hudPos.custom"
         :is-mac-host="isMacHost"
@@ -360,6 +388,10 @@
         @set-hud-state="setHudState"
         @reset-position="resetHudPosition"
         @reset-defaults="resetHudConfig"
+        @save-preset="saveHudPresetItem"
+        @update-preset="editHudPresetItem"
+        @delete-preset="removeHudPresetItem"
+        @restore-presets="restoreHudPresets"
       />
 
       <!-- Pre-connect shared toast (in-stream toasts render anchored to the movable HUD) -->
@@ -371,12 +403,14 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import './play_ui.css';
 import CustomButtonsOverlay from './CustomButtonsOverlay.vue';
 import FileTransferDrawer from './FileTransferDrawer.vue';
 import HudCustomizerDrawer from './HudCustomizerDrawer.vue';
+import { createDebouncedSave } from './debounced_save.js';
+import { resolveDrawerSide } from './drawer_position.js';
 import PlayConnectForm from './PlayConnectForm.vue';
 import PlayHudBar from './PlayHudBar.vue';
 import PlayQuickSettingsDrawer from './PlayQuickSettingsDrawer.vue';
@@ -392,27 +426,43 @@ import {
 import {
   applyHudPreset,
   buildPlayThemeVars,
+  createHudPresetFromConfig,
+  deleteHudPreset,
   hasAnyVisibleStat,
   loadHudConfig,
+  loadHudPresets,
+  normalizeHudPresets,
+  restoreDefaultHudPresets,
   saveHudConfig,
+  saveHudPresets,
+  updateHudPreset,
 } from './hud_config.js';
+import { createDrawerFocusReturn } from './drawer_focus.js';
+import { requestErrorText } from './play_http.js';
+import { createUiKeyboardNav } from './ui_keyboard_nav.js';
 import { PlayClipboardController, isEditableElement } from './play_clipboard.js';
 import {
   STICKY_MOD_VKS,
   applyScenePresetToForm,
+  clampFormToHostLimits,
   createDefaultPlayForm,
+  createDefaultScenePresets,
   createScenePresetFromForm,
-  deleteCustomScenePreset,
+  deleteScenePreset,
   exportFullPlayBackup,
   getViewportOrientation,
-  loadCustomScenePresets,
   loadHudPosition,
   loadPlaySettings,
+  loadScenePresets,
+  mapHudModeToHudState,
+  mapHudStateToHudMode,
   selectedAppId,
   parseFullPlayBackup,
-  saveCustomScenePresets,
+  restoreDefaultScenePresets,
   saveHudPosition,
   savePlaySettings,
+  saveScenePresets,
+  updateScenePreset,
 } from './play_settings.js';
 import { useHostDisplays } from './use_host_displays.js';
 import { useStageViewport } from './use_stage_viewport.js';
@@ -424,6 +474,11 @@ import {
   normalizeServerCapabilities,
 } from './webrtc_session.js';
 
+defineProps({
+  /** Tab of the connect page to open */
+  target: { type: /** @type {import('vue').PropType<{ tab?: string }>} */ (Object), default: undefined },
+});
+const emit = defineEmits(['streaming-change']);
 const { t } = useI18n();
 const isCoarsePointer = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 const isSafariBrowser =
@@ -437,6 +492,8 @@ const serverConfig = reactive({
   apps: [],
   codecs: ['hevc', 'h264'],
   displays: [],
+  defaultDisplayMode: 'virtual',
+  defaultOutputName: '',
   hostCursor: true,
   activeSessions: 0,
   runningAppId: 0,
@@ -446,6 +503,7 @@ const serverConfig = reactive({
   micEnabled: false,
   clipboardEnabled: false,
   clipboardBlobSupported: false,
+  clipboardAck: false,
   defaultPacketsize: 1200,
   iceServers: [],
   hasTurnRelay: false,
@@ -462,13 +520,26 @@ const loadingConfig = ref(true);
 const errorMsg = ref('');
 const warningMsg = ref('');
 const hudToast = ref('');
+/** @type {import('vue').ShallowRef<{ label: string, run: () => void } | null>} */
+const hudToastAction = shallowRef(null);
 let toastTimer = null;
+let toastPriority = 0;
 let isUnmounted = false;
 
 const streamState = createStreamState();
-const { isStreaming, connectionLost, multiSessionResizeLocked, negotiated, stats } = streamState;
+const { isStreaming, connectionLost, awaitingPicture, pictureOverdue, multiSessionResizeLocked, negotiated, stats, streamQuality } =
+  streamState;
 
-const hudState = ref('expanded');
+watch(
+  isStreaming,
+  (active) => {
+    emit('streaming-change', Boolean(active));
+  },
+  { immediate: true }
+);
+
+const hudState = ref(mapHudModeToHudState(form.hudMode));
+const lastNonIconHudState = ref(hudState.value === 'icon' ? 'compact' : hudState.value);
 const hudEdgeHidden = ref(false);
 const hudConfig = reactive(loadHudConfig(undefined, { isTouch: isCoarsePointer }));
 const hudPos = reactive({
@@ -483,11 +554,12 @@ const hudPos = reactive({
 const playThemeVars = computed(() => buildPlayThemeVars(hudConfig));
 
 const activeDrawer = ref(null); // null | 'settings' | 'files' | 'hud'
+const drawerSide = ref('right');
 const drawerOpen = computed(() => activeDrawer.value === 'settings');
 const fileDrawerOpen = computed(() => activeDrawer.value === 'files');
 const hudCustomizerOpen = computed(() => activeDrawer.value === 'hud');
 const activeFileUploads = ref(0);
-const fileDefaultDirLabel = ref('~/Downloads/lumen/webplay');
+const fileDefaultDirLabel = ref('');
 const stageDragActive = ref(false);
 let stageDragDepth = 0;
 const showPerfOverlay = ref(false);
@@ -517,20 +589,52 @@ const hadSavedCustomButtons = (() => {
 const customButtonsState = reactive(loadCustomButtonsState({ isTouch: isCoarsePointer }));
 const openCustomDockIds = reactive(new Set());
 const customButtonsEditing = ref(false);
-const customScenePresets = ref(loadCustomScenePresets());
+const scenePresets = ref(loadScenePresets());
+const hudPresets = ref(loadHudPresets());
 
 const isStatsUiVisible = computed(
   () =>
     isStreaming.value &&
-    (showPerfOverlay.value || (!hudEdgeHidden.value && hudState.value !== 'icon' && hasAnyVisibleStat(hudConfig)))
+    (showPerfOverlay.value ||
+      (!hudEdgeHidden.value &&
+        hudState.value !== 'icon' &&
+        (hudConfig.showStatusDot ||
+          hudConfig.showStatusLabel ||
+          hasAnyVisibleStat(hudConfig, hudState.value === 'compact' ? 'compact' : 'expanded'))))
 );
 
-function showHudToast(text) {
+/**
+ * @param {string} text
+ * @param {number | { durationMs?: number, priority?: number, action?: { label: string, run: () => void } }} [options]
+ */
+function showHudToast(text, options = {}) {
+  const isNumber = typeof options === 'number';
+  const durationMs = isNumber
+    ? Math.max(800, options)
+    : Math.max(800, Number(options?.durationMs) || 2200);
+  const priority = !isNumber && options ? Number(options.priority) || 0 : 0;
+  if (hudToast.value && toastPriority > priority) {
+    return;
+  }
   hudToast.value = text;
+  hudToastAction.value = (!isNumber && options?.action) || null;
+  toastPriority = priority;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    hudToast.value = '';
-  }, 2200);
+  toastTimer = setTimeout(clearHudToast, durationMs);
+}
+
+function clearHudToast() {
+  clearTimeout(toastTimer);
+  toastTimer = null;
+  toastPriority = 0;
+  hudToast.value = '';
+  hudToastAction.value = null;
+}
+
+function runHudToastAction() {
+  const action = hudToastAction.value;
+  clearHudToast();
+  action?.run();
 }
 
 function clampHudPosition() {
@@ -548,6 +652,14 @@ function isHudElement(el) {
       statusOverlaysRef.value?.containsNode?.(el)
   );
 }
+
+const uiKeyboardNav = createUiKeyboardNav({
+  isUiElement: isHudElement,
+  // Nothing typed while arranging buttons or browsing files is meant for the host.
+  isHeld: () => customButtonsEditing.value || fileDrawerOpen.value,
+  isStreaming: () => isStreaming.value,
+});
+const drawerFocusReturn = createDrawerFocusReturn();
 
 function resetStickyMods() {
   stickyMods.cmd = false;
@@ -645,11 +757,12 @@ let streamCtx = null;
 const clipboardController = new PlayClipboardController({
   isStreaming: () => isStreaming.value,
   isEnabled: () => Boolean(form.enableClipboard && serverConfig.clipboardEnabled),
-  isCustomButtonsEditing: () => customButtonsEditing.value,
+  ownsKeyboard: uiKeyboardNav.owns,
   getSession: () => streamCtx?.getSession() || null,
   getInputHandler: () => streamCtx?.getInputHandler() || null,
   getHostPlatform: () => serverConfig.platform || 'macos',
   onToast: showHudToast,
+  t,
 });
 
 const displaysCtx = useHostDisplays({
@@ -658,6 +771,7 @@ const displaysCtx = useHostDisplays({
   getSession: () => streamCtx?.getSession() || null,
   showHudToast,
   isUnmounted: () => isUnmounted,
+  t,
 });
 
 const viewportCtx = useStageViewport({
@@ -667,6 +781,7 @@ const viewportCtx = useStageViewport({
   isStreaming,
   connectionLost,
   multiSessionResizeLocked,
+  canResizeDisplay: () => displaysCtx.canResizeActiveDisplay.value,
   getSession: () => streamCtx?.getSession() || null,
   getInputHandler: () => streamCtx?.getInputHandler() || null,
   stageRef,
@@ -677,10 +792,14 @@ const viewportCtx = useStageViewport({
   clampHudPosition,
   showHudToast,
   isUnmounted: () => isUnmounted,
+  t,
 });
 
-function restoreStageFocusAfterDrawerClose() {
-  if (!isStreaming.value) return;
+function restoreFocusAfterDrawerClose() {
+  if (!isStreaming.value) {
+    drawerFocusReturn.restore(isHudElement);
+    return;
+  }
   if (document.activeElement instanceof HTMLElement && isEditableElement(document.activeElement)) {
     document.activeElement.blur();
   }
@@ -689,14 +808,22 @@ function restoreStageFocusAfterDrawerClose() {
 
 function setActiveDrawer(next, { restoreFocus = true } = {}) {
   if (activeDrawer.value === next) return;
+  if (activeDrawer.value === null) drawerFocusReturn.remember();
+  if (next) {
+    drawerSide.value = resolveDrawerSide(hudBarRef.value?.getRect?.(), window.innerWidth);
+  }
   activeDrawer.value = next;
   streamCtx?.releaseAllSessionInputs();
   if (next === 'settings' && isStreaming.value) {
     displaysCtx.refreshHostDisplays();
   }
+  if (next === null) uiKeyboardNav.leave();
   if (next === null && restoreFocus) {
-    restoreStageFocusAfterDrawerClose();
+    restoreFocusAfterDrawerClose();
   }
+  // Quick settings leave the focus alone: while streaming, the keyboard stays with the host.
+  const panelRef = { files: fileDrawerRef, hud: hudCustomizerRef }[next];
+  if (panelRef) nextTick(() => panelRef.value?.focus());
 }
 
 function toggleActiveDrawer(name) {
@@ -730,16 +857,30 @@ function handleShortcut(action, payload = null) {
     streamCtx?.disconnectStream();
   } else if (action === 'stats') {
     showPerfOverlay.value = !showPerfOverlay.value;
-    showHudToast(showPerfOverlay.value ? 'Perf Overlay: ON' : 'Perf Overlay: OFF');
+    showHudToast(
+      t('play.toggle_state_toast', {
+        label: t('play.hud_stat_perf_short'),
+        state: t(showPerfOverlay.value ? 'play.custom_enabled' : 'play.custom_disabled'),
+      })
+    );
   } else if (action === 'pointer_lock') {
     streamCtx?.togglePointerLock();
   } else if (action === 'fullscreen') {
     streamCtx?.toggleFullscreen();
   } else if (action === 'mouse_mode') {
     form.mouseMode = form.mouseMode === 'gaming' ? 'desktop' : 'gaming';
-    showHudToast(`Mouse: ${form.mouseMode === 'gaming' ? 'Gaming' : 'Desktop'}`);
+    showHudToast(
+      t('play.toggle_state_toast', {
+        label: t('play.mouse_mode'),
+        state: t(form.mouseMode === 'gaming' ? 'play.mouse_gaming_short' : 'play.mouse_desktop_short'),
+      })
+    );
   } else if (action === 'drawer') {
     toggleDrawer();
+    if (activeDrawer.value === 'settings') {
+      uiKeyboardNav.enter();
+      nextTick(() => quickDrawerRef.value?.focusActiveTab?.());
+    }
   } else if (action === 'soft_keyboard') {
     viewportCtx.toggleSoftKeyboard(payload);
   }
@@ -758,6 +899,7 @@ async function loadConfig() {
     serverConfig.hostName = typeof cfg.hostName === 'string' ? cfg.hostName.trim() : '';
     serverConfig.platform = typeof cfg.platform === 'string' ? cfg.platform.trim().toLowerCase() : '';
     serverConfig.capabilities = normalizeServerCapabilities(cfg);
+    clampFormToHostLimits(form, serverConfig);
     if (serverConfig.platform) {
       const activeProf = customButtonsState.profiles.find((p) => p.id === customButtonsState.activeProfileId);
       if (!hadSavedCustomButtons || !activeProf || isBuiltinProfileMismatchedForHost(activeProf, serverConfig.platform)) {
@@ -772,11 +914,23 @@ async function loadConfig() {
     const legacyApp = serverConfig.apps.find((app) => app.index === form.appid);
     if (legacyApp?.id != null) form.appid = selectedAppId(serverConfig.apps, form.appid);
     serverConfig.codecs = Array.isArray(cfg.codecs) && cfg.codecs.length > 0 ? cfg.codecs : ['h264'];
-    const displaySnap = normalizeHostDisplays(cfg.displays, cfg.activeDisplayIndex);
-    serverConfig.displays = displaySnap.displays;
-    if (displaySnap.activeIndex >= 0) {
-      displaysCtx.activeDisplayIndex.value = displaySnap.activeIndex;
-    } else if (!isStreaming.value) {
+    serverConfig.defaultDisplayMode = cfg.defaultDisplayMode === 'physical' ? 'physical' : 'virtual';
+    serverConfig.defaultOutputName = typeof cfg.defaultOutputName === 'string' ? cfg.defaultOutputName : '';
+    displaysCtx.applyHostDisplaysSnapshot(cfg.displays, cfg.activeDisplayIndex, {
+      activeDisplayId: cfg.activeDisplayId,
+      hasVirtualDisplay: cfg.hasVirtualDisplay,
+      virtualDisplayId: cfg.virtualDisplayId,
+    });
+    if (
+      form.targetDisplay &&
+      !['auto', 'virtual', 'primary'].includes(form.targetDisplay) &&
+      !serverConfig.displays.some(
+        (d) => !d.isVirtual && (d.id === form.targetDisplay || d.name === form.targetDisplay)
+      )
+    ) {
+      form.targetDisplay = 'auto';
+    }
+    if (!isStreaming.value && displaysCtx.activeDisplayIndex.value < 0) {
       displaysCtx.activeDisplayIndex.value = -1;
     }
     serverConfig.hostCursor = cfg.hostCursor !== false;
@@ -808,7 +962,7 @@ async function loadConfig() {
     serverConfig.hasTurnRelay = Boolean(cfg.hasTurnRelay);
 
   } catch (err) {
-    if (!signal.aborted) errorMsg.value = err?.message || 'Failed to load WebRTC configuration';
+    if (!signal.aborted) errorMsg.value = requestErrorText(err, t, 'play.config_load_failed');
   } finally {
     if (!signal.aborted) loadingConfig.value = false;
   }
@@ -824,6 +978,7 @@ streamCtx = useStreamSession({
   canvasRef,
   customOverlayRef,
   isHudElement,
+  ownsKeyboard: uiKeyboardNav.owns,
   hudState,
   hudKeysOpen,
   activeDrawer,
@@ -833,6 +988,7 @@ streamCtx = useStreamSession({
   closeDrawer,
   clampHudPosition,
   showHudToast,
+  clearHudToast,
   errorMsg,
   warningMsg,
   clipboardController,
@@ -854,9 +1010,14 @@ streamCtx = useStreamSession({
 
 const {
   activeDisplayIndex,
+  activeDisplayId,
+  hasVirtualDisplay,
+  canResizeActiveDisplay,
+  displayBusy,
   displaysRefreshing,
   refreshHostDisplays,
   switchHostDisplay,
+  destroyVirtualDisplay,
 } = displaysCtx;
 
 const {
@@ -900,8 +1061,9 @@ const {
   scaleUpdating,
   abrPulse,
   micMuted,
+  micBlocked,
+  autoplayMuted,
   hasActiveMic,
-  hostCursorEnabled,
   localCursorSupported,
   effectiveCursorMode,
   stageCursorStyle,
@@ -917,10 +1079,9 @@ const {
   logicalPreview,
   liveLogicalPreview,
   isExactOneToOne,
-  negotiatedSummary,
   startStream,
   reconnectStream,
-  applyVideoProfileInStream,
+  reconnectWithNewSettings,
   disconnectStream,
   disconnectAllSessions,
   toggleScaleMode,
@@ -935,7 +1096,6 @@ const {
   applyLiveResolution,
   selectLiveScale,
   onSharpnessChange,
-  toggleHostCursor,
   selectCursorMode,
   toggleFullscreen,
   togglePointerLock,
@@ -980,43 +1140,21 @@ function handleViewportTransitionEnd(e) {
 
 // Debounced localStorage persistence so high-frequency pointermove drags / slider scrubs
 // never trigger 60-120Hz synchronous JSON.stringify + disk writes on the main thread.
-let hudSaveTimer = null;
-let cbSaveTimer = null;
+const pendingSaves = {
+  hud: createDebouncedSave(() => saveHudConfig(hudConfig)),
+  customButtons: createDebouncedSave(() => saveCustomButtonsState(customButtonsState)),
+  form: createDebouncedSave(() => savePlaySettings(form)),
+};
 
 function flushPendingUiSaves() {
-  if (hudSaveTimer) {
-    clearTimeout(hudSaveTimer);
-    hudSaveTimer = null;
-    saveHudConfig(hudConfig);
-  }
-  if (cbSaveTimer) {
-    clearTimeout(cbSaveTimer);
-    cbSaveTimer = null;
-    saveCustomButtonsState(customButtonsState);
-  }
-}
-
-function scheduleHudConfigSave() {
-  if (hudSaveTimer) clearTimeout(hudSaveTimer);
-  hudSaveTimer = setTimeout(() => {
-    hudSaveTimer = null;
-    saveHudConfig(hudConfig);
-  }, 300);
-}
-
-function scheduleCustomButtonsSave() {
-  if (cbSaveTimer) clearTimeout(cbSaveTimer);
-  cbSaveTimer = setTimeout(() => {
-    cbSaveTimer = null;
-    saveCustomButtonsState(customButtonsState);
-  }, 300);
+  for (const pending of Object.values(pendingSaves)) pending.flush();
 }
 
 // HUD config & position management
 watch(
   hudConfig,
   () => {
-    scheduleHudConfigSave();
+    pendingSaves.hud.schedule();
     nextTick(() => {
       clampHudPosition();
     });
@@ -1024,12 +1162,12 @@ watch(
   { deep: true }
 );
 
-watch(form, () => savePlaySettings(form));
+watch(form, pendingSaves.form.schedule);
 
 watch(
   customButtonsState,
   () => {
-    scheduleCustomButtonsSave();
+    pendingSaves.customButtons.schedule();
   },
   { deep: true }
 );
@@ -1041,7 +1179,7 @@ watch(hudKeysOpen, () => {
 });
 
 function resetHudConfig() {
-  applyHudPreset(hudConfig, isCoarsePointer ? 'mobile' : 'full', { includeTheme: true });
+  applyHudPreset(hudConfig, isCoarsePointer ? 'mobile' : 'standard', { includeTheme: true });
 }
 
 function releaseStickyModsOnly() {
@@ -1054,9 +1192,43 @@ function releaseStickyModsOnly() {
   }
 }
 
-function setHudState(nextState) {
-  hudState.value = nextState;
-  if (nextState !== 'expanded') {
+watch(hudState, (next) => {
+  if (next && next !== 'icon') {
+    lastNonIconHudState.value = next;
+  }
+});
+
+watch(
+  () => form.hudMode,
+  (mode) => {
+    if (!isStreaming.value) {
+      const mapped = mapHudModeToHudState(mode);
+      hudState.value = mapped;
+      if (mapped !== 'icon') {
+        lastNonIconHudState.value = mapped;
+      }
+    }
+  }
+);
+
+function setHudState(nextState, options = {}) {
+  const resolved =
+    nextState === 'restore'
+      ? lastNonIconHudState.value || 'compact'
+      : nextState === 'icon' || nextState === 'compact' || nextState === 'expanded'
+        ? nextState
+        : 'expanded';
+  hudState.value = resolved;
+  if (resolved !== 'icon') {
+    lastNonIconHudState.value = resolved;
+  }
+  if (options?.persist !== false) {
+    const nextHudMode = mapHudStateToHudMode(resolved);
+    if (form.hudMode !== nextHudMode) {
+      form.hudMode = nextHudMode;
+    }
+  }
+  if (resolved === 'icon') {
     hudKeysOpen.value = false;
     releaseStickyModsOnly();
   }
@@ -1093,32 +1265,100 @@ function resetDefaults() {
 
 function applyScenePreset(preset) {
   applyScenePresetToForm(form, preset, availableCodecs.value);
-  const label = preset?.builtin && preset?.i18nKey ? t(preset.i18nKey) : preset?.name || '';
+  const label = preset?.name || preset?.label || (preset?.builtin && preset?.i18nKey ? t(preset.i18nKey) : '');
   showHudToast(t('play.preset_applied_toast', { name: label }));
 }
 
 function saveScenePreset(name) {
   const created = createScenePresetFromForm(name, form);
   if (!created) return;
-  customScenePresets.value = [...customScenePresets.value, created];
-  saveCustomScenePresets(customScenePresets.value);
+  scenePresets.value = [...scenePresets.value, created];
+  saveScenePresets(scenePresets.value);
   showHudToast(t('play.preset_saved_toast', { name: created.name }));
 }
 
+/**
+ * @param {{ id?: string, name?: string, fromCurrent?: boolean }} [payload]
+ */
+function editScenePreset({ id = '', name = undefined, fromCurrent = false } = {}) {
+  if (!id) return;
+  const before = scenePresets.value.find((p) => p.id === id);
+  if (!before) return;
+  scenePresets.value = updateScenePreset(scenePresets.value, id, {
+    name,
+    form: fromCurrent ? form : undefined,
+  });
+  saveScenePresets(scenePresets.value);
+  const after = scenePresets.value.find((p) => p.id === id);
+  const label = after?.name || before.name || '';
+  showHudToast(t('play.preset_updated_toast', { name: label }));
+}
+
 function removeScenePreset(id) {
-  const target = customScenePresets.value.find((p) => p.id === id);
-  customScenePresets.value = deleteCustomScenePreset(customScenePresets.value, id);
-  saveCustomScenePresets(customScenePresets.value);
+  const target = scenePresets.value.find((p) => p.id === id);
+  scenePresets.value = deleteScenePreset(scenePresets.value, id);
+  saveScenePresets(scenePresets.value);
   if (target) {
-    showHudToast(t('play.preset_deleted_toast', { name: target.name }));
+    showHudToast(t('play.preset_deleted_toast', { name: target.name || '' }));
   }
+}
+
+function restoreScenePresets() {
+  scenePresets.value = restoreDefaultScenePresets(scenePresets.value);
+  saveScenePresets(scenePresets.value);
+  showHudToast(t('play.preset_restored_toast'));
+}
+
+function hudPresetLabel(preset) {
+  if (!preset) return '';
+  return preset.name || (preset.i18nKey ? t(preset.i18nKey) : preset.id || '');
+}
+
+function saveHudPresetItem(name) {
+  const created = createHudPresetFromConfig(name, hudConfig);
+  if (!created) return;
+  hudPresets.value = [...hudPresets.value, created];
+  saveHudPresets(hudPresets.value);
+  showHudToast(t('play.preset_saved_toast', { name: created.name }));
+}
+
+/**
+ * @param {{ id?: string, name?: string, fromCurrent?: boolean }} [payload]
+ */
+function editHudPresetItem({ id = '', name = undefined, fromCurrent = false } = {}) {
+  if (!id) return;
+  const before = hudPresets.value.find((p) => p.id === id);
+  if (!before) return;
+  hudPresets.value = updateHudPreset(hudPresets.value, id, {
+    name,
+    config: fromCurrent ? hudConfig : undefined,
+  });
+  saveHudPresets(hudPresets.value);
+  const after = hudPresets.value.find((p) => p.id === id);
+  showHudToast(t('play.preset_updated_toast', { name: hudPresetLabel(after || before) }));
+}
+
+function removeHudPresetItem(id) {
+  const target = hudPresets.value.find((p) => p.id === id);
+  hudPresets.value = deleteHudPreset(hudPresets.value, id);
+  saveHudPresets(hudPresets.value);
+  if (target) {
+    showHudToast(t('play.preset_deleted_toast', { name: hudPresetLabel(target) }));
+  }
+}
+
+function restoreHudPresets() {
+  hudPresets.value = restoreDefaultHudPresets(hudPresets.value);
+  saveHudPresets(hudPresets.value);
+  showHudToast(t('play.preset_restored_toast'));
 }
 
 function exportFullBackup() {
   const payload = exportFullPlayBackup({
     form,
-    customPresets: customScenePresets.value,
+    scenePresets: scenePresets.value,
     hudConfig,
+    hudPresets: hudPresets.value,
     customButtons: customButtonsState,
   });
   try {
@@ -1127,7 +1367,7 @@ function exportFullBackup() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `lumen-play-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `mizar-play-backup-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1149,13 +1389,22 @@ function importFullBackup(rawText) {
     Object.assign(form, parsed.data.settings);
     form.appid = currentAppId;
   }
-  if (parsed.data.scenePresets) {
-    customScenePresets.value = parsed.data.scenePresets;
-    saveCustomScenePresets(customScenePresets.value);
+  if (parsed.data.scenePresetsV2) {
+    scenePresets.value = parsed.data.scenePresetsV2;
+    saveScenePresets(scenePresets.value);
+  } else if (parsed.data.scenePresets) {
+    const defaults = createDefaultScenePresets();
+    const defaultIds = new Set(defaults.map((p) => p.id));
+    scenePresets.value = [...defaults, ...parsed.data.scenePresets.filter((p) => !defaultIds.has(p.id))];
+    saveScenePresets(scenePresets.value);
   }
   if (parsed.data.hudConfig) {
     Object.assign(hudConfig, parsed.data.hudConfig);
     saveHudConfig(hudConfig);
+  }
+  if (parsed.data.hudPresets) {
+    hudPresets.value = normalizeHudPresets(parsed.data.hudPresets);
+    saveHudPresets(hudPresets.value);
   }
   if (parsed.data.customButtons) {
     Object.assign(customButtonsState, parsed.data.customButtons);
@@ -1166,21 +1415,21 @@ function importFullBackup(rawText) {
 
 // Touch mode, virtual keys & host actions
 function selectTouchMode(mode) {
-  if (mode !== 'ios' && mode !== 'trackpad' && mode !== 'direct') return;
+  if (mode !== 'native' && mode !== 'trackpad' && mode !== 'direct') return;
   form.touchMode = mode;
   if (mode === 'trackpad') {
-    showHudToast('Mouse / Trackpad Mode');
+    showHudToast(t('play.touch_trackpad'));
   } else if (mode === 'direct') {
-    showHudToast('Direct Click / Drag Mode');
+    showHudToast(t('play.touch_direct'));
   } else {
-    showHudToast('iOS Native Touch Mode');
+    showHudToast(t('play.touch_native'));
   }
 }
 
 function toggleTouchMode() {
-  if (form.touchMode === 'ios') selectTouchMode('trackpad');
+  if (form.touchMode === 'native') selectTouchMode('trackpad');
   else if (form.touchMode === 'trackpad') selectTouchMode('direct');
-  else selectTouchMode('ios');
+  else selectTouchMode('native');
 }
 
 function holdMouse(btn, down) {
@@ -1305,7 +1554,7 @@ function handleCustomClientAction(payload) {
 // File drag-and-drop onto stage
 function hasDraggedFilesEvent(e) {
   const types = e.dataTransfer?.types;
-  return Boolean(types && Array.from(types).includes('Files'));
+  return serverConfig.capabilities.fileTransfer && Boolean(types && Array.from(types).includes('Files'));
 }
 
 function onStageDragEnter(e) {
@@ -1330,7 +1579,7 @@ function onStageDrop(e) {
   stageDragDepth = 0;
   stageDragActive.value = false;
   const files = e.dataTransfer?.files;
-  if (files && files.length > 0) {
+  if (serverConfig.capabilities.fileTransfer && files && files.length > 0) {
     fileDrawerRef.value?.enqueueFiles(files);
   }
 }
@@ -1345,6 +1594,7 @@ const onWindowPointerDown = () => clipboardController.onWindowPointerDown();
 let mountListenersAbort = null;
 
 onMounted(() => {
+  uiKeyboardNav.attach();
   const initialOri = getViewportOrientation(windowSize.width, windowSize.height);
   const loadedHudPos = loadHudPosition({ orientation: initialOri });
   hudPos.custom = Boolean(loadedHudPos.custom);
@@ -1369,6 +1619,9 @@ onMounted(() => {
   window.visualViewport?.addEventListener('scroll', onVisualViewportChange, { signal });
   window.addEventListener('beforeunload', onPageUnload, { signal });
   window.addEventListener('pagehide', onPageHide, { signal });
+  // Closing the tab or switching away on a phone may be the last thing this page notices.
+  window.addEventListener('pagehide', flushPendingUiSaves, { signal });
+  document.addEventListener('visibilitychange', flushPendingUiSaves, { signal });
   window.addEventListener('pageshow', onPageShow, { signal });
   window.addEventListener('online', onNetworkOnline, { signal });
   window.addEventListener('offline', onNetworkOffline, { signal });
@@ -1383,7 +1636,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  uiKeyboardNav.detach();
   isUnmounted = true;
+  emit('streaming-change', false);
   flushPendingUiSaves();
   configRequest?.abort();
   mountListenersAbort?.abort();
@@ -1511,16 +1766,18 @@ onBeforeUnmount(() => {
 
 .play-global-toast {
   position: fixed;
-  top: max(14px, calc(env(safe-area-inset-top) + 10px));
+  /* The console top bar covers anything beneath it. */
+  top: calc(env(safe-area-inset-top) + var(--mz-topbar-h, 0px) + 10px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--play-z-modal);
   pointer-events: none;
+  width: max-content;
   padding: 6px 14px;
   border-radius: var(--play-radius-pill);
   background: var(--play-surface-bar-solid);
   color: var(--play-text);
-  font-size: 12px;
+  font-size: var(--play-font-note);
   border: 1px solid var(--play-border-strong);
   box-shadow: var(--play-shadow-bar);
   max-width: calc(100vw - 24px);
@@ -1534,7 +1791,7 @@ onBeforeUnmount(() => {
   width: 1px;
   height: 1px;
   opacity: 0;
-  font-size: 16px;
+  font-size: var(--play-font-display);
   pointer-events: none;
 }
 

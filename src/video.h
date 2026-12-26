@@ -28,6 +28,19 @@ struct AVPacket;
 namespace video {
 
   /**
+   * @brief User-configurable static-screen idle framerate pacing settings.
+   */
+  struct idle_fps_config_t {
+    bool enabled {true};
+    double stage1_delay_sec {2.0};
+    double stage1_fps {5.0};
+    double stage2_delay_sec {10.0};
+    double stage2_fps {0.25};
+  };
+
+  idle_fps_config_t host_idle_fps_config();
+
+  /**
    * @brief Negotiated dynamic HDR format reported in X-SS-Dynamic-HDR.
    * @details Values are wire-stable and match Foundation-Sunshine / MoonlightEnhanced.
    */
@@ -94,6 +107,11 @@ namespace video {
     // explicitly marked SDR-only (e.g. WebRTC 10-bit SDR or Moonlight hdrMode=0 + 10-bit).
     bool allowHdr {true};
     std::string outputName {};
+    std::shared_ptr<safe::event_t<idle_fps_config_t>> idle_updates {};
+#ifdef MIZAR_DEV_PROBES
+    std::shared_ptr<std::atomic<std::uint64_t>> captured {};
+#endif
+    std::optional<bool> useVdd {};
 
     bool requests_10bit() const {
       return dynamicRange > 0;
@@ -440,6 +458,9 @@ namespace video {
 
     std::shared_ptr<const std::vector<replace_t>> replacements;
     void *channel_data = nullptr;
+    // Set by the encoder on output, before packetization or transport pacing.
+    const char *encoder = nullptr;
+    std::int64_t encode_us = -1;
     bool after_ref_frame_invalidation = false;
     bool supports_ref_frames_invalidation = false;
     std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
@@ -547,6 +568,7 @@ namespace video {
     std::chrono::duration<double, std::milli> active_timeout;
     std::chrono::duration<double, std::milli> half_timeout;
     std::chrono::duration<double, std::milli> deep_idle_timeout;
+    bool idle_enabled {true};
     std::chrono::milliseconds stage1_hold {2000};
     std::chrono::milliseconds stage2_hold {10000};
     std::chrono::milliseconds active_burst_window {250};
@@ -560,12 +582,12 @@ namespace video {
   /**
    * @brief Compute staged minimum-FPS pacing parameters for an encode session.
    *
-   * Keeps duplicate keep-alive responsive during active use (jitter-safe >=1.5x target period),
-   * steps down to a low transition rate (up to 5 FPS) after stage1_hold (2s) of idle time, and
-   * down to the deep-idle floor (0.25 FPS when configured_min_fps == 0, or configured_min_fps
-   * when > 0) after stage2_hold (10s).
+   * When idle_cfg.enabled is true, keeps duplicate keep-alive responsive during active use
+   * (jitter-safe >=1.5x target period), steps down to stage1_fps after stage1_delay_sec of
+   * idle time, and down to stage2_fps after stage2_delay_sec. When idle_cfg.enabled is false,
+   * disables staged idle reduction and keeps active_min_fps throughout.
    */
-  min_fps_pacing_t compute_min_fps_pacing(double configured_min_fps, int framerate, int framerateX100 = 0);
+  min_fps_pacing_t compute_min_fps_pacing(const idle_fps_config_t &idle_cfg, int framerate, int framerateX100 = 0);
 
   /**
    * @brief Compute the non-IDR P-frame byte ceiling for classifying micro-motion frames
@@ -598,6 +620,7 @@ namespace video {
       bool has_deferred_cap_frame = false
     ) const;
 
+    void set_idle_pacing(min_fps_pacing_t pacing);
     void set_fps_cap(double max_fps) noexcept;
 
     void reset_after_fps_cap_cleared(std::chrono::steady_clock::time_point now);
@@ -697,6 +720,125 @@ namespace video {
    */
   std::string active_display_name();
 
+  /**
+   * @brief Return the platform-native display ID currently being captured, or 0 if idle.
+   */
+  std::uint32_t active_display_id();
+
+  /**
+   * @brief Wait until captureThread converges onto `expected_id`, or timeout/cancellation occurs.
+   */
+  bool wait_for_active_display(
+    std::string_view expected_id,
+    std::chrono::milliseconds timeout,
+    const std::atomic<bool> *cancel = nullptr
+  );
+
+  /**
+   * @brief Wait until captureThread is capturing a display other than `excluded_id` (and non-zero),
+   *        or timeout/cancellation occurs.
+   */
+  bool wait_for_active_display_change(
+    std::uint32_t excluded_id,
+    std::chrono::milliseconds timeout,
+    const std::atomic<bool> *cancel = nullptr
+  );
+
+  /**
+   * @brief The display a capture is attached to, for deciding where a rebuild nobody asked for goes.
+   *
+   * A virtual display that is recreated instead of reshaped comes back under a new ID.
+   */
+  struct capture_binding_t {
+    std::uint32_t display_id = 0;
+    bool is_virtual = false;
+
+    /// The virtual display to reopen, or 0 to stay with the previous display by name.
+    [[nodiscard]] std::uint32_t followed_display(std::uint32_t virtual_display_id) const {
+      return is_virtual ? virtual_display_id : 0;
+    }
+
+    /// A running capture can be resized in place unless its virtual display was replaced.
+    [[nodiscard]] bool still_attached(std::uint32_t virtual_display_id) const {
+      return !is_virtual || display_id == virtual_display_id;
+    }
+  };
+
+  /**
+   * @brief Explicit capture-quiesce synchronization barrier for virtual display reconfigurations.
+   *
+   * Coordinates the resize caller (begin_reconfig / end_reconfig) with captureThread
+   * (park_until_reconfig_done) and the active capture backend's non-blocking wake hook so
+   * ScreenCaptureKit callbacks pause and captureThread parks before vd_helper mutates displays.
+   */
+  class capture_quiesce_barrier_t {
+  public:
+    using wake_cb_t = std::function<void()>;
+
+    void set_capture_active(bool active);
+    void set_wake_callback(wake_cb_t cb);
+    void clear_wake_callback();
+
+    bool begin_reconfig(std::chrono::milliseconds quiesce_timeout = std::chrono::milliseconds(500));
+    void end_reconfig();
+
+    [[nodiscard]] bool is_reconfig_in_flight() const;
+    [[nodiscard]] bool is_capture_parked() const;
+
+    bool park_until_reconfig_done(
+      std::chrono::milliseconds timeout,
+      const std::function<bool()> &keep_running
+    );
+
+  private:
+    mutable std::mutex mutex_;
+    std::condition_variable reconfig_done_cv_;
+    std::condition_variable quiesce_cv_;
+    std::atomic<int> in_flight_count_ {0};
+    bool capture_active_ {false};
+    bool capture_parked_ {false};
+    wake_cb_t wake_cb_;
+  };
+
+  /**
+   * @brief Register/clear the non-blocking callback invoked when a virtual display resize starts
+   *        so the active capture backend pauses callbacks immediately.
+   */
+  void register_virtual_display_quiesce_callback(capture_quiesce_barrier_t::wake_cb_t cb);
+  void clear_virtual_display_quiesce_callback();
+
+  /**
+   * @brief Quiesce active capture and mark an in-flight virtual display resize so captureThread
+   *        parks at the barrier until the new display and reinit_capture event are ready.
+   */
+  void begin_virtual_display_resize();
+
+  /**
+   * @brief Complete an in-flight virtual display resize and resume captureThread.
+   */
+  void end_virtual_display_resize();
+
+  /**
+   * @brief Check whether a dynamic virtual display resize is currently in flight.
+   */
+  bool is_virtual_display_resize_in_flight();
+
+  /**
+   * @brief Register an observer invoked whenever captureThread commits a new non-empty active display.
+   */
+  using active_display_observer_t = std::function<void(const std::string &, std::uint32_t)>;
+  void set_active_display_observer(active_display_observer_t observer);
+
+  /**
+   * @brief Resolve the initial display output target for captureThread given per-session
+   *        overrides, global host output_name, and any active virtual display ID.
+   */
+  [[nodiscard]] std::string resolve_initial_display_output(
+    const config_t &capture_config,
+    const std::string &host_output_name,
+    std::uint32_t active_virtual_display_id
+  );
+
   bool validate_encoder(encoder_t &encoder, bool expect_failure);
 
   /**
@@ -708,6 +850,15 @@ namespace video {
    * @warning This is only safe to call when there is no client actively streaming.
    */
   int probe_encoders();
+
+  // A snapshot of the most recent completed probe. Reading it never starts capture.
+  struct encoder_status_t {
+    std::string state = "pending";
+    std::string name;
+    int hevc_mode = 0;
+    int av1_mode = 0;
+  };
+  encoder_status_t encoder_status();
 
   // Several NTSC standard refresh rates are hardcoded here, because their
   // true rate requires a denominator of 1001. ffmpeg's av_d2q() would assume it could

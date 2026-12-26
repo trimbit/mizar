@@ -1,66 +1,111 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import AppShell from './components/AppShell.vue';
 import QrModal from './components/QrModal.vue';
-import ToastStack, { type ToastItem } from './components/ToastStack.vue';
+import ConfirmModal from './components/ConfirmModal.vue';
+import ToastStack from './components/ToastStack.vue';
 import MizarLogo from './components/MizarLogo.vue';
 import SetupView from './views/SetupView.vue';
 import LoginView from './views/LoginView.vue';
-import OverviewView from './views/OverviewView.vue';
-import DevicesView from './views/DevicesView.vue';
-import AppsView from './views/AppsView.vue';
-import SettingsView from './views/SettingsView.vue';
-import DiagnosticsView from './views/DiagnosticsView.vue';
-import LogsView from './views/LogsView.vue';
-import { api, type AuthStatus, type HostEndpoint, type ServerStatus } from './lib/api';
-import { mizarBridge } from './lib/mizarBridge';
-import { matchRoute, routeToPath, type AdminRouteName } from './lib/router';
-import { persistLocale, type SupportedLocale } from './i18n';
+import UnreachableView from './views/UnreachableView.vue';
 
-const { t, locale } = useI18n();
+const OverviewView = defineAsyncComponent(() => import('./views/OverviewView.vue'));
+const DevicesView = defineAsyncComponent(() => import('./views/DevicesView.vue'));
+const AppsView = defineAsyncComponent(() => import('./views/AppsView.vue'));
+const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue'));
+const DiagnosticsView = defineAsyncComponent(() => import('./views/DiagnosticsView.vue'));
+const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'));
+const PlayApp = defineAsyncComponent(() => import('../play/PlayApp.vue'));
+import { api, type HostEndpoint } from './lib/api';
+import { createAuthSession } from './lib/authSession';
+import { errorText, signOutWarning } from './lib/errorText';
+import { createToasts } from './lib/toasts';
+import { useHostStatus } from './lib/useHostStatus';
+import { mizarBridge } from './lib/mizarBridge';
+import { settingsPage } from './lib/pages';
+import {
+  readRemoteSetupDeferred,
+  resolveAdminGate,
+  setRemoteSetupDeferred,
+} from './lib/onboarding';
+import { revealElement } from './lib/revealElement';
+import { matchRoute, routeToPath, type AdminRouteName, type PageTarget, type RouteTarget } from './lib/router';
+import { ensureLocale, persistLocale, type SupportedLocale } from './i18n';
+
+const i18n = useI18n();
+const { t, locale } = i18n;
 
 const currentRoute = ref<AdminRouteName>(matchRoute(window.location.pathname));
-const auth = ref<AuthStatus | null>(null);
-const authLoading = ref(true);
-const engineState = ref('running');
-const activeSessionCount = ref(0);
-const version = ref('');
-const serverEndpoints = ref<HostEndpoint[]>([]);
+const playStreaming = ref(false);
+const session = createAuthSession({ fetchStatus: (signal) => api.getAuthStatus(signal) });
+const { auth, phase: authPhase, checking: authChecking, error: authError } = session;
+const remoteSetupDeferred = ref(readRemoteSetupDeferred());
 const nativeEndpoints = ref<HostEndpoint[]>([]);
 
 const qrOpen = ref(false);
 const qrInitialUrl = ref<string | undefined>(undefined);
-const toasts = ref<ToastItem[]>([]);
-let nextToastId = 1;
+const { toasts, push: pushToast, dismiss: dismissToast, runAction, pause: pauseToasts, resume: resumeToasts } = createToasts();
 let unsubHostEvent: (() => void) | null = null;
 
 const isNative = computed(() => mizarBridge.isNative);
 const currentLocale = computed<SupportedLocale>(() => (String(locale.value).startsWith('zh') ? 'zh' : 'en'));
 const canSignOut = computed(() => auth.value?.authMethod === 'cookie');
+const gate = computed(() =>
+  resolveAdminGate({
+    auth: auth.value,
+    isNative: isNative.value,
+    currentRoute: currentRoute.value,
+    remoteSetupDeferred: remoteSetupDeferred.value,
+  }),
+);
+const credentialsConfigured = computed(() => Boolean(auth.value?.credentialsConfigured));
+const remoteAccessEnabled = computed(() => gate.value.remoteAccessReady);
+
+const monitorEnabled = computed(() =>
+  !!auth.value?.authenticated && gate.value.view === 'console' && !playStreaming.value,
+);
+const { status, samples, stale, refreshing, refresh } = useHostStatus(monitorEnabled, () => void session.refresh());
 
 const allEndpoints = computed<HostEndpoint[]>(() => {
   const map = new Map<string, HostEndpoint>();
-  for (const ep of [...serverEndpoints.value, ...nativeEndpoints.value]) {
+  for (const ep of [...(status.value?.endpoints ?? []), ...nativeEndpoints.value]) {
     if (ep?.address && !map.has(ep.address)) map.set(ep.address, ep);
   }
   return Array.from(map.values());
 });
 
-function pushToast(payload: { tone: 'ok' | 'danger' | 'info'; message: string }) {
-  const id = nextToastId++;
-  toasts.value.push({ id, ...payload });
-  window.setTimeout(() => {
-    dismissToast(id);
-  }, 3600);
+// Unsaved settings live here, not in the settings page, so an expired login does not throw them away.
+const settingsEdits = shallowRef<Record<string, unknown>>({});
+const settingsDirty = computed(() => Object.keys(settingsEdits.value).length > 0);
+const pageTarget = shallowRef<PageTarget>();
+function openRepair(group: string) {
+  navigate({ route: settingsPage(group), tab: group });
 }
-
-function dismissToast(id: number) {
-  toasts.value = toasts.value.filter((item) => item.id !== id);
+const leaveTarget = shallowRef<RouteTarget | 'logout'>();
+const isSettings = (route: AdminRouteName) => route === 'settings' || route === 'network';
+function confirmLeave() {
+  const target = leaveTarget.value;
+  leaveTarget.value = undefined;
+  settingsEdits.value = {};
+  if (target === 'logout') void onSignOut();
+  else if (target) navigate(target);
 }
-
-function navigate(name: AdminRouteName, replace = false) {
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!settingsDirty.value) return;
+  event.preventDefault();
+  event.returnValue = true;
+}
+function navigate(to: AdminRouteName | RouteTarget, replace = false) {
+  const { route: name, ...target } = typeof to === 'string' ? { route: to } as RouteTarget : to;
+  if (!replace && settingsDirty.value && !isSettings(name)) {
+    leaveTarget.value = { route: name, ...target };
+    return;
+  }
+  if (name !== 'play') playStreaming.value = false;
+  pageTarget.value = target.tab ? target : undefined;
   currentRoute.value = name;
+  if (target.focus) revealElement(target.focus);
   const path = routeToPath(name);
   if (window.location.pathname !== path) {
     if (replace) window.history.replaceState({}, '', path);
@@ -68,7 +113,8 @@ function navigate(name: AdminRouteName, replace = false) {
   }
 }
 
-function toggleLocale(next: SupportedLocale) {
+async function toggleLocale(next: SupportedLocale) {
+  await ensureLocale(i18n, next);
   locale.value = next;
   persistLocale(next);
 }
@@ -76,10 +122,6 @@ function toggleLocale(next: SupportedLocale) {
 async function copyText(text: string) {
   const ok = await mizarBridge.copyText(text);
   pushToast({ tone: ok ? 'ok' : 'danger', message: ok ? t('common.copied') : t('common.copyFailed') });
-}
-
-function openPlay() {
-  mizarBridge.openPlay(`${window.location.origin}/play`);
 }
 
 function openExternal(url: string) {
@@ -95,12 +137,14 @@ function openNativeQr(url: string) {
   mizarBridge.openQRCode(url);
 }
 
-function onStatusUpdate(st: ServerStatus) {
-  engineState.value = st.state || 'running';
-  activeSessionCount.value = Array.isArray(st.activeSessions) ? st.activeSessions.length : 0;
-  version.value = st.version || '';
-  serverEndpoints.value = Array.isArray(st.endpoints) ? st.endpoints : [];
-}
+watch(status, (st) => {
+  if (st && auth.value) {
+    auth.value.credentialsConfigured = st.credentialsConfigured;
+    auth.value.remoteAccessEnabled = st.remoteAccessEnabled;
+    auth.value.remoteAccessAllowed = st.remoteAccessAllowed;
+    auth.value.networkListening = st.networkListening;
+  }
+});
 
 async function refreshNativeEndpoints() {
   if (!isNative.value) return;
@@ -128,51 +172,101 @@ async function refreshNativeEndpoints() {
   }
 }
 
-async function checkAuth() {
-  authLoading.value = true;
-  try {
-    const st = await api.getAuthStatus();
-    auth.value = st;
-    if (!st.credentialsConfigured && !isNative.value) {
-      navigate('setup', true);
-    } else if (!st.credentialsConfigured && isNative.value && currentRoute.value === 'login') {
-      navigate('setup', true);
-    } else if (!st.authenticated && st.credentialsConfigured) {
-      navigate('login', true);
-    } else if (st.authenticated && (currentRoute.value === 'login' || (currentRoute.value === 'setup' && st.credentialsConfigured))) {
-      navigate('overview', true);
+// Where to return after a login that was only needed because the old one expired.
+let resumeRoute: AdminRouteName | undefined;
+const signOutError = shallowRef<unknown>(null);
+const signOutNotice = computed(() => signOutWarning(signOutError.value, t));
+
+// Applied before the next render, so a route never shows up without a page for it.
+watch(
+  () => (authPhase.value === 'settled' ? gate.value.redirectRoute : null),
+  (target) => {
+    if (!target) return;
+    const from = currentRoute.value;
+    if (target === 'login' && from !== 'login' && from !== 'setup') resumeRoute = from;
+    if (target === 'overview' && from === 'login') {
+      target = resumeRoute ?? target;
+      resumeRoute = undefined;
     }
-  } catch (_) {
-    // Fallback cleanly to login view if auth status endpoint is temporarily unreachable.
-    if (!isNative.value) navigate('login', true);
-  } finally {
-    authLoading.value = false;
+    navigate(target, true);
+  },
+  { flush: 'sync' },
+);
+
+watch(auth, (st) => {
+  if (st?.authenticated) signOutError.value = null;
+  if (st?.credentialsConfigured && remoteSetupDeferred.value) {
+    remoteSetupDeferred.value = false;
+    setRemoteSetupDeferred(false);
   }
+});
+
+/** For checks the user asked for. Background checks fail silently. */
+async function refreshAuth() {
+  if (!(await session.refresh())) pushToast({ tone: 'danger', message: errorText(authError.value, t) });
+}
+
+function onDeferRemoteSetup() {
+  remoteSetupDeferred.value = true;
+  setRemoteSetupDeferred(true);
+  navigate('overview', true);
+  pushToast({ tone: 'info', message: t('auth.setupDeferredToast') });
+}
+
+async function onCredentialsUpdated() {
+  remoteSetupDeferred.value = false;
+  setRemoteSetupDeferred(false);
+  await refreshAuth();
 }
 
 async function onSignOut() {
+  if (settingsDirty.value) { leaveTarget.value = 'logout'; return; }
+  // Sign out here first. The host may never answer, and the page must not depend on that.
+  session.clear();
+  resumeRoute = undefined;
+  signOutError.value = null;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
   try {
-    await api.logout();
-  } catch (_) {
-    // Still navigate to login.
+    await api.logout(controller.signal);
+  } catch (err) {
+    signOutError.value = err;
+  } finally {
+    window.clearTimeout(timeout);
   }
-  await checkAuth();
+  // The old cookie may still work. Asking the host now would sign the user straight back in.
+  if (!signOutNotice.value) await session.refresh();
+}
+
+function onStreamingChange(streaming: boolean) {
+  playStreaming.value = streaming;
+  // The connect page comes back after the stream. It then starts from its first tab again.
+  if (streaming) pageTarget.value = undefined;
 }
 
 function onPopState() {
-  currentRoute.value = matchRoute(window.location.pathname);
+  const next = matchRoute(window.location.pathname);
+  if (settingsDirty.value && !isSettings(next)) {
+    window.history.pushState({}, '', routeToPath(currentRoute.value));
+    leaveTarget.value = { route: next };
+    return;
+  }
+  if (next !== 'play') playStreaming.value = false;
+  pageTarget.value = undefined;
+  currentRoute.value = next;
 }
 
 onMounted(() => {
   window.addEventListener('popstate', onPopState);
+  window.addEventListener('beforeunload', onBeforeUnload);
   refreshNativeEndpoints();
-  checkAuth();
+  void session.refresh();
   if (isNative.value) {
     unsubHostEvent = mizarBridge.onHostEvent((event) => {
       if (event?.type === 'endpoints' || event?.type === 'endpointsChanged') {
         refreshNativeEndpoints();
-      } else if (event?.type === 'tokenRotated' || event?.type === 'lifecycle') {
-        checkAuth();
+      } else if (event?.type === 'tokenRotated') {
+        void session.refresh();
       }
     });
   }
@@ -180,29 +274,45 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', onPopState);
+  window.removeEventListener('beforeunload', onBeforeUnload);
+  session.dispose();
   if (unsubHostEvent) unsubHostEvent();
 });
 </script>
 
 <template>
-  <div v-if="authLoading" class="mz-auth-page" style="gap: 14px;">
-    <MizarLogo :size="48" />
+  <div v-if="authPhase === 'loading'" class="mz-auth-page" style="gap: 14px;">
+    <MizarLogo :size="56" loading />
     <div class="mz-hint">{{ t('common.loading') }}</div>
   </div>
 
+  <UnreachableView
+    v-else-if="authPhase === 'unreachable'"
+    :is-native="isNative"
+    :checking="authChecking"
+    :detail="authError ? errorText(authError, t) : ''"
+    @retry="session.refresh()"
+  />
+
   <SetupView
-    v-else-if="currentRoute === 'setup' || (auth && !auth.credentialsConfigured && !auth.authenticated)"
+    v-else-if="gate.view === 'setup' || gate.view === 'remote-disabled'"
     :locale="currentLocale"
     :is-native="isNative"
+    :can-configure-local="gate.canConfigureLocal"
+    :credentials-configured="credentialsConfigured"
     @toggle-locale="toggleLocale"
-    @complete="checkAuth"
+    @complete="onCredentialsUpdated"
+    @defer-remote="onDeferRemoteSetup"
+    @refresh-auth="refreshAuth"
   />
 
   <LoginView
-    v-else-if="currentRoute === 'login' || (auth && !auth.authenticated)"
+    v-else-if="gate.view === 'login'"
     :locale="currentLocale"
+    :play-session-only="gate.playSessionOnly"
+    :notice="signOutNotice"
     @toggle-locale="toggleLocale"
-    @authenticated="checkAuth"
+    @authenticated="refreshAuth"
   />
 
   <AppShell
@@ -211,32 +321,59 @@ onBeforeUnmount(() => {
     :locale="currentLocale"
     :is-native="isNative"
     :can-sign-out="canSignOut"
-    :engine-state="engineState"
-    :active-session-count="activeSessionCount"
-    :version="version"
+    :status="status"
+    :stale="stale"
+    @refresh="refresh"
+    :play-only="gate.view === 'play'"
+    :immersive="currentRoute === 'play' && playStreaming"
     @navigate="navigate($event)"
     @toggle-locale="toggleLocale"
-    @open-play="openPlay"
     @sign-out="onSignOut"
   >
     <OverviewView
-      v-if="currentRoute === 'overview'"
+      v-if="gate.view === 'console' && currentRoute === 'overview'"
+      :target="pageTarget"
       :locale="currentLocale"
-      :native-endpoints="nativeEndpoints"
+      :endpoints="allEndpoints"
+      :status="status"
+      :samples="samples"
+      :stale="stale"
+      :refreshing="refreshing"
+      :credentials-configured="credentialsConfigured"
+      :remote-access-enabled="remoteAccessEnabled"
       @navigate="navigate($event)"
-      @open-play="openPlay"
       @open-qr="openQr"
       @copy="copyText"
       @toast="pushToast"
-      @status-update="onStatusUpdate"
+      @refresh="refresh"
     />
-    <DevicesView v-else-if="currentRoute === 'devices'" @toast="pushToast" />
-    <AppsView v-else-if="currentRoute === 'apps'" :is-native="isNative" @toast="pushToast" />
-    <SettingsView v-else-if="currentRoute === 'settings'" :is-native="isNative" @toast="pushToast" />
-    <DiagnosticsView v-else-if="currentRoute === 'diagnostics'" :is-native="isNative" @toast="pushToast" />
-    <LogsView v-else-if="currentRoute === 'logs'" :is-native="isNative" :can-sign-out="canSignOut" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
+    <PlayApp
+      v-else-if="currentRoute === 'play' || gate.view === 'play'"
+      :target="pageTarget"
+      @streaming-change="onStreamingChange"
+    />
+    <DevicesView v-else-if="currentRoute === 'devices'" :target="pageTarget" :is-native="isNative" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
+    <AppsView v-else-if="currentRoute === 'apps'" :target="pageTarget" :is-native="isNative" :status="stale ? undefined : status" @toast="pushToast" @refresh="refresh" />
+    <SettingsView
+      v-else-if="isSettings(currentRoute)"
+      :target="pageTarget"
+      :network="currentRoute === 'network'"
+      :sessions="stale ? [] : status?.activeSessions ?? []"
+      v-model:edits="settingsEdits"
+      :is-native="isNative"
+      :credentials-configured="credentialsConfigured"
+      :admin-username="status?.adminUsername || auth?.adminUsername || ''"
+      :remote-access-enabled="remoteAccessEnabled"
+      @navigate="navigate($event)"
+      @credentials-updated="onCredentialsUpdated"
+      @toast="pushToast"
+    />
+    <DiagnosticsView v-else-if="currentRoute === 'diagnostics'" :target="pageTarget" :is-native="isNative" @repair="openRepair" @logs="navigate('logs')" @toast="pushToast" />
+    <LogsView v-else-if="currentRoute === 'logs'" :target="pageTarget" :is-native="isNative" :can-sign-out="canSignOut" :active-sessions="stale ? [] : status?.activeSessions ?? []" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
   </AppShell>
 
+  <ConfirmModal :open="!!leaveTarget" :title="t('prefs.leaveTitle')" :body="t('prefs.leaveBody')"
+    :confirm-label="t('prefs.leave')" danger @cancel="leaveTarget = undefined" @confirm="confirmLeave" />
   <QrModal
     :open="qrOpen"
     :endpoints="allEndpoints"
@@ -248,5 +385,5 @@ onBeforeUnmount(() => {
     @open-native-qr="openNativeQr"
   />
 
-  <ToastStack :toasts="toasts" @dismiss="dismissToast" />
+  <ToastStack :toasts="toasts" @dismiss="dismissToast" @action="runAction" @pause="pauseToasts" @resume="resumeToasts" />
 </template>

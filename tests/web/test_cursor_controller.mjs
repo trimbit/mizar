@@ -9,6 +9,7 @@ import {
   normalizeCursorMode,
   parseCursorShape,
   resolveEffectiveCursorMode,
+  resolveHostCursorCommand,
   shouldSyncCursorShape,
   shouldUseVirtualTouchCursor,
   stepVirtualCursorNormalized,
@@ -199,7 +200,7 @@ test('createCursorShapeCache caches hashes with LRU eviction and handles hidden 
 });
 
 test('shouldUseVirtualTouchCursor and shouldSyncCursorShape enable mobile trackpad local cursor', () => {
-  // Mobile/iOS in local + trackpad mode -> render client virtual cursor AND sync macOS cursor shape
+  // Mobile/touch in local + trackpad mode -> render client virtual cursor AND sync macOS cursor shape
   assert.equal(
     shouldUseVirtualTouchCursor({
       capabilitiesLocalCursor: true,
@@ -219,13 +220,13 @@ test('shouldUseVirtualTouchCursor and shouldSyncCursorShape enable mobile trackp
     true,
   );
 
-  // Mobile/iOS in local + ios/direct mode -> keep remote cursor hidden without virtual cursor overlay
+  // Mobile/touch in local + native/direct mode -> keep remote cursor hidden without virtual cursor overlay
   assert.equal(
     shouldUseVirtualTouchCursor({
       capabilitiesLocalCursor: true,
       effectiveCursorMode: CURSOR_MODE_LOCAL,
       localCursorSupported: false,
-      touchMode: 'ios',
+      touchMode: 'native',
     }),
     false,
   );
@@ -277,6 +278,92 @@ test('shouldUseVirtualTouchCursor and shouldSyncCursorShape enable mobile trackp
       touchMode: 'trackpad',
     }),
     false,
+  );
+
+  // Legacy / Sunshine hosts without localCursor capability still render the fallback virtual
+  // trackpad cursor on touch devices, without requesting host cursor PNG shape streaming.
+  assert.equal(
+    shouldUseVirtualTouchCursor({
+      capabilitiesLocalCursor: false,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: false,
+      touchMode: 'trackpad',
+    }),
+    true,
+  );
+  assert.equal(
+    shouldSyncCursorShape({
+      capabilitiesLocalCursor: false,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: false,
+      touchMode: 'trackpad',
+    }),
+    false,
+  );
+  assert.equal(
+    shouldSyncCursorShape({
+      capabilitiesLocalCursor: false,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      localCursorSupported: true,
+      touchMode: 'direct',
+    }),
+    false,
+  );
+});
+
+test('resolveHostCursorCommand selects set_cursor_mode or legacy set_host_cursor by host capability', () => {
+  assert.deepEqual(
+    resolveHostCursorCommand({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      syncShape: true,
+      cursorScale: 2,
+    }),
+    {
+      type: 'set_cursor_mode',
+      mode: CURSOR_MODE_LOCAL,
+      syncShape: true,
+      cursorScale: 2,
+    },
+  );
+  assert.deepEqual(
+    resolveHostCursorCommand({
+      capabilitiesLocalCursor: true,
+      effectiveCursorMode: CURSOR_MODE_REMOTE,
+      syncShape: true,
+      cursorScale: 2,
+    }),
+    {
+      type: 'set_cursor_mode',
+      mode: CURSOR_MODE_REMOTE,
+      syncShape: false,
+      cursorScale: 2,
+    },
+  );
+  // Hosts without localCursor (e.g. Windows / Sunshine legacy) fall back to set_host_cursor
+  assert.deepEqual(
+    resolveHostCursorCommand({
+      capabilitiesLocalCursor: false,
+      effectiveCursorMode: CURSOR_MODE_LOCAL,
+      syncShape: true,
+      cursorScale: 2,
+    }),
+    {
+      type: 'set_host_cursor',
+      enabled: false,
+    },
+  );
+  assert.deepEqual(
+    resolveHostCursorCommand({
+      capabilitiesLocalCursor: false,
+      effectiveCursorMode: CURSOR_MODE_REMOTE,
+      syncShape: false,
+      cursorScale: 1,
+    }),
+    {
+      type: 'set_host_cursor',
+      enabled: true,
+    },
   );
 });
 

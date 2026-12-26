@@ -613,7 +613,7 @@ TEST(WebRtcRtpTest, VideoPacketizerAndRtcpHandlerDispatchCallbacks) {
   auto hevc_pktzr = webrtc::create_video_rtp_packetizer(webrtc::video_rtp_packetizer_config_t {
     .codec = webrtc::video_codec_e::hevc,
     .ssrc = 0x33445566u,
-    .cname = "lumen-hevc",
+    .cname = "mizar-hevc",
     .payload_type = 102u,
     .packetsize = 1200,
     .playout_delay_ext_id = 5u,
@@ -643,7 +643,7 @@ TEST(WebRtcRtpTest, VideoPacketizerAndRtcpHandlerDispatchCallbacks) {
   auto av1_pktzr = webrtc::create_video_rtp_packetizer(webrtc::video_rtp_packetizer_config_t {
     .codec = webrtc::video_codec_e::av1,
     .ssrc = 0x22334455u,
-    .cname = "lumen-av1",
+    .cname = "mizar-av1",
     .payload_type = 45u,
     .packetsize = 1200,
   });

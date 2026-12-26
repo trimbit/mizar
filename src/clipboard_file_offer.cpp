@@ -20,6 +20,7 @@
 #include "config.h"
 #include "crypto.h"
 #include "logging.h"
+#include "utf8.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -352,48 +353,7 @@ namespace clipboard_file_offer {
   }  // namespace
 
   bool valid_utf8(std::string_view text) {
-    for (std::size_t i = 0; i < text.size();) {
-      const auto c = static_cast<unsigned char>(text[i]);
-      if (c == 0) {
-        return false;
-      }
-      if (c < 0x80) {
-        ++i;
-        continue;
-      }
-      std::size_t extra = 0;
-      std::uint32_t cp = 0;
-      if ((c & 0xE0) == 0xC0) {
-        extra = 1;
-        cp = c & 0x1F;
-      } else if ((c & 0xF0) == 0xE0) {
-        extra = 2;
-        cp = c & 0x0F;
-      } else if ((c & 0xF8) == 0xF0) {
-        extra = 3;
-        cp = c & 0x07;
-      } else {
-        return false;
-      }
-      if (text.size() - i <= extra) {
-        return false;
-      }
-      for (std::size_t k = 1; k <= extra; ++k) {
-        const auto cc = static_cast<unsigned char>(text[i + k]);
-        if ((cc & 0xC0) != 0x80) {
-          return false;
-        }
-        cp = (cp << 6) | (cc & 0x3F);
-      }
-      if ((extra == 1 && cp < 0x80) ||
-          (extra == 2 && cp < 0x800) ||
-          (extra == 3 && (cp < 0x10000 || cp > 0x10FFFF)) ||
-          (cp >= 0xD800 && cp <= 0xDFFF)) {
-        return false;
-      }
-      i += extra + 1;
-    }
-    return true;
+    return utf8::valid(text) && text.find('\0') == std::string_view::npos;
   }
 
   std::optional<std::vector<std::string>> validate_inbound_relative_path(std::string_view path) {

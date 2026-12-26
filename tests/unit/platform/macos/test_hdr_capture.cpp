@@ -36,7 +36,7 @@ namespace {
    */
   void apply_hdr_config_for_test(std::string_view content) {
     const auto temp_path = std::filesystem::temp_directory_path() /
-                           ("lumen_hdr_config_test_" + std::to_string(::getpid()) + ".conf");
+                           ("mizar_hdr_config_test_" + std::to_string(::getpid()) + ".conf");
     {
       std::ofstream out {temp_path, std::ios::trunc};
       ASSERT_TRUE(out.is_open());
@@ -76,10 +76,19 @@ protected:
 
 private:
   /**
-   * @brief Unset every `LUMEN_HDR_*` variable the synthesiser reads.
+   * @brief Unset every `MIZAR_HDR_*` and legacy `LUMEN_HDR_*` variable so tests start clean.
    */
   static void clear() {
-    for (const auto *name : {"LUMEN_HDR_MAX_LUMINANCE", "LUMEN_HDR_MIN_LUMINANCE", "LUMEN_HDR_MAX_CLL", "LUMEN_HDR_MAX_FALL"}) {
+    for (const auto *name : {
+           "MIZAR_HDR_MAX_LUMINANCE",
+           "MIZAR_HDR_MIN_LUMINANCE",
+           "MIZAR_HDR_MAX_CLL",
+           "MIZAR_HDR_MAX_FALL",
+           "LUMEN_HDR_MAX_LUMINANCE",
+           "LUMEN_HDR_MIN_LUMINANCE",
+           "LUMEN_HDR_MAX_CLL",
+           "LUMEN_HDR_MAX_FALL",
+         }) {
       unsetenv(name);
     }
   }
@@ -288,7 +297,7 @@ TEST_F(MacosHdrDefaultsTest, ReadsTheConfiguredLuminances) {
  * @brief The environment wins over the configuration, which is the knob used while measuring a client.
  */
 TEST_F(MacosHdrDefaultsTest, EnvironmentOverridesTheConfiguration) {
-  setenv("LUMEN_HDR_MAX_LUMINANCE", "1500", 1);
+  setenv("MIZAR_HDR_MAX_LUMINANCE", "1500", 1);
 
   const auto config = platf::macos_hdr::mastering_config_t {
     .max_luminance_nits = 300.0,
@@ -320,28 +329,47 @@ TEST_F(MacosHdrDefaultsTest, ClampsContentLightLevelsToThePeak) {
   EXPECT_EQ(300, configured.max_cll_nits);
   EXPECT_EQ(300, configured.max_fall_nits);
 
-  setenv("LUMEN_HDR_MAX_CLL", "9000", 1);
-  setenv("LUMEN_HDR_MAX_FALL", "9000", 1);
+  setenv("MIZAR_HDR_MAX_CLL", "9000", 1);
+  setenv("MIZAR_HDR_MAX_FALL", "9000", 1);
   const mastering_defaults_t from_environment = platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config());
   EXPECT_EQ(500, from_environment.max_cll_nits);
   EXPECT_EQ(500, from_environment.max_fall_nits);
 }
 
 /**
- * @brief Reads the `LUMEN_HDR_*` environment tunables.
+ * @brief Reads the `MIZAR_HDR_*` environment tunables.
  */
 TEST_F(MacosHdrDefaultsTest, ReadsTheEnvironmentTunables) {
+  setenv("MIZAR_HDR_MAX_LUMINANCE", "1800", 1);
+  setenv("MIZAR_HDR_MIN_LUMINANCE", "0.005", 1);
+  setenv("MIZAR_HDR_MAX_CLL", "600", 1);
+  setenv("MIZAR_HDR_MAX_FALL", "150", 1);
+
+  const mastering_defaults_t defaults = platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config());
+
+  EXPECT_DOUBLE_EQ(1800.0, defaults.max_luminance_nits);
+  EXPECT_DOUBLE_EQ(0.005, defaults.min_luminance_nits);
+  EXPECT_EQ(600, defaults.max_cll_nits);
+  EXPECT_EQ(150, defaults.max_fall_nits);
+}
+
+/**
+ * @brief Legacy `LUMEN_HDR_*` environment variables have zero effect on Mizar.
+ */
+TEST_F(MacosHdrDefaultsTest, IgnoresLegacyLumenEnvironmentVariables) {
+  const mastering_defaults_t baseline = platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config());
+
   setenv("LUMEN_HDR_MAX_LUMINANCE", "4000", 1);
   setenv("LUMEN_HDR_MIN_LUMINANCE", "0.01", 1);
   setenv("LUMEN_HDR_MAX_CLL", "400", 1);
   setenv("LUMEN_HDR_MAX_FALL", "200", 1);
 
-  const mastering_defaults_t defaults = platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config());
+  const mastering_defaults_t with_legacy = platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config());
 
-  EXPECT_DOUBLE_EQ(4000.0, defaults.max_luminance_nits);
-  EXPECT_DOUBLE_EQ(0.01, defaults.min_luminance_nits);
-  EXPECT_EQ(400, defaults.max_cll_nits);
-  EXPECT_EQ(200, defaults.max_fall_nits);
+  EXPECT_DOUBLE_EQ(baseline.max_luminance_nits, with_legacy.max_luminance_nits);
+  EXPECT_DOUBLE_EQ(baseline.min_luminance_nits, with_legacy.min_luminance_nits);
+  EXPECT_EQ(baseline.max_cll_nits, with_legacy.max_cll_nits);
+  EXPECT_EQ(baseline.max_fall_nits, with_legacy.max_fall_nits);
 }
 
 /**
@@ -351,19 +379,19 @@ TEST_F(MacosHdrDefaultsTest, IgnoresMalformedTunables) {
   const mastering_defaults_t reference = platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config());
 
   for (const char *bad : {"", "abc", "12x", "1 2", "-5", "0x10"}) {
-    setenv("LUMEN_HDR_MAX_LUMINANCE", bad, 1);
+    setenv("MIZAR_HDR_MAX_LUMINANCE", bad, 1);
     EXPECT_DOUBLE_EQ(reference.max_luminance_nits, platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config()).max_luminance_nits) << "value was [" << bad << ']';
 
-    setenv("LUMEN_HDR_MIN_LUMINANCE", bad, 1);
+    setenv("MIZAR_HDR_MIN_LUMINANCE", bad, 1);
     EXPECT_DOUBLE_EQ(reference.min_luminance_nits, platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config()).min_luminance_nits) << "value was [" << bad << ']';
 
-    unsetenv("LUMEN_HDR_MAX_LUMINANCE");
-    unsetenv("LUMEN_HDR_MIN_LUMINANCE");
+    unsetenv("MIZAR_HDR_MAX_LUMINANCE");
+    unsetenv("MIZAR_HDR_MIN_LUMINANCE");
   }
 
   // Zero is a plain number, and it is what suppresses the content light level side data.
-  setenv("LUMEN_HDR_MAX_CLL", "0", 1);
-  setenv("LUMEN_HDR_MAX_FALL", "0", 1);
+  setenv("MIZAR_HDR_MAX_CLL", "0", 1);
+  setenv("MIZAR_HDR_MAX_FALL", "0", 1);
   const mastering_defaults_t suppressed = platf::macos_hdr::mastering_defaults(5.0, unset_mastering_config());
   EXPECT_EQ(0, suppressed.max_cll_nits);
   EXPECT_EQ(0, suppressed.max_fall_nits);

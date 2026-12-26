@@ -5,6 +5,7 @@
 
 // test includes
 #include "../tests_common.h"
+#include "src/device_profile.h"
 
 // standard includes
 #include <array>
@@ -182,7 +183,7 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
       saved_unique_id = http::unique_id;
       saved_fresh_state = config::sunshine.flags[config::flag::FRESH_STATE];
 
-      state_dir = std::filesystem::temp_directory_path() / "lumen_test_nvhttp_client_auth";
+      state_dir = std::filesystem::temp_directory_path() / "mizar_test_nvhttp_client_auth";
       std::filesystem::remove_all(state_dir);
       std::filesystem::create_directories(state_dir);
 
@@ -261,7 +262,9 @@ TEST_F(PairingRetryHttpTest, RetriedGetservercertReplacesAbandonedHandshakeAndPr
   // A stray getservercert while PIN approval is still pending must not displace it.
   EXPECT_NE(request(server_certificate_target("retry")).find("status_code=\"409\""), std::string::npos);
 
+  EXPECT_TRUE(nvhttp::pairing_pending());
   ASSERT_TRUE(nvhttp::pin("5338", "Test client"));
+  EXPECT_FALSE(nvhttp::pairing_pending());
   EXPECT_NE(first_future.get().find("status_code=\"200\""), std::string::npos);
   first_thread.join();
 
@@ -283,9 +286,57 @@ TEST_F(PairingRetryHttpTest, RetriedGetservercertReplacesAbandonedHandshakeAndPr
   ASSERT_TRUE(nvhttp::test_support::has_pairing_session("retry", &current_phase));
   ASSERT_EQ(current_phase, nvhttp::PAIR_PHASE::NONE);
 
+  EXPECT_TRUE(nvhttp::pairing_pending());
   ASSERT_TRUE(nvhttp::pin("5338", "Test client"));
+  EXPECT_FALSE(nvhttp::pairing_pending());
   EXPECT_NE(retry_future.get().find("status_code=\"200\""), std::string::npos);
   retry_thread.join();
+}
+
+TEST_F(PairingRetryHttpTest, ReportedNamesStayValidUtf8) {
+  const auto suggested_name = [this](const std::string &unique_id, const std::string &encoded_name) {
+    std::thread pairing {[&, target = server_certificate_target(unique_id) + "&clientname=" + encoded_name]() {
+      request(target);
+    }};
+    wait_for_pairing_session(unique_id);
+    const auto name = nvhttp::suggested_pairing_name();
+    EXPECT_TRUE(nvhttp::pin("0000", ""));
+    pairing.join();
+    return name;
+  };
+
+  // The 48-byte limit falls inside the 16th three-byte character.
+  std::string encoded = "a";
+  std::string expected = "a";
+  for (int i = 0; i < 20; ++i) {
+    encoded += "%E6%98%9F";
+    if (i < 15) {
+      expected += "\xE6\x98\x9F";
+    }
+  }
+  EXPECT_EQ(suggested_name("long-name", encoded), expected);
+
+  // Bytes that are not UTF-8 are dropped in favour of the generated name.
+  EXPECT_TRUE(suggested_name("invalid-name", "%FF%E6%98").starts_with("Moonlight"));
+  EXPECT_NE(request(server_certificate_target("%FF")).find("status_code=\"400\""), std::string::npos);
+}
+
+TEST_F(ClientAuthorizationTest, FailedRevocationKeepsThePairingAndReportsIt) {
+  const auto credentials = crypto::gen_creds("Mizar Unwritable Client", 2048);
+  const auto uuid = nvhttp::test_support::add_client("device", credentials.x509);
+  ASSERT_FALSE(uuid.empty());
+
+  // A state path that is a directory cannot be read or replaced.
+  const auto state_file = std::exchange(config::nvhttp.file_state, state_dir.string());
+  EXPECT_FALSE(nvhttp::unpair_client(uuid));
+  EXPECT_FALSE(nvhttp::erase_all_clients());
+  EXPECT_FALSE(nvhttp::set_client_scale(uuid, 1.5));
+  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
+  EXPECT_EQ(nvhttp::get_all_clients().at(0).at("scale"), 0.0);
+
+  config::nvhttp.file_state = state_file;
+  EXPECT_TRUE(nvhttp::erase_all_clients());
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(credentials.x509));
 }
 
 TEST_F(ClientAuthorizationTest, CanonicalizesCertificatesAndFailsClosedOnDuplicates) {
@@ -300,6 +351,61 @@ TEST_F(ClientAuthorizationTest, CanonicalizesCertificatesAndFailsClosedOnDuplica
   EXPECT_FALSE(nvhttp::test_support::duplicate_client("missing"));
   ASSERT_TRUE(nvhttp::test_support::duplicate_client(uuid));
   EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(paired_credentials.x509));
+}
+
+TEST(DeviceProfile, HostAndDeviceBitrateLimitsCompose) {
+  devices::profile_t p;
+  EXPECT_EQ(p.bitrate_limit(0), 0);
+  EXPECT_EQ(p.bitrate_limit(35000), 35000);
+  p.max_kbps = 24000;
+  EXPECT_EQ(p.bitrate_limit(0), 24000);
+  EXPECT_EQ(p.bitrate_limit(35000), 24000);
+  EXPECT_EQ(p.bitrate_limit(10000), 10000);
+}
+
+TEST_F(ClientAuthorizationTest, DeviceProfileIsValidatedAndRetainedWithoutChangingTrust) {
+  const auto credentials = crypto::gen_creds("Mizar Device Profile", 2048);
+  const auto uuid = nvhttp::test_support::add_client("device", credentials.x509);
+  const nlohmann::json profile {
+    {"fps", 90}, {"width", 1920}, {"height", 1080}, {"maxKbps", 24000},
+    {"keyboard", false}, {"files", false}, {"hostAudio", false},
+  };
+  const nlohmann::json update {{"uuid", uuid}, {"name", "Desk"}, {"profile", profile}};
+  EXPECT_TRUE(nvhttp::update_client(update));
+  for (const auto &invalid : {nlohmann::json {{"width", 1601}}, nlohmann::json {{"fps", 241}},
+                              nlohmann::json {{"maxKbps", -1}}, nlohmann::json {{"files", "false"}}}) {
+    auto bad = update;
+    bad["name"] = "Bad";
+    bad["profile"] = invalid;
+    EXPECT_FALSE(nvhttp::update_client(bad));
+  }
+  nvhttp::test_support::reset_client_state();
+  nvhttp::test_support::reload_client_state();
+  const auto devices = nvhttp::get_all_clients();
+  const auto it = std::ranges::find_if(devices, [&](const auto &row) { return row.at("uuid") == uuid; });
+  ASSERT_NE(it, devices.end());
+  EXPECT_EQ(it->at("name"), "Desk");
+  for (const auto &[key, value] : profile.items()) EXPECT_EQ(it->at("profile").at(key), value);
+  EXPECT_TRUE(it->at("profile").at("mouse").get<bool>());
+  EXPECT_GT(it->at("pairedAt").get<std::int64_t>(), 0);
+  EXPECT_FALSE(it->contains("cert"));
+}
+
+TEST_F(ClientAuthorizationTest, UnpairRevokesOnlySelectedCertificateAcrossRestart) {
+  const auto removed = crypto::gen_creds("Mizar Removed Client", 2048);
+  const auto retained = crypto::gen_creds("Mizar Retained Client", 2048);
+  const auto uuid = nvhttp::test_support::add_client("removed", removed.x509);
+  ASSERT_FALSE(uuid.empty());
+  ASSERT_FALSE(nvhttp::test_support::add_client("retained", retained.x509).empty());
+  ASSERT_TRUE(nvhttp::test_support::authorize_client_certificate(removed.x509));
+
+  ASSERT_TRUE(nvhttp::unpair_client(uuid));
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(removed.x509));
+  EXPECT_FALSE(nvhttp::unpair_client(uuid));
+  nvhttp::test_support::reset_client_state();
+  nvhttp::test_support::reload_client_state();
+  EXPECT_FALSE(nvhttp::test_support::authorize_client_certificate(removed.x509));
+  EXPECT_TRUE(nvhttp::test_support::authorize_client_certificate(retained.x509));
 }
 
 TEST_F(ClientAuthorizationTest, RePairingReplacesDuplicateCertificateIdentity) {
@@ -392,7 +498,7 @@ namespace {
     std::filesystem::path key_path;
 
     void SetUp() override {
-      temp_dir = std::filesystem::temp_directory_path() / "lumen_test_nvhttp_https_resilience";
+      temp_dir = std::filesystem::temp_directory_path() / "mizar_test_nvhttp_https_resilience";
       std::filesystem::remove_all(temp_dir);
       std::filesystem::create_directories(temp_dir);
 
@@ -711,6 +817,14 @@ TEST(NvHttpVoidLinkEndpointsTest, ServesDisplaysJsonAndArtemisTextClipboard) {
           .friendly_name = "DELL U2723QE",
           .is_primary = false,
           .current_scale_percent = std::nullopt,
+        },
+        {
+          .display_name = "9990001",
+          .device_id = "9990001",
+          .friendly_name = "Mizar Virtual Display",
+          .is_primary = false,
+          .is_virtual = true,
+          .current_scale_percent = 200,
         },
       };
     });

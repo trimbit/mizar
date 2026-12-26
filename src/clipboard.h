@@ -188,6 +188,8 @@ namespace clipboard {
   };
 
   bool valid_mime(std::string_view mime);
+  bool text_or_image_mime(std::string_view mime);
+  bool text_or_image_frame(std::string_view bytes);
   blob_upload_error_e validate_blob_upload_headers(
     bool enabled,
     std::optional<std::string_view> content_length,

@@ -5,11 +5,16 @@
 #include "../tests_common.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <initializer_list>
 #include <limits>
+#include <set>
+#include <string>
 #include <utility>
 #include <src/config.h>
 #include <src/nvhttp.h>
+#include <src/platform/common.h>
+#include <src/platform/macos/virtual_display.h>
 #include <src/platform/macos/virtual_display_geometry.h>
 
 namespace {
@@ -207,16 +212,16 @@ TEST(VirtualDisplayIdentity, RefreshRateNeverChangesIdentity) {
 }
 
 TEST(VirtualDisplayIdentity, NativeResolutionsShareOneIdentity) {
-  // All native geometries share product 0x5678 by design: resolution varies
-  // by mode (proven reliable via the 1x mode-switch path on Tahoe), never
-  // by device. Verified live for 720p/1080p/1440p/4K with zero ICC growth.
+  // All native geometries share MIZAR_VD_NATIVE_PRODUCT_ID (0x4D01) by design:
+  // resolution varies by mode (proven reliable via the 1x mode-switch path on
+  // Tahoe), never by device. Verified live for 720p/1080p/1440p/4K with zero ICC growth.
   std::uint32_t product = 0;
   bool first = true;
   for (const auto dims : std::initializer_list<std::pair<int, int>> {{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}}) {
     const auto geometry = virtual_display::calculate(dims.first, dims.second, 60, 1.0);
     ASSERT_TRUE(geometry.has_value());
     const auto identity = virtual_display::identity_for_geometry(*geometry);
-    EXPECT_EQ(identity.product_id, 0x5678u) << dims.first << "x" << dims.second;
+    EXPECT_EQ(identity.product_id, MIZAR_VD_NATIVE_PRODUCT_ID) << dims.first << "x" << dims.second;
     if (first) {
       product = identity.product_id;
       first = false;
@@ -239,6 +244,25 @@ TEST(VirtualDisplayIdentity, HiDpiGeometrySurvivesABAReturn) {
   EXPECT_NE(id_a1.product_id, id_b.product_id);
   EXPECT_EQ(id_a1.product_id, id_a2.product_id);
   EXPECT_EQ(id_a1.serial_num, id_a2.serial_num);
+}
+
+TEST(VirtualDisplayIdentity, HiDpiProductIdPoolIsStrictlyBounded) {
+  std::set<std::uint32_t> unique_ids;
+  for (int w = 1600; w <= 3840; w += 16) {
+    const int h = (w * 9) / 16;
+    const auto geom = virtual_display::calculate(w, h, 60, 1.5);
+    ASSERT_TRUE(geom.has_value());
+    if (!geom->hidpi) {
+      continue;
+    }
+    const auto pid = virtual_display::product_id(*geom);
+    EXPECT_GE(pid, MIZAR_VD_HIDPI_PRODUCT_ID_BASE);
+    EXPECT_LT(pid, MIZAR_VD_HIDPI_PRODUCT_ID_BASE + MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE);
+    EXPECT_NE(pid, MIZAR_VD_NATIVE_PRODUCT_ID);
+    unique_ids.insert(pid);
+  }
+  EXPECT_FALSE(unique_ids.empty());
+  EXPECT_LE(unique_ids.size(), MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE);
 }
 
 TEST(VirtualDisplayIdentity, HiDpiIdentityRepeatsStably) {
@@ -313,11 +337,19 @@ TEST(VirtualDisplayIdentity, SameGeometryYieldsSameIdentity) {
   EXPECT_EQ(id_first.product_id, id_second.product_id);
   EXPECT_EQ(id_first.serial_num, id_second.serial_num);
 
-  // Pinned values: changing these orphans the ColorSync record created
-  // after the stable-identity fix, so any change is a deliberate migration.
-  EXPECT_EQ(id_first.vendor_id, 0xF0F0u);
-  EXPECT_EQ(id_first.product_id, 0x5678u);
-  EXPECT_EQ(id_first.serial_num, 0x4C554E01u);
+  // Permanently locked Mizar identity values (must never change after first release):
+  EXPECT_EQ(id_first.vendor_id, 0x4D5Au);
+  EXPECT_EQ(id_first.product_id, 0x4D01u);
+  EXPECT_EQ(id_first.serial_num, 0x4D5A5201u);
+  EXPECT_EQ(id_first.vendor_id, MIZAR_VD_VENDOR_ID);
+  EXPECT_EQ(id_first.product_id, MIZAR_VD_NATIVE_PRODUCT_ID);
+  EXPECT_EQ(id_first.serial_num, mizar_vd_serial_for_slot(MIZAR_VD_PRIMARY_SLOT));
+  EXPECT_STREQ(MIZAR_VD_DISPLAY_NAME, "Mizar Virtual Display");
+
+  // Strictly disjoint from legacy Sunshine/Lumen identities so ColorSync records never collide.
+  EXPECT_NE(id_first.vendor_id, 0xF0F0u);
+  EXPECT_NE(id_first.product_id, 0x5678u);
+  EXPECT_NE(id_first.serial_num, 0x4C554E01u);
 }
 
 TEST(VirtualDisplayIdentity, SerialIsStableNotRandomOrPid) {
@@ -330,7 +362,7 @@ TEST(VirtualDisplayIdentity, SerialIsStableNotRandomOrPid) {
   for (int i = 0; i < 100; ++i) {
     EXPECT_EQ(virtual_display::identity_for_geometry(*geometry).serial_num, expected) << "iteration " << i;
   }
-  EXPECT_EQ(lumen_vd_serial_for_slot(LUMEN_VD_PRIMARY_SLOT), expected);
+  EXPECT_EQ(mizar_vd_serial_for_slot(MIZAR_VD_PRIMARY_SLOT), expected);
   EXPECT_NE(expected, 0u);
 }
 
@@ -354,7 +386,9 @@ TEST(VirtualDisplayIdentity, DifferentGeometriesKeepStableDistinctProducts) {
 
   EXPECT_EQ(id_a.product_id, id_a_again.product_id);
   EXPECT_NE(id_a.product_id, id_b.product_id);
-  EXPECT_EQ(id_native.product_id, 0x5678u);
+  EXPECT_EQ(id_native.product_id, MIZAR_VD_NATIVE_PRODUCT_ID);
+  EXPECT_NE(id_a.product_id, MIZAR_VD_NATIVE_PRODUCT_ID);
+  EXPECT_NE(id_b.product_id, MIZAR_VD_NATIVE_PRODUCT_ID);
 
   EXPECT_EQ(id_native.serial_num, id_a.serial_num);
   EXPECT_EQ(id_a.serial_num, id_b.serial_num);
@@ -370,9 +404,54 @@ TEST(VirtualDisplayIdentity, SlotsMapToDistinctStableSerials) {
   const auto slot0 = virtual_display::identity_for_geometry(*geometry, 0);
   const auto slot1 = virtual_display::identity_for_geometry(*geometry, 1);
   const auto slot1_again = virtual_display::identity_for_geometry(*geometry, 1);
+  EXPECT_EQ(slot0.serial_num, 0x4D5A5201u);
+  EXPECT_EQ(slot1.serial_num, 0x4D5A5202u);
   EXPECT_NE(slot0.serial_num, slot1.serial_num);
   EXPECT_EQ(slot1.serial_num, slot1_again.serial_num);
+  // Out-of-range slots saturate deterministically without wrapping.
+  EXPECT_EQ(mizar_vd_serial_for_slot(MIZAR_VD_MAX_SLOT), 0x4D5A52FFu);
+  EXPECT_EQ(mizar_vd_serial_for_slot(0xFFFFFFFFu), 0x4D5A52FFu);
   // Same slot => same vendor/product too: only the serial varies by slot.
   EXPECT_EQ(slot0.vendor_id, slot1.vendor_id);
   EXPECT_EQ(slot0.product_id, slot1.product_id);
+}
+
+TEST(VirtualDisplayConfigDir, HonorsMizarConfigDirAndIgnoresLegacyLumenConfigDir) {
+  const auto restore_env = [](const char *name, const char *prev) {
+    if (prev != nullptr) {
+      setenv(name, prev, 1);
+    } else {
+      unsetenv(name);
+    }
+  };
+  const char *orig_mizar_raw = std::getenv("MIZAR_CONFIG_DIR");
+  const char *orig_lumen_raw = std::getenv("LUMEN_CONFIG_DIR");
+  const std::string orig_mizar = orig_mizar_raw ? orig_mizar_raw : "";
+  const std::string orig_lumen = orig_lumen_raw ? orig_lumen_raw : "";
+  const bool had_mizar = orig_mizar_raw != nullptr;
+  const bool had_lumen = orig_lumen_raw != nullptr;
+
+  unsetenv("MIZAR_CONFIG_DIR");
+  unsetenv("LUMEN_CONFIG_DIR");
+
+  char baseline_buf[4096] = {};
+  ASSERT_TRUE(virtual_display_resolve_config_dir(baseline_buf, sizeof(baseline_buf)));
+  const std::string expected_default = platf::appdata().string();
+  EXPECT_EQ(std::string(baseline_buf), expected_default);
+
+  // Setting legacy LUMEN_CONFIG_DIR must have zero effect on Mizar.
+  setenv("LUMEN_CONFIG_DIR", "/tmp/legacy-lumen-config-dir-should-be-ignored", 1);
+  char with_legacy_buf[4096] = {};
+  ASSERT_TRUE(virtual_display_resolve_config_dir(with_legacy_buf, sizeof(with_legacy_buf)));
+  EXPECT_EQ(std::string(with_legacy_buf), expected_default);
+  EXPECT_EQ(platf::appdata().string(), expected_default);
+
+  // Setting MIZAR_CONFIG_DIR overrides the virtual display config dir cleanly.
+  setenv("MIZAR_CONFIG_DIR", "/tmp/mizar-custom-config-dir", 1);
+  char with_mizar_buf[4096] = {};
+  ASSERT_TRUE(virtual_display_resolve_config_dir(with_mizar_buf, sizeof(with_mizar_buf)));
+  EXPECT_EQ(std::string(with_mizar_buf), "/tmp/mizar-custom-config-dir");
+
+  restore_env("MIZAR_CONFIG_DIR", had_mizar ? orig_mizar.c_str() : nullptr);
+  restore_env("LUMEN_CONFIG_DIR", had_lumen ? orig_lumen.c_str() : nullptr);
 }

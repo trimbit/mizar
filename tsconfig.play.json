@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false
+  },
+  "include": [
+    "src_assets/common/assets/web/play/**/*.js",
+    "src_assets/common/assets/web/play/**/*.ts",
+    "src_assets/common/assets/web/play/**/*.d.ts",
+    "src_assets/common/assets/web/play/**/*.vue"
+  ]
+}

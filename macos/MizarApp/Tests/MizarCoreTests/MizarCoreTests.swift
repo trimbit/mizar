@@ -18,39 +18,39 @@ final class MizarCoreTests: XCTestCase {
         XCTAssertNil(NetworkDiscovery.classify(interfaceName: "en0", ipv4Address: "8.8.8.8"))
     }
 
-    func testEngineStatusDecodingLegacyAndExtendedFields() throws {
-        let json = """
+    func testUnifiedIPCContractDecodingAndViolations() throws {
+        // Real C++ local_control status fixture (single current contract, no legacy aliases).
+        let cppStatusFixture = """
         {
           "ok": true,
           "data": {
+            "instanceId": "mizar-g2-abcd1234",
+            "pid": 42420,
+            "generation": 2,
             "version": "0.3.0",
             "hostName": "Studio-M4",
             "webPort": 47990,
+            "readiness": "ready",
+            "httpReady": true,
+            "localAuthTokenReady": true,
+            "localAuthTokenPath": "/tmp/mizar-test/local-auth.token",
             "credentialsConfigured": true,
+            "remoteAccessEnabled": true,
             "screenCaptureAllowed": true,
             "activeSessions": 1,
             "runningAppId": 1,
-            "local_auth_token_path": "/tmp/mizar-test/local-auth.token",
-            "active_sessions": [
+            "pairingPending": true,
+            "streamEvents": [{ "sequence": 8, "sessionId": "webrtc-1", "kind": "started" }],
+            "sessions": [
               {
-                "id": "sess-1",
-                "type": "webrtc",
+                "id": "webrtc-1",
                 "clientName": "iPad Pro",
                 "appName": "Desktop",
+                "address": "192.168.1.50",
+                "transport": "webrtc",
                 "width": 2560,
                 "height": 1600,
                 "fps": 120,
-                "startedAt": "2026-12-20T18:00:00Z"
-              }
-            ],
-            "sessions": [
-              {
-                "clientName": "Legacy Client",
-                "address": "192.168.1.88",
-                "transport": "moonlight",
-                "width": 1920,
-                "height": 1080,
-                "fps": 60,
                 "scale": 1.0,
                 "bitrateKbps": 38000
               }
@@ -62,70 +62,128 @@ final class MizarCoreTests: XCTestCase {
         }
         """.data(using: .utf8)!
 
-        let decoded = try JSONDecoder().decode(ControlResponse<EngineStatusPayload>.self, from: json)
-        XCTAssertTrue(decoded.ok)
-        XCTAssertEqual(decoded.data?.hostName, "Studio-M4")
-        XCTAssertEqual(decoded.data?.localAuthTokenPath, "/tmp/mizar-test/local-auth.token")
-        XCTAssertEqual(decoded.data?.sessions.first?.id, "sess-1")
-        XCTAssertEqual(decoded.data?.sessions.first?.transportLabel, "Web /Play")
-        XCTAssertEqual(decoded.data?.pairedClients.count, 1)
+        let status = try ControlSocketClient.decodeEnvelope(cppStatusFixture, as: EngineStatusPayload.self)
+        XCTAssertEqual(status.instanceId, "mizar-g2-abcd1234")
+        XCTAssertEqual(status.pid, 42420)
+        XCTAssertEqual(status.generation, 2)
+        XCTAssertEqual(status.hostName, "Studio-M4")
+        XCTAssertEqual(status.readiness, .ready)
+        XCTAssertTrue(status.httpReady)
+        XCTAssertTrue(status.remoteAccessEnabled)
+        XCTAssertTrue(status.localAuthTokenReady)
+        XCTAssertEqual(status.localAuthTokenPath, "/tmp/mizar-test/local-auth.token")
+        XCTAssertTrue(status.pairingPending)
+        XCTAssertEqual(status.streamEvents, [StreamEvent(sequence: 8, sessionId: "webrtc-1", kind: "started")])
+        XCTAssertEqual(status.sessions.count, 1)
+        XCTAssertEqual(status.sessions.first?.id, "webrtc-1")
+        XCTAssertEqual(status.sessions.first?.transportLabel, "Web /Play")
+        XCTAssertEqual(status.sessions.first?.bitrateText, "38.0 Mbps")
+        XCTAssertEqual(status.pairedClients.count, 1)
 
-        // Legacy payload without local_auth_token_path or active_sessions still decodes cleanly
-        let legacyJSON = """
+        // Real C++ restart & shutdown response fixtures.
+        let restartFixture = """
+        {"ok":true,"data":{"restarting":true,"instanceId":"mizar-g2-abcd1234","pid":42420,"generation":2}}
+        """.data(using: .utf8)!
+        let restart = try ControlSocketClient.decodeEnvelope(restartFixture, as: RestartResult.self)
+        XCTAssertTrue(restart.restarting)
+        XCTAssertEqual(restart.instanceId, "mizar-g2-abcd1234")
+        XCTAssertEqual(restart.pid, 42420)
+        XCTAssertEqual(restart.generation, 2)
+
+        let shutdownFixture = """
+        {"ok":true,"data":{"shuttingDown":true,"instanceId":"mizar-g2-abcd1234","pid":42420,"generation":2}}
+        """.data(using: .utf8)!
+        let shutdown = try ControlSocketClient.decodeEnvelope(shutdownFixture, as: ShutdownResult.self)
+        XCTAssertTrue(shutdown.shuttingDown)
+        XCTAssertEqual(shutdown.pid, 42420)
+
+        // Real C++ structured error fixture.
+        let errorFixture = """
+        {"ok":false,"error":{"code":"unknown_command","message":"Unknown command: nope"}}
+        """.data(using: .utf8)!
+        XCTAssertThrowsError(try ControlSocketClient.decodeEnvelope(errorFixture, as: EngineStatusPayload.self)) { err in
+            XCTAssertEqual(err as? ControlSocketError, .remoteError(code: "unknown_command", message: "Unknown command: nope"))
+        }
+
+        // Legacy-only payload (missing instanceId/pid/generation/readiness/httpReady, using snake_case aliases) must fail explicitly!
+        let legacyPayload = """
         {
           "ok": true,
           "data": {
             "version": "0.2.0",
-            "hostName": "MacBook",
+            "hostName": "OldMac",
             "webPort": 47990,
             "credentialsConfigured": false,
             "screenCaptureAllowed": true,
-            "activeSessions": 1,
+            "activeSessions": 0,
             "runningAppId": 0,
-            "sessions": [
-              {
-                "clientName": "iPhone",
-                "address": "192.168.1.20",
-                "transport": "moonlight",
-                "width": 2560,
-                "height": 1600,
-                "fps": 120,
-                "scale": 1.5,
-                "bitrateKbps": 38000
-              }
-            ],
+            "local_auth_token_path": "/tmp/legacy/token",
+            "sessions": [],
             "pairedClients": []
           }
         }
         """.data(using: .utf8)!
+        XCTAssertThrowsError(try ControlSocketClient.decodeEnvelope(legacyPayload, as: EngineStatusPayload.self)) { err in
+            guard case ControlSocketError.contractViolation(let detail) = err else {
+                XCTFail("Expected contractViolation for legacy payload, got \(err)")
+                return
+            }
+            XCTAssertTrue(detail.contains("instanceId"), "Expected explicit field error, got: \(detail)")
+        }
 
-        let legacy = try JSONDecoder().decode(ControlResponse<EngineStatusPayload>.self, from: legacyJSON)
-        XCTAssertTrue(legacy.ok)
-        XCTAssertNil(legacy.data?.localAuthTokenPath)
-        XCTAssertEqual(legacy.data?.sessions.first?.bitrateText, "38.0 Mbps")
-        XCTAssertEqual(legacy.data?.sessions.first?.transportLabel, "Moonlight")
-
-        // Standard camelCase localAuthTokenPath (per #10)
-        let camelJSON = """
+        // Invalid invariant values (e.g., pid <= 0, invalid readiness enum, missing data when ok=true, string error instead of object) must fail explicitly.
+        let badReadiness = """
         {
           "ok": true,
           "data": {
+            "instanceId": "mizar-1",
+            "pid": 100,
+            "generation": 1,
             "version": "0.3.0",
-            "hostName": "Mini-M4",
+            "hostName": "Studio",
             "webPort": 47990,
+            "readiness": "legacy_ok",
+            "httpReady": true,
+            "localAuthTokenReady": true,
+            "localAuthTokenPath": "/tmp/token",
             "credentialsConfigured": true,
+            "remoteAccessEnabled": true,
             "screenCaptureAllowed": true,
             "activeSessions": 0,
             "runningAppId": 0,
             "sessions": [],
-            "pairedClients": [],
-            "localAuthTokenPath": "/tmp/mizar-camel/local-auth.token"
+            "pairedClients": []
           }
         }
         """.data(using: .utf8)!
-        let camel = try JSONDecoder().decode(ControlResponse<EngineStatusPayload>.self, from: camelJSON)
-        XCTAssertTrue(camel.ok)
-        XCTAssertEqual(camel.data?.localAuthTokenPath, "/tmp/mizar-camel/local-auth.token")
+        XCTAssertThrowsError(try ControlSocketClient.decodeEnvelope(badReadiness, as: EngineStatusPayload.self)) { err in
+            guard case ControlSocketError.contractViolation(let detail) = err else {
+                XCTFail("Expected contractViolation, got \(err)")
+                return
+            }
+            XCTAssertTrue(detail.contains("readiness"), "Expected readiness violation, got: \(detail)")
+        }
+
+        let legacyStringError = """
+        {"ok":false,"error":"plain string error"}
+        """.data(using: .utf8)!
+        XCTAssertThrowsError(try ControlSocketClient.decodeEnvelope(legacyStringError, as: EngineStatusPayload.self)) { err in
+            guard case ControlSocketError.contractViolation = err else {
+                XCTFail("Expected contractViolation for legacy string error, got \(err)")
+                return
+            }
+        }
+
+        let missingData = """
+        {"ok":true}
+        """.data(using: .utf8)!
+        XCTAssertThrowsError(try ControlSocketClient.decodeEnvelope(missingData, as: EngineStatusPayload.self)) { err in
+            guard case ControlSocketError.contractViolation(let detail) = err else {
+                XCTFail("Expected contractViolation for missing data, got \(err)")
+                return
+            }
+            XCTAssertTrue(detail.contains("data"))
+        }
     }
 
     func testLoopbackHostAndTLSChallengeValidation() {
@@ -272,6 +330,57 @@ final class MizarCoreTests: XCTestCase {
         XCTAssertFalse(script.contains("document.cookie"))
         XCTAssertFalse(script.contains("window.localToken"))
         XCTAssertTrue(script.contains("Object.freeze"))
+
+        // Every RPC method in BridgeRPCValidator.allowedMethods must be exposed by the bootstrap script.
+        for method in BridgeRPCValidator.allowedMethods {
+            XCTAssertTrue(
+                script.contains("call(\"\(method)\""),
+                "Bootstrap script must expose allowed RPC method '\(method)'"
+            )
+        }
+
+        // Response and host-event script builders emit valid JSON and never expose tokens.
+        let responseJS = MizarBridgeScriptBuilder.buildBridgeResponseScript(
+            id: "mizar-9",
+            ok: true,
+            result: ["restarting": true],
+            error: nil
+        )
+        XCTAssertTrue(responseJS.contains("mizar:bridge-response"))
+        XCTAssertTrue(responseJS.contains("\"restarting\":true"))
+        XCTAssertFalse(responseJS.contains(token))
+
+        let eventJS = MizarBridgeScriptBuilder.buildHostEventScript(
+            type: "tokenRotated",
+            data: ["generation": 2, "coreGeneration": 2, "webPort": 47990]
+        )
+        XCTAssertTrue(eventJS.contains("mizar:host-event"))
+        XCTAssertTrue(eventJS.contains("\"type\":\"tokenRotated\""))
+        XCTAssertFalse(eventJS.contains(token))
+    }
+
+    func testBridgePayloadDictionariesMatchAdminContract() {
+        let perms = PermissionSnapshot(
+            screenRecording: true,
+            accessibility: false,
+            systemAudio: true,
+            microphoneGranted: false
+        )
+        let permsDict = perms.bridgeDictionary(coreScreenCaptureAllowed: true)
+        XCTAssertEqual(permsDict["screenRecording"] as? Bool, true)
+        XCTAssertEqual(permsDict["accessibility"] as? Bool, false)
+        XCTAssertEqual(permsDict["systemAudio"] as? Bool, true)
+        XCTAssertEqual(permsDict["microphone"] as? Bool, false)
+        XCTAssertEqual(permsDict["coreReady"] as? Bool, false)
+        XCTAssertEqual(permsDict["coreCaptureAllowed"] as? Bool, true)
+
+        let endpoint = NetworkEndpoint(interfaceName: "en0", address: "192.168.1.42", kind: .lan)
+        let epDict = endpoint.bridgeDictionary(port: 47990, isPrimary: true)
+        XCTAssertEqual(epDict["address"] as? String, "192.168.1.42")
+        XCTAssertEqual(epDict["kind"] as? String, "lan")
+        XCTAssertEqual(epDict["adminUrl"] as? String, "https://192.168.1.42:47990")
+        XCTAssertEqual(epDict["playUrl"] as? String, "https://192.168.1.42:47990/play")
+        XCTAssertEqual(epDict["isPrimary"] as? Bool, true)
     }
 
     func testLocalAuthTokenLoaderSecurityChecks() throws {
@@ -349,6 +458,20 @@ final class MizarCoreTests: XCTestCase {
         XCTAssertEqual(policy.delayForAttempt(3), 4.0)
         XCTAssertNil(policy.delayForAttempt(4))
         XCTAssertNil(policy.delayForAttempt(0))
+    }
+
+    func testDiagnosticsSanitizesStructuredExportsAndWholeHeaderValues() throws {
+        let marker = UUID().uuidString
+        let lines = ["Authorization: Bearer \(marker)", "Cookie: session=a; other=\(marker)",
+                     "{\"password\": \"two words \(marker)\"}", "turn:user:\(marker)@example.org",
+                     "https://host/?access_token=\(marker)", "normal log"]
+        let report: [String: Any] = ["logs": lines, "nested": [["apiKey": marker, "clientSecret": marker]]]
+        let clean = DiagnosticsExporter.sanitizedJSON(report, localToken: nil)
+        let data = try JSONSerialization.data(withJSONObject: clean)
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(text.contains(marker))
+        XCTAssertTrue(text.contains("normal log"))
+        XCTAssertFalse(DiagnosticsExporter.sanitize("unexpected \(marker)", localToken: marker).contains(marker))
     }
 
     func testDiagnosticsSanitizerMasksHomeAndSecrets() {

@@ -1,51 +1,140 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   LogOut,
   Power,
   RefreshCw,
   RotateCcw,
   RotateCw,
   ScrollText,
-  Search,
+  Wrench,
 } from 'lucide-vue-next';
+import PageTabs from '../../PageTabs.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
+import FilterChip from '../components/FilterChip.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
-import { api } from '../lib/api';
+import { api, type ActiveSession, type HistoryEntry } from '../lib/api';
+import { errorText } from '../lib/errorText';
+import { runHostPower } from '../lib/hostPower';
+import { createLogFollower } from '../lib/logFollower';
 import { mizarBridge } from '../lib/mizarBridge';
+import type { PageTarget } from '../lib/router';
+import type { ToastInput } from '../lib/toasts';
+import { usePageTab } from '../lib/usePageTab';
 import { filterLogs, parseLogPayload, type LogLevel, type ParsedLogLine } from '../lib/validators';
 
 const props = defineProps<{
+  target?: PageTarget;
   isNative: boolean;
   canSignOut: boolean;
+  activeSessions: ActiveSession[];
 }>();
 
 const emit = defineEmits<{
   (e: 'copy', text: string): void;
   (e: 'sign-out'): void;
-  (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
+  (e: 'toast', payload: ToastInput): void;
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const { tabs, tab } = usePageTab(() => 'logs', () => props.target);
 const rawLines = ref<ParsedLogLine[]>([]);
 const logPath = ref('');
 const tailCount = ref(300);
-const autoRefresh = ref(true);
 const levelFilter = ref<'ALL' | LogLevel>('ALL');
+/** Set by the search in the top bar */
 const query = ref('');
-const loading = ref(true);
+const loading = ref(false);
+const viewer = ref<HTMLDivElement>();
+const follower = createLogFollower({ box: () => viewer.value, onResume: () => void fetchLogs() });
+const { following } = follower;
+const exporting = ref(false);
+const redacted = ref(false);
+const moduleFilter = ref('');
+/** Past streams, newest first. Picking one shows what was logged while it ran. */
+const streams = ref<HistoryEntry[]>([]);
+const stream = ref<HistoryEntry>();
+const streamId = computed({
+  get: () => stream.value?.id ?? '',
+  set: (id) => showStream(streams.value.find((entry) => entry.id === id)),
+});
+const from = ref('');
+const until = ref('');
+const invalidTime = computed(() => !!(from.value && until.value && from.value > until.value));
+const modules = computed(() => [...new Set(rawLines.value.map((l) => l.module).concat(moduleFilter.value).filter(Boolean))].sort());
+let requestId = 0;
 const activeHitIndex = ref(-1);
 
 const confirmRestart = ref(false);
 const confirmQuit = ref(false);
+const confirmResetDisplay = ref(false);
 const busyAction = ref(false);
 let timer: number | null = null;
 
-const filtered = computed(() => filterLogs(rawLines.value, levelFilter.value, query.value));
+const filtered = computed(() => filterLogs(rawLines.value, levelFilter.value, query.value, {
+  module: moduleFilter.value, from: from.value, until: until.value,
+}));
+/** Lines of one stream, or lines with a text the user searched for. Looks further back than the usual tail. */
+function applyTarget(target: PageTarget | undefined) {
+  if (!target?.session && !target?.query) return;
+  resetFilters();
+  query.value = target.query ?? '';
+  if (target.query) tailCount.value = 2000;
+  stream.value = target.session;
+  if (target.session) following.value = false;
+}
+async function showStream(entry: HistoryEntry | undefined) {
+  stream.value = entry;
+  from.value = until.value = '';
+  rawLines.value = [];
+  following.value = !entry;
+  await fetchLogs();
+  if (entry) follower.pauseAt(() => viewer.value?.scrollTo(0, 0));
+}
+const time = (ms: number, date = true) => new Date(ms).toLocaleString(locale.value === 'zh' ? 'zh-CN' : 'en-US',
+  { ...(date && { month: 'short', day: 'numeric' }), hour: '2-digit', minute: '2-digit' });
+const streamLabel = (entry: HistoryEntry) =>
+  `${entry.name || t('devices.unnamed')} · ${time(entry.startedAt)} – ${time(entry.endedAt, false)}`;
+async function loadStreams() {
+  // Without the history the page still shows the newest lines.
+  const past = await api.history().then((result) => result.entries, () => []);
+  streams.value = (Array.isArray(past) ? past : []).slice(0, 20);
+}
+// The log box cannot scroll while another tab is open.
+watch(tab, () => void nextTick(follower.refresh));
+watch(() => props.target, (target) => {
+  applyTarget(target);
+  void fetchLogs();
+});
+function resetFilters() {
+  query.value = moduleFilter.value = from.value = until.value = '';
+  levelFilter.value = 'ALL';
+}
+function clearFilters() {
+  resetFilters();
+  if (stream.value) void showStream(undefined);
+}
+watch([levelFilter, query, moduleFilter, from, until], () => {
+  activeHitIndex.value = -1;
+  nextTick(follower.refresh);
+});
+async function exportFiltered() {
+  if (!redacted.value || exporting.value || !filtered.value.length) return;
+  exporting.value = true;
+  try {
+    const result = await mizarBridge.exportDiagnostics(filtered.value.map((l) => l.raw).join('\n'), 'mizar-logs.txt');
+    if (result.saved) emit('toast', { tone: 'ok', message: t('logs.exported') });
+  } catch (error) {
+    emit('toast', { tone: 'danger', message: errorText(error, t) });
+  } finally {
+    exporting.value = false;
+  }
+}
 
 const issueIndices = computed(() =>
   filtered.value
@@ -53,23 +142,35 @@ const issueIndices = computed(() =>
     .filter((pos) => pos >= 0),
 );
 
-async function fetchLogs() {
+async function fetchLogs(automatic = false) {
+  if (automatic && (stream.value || loading.value || !following.value || document.hidden)) return;
+  const id = ++requestId;
   loading.value = true;
   try {
-    const res = await api.getLogs(tailCount.value);
+    // The encoder and the connection are set up a moment before the stream counts as started.
+    const res = await api.getLogs(stream.value
+      ? { from: stream.value.startedAt - 5000, until: stream.value.endedAt + 3000 } : tailCount.value);
+    if (id !== requestId || (automatic && !following.value)) return;
+    redacted.value = typeof res !== 'string' && res.redacted === true;
     const parsed = parseLogPayload(res);
+    activeHitIndex.value = -1;
     rawLines.value = parsed.lines;
-    if (parsed.logPath) logPath.value = parsed.logPath;
+    logPath.value = parsed.logPath;
+    await nextTick();
+    if (id === requestId) follower.refresh();
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    // The page already shows that the host is unreachable. The next automatic refresh tries again.
+    if (id !== requestId || automatic) return;
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
-    loading.value = false;
+    if (id === requestId) loading.value = false;
   }
 }
 
 function jumpIssue(dir: 'prev' | 'next') {
   const hits = issueIndices.value;
   if (hits.length === 0) return;
+  following.value = false;
   if (dir === 'next') {
     const next = hits.find((i) => i > activeHitIndex.value);
     activeHitIndex.value = next !== undefined ? next : hits[0];
@@ -79,7 +180,7 @@ function jumpIssue(dir: 'prev' | 'next') {
   }
   nextTick(() => {
     const el = document.querySelector(`[data-log-pos="${activeHitIndex.value}"]`);
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    follower.pauseAt(() => el?.scrollIntoView({ block: 'center' }));
   });
 }
 
@@ -88,115 +189,126 @@ function copyFiltered() {
 }
 
 async function resetDisplay() {
+  busyAction.value = true;
   try {
     await api.resetDisplayPersistence();
     emit('toast', { tone: 'ok', message: t('logs.resetDisplayDone') });
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
+  } finally {
+    confirmResetDisplay.value = false;
+    busyAction.value = false;
   }
+}
+
+async function runPower(action: 'restart' | 'quit') {
+  busyAction.value = true;
+  await runHostPower(action, { t, toast: (toast) => emit('toast', toast), done: `logs.${action}Done`, failed: `logs.${action}Failed` });
+  busyAction.value = false;
 }
 
 async function runRestart() {
-  busyAction.value = true;
-  try {
-    emit('toast', { tone: 'info', message: t('logs.restartDone') });
-    confirmRestart.value = false;
-    if (props.isNative && (await mizarBridge.restartEngine())) return;
-    await api.restart();
-  } finally {
-    busyAction.value = false;
-  }
+  await runPower('restart');
+  confirmRestart.value = false;
 }
 
 async function runQuit() {
-  busyAction.value = true;
-  try {
-    confirmQuit.value = false;
-    if (props.isNative && (await mizarBridge.quitApp())) return;
-    await api.shutdown();
-  } finally {
-    busyAction.value = false;
-  }
-}
-
-function syncTimer() {
-  if (timer !== null) {
-    clearInterval(timer);
-    timer = null;
-  }
-  if (autoRefresh.value) {
-    timer = window.setInterval(fetchLogs, 4000);
-  }
+  await runPower('quit');
+  confirmQuit.value = false;
 }
 
 onMounted(() => {
+  applyTarget(props.target);
   fetchLogs();
-  syncTimer();
+  void loadStreams();
+  timer = window.setInterval(() => fetchLogs(true), 4000);
 });
 
 onBeforeUnmount(() => {
+  ++requestId;
   if (timer !== null) clearInterval(timer);
 });
 </script>
 
 <template>
   <div class="mz-stack">
-    <section class="mz-card">
+    <PageTabs v-model="tab" :tabs="tabs" :label="t('tabs.label')">
+      <template v-if="tab === 'engine'">
+        <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.refresh')" :disabled="loading" @click="fetchLogs()">
+          <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
+        </button>
+        <button type="button" class="mz-btn mz-btn-sm" :disabled="!filtered.length" @click="copyFiltered">
+          <Copy :size="14" />{{ t('logs.copyFiltered') }}
+        </button>
+        <button type="button" class="mz-btn mz-btn-sm" :disabled="!redacted || !filtered.length || exporting" @click="exportFiltered">
+          <Download :size="14" />{{ t('logs.export') }}
+        </button>
+      </template>
+    </PageTabs>
+    <section v-show="tab === 'engine'" class="mz-card">
       <div class="mz-card-head">
         <div>
           <h2 class="mz-card-title">
-            <ScrollText :size="16" style="color: var(--mz-accent);" />
-            {{ t('logs.title') }}
+            <ScrollText :size="16" />
+            {{ t('tabs.engine') }}
           </h2>
           <p class="mz-card-sub">{{ t('logs.subtitle') }}</p>
         </div>
 
-        <div class="mz-row" style="gap: 10px;">
-          <label class="mz-row" style="gap: 6px; font-size: 12.5px; color: var(--mz-text-secondary);">
-            <span>{{ t('logs.autoRefresh') }}</span>
-            <ToggleSwitch v-model="autoRefresh" @update:model-value="syncTimer" />
-          </label>
-          <select v-model.number="tailCount" class="mz-select tabular" style="width: 104px; padding: 5px 8px;" @change="fetchLogs">
-            <option :value="100">100</option>
-            <option :value="300">300</option>
-            <option :value="800">800</option>
-            <option :value="2000">2000</option>
-          </select>
-          <button type="button" class="mz-btn mz-btn-sm" @click="fetchLogs">
-            <RefreshCw :size="14" :class="{ 'mz-spin': loading }" />
-            {{ t('common.refresh') }}
-          </button>
-        </div>
+        <FilterChip v-if="query" :text="query" @clear="query = ''" />
       </div>
 
-      <div class="mz-row-between" style="margin-bottom: 12px; gap: 10px;">
+      <div class="mz-row-between log-tools">
         <div class="mz-seg">
           <button v-for="lvl in (['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const)" :key="lvl" type="button" class="mz-seg-btn" :class="{ active: levelFilter === lvl }" @click="levelFilter = lvl; activeHitIndex = -1">
             {{ lvl === 'ALL' ? t('logs.filterAll') : lvl }}
           </button>
         </div>
-
-        <div class="mz-row" style="flex: 1; justify-content: flex-end; min-width: 240px;">
-          <div class="mz-input-group" style="max-width: 280px; width: 100%;">
-            <Search :size="14" style="color: var(--mz-text-muted);" />
-            <input v-model="query" class="mz-input" style="padding: 6px 9px;" :placeholder="t('logs.searchPlaceholder')" />
-          </div>
-          <button type="button" class="mz-btn mz-btn-sm" :disabled="issueIndices.length === 0" :title="t('logs.prevIssue')" @click="jumpIssue('prev')">
+        <div class="mz-row">
+          <span class="mz-hint tabular">{{ filtered.length }} / {{ rawLines.length }}</span>
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :disabled="issueIndices.length === 0" :title="t('logs.prevIssue')" @click="jumpIssue('prev')">
             <ChevronUp :size="14" />
           </button>
-          <button type="button" class="mz-btn mz-btn-sm" :disabled="issueIndices.length === 0" :title="t('logs.nextIssue')" @click="jumpIssue('next')">
+          <button type="button" class="mz-btn mz-btn-sm mz-btn-icon" :disabled="issueIndices.length === 0" :title="t('logs.nextIssue')" @click="jumpIssue('next')">
             <ChevronDown :size="14" />
           </button>
-          <button type="button" class="mz-btn mz-btn-sm" @click="copyFiltered">
-            <Copy :size="13" />
-            {{ t('logs.copyFiltered') }}
-          </button>
+          <button type="button" class="mz-btn mz-btn-sm" @click="clearFilters">{{ t('logs.clearFilters') }}</button>
+          <label class="mz-row follow" :title="t('logs.followHint')">
+            <span>{{ t('logs.follow') }}</span>
+            <ToggleSwitch :model-value="following" :disabled="!!stream" :label="t('logs.follow')" @update:model-value="follower.set" />
+          </label>
         </div>
       </div>
 
-      <div class="mz-log-viewer" role="region" aria-label="Logs">
+      <div class="log-filters" :class="{ 'one-stream': stream }">
+        <label>{{ t('logs.module') }}
+          <select v-model="moduleFilter" class="mz-select">
+            <option value="">{{ t('logs.allModules') }}</option>
+            <option v-for="name in modules" :key="name">{{ name }}</option>
+          </select>
+        </label>
+        <label>{{ t('logs.session') }}
+          <select v-model="streamId" class="mz-select" :title="stream && streamLabel(stream)">
+            <option value="">{{ t('logs.allSessions') }}</option>
+            <option v-if="stream && !streams.some((entry) => entry.id === streamId)" :value="streamId">{{ streamLabel(stream) }}</option>
+            <option v-for="entry in streams" :key="entry.id" :value="entry.id">{{ streamLabel(entry) }}</option>
+          </select>
+        </label>
+        <!-- A stream is always read as a whole. -->
+        <template v-if="!stream">
+          <label>{{ t('logs.lines') }}
+            <select v-model.number="tailCount" class="mz-select tabular" @change="fetchLogs()">
+              <option v-for="count in [100, 300, 800, 2000]" :key="count" :value="count">{{ count }}</option>
+            </select>
+          </label>
+          <label>{{ t('logs.startTime') }}<input v-model="from" type="datetime-local" class="mz-input" /></label>
+          <label>{{ t('logs.until') }}<input v-model="until" type="datetime-local" class="mz-input" /></label>
+        </template>
+      </div>
+      <div v-if="invalidTime" class="mz-hint" role="alert">{{ t('logs.invalidTime') }}</div>
+      <div ref="viewer" class="mz-log-viewer" role="region" :aria-label="t('nav.logs')" tabindex="0" @scroll.passive="stream || follower.onScroll()">
         <div v-if="filtered.length === 0" style="padding: 36px 16px; text-align: center; color: #8496af;">
-          {{ t('logs.empty') }}
+          {{ t(loading ? 'common.loading' : stream && !rawLines.length ? 'logs.sessionEmpty' : 'logs.empty') }}
         </div>
         <div
           v-for="(line, pos) in filtered"
@@ -210,64 +322,59 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="logPath" class="mz-hint mono" style="margin-top: 8px; word-break: break-all;">
-        {{ t('logs.logPath') }}: {{ logPath }}
+      <div v-if="logPath" class="mz-hint" style="margin-top: 8px; word-break: break-all;">
+        {{ t('logs.logPath') }} <code>{{ logPath }}</code>
       </div>
     </section>
 
     <!-- Maintenance Actions -->
-    <section class="mz-card">
+    <section v-if="tab === 'maintenance'" class="mz-card">
       <div class="mz-card-head">
         <div>
-          <h3 class="mz-card-title">{{ t('logs.maintenanceTitle') }}</h3>
+          <h2 class="mz-card-title"><Wrench :size="16" />{{ t('tabs.maintenance') }}</h2>
           <p class="mz-card-sub">{{ t('logs.maintenanceSub') }}</p>
         </div>
       </div>
 
-      <div class="mz-stack-sm">
-        <div class="mz-list-item">
-          <div>
-            <div style="font-weight: 620;">{{ t('logs.resetDisplay') }}</div>
-            <div class="mz-hint">{{ t('logs.resetDisplayDesc') }}</div>
-          </div>
-          <button type="button" class="mz-btn mz-btn-sm" @click="resetDisplay">
-            <RotateCcw :size="14" />
-            {{ t('common.reset') }}
-          </button>
+      <div id="reset-display" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('logs.resetDisplay') }}</div>
+          <div class="mz-hint">{{ t('logs.resetDisplayDesc') }}</div>
         </div>
-
-        <div class="mz-list-item">
-          <div>
-            <div style="font-weight: 620;">{{ t('logs.restartEngine') }}</div>
-            <div class="mz-hint">{{ t('logs.restartEngineDesc') }}</div>
-          </div>
-          <button type="button" class="mz-btn mz-btn-sm" @click="confirmRestart = true">
-            <RotateCw :size="14" />
-            {{ t('logs.restartEngine') }}
-          </button>
+        <button type="button" class="mz-btn mz-btn-sm" @click="confirmResetDisplay = true">
+          <RotateCcw :size="14" />
+          {{ t('common.reset') }}
+        </button>
+      </div>
+      <div id="restart-engine" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('logs.restartEngine') }}</div>
+          <div class="mz-hint">{{ t('logs.restartEngineDesc') }}</div>
         </div>
-
-        <div v-if="isNative" class="mz-list-item">
-          <div>
-            <div style="font-weight: 620;">{{ t('logs.quitApp') }}</div>
-            <div class="mz-hint">{{ t('logs.quitAppDesc') }}</div>
-          </div>
-          <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="confirmQuit = true">
-            <Power :size="14" />
-            {{ t('logs.quitApp') }}
-          </button>
+        <button type="button" class="mz-btn mz-btn-sm" @click="confirmRestart = true">
+          <RotateCw :size="14" />
+          {{ t('logs.restartEngine') }}
+        </button>
+      </div>
+      <div v-if="isNative" id="quit-app" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('logs.quitApp') }}</div>
+          <div class="mz-hint">{{ t('logs.quitAppDesc') }}</div>
         </div>
-
-        <div v-if="canSignOut" class="mz-list-item">
-          <div>
-            <div style="font-weight: 620;">{{ t('common.signOut') }}</div>
-            <div class="mz-hint">{{ t('logs.signOutDesc') }}</div>
-          </div>
-          <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="emit('sign-out')">
-            <LogOut :size="14" />
-            {{ t('common.signOut') }}
-          </button>
+        <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="confirmQuit = true">
+          <Power :size="14" />
+          {{ t('logs.quitApp') }}
+        </button>
+      </div>
+      <div v-if="canSignOut" id="sign-out" class="mz-form-row">
+        <div class="mz-form-row-meta">
+          <div class="mz-label">{{ t('common.signOut') }}</div>
+          <div class="mz-hint">{{ t('logs.signOutDesc') }}</div>
         </div>
+        <button type="button" class="mz-btn mz-btn-danger mz-btn-sm" @click="emit('sign-out')">
+          <LogOut :size="14" />
+          {{ t('common.signOut') }}
+        </button>
       </div>
     </section>
 
@@ -277,6 +384,7 @@ onBeforeUnmount(() => {
       :body="t('logs.restartConfirmBody')"
       :confirm-label="t('logs.restartEngine')"
       :busy="busyAction"
+      :sessions="activeSessions"
       @confirm="runRestart"
       @cancel="confirmRestart = false"
     />
@@ -287,9 +395,34 @@ onBeforeUnmount(() => {
       :body="t('logs.quitConfirmBody')"
       :confirm-label="t('logs.quitApp')"
       :busy="busyAction"
+      :sessions="activeSessions"
       danger
       @confirm="runQuit"
       @cancel="confirmQuit = false"
     />
+
+    <ConfirmModal
+      :open="confirmResetDisplay"
+      :title="t('logs.resetDisplayConfirmTitle')"
+      :body="t('logs.resetDisplayConfirmBody')"
+      :confirm-label="t('common.reset')"
+      :busy="busyAction"
+      :sessions="activeSessions"
+      danger
+      @confirm="resetDisplay"
+      @cancel="confirmResetDisplay = false"
+    />
   </div>
 </template>
+
+<style scoped>
+.log-tools, .log-filters { margin-bottom: 12px; }
+.follow { gap: 6px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
+.log-filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+@media (min-width: 1000px) {
+  .log-filters { grid-template-columns: 1fr 1.7fr .7fr 1.2fr 1.2fr; }
+  .log-filters.one-stream { grid-template-columns: 1fr 4.8fr; }
+}
+.log-filters label { min-width: 0; display: grid; gap: 5px; font-size: var(--mz-font-note); color: var(--mz-text-secondary); }
+.log-filters :is(select, input) { width: 100%; min-width: 0; }
+</style>

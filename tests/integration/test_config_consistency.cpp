@@ -1,52 +1,130 @@
 /**
  * @file tests/integration/test_config_consistency.cpp
- * @brief Test configuration consistency across all configuration files
+ * @brief Verify consistency between src/config.cpp, config_schema, and Admin i18n catalogs.
  */
 #include "../tests_common.h"
 
 // standard includes
 #include <algorithm>
-#include <filesystem>
 #include <format>
-#include <fstream>
 #include <map>
-#include <ranges>
 #include <regex>
 #include <set>
-#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 // local includes
+#include "src/config.h"
+#include "src/config_schema.h"
 #include "src/file_handler.h"
+
+TEST(MizarDefaults, FreshCoreMatchesSchema) {
+  std::map<std::string, std::string> defaults;
+  std::set<std::string> group_ids;
+  for (const auto &g : config::config_schema_groups()) {
+    ASSERT_TRUE(group_ids.emplace(g.id).second) << g.id;
+  }
+  for (const auto &field : config::config_schema_fields()) {
+    ASSERT_TRUE(group_ids.contains(std::string(field.group))) << field.key << " -> " << field.group;
+    ASSERT_TRUE(defaults.emplace(std::string(field.key), std::string(field.default_value)).second) << field.key;
+  }
+
+  // Compare effective runtime defaults with the backend schema definitions.
+  const auto toggle = [](bool value) { return value ? "enabled" : "disabled"; };
+  const std::map<std::string, std::string> expected {
+    {"sunshine_name", ""  /* resolved by the host */},
+    {"min_log_level", std::format("{}", config::sunshine.min_log_level)},
+    {"global_prep_cmd", "[]"},
+    {"audio_sink", config::audio.sink},
+    {"virtual_sink", config::audio.virtual_sink},
+    {"stream_audio", toggle(config::audio.stream)},
+    {"stream_mic", toggle(config::audio.stream_mic)},
+    {"output_name", config::video.output_name},
+    {"virtual_display", config::video.virtual_display},
+    {"virtual_display_scale", std::format("{:.1f}", config::video.virtual_display_scale)},
+    {"max_bitrate", std::format("{}", config::video.max_bitrate)},
+    {"idle_fps_enabled", toggle(config::video.idle_fps_enabled)},
+    {"idle_stage1_delay", std::format("{}", config::video.idle_stage1_delay)},
+    {"idle_stage1_fps", std::format("{}", config::video.idle_stage1_fps)},
+    {"idle_stage2_delay", std::format("{}", config::video.idle_stage2_delay)},
+    {"idle_stage2_fps", std::format("{}", config::video.idle_stage2_fps)},
+    {"encoder", config::video.encoder},
+    {"vt_coder", config::video.vt.vt_coder <= 0 ? "auto" : (config::video.vt.vt_coder == 1 ? "cabac" : "cavlc")},
+    {"vt_software", config::video.vt.vt_require_sw ? "forced" : (config::video.vt.vt_allow_sw ? "allowed" : "auto")},
+    {"capture_dynamic_range_macos", config::video.vt.capture_dynamic_range_macos},
+    {"hdr_max_luminance_macos", config::video.vt.hdr_max_luminance_macos == -1 ? "" : std::to_string(config::video.vt.hdr_max_luminance_macos)},
+    {"hdr_min_luminance_macos", config::video.vt.hdr_min_luminance_macos == -1 ? "" : std::to_string(config::video.vt.hdr_min_luminance_macos)},
+    {"hdr_max_cll_macos", config::video.vt.hdr_max_cll_macos == -1 ? "" : std::to_string(config::video.vt.hdr_max_cll_macos)},
+    {"hdr_max_fall_macos", config::video.vt.hdr_max_fall_macos == -1 ? "" : std::to_string(config::video.vt.hdr_max_fall_macos)},
+    {"sw_preset", config::video.sw.sw_preset},
+    {"sw_tune", config::video.sw.sw_tune},
+    {"controller", toggle(config::input.controller)},
+    {"back_button_timeout", std::format("{}", config::input.back_button_timeout.count())},
+    {"keyboard", toggle(config::input.keyboard)},
+    {"key_rightalt_to_key_win", toggle(config::input.keybindings.contains(0xA5))},
+    {"keybindings", ""},
+    {"key_repeat_delay", std::format("{}", config::input.key_repeat_delay.count())},
+    {"key_repeat_frequency", "24.9"},
+    {"mouse", toggle(config::input.mouse)},
+    {"mouse_confine_to_stream_display", toggle(config::input.mouse_confine_to_stream_display)},
+    {"high_resolution_scrolling", toggle(config::input.high_resolution_scrolling)},
+    {"native_pen_touch", toggle(config::input.native_pen_touch)},
+    {"clipboard_sync", toggle(config::input.clipboard_sync)},
+    {"web_file_transfer", toggle(config::sunshine.web_file_transfer)},
+    {"web_files_allow_home", toggle(config::sunshine.web_files_allow_home)},
+    {"upnp", toggle(config::sunshine.flags[config::flag::UPNP])},
+    {"address_family", config::sunshine.address_family},
+    {"bind_address", config::sunshine.bind_address},
+    {"port", std::format("{}", config::sunshine.port)},
+    {"origin_web_ui_allowed", config::nvhttp.origin_web_ui_allowed},
+    {"external_ip", config::nvhttp.external_ip},
+    {"lan_encryption_mode", std::format("{}", config::stream.lan_encryption_mode)},
+    {"wan_encryption_mode", std::format("{}", config::stream.wan_encryption_mode)},
+    {"ping_timeout", std::format("{}", config::stream.ping_timeout.count())},
+    {"dscp_tagging", toggle(config::stream.dscp_tagging)},
+    {"fec_percentage", std::format("{}", config::stream.fec_percentage)},
+    {"auto_fec", toggle(config::stream.auto_fec)},
+    {"auto_bitrate", toggle(config::stream.auto_bitrate)},
+    {"video_pacing_threshold", std::format("{}", config::video.video_pacing_threshold)},
+    {"min_threads", std::format("{}", config::video.min_threads)},
+    {"hevc_mode", std::format("{}", config::video.hevc_mode)},
+    {"av1_mode", std::format("{}", config::video.av1_mode)},
+    {"webrtc_ice_servers", config::stream.webrtc_ice_servers},
+    {"webrtc_turn_username", config::stream.webrtc_turn_username},
+    {"webrtc_turn_password", config::stream.webrtc_turn_password},
+    {"webrtc_turn_secret", config::stream.webrtc_turn_secret},
+    {"webrtc_port_range", config::stream.webrtc_port_range},
+    {"web_file_transfer_dir", config::stream.web_file_transfer_dir},
+  };
+  EXPECT_EQ(defaults.size(), expected.size());
+  for (const auto &[key, value] : expected) {
+    ASSERT_TRUE(defaults.contains(key)) << key;
+    EXPECT_EQ(defaults.at(key), value) << key;
+  }
+}
 
 class ConfigConsistencyTest: public ::testing::Test {
 protected:
-  void SetUp() override {
-    // Define the expected mapping between documentation sections and UI tabs
-    expectedDocToTabMapping = {
-      {"General", "general"},
-      {"Input", "input"},
-      {"Audio/Video", "av"},
-      {"Network", "network"},
-      {"Config Files", "files"},
-      {"Advanced", "advanced"},
-      {"NVIDIA NVENC Encoder", "nv"},
-      {"Intel QuickSync Encoder", "qsv"},
-      {"AMD AMF Encoder", "amd"},
-      {"VideoToolbox Encoder", "vt"},
-      {"VA-API Encoder", "vaapi"},
-      {"Software Encoder", "sw"}
+  // Deliberate non-UI host-managed path, certificate, and runtime state keys parsed in config.cpp.
+  static const std::set<std::string, std::less<>> &internalOnlyOptions() {
+    static const std::set<std::string, std::less<>> kInternal {
+      "cert",              // Host-managed TLS certificate path for Moonlight/NVHTTP
+      "pkey",              // Host-managed TLS private key path for Moonlight/NVHTTP
+      "web_cert",          // Host-managed TLS certificate path for Admin/Web UI
+      "web_pkey",          // Host-managed TLS private key path for Admin/Web UI
+      "credentials_file",  // Internal encrypted credential storage path
+      "file_apps",         // Internal apps.json storage path
+      "file_state",        // Internal mizar_state.json paired client state path
+      "log_path",          // Internal mizar.log output path
     };
+    return kInternal;
   }
 
-  // Extract config options from config.cpp - the authoritative source
   static std::set<std::string, std::less<>> extractConfigCppOptions() {
     std::set<std::string, std::less<>> options;
-    std::string content = file_handler::read_file("src/config.cpp");
+    const std::string content = file_handler::read_file("src/config.cpp");
 
-    // Regex patterns to match different config option types in config.cpp
     const std::vector patterns = {
       std::regex(R"DELIM((?:string_f|path_f|string_restricted_f)\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
       std::regex(R"DELIM((?:int_f|int_between_f)\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
@@ -54,630 +132,459 @@ protected:
       std::regex(R"DELIM((?:double_f|double_between_f)\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
       std::regex(R"DELIM(generic_f\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
       std::regex(R"DELIM(list_prep_cmd_f\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
-      std::regex(R"DELIM(map_int_int_f\s*\(\s*vars\s*,\s*"([^"]+)")DELIM")
+      std::regex(R"DELIM(map_int_int_f\s*\(\s*vars\s*,\s*"([^"]+)")DELIM"),
     };
 
     for (const auto &pattern : patterns) {
       std::sregex_iterator iter(content.begin(), content.end(), pattern);
-
       for (std::sregex_iterator end; iter != end; ++iter) {
-        std::string optionName = (*iter)[1].str();
-        options.insert(optionName);
+        options.insert((*iter)[1].str());
       }
     }
-
     return options;
   }
 
-  // Helper function to find brace boundaries
-  static size_t findClosingBrace(const std::string &content, const size_t start) {
-    size_t pos = start + 1;
-    int braceLevel = 1;
-
-    while (pos < content.length() && braceLevel > 0) {
-      if (content[pos] == '{') {
-        braceLevel++;
-      } else if (content[pos] == '}') {
-        braceLevel--;
+  static std::string extractBraceBlockAfter(const std::string &content, const std::string &anchor) {
+    const size_t pos = content.find(anchor);
+    if (pos == std::string::npos) {
+      return {};
+    }
+    const size_t open = content.find('{', pos + anchor.size() - 1);
+    if (open == std::string::npos) {
+      return {};
+    }
+    size_t i = open + 1;
+    int depth = 1;
+    char quote = '\0';
+    while (i < content.size() && depth > 0) {
+      const char ch = content[i];
+      if (quote != '\0') {
+        if (ch == '\\' && i + 1 < content.size()) {
+          i += 2;
+          continue;
+        }
+        if (ch == quote) {
+          quote = '\0';
+        }
+      } else if (ch == '\'' || ch == '"' || ch == '`') {
+        quote = ch;
+      } else if (ch == '{') {
+        ++depth;
+      } else if (ch == '}') {
+        --depth;
       }
-      pos++;
+      ++i;
     }
-
-    return pos - 1;
+    if (depth != 0) {
+      return {};
+    }
+    return content.substr(open + 1, i - open - 2);
   }
 
-  // Helper function to extract tab ID from a tab object
-  static std::string extractTabId(const std::string &tabObject) {
-    const std::regex idPattern(R"DELIM(id:\s*"([^"]+)")DELIM");
-
-    if (std::smatch idMatch; std::regex_search(tabObject, idMatch, idPattern)) {
-      return idMatch[1].str();
+  static std::set<std::string, std::less<>> extractDirectObjectKeys(const std::string &block, size_t expectedIndent) {
+    std::set<std::string, std::less<>> keys;
+    const std::regex keyPattern(
+      std::format(R"((?:^|\n) {{{}}}([a-z0-9_]+):\s*\{{)", expectedIndent)
+    );
+    std::sregex_iterator iter(block.begin(), block.end(), keyPattern);
+    for (std::sregex_iterator end; iter != end; ++iter) {
+      keys.insert((*iter)[1].str());
     }
-
-    return "";
+    return keys;
   }
 
-  // Helper function to find and extract tabs content from HTML
-  static std::string extractTabsContent(const std::string &content) {
-    const size_t tabsStart = content.find("tabs: [");
-    if (tabsStart == std::string::npos) {
-      return "";
-    }
+  static std::set<std::string, std::less<>> extractAdminLocaleSettingsKeys(
+    const std::string &tsPath,
+    const std::string &sectionAnchor,
+    size_t expectedIndent
+  ) {
+    const std::string content = file_handler::read_file(tsPath.c_str());
+    const std::string settingsBlock = extractBraceBlockAfter(content, "\n  settings: {");
+    const std::string sectionBlock = extractBraceBlockAfter(settingsBlock, sectionAnchor);
+    return extractDirectObjectKeys(sectionBlock, expectedIndent);
+  }
 
-    // Find the end of the tab array
-    size_t pos = tabsStart + 7;  // Skip "tabs: ["
-    int bracketLevel = 1;
-    size_t tabsEnd = pos;
+  static std::vector<std::string> validateConsistency(
+    const std::set<std::string, std::less<>> &cppOptions,
+    const std::vector<config::schema_group_t> &groups,
+    const std::vector<config::schema_field_t> &fields,
+    const std::set<std::string, std::less<>> &internalOptions,
+    const std::set<std::string, std::less<>> &enGroupKeys,
+    const std::set<std::string, std::less<>> &zhGroupKeys,
+    const std::set<std::string, std::less<>> &enFieldKeys,
+    const std::set<std::string, std::less<>> &zhFieldKeys
+  ) {
+    std::vector<std::string> issues;
+    std::set<std::string, std::less<>> groupIds;
+    std::set<std::string, std::less<>> usedGroups;
+    int prevOrder = -1;
 
-    while (pos < content.length() && bracketLevel > 0) {
-      if (content[pos] == '[') {
-        bracketLevel++;
-      } else if (content[pos] == ']') {
-        bracketLevel--;
+    for (const auto &g : groups) {
+      const std::string id(g.id);
+      if (!groupIds.insert(id).second) {
+        issues.push_back(std::format("duplicate schema group: {}", id));
       }
-      tabsEnd = pos;
-      pos++;
-    }
-
-    return content.substr(tabsStart + 7, tabsEnd - tabsStart - 7);
-  }
-
-  // Helper function to extract options from a tab object (generic version)
-  template<typename Container>
-  static void extractOptionsFromTabGeneric(const std::string &tabObject, Container &container) {
-    const std::string tabId = extractTabId(tabObject);
-    if (tabId.empty()) {
-      return;
-    }
-
-    const size_t optionsStart = tabObject.find("options:");
-    if (optionsStart == std::string::npos) {
-      return;
-    }
-
-    const size_t optStart = tabObject.find('{', optionsStart);
-    if (optStart == std::string::npos) {
-      return;
-    }
-
-    const size_t optEnd = findClosingBrace(tabObject, optStart);
-    std::string optionsSection = tabObject.substr(optStart + 1, optEnd - optStart - 1);
-
-    // Extract option names
-    const std::regex optionPattern(R"DELIM("([^"]+)":\s*)DELIM");
-    std::sregex_iterator optionIter(optionsSection.begin(), optionsSection.end(), optionPattern);
-
-    for (const std::sregex_iterator optionEnd; optionIter != optionEnd; ++optionIter) {
-      std::string optionName = (*optionIter)[1].str();
-
-      // Use if constexpr to handle different container types
-      if constexpr (std::is_same_v<Container, std::map<std::string, std::string, std::less<>>>) {
-        container[optionName] = tabId;
-      } else if constexpr (std::is_same_v<Container, std::map<std::string, std::vector<std::string>, std::less<>>>) {
-        container[tabId].push_back(optionName);
+      if (g.order <= prevOrder) {
+        issues.push_back(std::format("non-increasing schema group order: {} ({})", id, g.order));
       }
-    }
-  }
-
-  // Helper function to process tab objects from tabs content
-  template<typename Container>
-  static void processTabObjects(const std::string &tabsContent, Container &container) {
-    size_t tabPos = 0;
-    while (tabPos < tabsContent.length()) {
-      const size_t objStart = tabsContent.find('{', tabPos);
-      if (objStart == std::string::npos) {
-        break;
+      prevOrder = g.order;
+      if (!enGroupKeys.contains(id)) {
+        issues.push_back(std::format("admin en.ts settings.groups missing: {}", id));
       }
-
-      const size_t objEnd = findClosingBrace(tabsContent, objStart);
-      std::string tabObject = tabsContent.substr(objStart, objEnd - objStart + 1);
-
-      extractOptionsFromTabGeneric(tabObject, container);
-
-      tabPos = objEnd + 1;
-    }
-  }
-
-  // Helper function to trim whitespace from string
-  static void trimWhitespace(std::string &str) {
-    str.erase(str.find_last_not_of(" \t\r\n") + 1);
-  }
-
-  // Helper function to extract option name from the Markdown line
-  static std::string extractOptionFromMarkdownLine(const std::string &line) {
-    const std::regex optionPattern(R"(^### ([^#\r\n]+))");
-    if (std::smatch optionMatch; std::regex_search(line, optionMatch, optionPattern)) {
-      std::string optionName = optionMatch[1].str();
-      trimWhitespace(optionName);
-      return optionName;
-    }
-    return "";
-  }
-
-  // Extract config options from config.html
-  static std::map<std::string, std::string, std::less<>> extractConfigHtmlOptions() {
-    std::map<std::string, std::string, std::less<>> options;
-    const std::string content = file_handler::read_file("src_assets/common/assets/web/config.html");
-
-    const std::string tabsContent = extractTabsContent(content);
-    if (tabsContent.empty()) {
-      return options;
-    }
-
-    processTabObjects(tabsContent, options);
-    return options;
-  }
-
-  // Helper function to extract options from a single tab object (now using generic function)
-  static void extractOptionsFromTab(const std::string &tabObject, std::map<std::string, std::vector<std::string>, std::less<>> &optionsByTab) {
-    extractOptionsFromTabGeneric(tabObject, optionsByTab);
-  }
-
-  // Extract config options from config.html with order preserved
-  static std::map<std::string, std::vector<std::string>, std::less<>> extractConfigHtmlOptionsWithOrder() {
-    std::map<std::string, std::vector<std::string>, std::less<>> optionsByTab;
-    const std::string content = file_handler::read_file("src_assets/common/assets/web/config.html");
-
-    const std::string tabsContent = extractTabsContent(content);
-    if (tabsContent.empty()) {
-      return optionsByTab;
-    }
-
-    processTabObjects(tabsContent, optionsByTab);
-    return optionsByTab;
-  }
-
-  // Helper function to process markdown line for section headers
-  static bool processSectionHeader(const std::string &line, std::string &currentSection) {
-    const std::regex sectionPattern(R"(^## ([^#\r\n]+))");
-
-    if (std::smatch sectionMatch; std::regex_search(line, sectionMatch, sectionPattern)) {
-      currentSection = sectionMatch[1].str();
-      trimWhitespace(currentSection);
-      return true;
-    }
-
-    return false;
-  }
-
-  // Helper function to process markdown line for option headers
-  static bool processOptionHeader(const std::string &line, const std::string_view currentSection, std::map<std::string, std::string, std::less<>> &options) {
-    if (currentSection.empty()) {
-      return false;
-    }
-
-    if (const std::string optionName = extractOptionFromMarkdownLine(line); !optionName.empty()) {
-      options[optionName] = currentSection;
-      return true;
-    }
-
-    return false;
-  }
-
-  // Extract config options from configuration.md
-  static std::map<std::string, std::string, std::less<>> extractConfigMdOptions() {
-    std::map<std::string, std::string, std::less<>> options;
-    const std::string content = file_handler::read_file("docs/configuration.md");
-
-    std::istringstream stream(content);
-    std::string line;
-    std::string currentSection;
-
-    while (std::getline(stream, line)) {
-      if (processSectionHeader(line, currentSection)) {
-        continue;
-      }
-
-      processOptionHeader(line, currentSection, options);
-    }
-
-    return options;
-  }
-
-  // Helper function to process markdown option line for order-preserved extraction
-  static void processMarkdownOptionLine(const std::string &line, const std::string &currentSection, std::map<std::string, std::vector<std::string>, std::less<>> &optionsBySection) {
-    if (currentSection.empty()) {
-      return;
-    }
-
-    if (const std::string optionName = extractOptionFromMarkdownLine(line); !optionName.empty()) {
-      optionsBySection[currentSection].push_back(optionName);
-    }
-  }
-
-  // Extract config options from configuration.md with order preserved
-  static std::map<std::string, std::vector<std::string>, std::less<>> extractConfigMdOptionsWithOrder() {
-    std::map<std::string, std::vector<std::string>, std::less<>> optionsBySection;
-    const std::string content = file_handler::read_file("docs/configuration.md");
-
-    std::istringstream stream(content);
-    std::string line;
-    std::string currentSection;
-
-    while (std::getline(stream, line)) {
-      if (processSectionHeader(line, currentSection)) {
-        continue;
-      }
-
-      processMarkdownOptionLine(line, currentSection, optionsBySection);
-    }
-
-    return optionsBySection;
-  }
-
-  // Helper function to find the config section end
-  static size_t findConfigSectionEnd(const std::string &content, size_t configStart) {
-    size_t braceCount = 1;
-    size_t configEnd = configStart;
-
-    while (configStart < content.length() && braceCount > 0) {
-      if (content[configStart] == '{') {
-        braceCount++;
-      } else if (content[configStart] == '}') {
-        braceCount--;
-      }
-      configEnd = configStart;
-      configStart++;
-    }
-
-    return configEnd;
-  }
-
-  // Helper function to extract keys from a config section
-  static void extractKeysFromConfigSection(const std::string_view configSection, std::set<std::string, std::less<>> &options) {
-    const std::regex keyPattern(R"DELIM("([^"]+)":\s*)DELIM");
-    std::string configStr(configSection);
-    std::sregex_iterator iter(configStr.begin(), configStr.end(), keyPattern);
-
-    for (const std::sregex_iterator end; iter != end; ++iter) {
-      options.insert((*iter)[1].str());
-    }
-  }
-
-  // Extract config options from en.json
-  static std::set<std::string, std::less<>> extractEnJsonConfigOptions() {
-    std::set<std::string, std::less<>> options;
-    const std::string content = file_handler::read_file("src_assets/common/assets/web/public/assets/locale/en.json");
-
-    // Look for the config section
-    const std::regex configSectionPattern(R"DELIM("config":\s*\{)DELIM");
-    std::smatch match;
-
-    if (!std::regex_search(content, match, configSectionPattern)) {
-      return options;
-    }
-
-    // Find the config section and extract keys
-    const size_t configStart = match.position() + match.length();
-    const size_t configEnd = findConfigSectionEnd(content, configStart);
-    const std::string configSection = content.substr(configStart, configEnd - configStart);
-
-    extractKeysFromConfigSection(configSection, options);
-
-    return options;
-  }
-
-  std::map<std::string, std::string, std::less<>> expectedDocToTabMapping;
-
-  // Helper function to check if an option exists in HTML options
-  static bool isOptionInHtml(const std::string &option, const std::map<std::string, std::string, std::less<>> &htmlOptions) {
-    return htmlOptions.contains(option);
-  }
-
-  // Helper function to check if an option exists in MD options
-  static bool isOptionInMd(const std::string &option, const std::map<std::string, std::string, std::less<>> &mdOptions) {
-    return mdOptions.contains(option);
-  }
-
-  // Helper function to validate option existence across files
-  static void validateOptionExistence(const std::string &option, const std::map<std::string, std::string, std::less<>> &htmlOptions, const std::map<std::string, std::string, std::less<>> &mdOptions, const std::set<std::string, std::less<>> &jsonOptions, std::vector<std::string> &missingFromFiles, bool checkMd = true, bool checkHtml = true) {
-    if (checkHtml && !isOptionInHtml(option, htmlOptions)) {
-      missingFromFiles.push_back(std::format("config.html missing: {}", option));
-    }
-
-    if (checkMd && !isOptionInMd(option, mdOptions)) {
-      missingFromFiles.push_back(std::format("configuration.md missing: {}", option));
-    }
-
-    if (!jsonOptions.contains(option)) {
-      missingFromFiles.push_back(std::format("en.json missing: {}", option));
-    }
-  }
-
-  // Helper function to check tab correspondence with documentation sections
-  static void checkTabCorrespondence(const std::string &tab, const std::map<std::string, std::string, std::less<>> &expectedDocToTabMapping, const std::set<std::string, std::less<>> &mdSections, std::vector<std::string> &inconsistencies) {
-    bool found = false;
-
-    for (const auto &[docSection, expectedTab] : expectedDocToTabMapping) {
-      if (expectedTab != tab) {
-        continue;
-      }
-
-      if (!mdSections.contains(docSection)) {
-        inconsistencies.push_back(std::format("Tab '{}' maps to doc section '{}' but section not found", tab, docSection));
-      }
-      found = true;
-      break;
-    }
-
-    if (!found) {
-      inconsistencies.push_back(std::format("Tab '{}' has no corresponding documentation section", tab));
-    }
-  }
-
-  // Helper function to check if a test fake option is found in missing files
-  static void checkTestDummyDetection(const std::vector<std::string> &missingFromFiles, const std::string &testDummyOption, bool &foundMissingDummyInHtml, bool &foundMissingDummyInMd, bool &foundMissingDummyInJson) {
-    for (const auto &missing : missingFromFiles) {
-      if (!missing.contains(testDummyOption)) {
-        continue;
-      }
-
-      if (missing.contains("config.html")) {
-        foundMissingDummyInHtml = true;
-      }
-      if (missing.contains("configuration.md")) {
-        foundMissingDummyInMd = true;
-      }
-      if (missing.contains("en.json")) {
-        foundMissingDummyInJson = true;
+      if (!zhGroupKeys.contains(id)) {
+        issues.push_back(std::format("admin zh.ts settings.groups missing: {}", id));
       }
     }
-  }
 
-  // Helper function to create comma-separated string from vector
-  static std::string buildCommaSeparatedString(const std::vector<std::string> &options) {
-    std::string result;
-    for (size_t i = 0; i < options.size(); ++i) {
-      if (i > 0) {
-        result += ", ";
+    std::set<std::string, std::less<>> schemaKeys;
+    for (const auto &field : fields) {
+      const std::string key(field.key);
+      const std::string group(field.group);
+      if (!schemaKeys.insert(key).second) {
+        issues.push_back(std::format("duplicate schema field: {}", key));
       }
-      result += options[i];
+      if (!groupIds.contains(group)) {
+        issues.push_back(std::format("schema field '{}' references unknown group '{}'", key, group));
+      } else {
+        usedGroups.insert(group);
+      }
+      if (!cppOptions.contains(key)) {
+        issues.push_back(std::format("schema field '{}' not parsed in src/config.cpp", key));
+      }
+      if (!enFieldKeys.contains(key)) {
+        issues.push_back(std::format("admin en.ts settings.schema missing: {}", key));
+      }
+      if (!zhFieldKeys.contains(key)) {
+        issues.push_back(std::format("admin zh.ts settings.schema missing: {}", key));
+      }
+      if (field.type == "enum" && field.options.empty()) {
+        issues.push_back(std::format("enum schema field '{}' has no options", key));
+      }
     }
-    return result;
+
+    for (const auto &field : fields) {
+      if (field.depends_on) {
+        const std::string depKey(field.depends_on->key);
+        if (depKey == field.key) {
+          issues.push_back(std::format("schema field '{}' depends on itself", field.key));
+        } else if (!schemaKeys.contains(depKey)) {
+          issues.push_back(std::format("schema field '{}' depends on unknown key '{}'", field.key, depKey));
+        }
+      }
+    }
+
+    for (const auto &gid : groupIds) {
+      if (!usedGroups.contains(gid)) {
+        issues.push_back(std::format("schema group '{}' has no fields", gid));
+      }
+    }
+
+    for (const auto &opt : cppOptions) {
+      if (!schemaKeys.contains(opt) && !internalOptions.contains(opt)) {
+        issues.push_back(std::format("config.cpp option '{}' missing from config_schema and internal allowlist", opt));
+      }
+    }
+
+    for (const auto &internalOpt : internalOptions) {
+      if (!cppOptions.contains(internalOpt)) {
+        issues.push_back(std::format("internal allowlist option '{}' not parsed in src/config.cpp", internalOpt));
+      }
+      if (schemaKeys.contains(internalOpt)) {
+        issues.push_back(std::format("internal allowlist option '{}' is already exposed in config_schema", internalOpt));
+      }
+    }
+
+    for (const auto &key : enFieldKeys) {
+      if (!zhFieldKeys.contains(key)) {
+        issues.push_back(std::format("admin zh.ts settings.schema missing key present in en.ts: {}", key));
+      }
+    }
+    for (const auto &key : zhFieldKeys) {
+      if (!enFieldKeys.contains(key)) {
+        issues.push_back(std::format("admin en.ts settings.schema missing key present in zh.ts: {}", key));
+      }
+    }
+
+    return issues;
   }
 };
 
-TEST_F(ConfigConsistencyTest, AllConfigOptionsExistInAllFiles) {
+TEST_F(ConfigConsistencyTest, AllConfigOptionsExistInSchemaAndAdminLocales) {
   const auto cppOptions = extractConfigCppOptions();
-  const bool hasConfigHtml = std::filesystem::exists("src_assets/common/assets/web/config.html");
-  const auto htmlOptions = hasConfigHtml ? extractConfigHtmlOptions() : std::map<std::string, std::string, std::less<>> {};
-  const bool hasConfigMd = std::filesystem::exists("docs/configuration.md");
-  const auto mdOptions = hasConfigMd ? extractConfigMdOptions() : std::map<std::string, std::string, std::less<>> {};
-  const auto jsonOptions = extractEnJsonConfigOptions();
+  const auto enGroupKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/en.ts", "\n    groups: {", 6);
+  const auto zhGroupKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/zh.ts", "\n    groups: {", 6);
+  const auto enFieldKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/en.ts", "\n    schema: {", 6);
+  const auto zhFieldKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/zh.ts", "\n    schema: {", 6);
 
-  // Options that are internal/special and shouldn't be in UI/docs
-  const std::set<std::string, std::less<>> internalOptions = {
-    "flags",  // Internal config flags, not user-configurable
-    "show_cursor",  // Persisted by runtime cursor toggle hotkey, not exposed in Web UI
-    "video_pacing_threshold",  // Config-file tuning option (bytes, default 65536), not exposed in Web UI
-    "web_files_allow_home"  // Config-file security opt-in for full $HOME web_files root (default false)
-  };
+  ASSERT_FALSE(cppOptions.empty());
+  ASSERT_FALSE(enGroupKeys.empty());
+  ASSERT_FALSE(zhGroupKeys.empty());
+  ASSERT_FALSE(enFieldKeys.empty());
+  ASSERT_FALSE(zhFieldKeys.empty());
 
-  std::vector<std::string> missingFromFiles;
+  const auto issues = validateConsistency(
+    cppOptions,
+    config::config_schema_groups(),
+    config::config_schema_fields(),
+    internalOnlyOptions(),
+    enGroupKeys,
+    zhGroupKeys,
+    enFieldKeys,
+    zhFieldKeys
+  );
 
-  // Check that all config.cpp options exist in other files (except internal ones)
-  for (const auto &option : cppOptions) {
-    if (internalOptions.contains(option)) {
-      continue;  // Skip internal options
+  if (!issues.empty()) {
+    std::string msg = "Configuration schema / Admin i18n inconsistencies:\n";
+    for (const auto &issue : issues) {
+      msg += std::format("  {}\n", issue);
     }
-
-    validateOptionExistence(option, htmlOptions, mdOptions, jsonOptions, missingFromFiles, hasConfigMd, hasConfigHtml);
-  }
-
-  if (!missingFromFiles.empty()) {
-    std::string errorMsg = "Config options missing from files:\n";
-    for (const auto &missing : missingFromFiles) {
-      errorMsg += std::format("  {}\n", missing);
-    }
-    FAIL() << errorMsg;
+    FAIL() << msg;
   }
 }
 
-TEST_F(ConfigConsistencyTest, ConfigTabsMatchDocumentationSections) {
-  if (!std::filesystem::exists("docs/configuration.md") || !std::filesystem::exists("src_assets/common/assets/web/config.html")) {
-    GTEST_SKIP() << "docs/configuration.md or legacy config.html is not present in this repository";
+TEST_F(ConfigConsistencyTest, SchemaGroupsAndDependenciesMatchAdminLocales) {
+  const auto &groups = config::config_schema_groups();
+  const auto &fields = config::config_schema_fields();
+  const auto enGroupKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/en.ts", "\n    groups: {", 6);
+  const auto zhGroupKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/zh.ts", "\n    groups: {", 6);
+
+  ASSERT_FALSE(groups.empty());
+  ASSERT_FALSE(fields.empty());
+
+  std::set<std::string, std::less<>> groupIds;
+  for (const auto &g : groups) {
+    groupIds.emplace(g.id);
+    EXPECT_TRUE(enGroupKeys.contains(std::string(g.id))) << "en.ts missing group " << g.id;
+    EXPECT_TRUE(zhGroupKeys.contains(std::string(g.id))) << "zh.ts missing group " << g.id;
   }
 
-  auto htmlOptions = extractConfigHtmlOptions();
-  auto mdOptions = extractConfigMdOptions();
-
-  // Get unique tabs and sections
-  std::set<std::string, std::less<>> htmlTabs;
-  std::set<std::string, std::less<>> mdSections;
-
-  for (const auto &tab : htmlOptions | std::views::values) {
-    htmlTabs.insert(tab);
-  }
-
-  for (const auto &section : mdOptions | std::views::values) {
-    mdSections.insert(section);
-  }
-
-  std::vector<std::string> inconsistencies;
-
-  // Check that each HTML tab has a corresponding documentation section
-  for (const auto &tab : htmlTabs) {
-    checkTabCorrespondence(tab, expectedDocToTabMapping, mdSections, inconsistencies);
-  }
-
-  // Check that each documentation section has a corresponding HTML tab
-  for (const auto &section : mdSections) {
-    if (!expectedDocToTabMapping.contains(section)) {
-      inconsistencies.push_back(std::format("Documentation section '{}' has no corresponding UI tab", section));
+  for (const auto &f : fields) {
+    EXPECT_TRUE(groupIds.contains(std::string(f.group))) << f.key;
+    if (f.type == "enum") {
+      ASSERT_FALSE(f.options.empty()) << f.key;
+      const bool defaultListed = std::any_of(f.options.begin(), f.options.end(), [&](const auto &opt) {
+        return opt.value == f.default_value;
+      });
+      EXPECT_TRUE(defaultListed || f.default_value.empty())
+        << "enum field " << f.key << " default '" << f.default_value << "' not in options";
     }
-  }
-
-  if (!inconsistencies.empty()) {
-    std::string errorMsg = "Tab/Section mapping inconsistencies:\n";
-    for (const auto &inconsistency : inconsistencies) {
-      errorMsg += std::format("  {}\n", inconsistency);
+    if (f.depends_on) {
+      EXPECT_NE(f.depends_on->key, f.key);
+      EXPECT_NE(config::find_config_schema_field(f.depends_on->key), nullptr)
+        << f.key << " depends on missing key " << f.depends_on->key;
     }
-    FAIL() << errorMsg;
   }
 }
 
-TEST_F(ConfigConsistencyTest, ConfigOptionsInSameOrderWithinSections) {
-  if (!std::filesystem::exists("src_assets/common/assets/web/config.html")) {
-    GTEST_SKIP() << "Legacy config.html removed in Mizar Admin SPA";
+TEST_F(ConfigConsistencyTest, InternalAllowlistStaysDisjointFromSchema) {
+  const auto cppOptions = extractConfigCppOptions();
+  for (const auto &internalOpt : internalOnlyOptions()) {
+    EXPECT_TRUE(cppOptions.contains(internalOpt)) << "Stale internal allowlist entry: " << internalOpt;
+    EXPECT_EQ(config::find_config_schema_field(internalOpt), nullptr)
+      << "Schema already exposes option listed as internal-only: " << internalOpt;
   }
-  // Extract options with order preserved
-  auto htmlOptionsByTab = extractConfigHtmlOptionsWithOrder();
-  auto mdOptionsBySection = extractConfigMdOptionsWithOrder();
-
-  std::vector<std::string> orderInconsistencies;
-
-  // Compare order for each tab/section pair
-  for (const auto &[docSection, tabId] : expectedDocToTabMapping) {
-    if (!htmlOptionsByTab.contains(tabId) || !mdOptionsBySection.contains(docSection)) {
-      continue;  // Skip if either tab or section doesn't exist
-    }
-
-    const auto &htmlOrder = htmlOptionsByTab.at(tabId);
-    const auto &mdOrder = mdOptionsBySection.at(docSection);
-
-    // Find options that exist in both HTML and MD for this section
-    std::vector<std::string> commonOptions;
-    for (const auto &option : htmlOrder) {
-      if (std::ranges::find(mdOrder, option) != mdOrder.end()) {
-        commonOptions.push_back(option);
-      }
-    }
-
-    // Filter MD order to only include common options in the same order they appear in MD
-    std::vector<std::string> mdOrderFiltered;
-    for (const auto &option : mdOrder) {
-      if (std::ranges::find(commonOptions, option) != commonOptions.end()) {
-        mdOrderFiltered.push_back(option);
-      }
-    }
-
-    // Compare the order of common options
-    if (commonOptions != mdOrderFiltered && !commonOptions.empty() && !mdOrderFiltered.empty()) {
-      // Create readable string representations of the option lists
-      std::string htmlOrderStr = buildCommaSeparatedString(commonOptions);
-      std::string mdOrderStr = buildCommaSeparatedString(mdOrderFiltered);
-
-      std::string detailMsg = std::format(
-        "Section '{}' (tab '{}') has different option order:\n"
-        "  HTML order: [{}]\n"
-        "  MD order:   [{}]",
-        docSection,
-        tabId,
-        htmlOrderStr,
-        mdOrderStr
-      );
-      orderInconsistencies.push_back(detailMsg);
-    }
-  }
-
-  if (!orderInconsistencies.empty()) {
-    std::string errorMsg = "Config option order inconsistencies:\n";
-    for (const auto &inconsistency : orderInconsistencies) {
-      errorMsg += std::format("  {}\n", inconsistency);
-    }
-    FAIL() << errorMsg;
-  }
+  // Explicitly guard previously misclassified keys that are now first-class schema fields.
+  EXPECT_NE(config::find_config_schema_field("video_pacing_threshold"), nullptr);
+  EXPECT_NE(config::find_config_schema_field("web_files_allow_home"), nullptr);
 }
 
 TEST_F(ConfigConsistencyTest, DummyConfigOptionsDoNotExist) {
   const auto cppOptions = extractConfigCppOptions();
-  const auto htmlOptions = extractConfigHtmlOptions();
-  const auto mdOptions = extractConfigMdOptions();
-  const auto jsonOptions = extractEnJsonConfigOptions();
+  const auto enFieldKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/en.ts", "\n    schema: {", 6);
+  const auto zhFieldKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/zh.ts", "\n    schema: {", 6);
 
-  // List of fake config options that should NOT exist in any files
-  const std::vector<std::string> dummyOptions = {
+  const std::vector<std::string> dummyOptions {
     "dummy_config_option",
     "nonexistent_setting",
     "fake_config_parameter",
     "test_dummy_option",
-    "invalid_config_key"
+    "invalid_config_key",
   };
 
-  std::vector<std::string> unexpectedlyFound;
-
-  // Check that none of the fake options exist in any of the config files
-  for (const auto &dummyOption : dummyOptions) {
-    if (cppOptions.contains(dummyOption)) {
-      unexpectedlyFound.push_back(std::format("config.cpp contains dummy option: {}", dummyOption));
-    }
-
-    if (htmlOptions.contains(dummyOption)) {
-      unexpectedlyFound.push_back(std::format("config.html contains dummy option: {}", dummyOption));
-    }
-
-    if (mdOptions.contains(dummyOption)) {
-      unexpectedlyFound.push_back(std::format("configuration.md contains dummy option: {}", dummyOption));
-    }
-
-    if (jsonOptions.contains(dummyOption)) {
-      unexpectedlyFound.push_back(std::format("en.json contains dummy option: {}", dummyOption));
-    }
-  }
-
-  // This test should pass (i.e., no fake options should be found)
-  // If any fake options are found, it indicates a problem with the test data
-  if (!unexpectedlyFound.empty()) {
-    std::string errorMsg = "Dummy config options unexpectedly found in files:\n";
-    for (const auto &found : unexpectedlyFound) {
-      errorMsg += std::format("  {}\n", found);
-    }
-    FAIL() << errorMsg;
+  for (const auto &dummy : dummyOptions) {
+    EXPECT_FALSE(cppOptions.contains(dummy)) << dummy;
+    EXPECT_EQ(config::find_config_schema_field(dummy), nullptr) << dummy;
+    EXPECT_FALSE(enFieldKeys.contains(dummy)) << dummy;
+    EXPECT_FALSE(zhFieldKeys.contains(dummy)) << dummy;
   }
 }
 
-TEST_F(ConfigConsistencyTest, TestFrameworkDetectsMissingOptions) {
-  if (!std::filesystem::exists("src_assets/common/assets/web/config.html") || !std::filesystem::exists("docs/configuration.md")) {
-    GTEST_SKIP() << "Legacy config.html or docs/configuration.md not present";
-  }
-  const auto cppOptions = extractConfigCppOptions();
-  const auto htmlOptions = extractConfigHtmlOptions();
-  const auto mdOptions = extractConfigMdOptions();
-  const auto jsonOptions = extractEnJsonConfigOptions();
+TEST_F(ConfigConsistencyTest, TestFrameworkDetectsMissingOptionsAndBrokenDependencies) {
+  auto cppOptions = extractConfigCppOptions();
+  auto groups = config::config_schema_groups();
+  auto fields = config::config_schema_fields();
+  auto enGroupKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/en.ts", "\n    groups: {", 6);
+  auto zhGroupKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/zh.ts", "\n    groups: {", 6);
+  auto enFieldKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/en.ts", "\n    fields: {", 6);
+  auto zhFieldKeys = extractAdminLocaleSettingsKeys("src_assets/common/assets/web/admin/i18n/zh.ts", "\n    fields: {", 6);
 
-  // Add a fake option to the cpp options to simulate a missing option scenario
-  std::set<std::string, std::less<>> modifiedCppOptions = cppOptions;
-  const std::string testDummyOption = "test_framework_validation_option";
-  modifiedCppOptions.insert(testDummyOption);
+  // Inject deliberate regressions: unmapped cpp option, missing translations, unknown group, bad depends_on.
+  cppOptions.insert("injected_unmapped_option");
+  enFieldKeys.erase("port");
+  zhFieldKeys.erase("max_bitrate");
+  config::schema_field_t brokenField;
+  brokenField.key = "injected_broken_schema_field";
+  brokenField.group = "nonexistent_group";
+  brokenField.type = "bool";
+  brokenField.default_value = "disabled";
+  brokenField.depends_on = config::schema_dependency_t {"missing_dependency_key", "enabled"};
+  fields.push_back(brokenField);
 
-  // Options that are internal/special and shouldn't be in UI/docs
-  std::set<std::string, std::less<>> internalOptions = {
-    "flags"  // Internal config flags, not user-configurable
+  const auto issues = validateConsistency(
+    cppOptions,
+    groups,
+    fields,
+    internalOnlyOptions(),
+    enGroupKeys,
+    zhGroupKeys,
+    enFieldKeys,
+    zhFieldKeys
+  );
+
+  const auto hasIssue = [&](std::string_view needle) {
+    return std::any_of(issues.begin(), issues.end(), [&](const std::string &item) {
+      return item.find(needle) != std::string::npos;
+    });
   };
 
-  std::vector<std::string> missingFromFiles;
+  EXPECT_TRUE(hasIssue("injected_unmapped_option"));
+  EXPECT_TRUE(hasIssue("admin en.ts settings.schema missing: port"));
+  EXPECT_TRUE(hasIssue("admin zh.ts settings.schema missing: max_bitrate"));
+  EXPECT_TRUE(hasIssue("unknown group 'nonexistent_group'"));
+  EXPECT_TRUE(hasIssue("unknown key 'missing_dependency_key'"));
+}
 
-  // Check that the fake option is detected as missing from other files
-  for (const auto &option : modifiedCppOptions) {
-    if (internalOptions.contains(option)) {
-      continue;  // Skip internal options
-    }
-
-    if (!htmlOptions.contains(option)) {
-      missingFromFiles.push_back(std::format("config.html missing: {}", option));
-    }
-
-    if (!mdOptions.contains(option)) {
-      missingFromFiles.push_back(std::format("configuration.md missing: {}", option));
-    }
-
-    if (!jsonOptions.contains(option)) {
-      missingFromFiles.push_back(std::format("en.json missing: {}", option));
-    }
+TEST(ConfigParsingSemantics, StrictBoolParsingRejectsSubstringOne) {
+  for (const auto *truthy : {"true", "TRUE", " yes ", "enable", "enabled", "ON", "1"}) {
+    const auto parsed = config::parse_bool_strict(truthy);
+    ASSERT_TRUE(parsed.has_value()) << truthy;
+    EXPECT_TRUE(*parsed) << truthy;
+  }
+  for (const auto *falsy : {"false", "FALSE", " no ", "disable", "disabled", "off", "0"}) {
+    const auto parsed = config::parse_bool_strict(falsy);
+    ASSERT_TRUE(parsed.has_value()) << falsy;
+    EXPECT_FALSE(*parsed) << falsy;
+  }
+  for (const auto *invalid : {"", "   ", "abc1", "10", "01", "enabled1", "maybe"}) {
+    EXPECT_FALSE(config::parse_bool_strict(invalid).has_value()) << invalid;
   }
 
-  // Verify that the test framework detected the missing fake option
-  bool foundMissingDummyInHtml = false;
-  bool foundMissingDummyInMd = false;
-  bool foundMissingDummyInJson = false;
+  // Invalid boolean strings containing '1' must never silently expand sensitive permissions.
+  const bool orig_ft = config::sunshine.web_file_transfer.load();
+  const bool orig_home = config::sunshine.web_files_allow_home.load();
+  const bool orig_clip = config::input.clipboard_sync;
 
-  checkTestDummyDetection(missingFromFiles, testDummyOption, foundMissingDummyInHtml, foundMissingDummyInMd, foundMissingDummyInJson);
+  config::sunshine.web_file_transfer.store(false);
+  config::sunshine.web_files_allow_home.store(false);
+  config::input.clipboard_sync = false;
 
-  // The test framework should have detected the fake option as missing from all files
-  EXPECT_TRUE(foundMissingDummyInHtml) << "Test framework failed to detect missing option in config.html";
-  EXPECT_TRUE(foundMissingDummyInMd) << "Test framework failed to detect missing option in configuration.md";
-  EXPECT_TRUE(foundMissingDummyInJson) << "Test framework failed to detect missing option in en.json";
+  std::unordered_map<std::string, std::string> vars {
+    {"web_file_transfer", "abc1"},
+    {"web_files_allow_home", "10"},
+    {"clipboard_sync", "foo1bar"},
+  };
+  config::apply_config(std::move(vars));
 
-  // Verify we have at least 3 missing entries (one for each file type)
-  EXPECT_GE(missingFromFiles.size(), 3) << "Test framework should detect missing dummy option in all three file types";
+  EXPECT_FALSE(config::sunshine.web_file_transfer.load());
+  EXPECT_FALSE(config::sunshine.web_files_allow_home.load());
+  EXPECT_FALSE(config::input.clipboard_sync);
+
+  config::sunshine.web_file_transfer.store(orig_ft);
+  config::sunshine.web_files_allow_home.store(orig_home);
+  config::input.clipboard_sync = orig_clip;
+}
+
+TEST(ConfigParsingSemantics, PortRangeEnforcesDerivedHttpsAndRtspBounds) {
+  const auto orig_port = config::sunshine.port;
+
+  auto apply_port = [](std::string val) {
+    config::sunshine.port = 47989;
+    std::unordered_map<std::string, std::string> vars {{"port", std::move(val)}};
+    config::apply_config(std::move(vars));
+    return config::sunshine.port;
+  };
+
+  EXPECT_EQ(apply_port("1019"), 47989);
+  EXPECT_EQ(apply_port("1028"), 47989);
+  EXPECT_EQ(apply_port("1029"), 1029);
+  EXPECT_EQ(apply_port("47989"), 47989);
+  EXPECT_EQ(apply_port("65514"), 65514);
+  EXPECT_EQ(apply_port("65515"), 47989);
+
+  config::sunshine.port = orig_port;
+}
+
+TEST(ConfigParsingSemantics, StartupSettingsAndPendingRestartNormalizeEffectiveValues) {
+  const config::settings_map_t raw_startup {
+    {"port", "1019"},            // out of range -> effective default 47989
+    {"upnp", "abc1"},            // invalid bool -> effective default disabled
+    {"idle_stage1_delay", "2.0"},  // numerically equal to default 2
+  };
+  config::remember_startup_settings(raw_startup);
+
+  const auto display = config::startup_display_values();
+  EXPECT_EQ(display.at("port"), "47989");
+  EXPECT_EQ(display.at("upnp"), "disabled");
+  EXPECT_EQ(display.at("idle_stage1_delay"), "2");
+  // Live-applied display/input settings must not require a host restart.
+  EXPECT_FALSE(display.contains("virtual_display"));
+  EXPECT_FALSE(display.contains("virtual_display_scale"));
+  EXPECT_FALSE(display.contains("output_name"));
+  EXPECT_FALSE(display.contains("mouse_confine_to_stream_display"));
+
+  // Equivalent spellings must not trigger false pending-restart alerts.
+  const config::settings_map_t equivalent_saved {
+    {"port", "47989"},
+    {"upnp", "false"},
+    {"idle_stage1_delay", "2"},
+    {"virtual_display", "disabled"},
+    {"virtual_display_scale", "1.75"},
+    {"output_name", "69733248"},
+    {"mouse_confine_to_stream_display", "disabled"},
+  };
+  EXPECT_TRUE(config::pending_restart_fields(equivalent_saved).empty());
+
+  // Non-default equivalent floating-point spellings must also normalize identically.
+  const config::settings_map_t non_default_startup {
+    {"idle_stage1_delay", "5"},
+    {"idle_stage1_fps", "7.5"},
+    {"hdr_max_luminance_macos", "1000.0"},
+  };
+  config::remember_startup_settings(non_default_startup);
+  const config::settings_map_t non_default_equivalent_saved {
+    {"idle_stage1_delay", "5.0"},
+    {"idle_stage1_fps", "7.50"},
+    {"hdr_max_luminance_macos", "1000"},
+  };
+  EXPECT_TRUE(config::pending_restart_fields(non_default_equivalent_saved).empty());
+
+  // key_repeat_frequency obeys the shared [0.0, 200.0] schema ceiling in config::apply_config.
+  const auto orig_period = config::input.key_repeat_period;
+  config::input.key_repeat_period = std::chrono::duration<double> {1.0 / 24.9};
+  config::apply_config({{"key_repeat_frequency", "250.0"}});
+  EXPECT_NEAR(config::input.key_repeat_period.count(), 1.0 / 24.9, 1e-6);
+  config::apply_config({{"key_repeat_frequency", "100.0"}});
+  EXPECT_NEAR(config::input.key_repeat_period.count(), 0.01, 1e-6);
+  config::input.key_repeat_period = orig_period;
+
+  // Genuine effective changes must be flagged.
+  config::remember_startup_settings(raw_startup);
+  const config::settings_map_t changed_saved {
+    {"port", "48000"},
+    {"upnp", "true"},
+  };
+  const auto pending = config::pending_restart_fields(changed_saved);
+  EXPECT_NE(std::find(pending.begin(), pending.end(), "port"), pending.end());
+  EXPECT_NE(std::find(pending.begin(), pending.end(), "upnp"), pending.end());
+
+  // Devices and addresses detected on this Mac are not in the static option list.
+  for (const auto *key : {"bind_address", "audio_sink", "virtual_sink"}) {
+    config::remember_startup_settings({});
+    EXPECT_EQ(config::pending_restart_fields({{key, "detected-value"}}), std::vector<std::string> {key});
+    config::remember_startup_settings({{key, "detected-value"}});
+    EXPECT_EQ(config::pending_restart_fields({}), std::vector<std::string> {key});
+    EXPECT_TRUE(config::pending_restart_fields({{key, " detected-value "}}).empty());
+  }
+
+  config::remember_startup_settings({});
 }

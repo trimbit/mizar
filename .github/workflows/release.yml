@@ -26,34 +26,78 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve release metadata
+      - name: Resolve & validate release metadata
         id: meta
         run: |
+          set -euo pipefail
           BASE_VER="$(tr -d '[:space:]' < VERSION.txt)"
+          if ! [[ "${BASE_VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "error: VERSION.txt ('${BASE_VER}') must be MAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+
+          GIT_COMMIT="${GITHUB_SHA::7}"
+          DISPATCH_DEFAULT=false
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             TAG="${GITHUB_REF_NAME}"
           elif [[ -n "${{ inputs.tag }}" ]]; then
             TAG="${{ inputs.tag }}"
           else
-            TAG="v${BASE_VER}-${GITHUB_SHA::7}"
+            TAG="v${BASE_VER}-${GIT_COMMIT}"
+            DISPATCH_DEFAULT=true
           fi
-          VERSION="${TAG#v}"
+
+          if ! [[ "${TAG}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-([0-9A-Za-z.-]+))?$ ]]; then
+            echo "error: invalid release tag '${TAG}' (expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-<suffix>)" >&2
+            exit 1
+          fi
+
+          SHORT_VERSION="${BASH_REMATCH[1]}"
+          PRERELEASE_SUFFIX="${BASH_REMATCH[3]:-}"
+          if [[ "${SHORT_VERSION}" != "${BASE_VER}" ]]; then
+            echo "error: release tag base version '${SHORT_VERSION}' != VERSION.txt '${BASE_VER}'" >&2
+            exit 1
+          fi
+
+          if [[ -z "${PRERELEASE_SUFFIX}" ]]; then
+            CHANNEL="release"
+            BUILD_VERSION="${SHORT_VERSION}"
+            IS_PRERELEASE="false"
+          else
+            if [[ "${DISPATCH_DEFAULT}" == "true" ]]; then
+              CHANNEL="dev"
+            else
+              CHANNEL="prerelease"
+            fi
+            BUILD_VERSION="${SHORT_VERSION}.${GITHUB_RUN_NUMBER}"
+            IS_PRERELEASE="true"
+          fi
+
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "short_version=${SHORT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_version=${BUILD_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
+          echo "git_commit=${GIT_COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
 
       - name: Install Homebrew dependencies
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install cmake ninja ccache pkg-config node boost openssl@3 opus miniupnpc
+          brew install cmake ninja ccache pkg-config node boost openssl@3 opus miniupnpc shellcheck
+
+      - name: Run shared static, script & VERSION/macOS 15.0 baseline gates
+        run: ./scripts/check.sh --static-only
 
       - name: Install Web dependencies & run pre-release checks
+        env:
+          MIZAR_BUILD_DIR: ${{ github.workspace }}/build-release
         run: |
-          npm ci --ignore-scripts
+          ./scripts/build.sh --install-web-deps
           npm run typecheck
           npm test
-          swift test --package-path macos/MizarApp
+          swift test --package-path macos/MizarApp --scratch-path "${MIZAR_BUILD_DIR}/.swift-build"
 
       - name: Configure optional self-signed codesign identity
         id: sign
@@ -97,49 +141,30 @@ jobs:
           echo "mode=${SIGNING_MODE}" >> "$GITHUB_OUTPUT"
           echo "keychain=${KEYCHAIN_PATH}" >> "$GITHUB_OUTPUT"
 
-      - name: Build & bundle Mizar.app
+      # Explicit Release differences vs local `make check`: clean build-release dir,
+      # headless CI gtest filter, --strict-minos enforcement, and pinned/ad-hoc signing.
+      - name: Build, test, bundle & verify Mizar.app
         env:
           MIZAR_BUILD_DIR: ${{ github.workspace }}/build-release
-          MIZAR_RUNTIME_ASSETS_DIR: /Applications/Mizar.app/Contents/Resources/assets
-          MIZAR_BUILD_TESTS: "OFF"
         run: |
-          ./scripts/build.sh --reconfigure --no-tests
+          ./scripts/build.sh --reconfigure
+          ./scripts/test.sh --no-build '--gtest_filter=-MouseInputs/*:Configurations/AudioTest.*'
           ./scripts/build-mizar-app.sh \
             --skip-core \
-            --version "${{ steps.meta.outputs.version }}" \
+            --strict-minos \
+            --version "${{ steps.meta.outputs.short_version }}" \
+            --build-version "${{ steps.meta.outputs.build_version }}" \
+            --channel "${{ steps.meta.outputs.channel }}" \
+            --git-commit "${{ steps.meta.outputs.git_commit }}" \
             --sign-identity "${{ steps.sign.outputs.identity }}"
+          codesign --verify --deep --strict "${MIZAR_BUILD_DIR}/Mizar.app"
+          ./scripts/smoke-test-app.sh --app "${MIZAR_BUILD_DIR}/Mizar.app"
 
       - name: Package DMG, ZIP, and SHA256SUMS
         env:
           TAG: ${{ steps.meta.outputs.tag }}
-          APP_SRC: ${{ github.workspace }}/build-release/Mizar.app
-        run: |
-          set -euo pipefail
-          DIST="dist"
-          DMG_STAGE="${DIST}/dmg-stage"
-          rm -rf "${DIST}"
-          mkdir -p "${DMG_STAGE}"
-
-          ditto "${APP_SRC}" "${DMG_STAGE}/Mizar.app"
-          ln -s /Applications "${DMG_STAGE}/Applications"
-
-          DMG_NAME="Mizar-${TAG}-macos-arm64.dmg"
-          ZIP_NAME="Mizar-${TAG}-macos-arm64.zip"
-
-          hdiutil create \
-            -volname "Mizar ${TAG}" \
-            -srcfolder "${DMG_STAGE}" \
-            -ov \
-            -format UDZO \
-            "${DIST}/${DMG_NAME}"
-
-          ditto -c -k --sequesterRsrc --keepParent "${APP_SRC}" "${DIST}/${ZIP_NAME}"
-
-          (
-            cd "${DIST}"
-            shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt
-            cat SHA256SUMS.txt
-          )
+          MIZAR_BUILD_DIR: ${{ github.workspace }}/build-release
+        run: ./scripts/package-mizar.sh "$TAG" dist
 
       - name: Cleanup temporary keychain
         if: always()
@@ -172,29 +197,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
           SIGNING_MODE: ${{ steps.sign.outputs.mode }}
         run: |
           set -euo pipefail
           NOTES_FILE="dist/RELEASE_NOTES.md"
           cat > "${NOTES_FILE}" <<EOF
-          ## Mizar ${TAG} (macOS Apple Silicon)
+          ## Mizar ${TAG} (macOS 15+ Apple Silicon)
 
           - **Bundle ID:** \`io.github.trimbit.mizar\`
+          - **Channel:** \`${CHANNEL}\`
           - **Signing mode:** \`${SIGNING_MODE}\` (no Apple Developer notarization)
 
           ### First-Time Install
-          1. Open \`Mizar-${TAG}-macos-arm64.dmg\` and drag **Mizar.app** to **Applications**.
-          2. Clear the macOS quarantine flag before first launch:
-             \`\`\`bash
-             xattr -cr /Applications/Mizar.app
-             \`\`\`
-          3. Launch **Mizar** from Applications and complete onboarding.
+          1. Verify the source and compare \`shasum -a 256 Mizar-${TAG}-macos-arm64.dmg\` with \`SHA256SUMS.txt\`.
+          2. Drag **Mizar.app** to **Applications** and run \`codesign --verify --deep --strict /Applications/Mizar.app\`.
+          3. If blocked, follow the [test distribution guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/release-verification-record.md#test-distribution) for trusted, unnotarized packages.
+          4. Launch **Mizar** from Applications and complete onboarding.
           EOF
+
+          RELEASE_ARGS=(
+            --title "Mizar ${TAG}"
+            --notes-file "${NOTES_FILE}"
+            --verify-tag
+          )
+          if [[ "${IS_PRERELEASE}" == "true" ]]; then
+            RELEASE_ARGS+=(--prerelease)
+          fi
 
           gh release create "${TAG}" \
             dist/Mizar-*.dmg \
             dist/Mizar-*.zip \
             dist/SHA256SUMS.txt \
-            --title "Mizar ${TAG}" \
-            --notes-file "${NOTES_FILE}" \
-            --verify-tag
+            "${RELEASE_ARGS[@]}"

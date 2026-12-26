@@ -11,7 +11,9 @@ import { MODIFIER, MOUSE_BUTTON } from './moonlight_input.js';
 
 import { BUTTON_SIZE_BOUNDS } from './custom_buttons_layout.js';
 
-export const CUSTOM_BUTTONS_STORAGE_KEY = 'lumen.play.customButtons.v1';
+export const CUSTOM_BUTTONS_STORAGE_KEY = 'mizar.play.customButtons.v1';
+export const CUSTOM_BUTTONS_PROFILE_SCHEMA = 'mizar.customButtons.profile.v1';
+export const CUSTOM_BUTTONS_BUNDLE_SCHEMA = 'mizar.customButtons.bundle.v1';
 export const BUILTIN_PRESETS_VERSION = 9;
 export const MAX_IMPORT_JSON_BYTES = 512 * 1024;
 export const MAX_PROFILES_COUNT = 30;
@@ -51,18 +53,18 @@ export const WINDOWS_MODIFIER_OPTIONS = Object.freeze([
 ]);
 
 export const MOUSE_BUTTON_OPTIONS = Object.freeze([
-  { value: MOUSE_BUTTON.LEFT, label: 'Left Click', shortLabel: 'L' },
-  { value: MOUSE_BUTTON.RIGHT, label: 'Right Click', shortLabel: 'R' },
-  { value: MOUSE_BUTTON.MIDDLE, label: 'Middle Click', shortLabel: 'M' },
-  { value: MOUSE_BUTTON.X1, label: 'Back (X1)', shortLabel: 'X1' },
-  { value: MOUSE_BUTTON.X2, label: 'Forward (X2)', shortLabel: 'X2' },
+  { value: MOUSE_BUTTON.LEFT, labelKey: 'play.custom_mouse_left', shortLabel: 'L' },
+  { value: MOUSE_BUTTON.RIGHT, labelKey: 'play.custom_mouse_right', shortLabel: 'R' },
+  { value: MOUSE_BUTTON.MIDDLE, labelKey: 'play.custom_mouse_middle', shortLabel: 'M' },
+  { value: MOUSE_BUTTON.X1, labelKey: 'play.custom_mouse_x1', shortLabel: 'X1' },
+  { value: MOUSE_BUTTON.X2, labelKey: 'play.custom_mouse_x2', shortLabel: 'X2' },
 ]);
 
 export const SCROLL_DIRECTION_OPTIONS = Object.freeze([
-  { value: 'up', label: 'Scroll Up', shortLabel: '↑滚轮' },
-  { value: 'down', label: 'Scroll Down', shortLabel: '↓滚轮' },
-  { value: 'left', label: 'Scroll Left', shortLabel: '←滚轮' },
-  { value: 'right', label: 'Scroll Right', shortLabel: '→滚轮' },
+  { value: 'up', labelKey: 'play.custom_scroll_up', shortLabel: '↑滚轮' },
+  { value: 'down', labelKey: 'play.custom_scroll_down', shortLabel: '↓滚轮' },
+  { value: 'left', labelKey: 'play.custom_scroll_left', shortLabel: '←滚轮' },
+  { value: 'right', labelKey: 'play.custom_scroll_right', shortLabel: '→滚轮' },
 ]);
 
 export const CLIENT_ACTION_OPTIONS = Object.freeze([
@@ -1971,7 +1973,7 @@ export function exportProfileJson(profile) {
   const clean = sanitizeProfile(profile);
   return JSON.stringify(
     {
-      schema: 'lumen.customButtons.profile.v1',
+      schema: CUSTOM_BUTTONS_PROFILE_SCHEMA,
       exportedAt: new Date().toISOString(),
       profile: {
         name: clean.name,
@@ -1998,7 +2000,7 @@ export function exportAllProfilesJson(state) {
     : [];
   return JSON.stringify(
     {
-      schema: 'lumen.customButtons.bundle.v1',
+      schema: CUSTOM_BUTTONS_BUNDLE_SCHEMA,
       exportedAt: new Date().toISOString(),
       globalOpacity:
         typeof state?.globalOpacity === 'number'
@@ -2011,19 +2013,40 @@ export function exportAllProfilesJson(state) {
   );
 }
 
+/** `key` and `params` name the text for the user, `message` is for logs. */
+export class LayoutImportError extends Error {
+  constructor(message, key, params = {}) {
+    super(message);
+    this.name = 'LayoutImportError';
+    this.key = key;
+    this.params = params;
+  }
+}
+
+function unsupportedLayoutError() {
+  return new LayoutImportError('Unsupported button layout schema', 'play.custom_import_unsupported');
+}
+
+/** @throws {LayoutImportError} */
 export function parseImportedProfilesJson(jsonText) {
   const rawText = String(jsonText || '').trim();
   if (!rawText) {
-    throw new Error('JSON content is empty');
+    throw new LayoutImportError('JSON content is empty', 'play.custom_import_invalid');
   }
   const byteLength =
     typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(rawText).byteLength : rawText.length * 2;
   if (byteLength > MAX_IMPORT_JSON_BYTES) {
-    throw new Error(`JSON content exceeds maximum size (${Math.round(MAX_IMPORT_JSON_BYTES / 1024)} KB)`);
+    const size = Math.round(MAX_IMPORT_JSON_BYTES / 1024);
+    throw new LayoutImportError(`JSON content exceeds maximum size (${size} KB)`, 'play.custom_import_too_large', { size });
   }
-  const parsed = JSON.parse(rawText);
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    // Reported below, like any other content that is not a JSON object.
+  }
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Invalid JSON format');
+    throw new LayoutImportError('Invalid JSON format', 'play.custom_import_invalid');
   }
 
   let candidates = [];
@@ -2033,40 +2056,80 @@ export function parseImportedProfilesJson(jsonText) {
   if (Array.isArray(parsed)) {
     // Raw button array
     candidates = [{ name: 'Imported Layout', buttons: parsed }];
-  } else if (Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
-    candidates = parsed.profiles.filter((p) => isPlainObject(p) && Array.isArray(p.buttons));
-    isBundle = candidates.length > 1 || parsed.schema === 'lumen.customButtons.bundle.v1';
-    if (typeof parsed.globalOpacity === 'number' && Number.isFinite(parsed.globalOpacity)) {
-      globalOpacity = Math.round(clamp(parsed.globalOpacity, 0.25, 1.0, 0.85) * 100) / 100;
+  } else {
+    if (
+      parsed.schema !== undefined &&
+      parsed.schema !== CUSTOM_BUTTONS_PROFILE_SCHEMA &&
+      parsed.schema !== CUSTOM_BUTTONS_BUNDLE_SCHEMA
+    ) {
+      throw unsupportedLayoutError();
     }
-  } else if (isPlainObject(parsed.profile) && Array.isArray(parsed.profile.buttons)) {
-    candidates = [parsed.profile];
-  } else if (Array.isArray(parsed.buttons)) {
-    candidates = [parsed];
+    if (Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+      if (parsed.schema !== undefined && parsed.schema !== CUSTOM_BUTTONS_BUNDLE_SCHEMA) {
+        throw unsupportedLayoutError();
+      }
+      candidates = parsed.profiles.filter((p) => isPlainObject(p) && Array.isArray(p.buttons));
+      isBundle = candidates.length > 1 || parsed.schema === CUSTOM_BUTTONS_BUNDLE_SCHEMA;
+      if (typeof parsed.globalOpacity === 'number' && Number.isFinite(parsed.globalOpacity)) {
+        globalOpacity = Math.round(clamp(parsed.globalOpacity, 0.25, 1.0, 0.85) * 100) / 100;
+      }
+    } else if (isPlainObject(parsed.profile) && Array.isArray(parsed.profile.buttons)) {
+      if (parsed.schema !== undefined && parsed.schema !== CUSTOM_BUTTONS_PROFILE_SCHEMA) {
+        throw unsupportedLayoutError();
+      }
+      candidates = [parsed.profile];
+    } else if (Array.isArray(parsed.buttons)) {
+      candidates = [parsed];
+    }
   }
 
   if (candidates.length === 0) {
-    throw new Error('No button layout found in JSON');
+    throw new LayoutImportError('No button layout found in JSON', 'play.custom_import_no_layout');
   }
 
   const boundedCandidates = candidates.slice(0, MAX_PROFILES_COUNT);
-  const profiles = boundedCandidates.map((candidate, idx) =>
-    sanitizeProfile({
+  const profiles = boundedCandidates.map((candidate, idx) => {
+    const dockIdMap = new Map();
+    const docks = Array.isArray(candidate.docks)
+      ? candidate.docks
+          .filter(isPlainObject)
+          .slice(0, MAX_DOCKS_PER_PROFILE)
+          .map((d) => {
+            const origId = typeof d.id === 'string' ? d.id.trim() : '';
+            const newId = createDockId();
+            if (origId && !dockIdMap.has(origId)) {
+              dockIdMap.set(origId, newId);
+            }
+            return {
+              ...d,
+              id: newId,
+            };
+          })
+      : [];
+
+    return sanitizeProfile({
       id: createProfileId(),
       name:
         typeof candidate.name === 'string' && candidate.name.trim()
           ? candidate.name.trim()
           : `Imported Layout${boundedCandidates.length > 1 ? ` ${idx + 1}` : ''}`,
+      device: candidate.device,
+      platform: candidate.platform,
       builtin: false,
+      docks,
       buttons: candidate.buttons
         .filter(isPlainObject)
         .slice(0, MAX_BUTTONS_PER_PROFILE)
-        .map((b) => ({
-          ...b,
-          id: createButtonId(),
-        })),
-    })
-  );
+        .map((b) => {
+          const origDockId = typeof b.dockId === 'string' ? b.dockId.trim() : '';
+          return {
+            ...b,
+            id: createButtonId(),
+            dockId: origDockId ? (dockIdMap.get(origDockId) ?? origDockId) : b.dockId,
+          };
+        }),
+    });
+  });
 
   return {
     profiles,

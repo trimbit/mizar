@@ -559,6 +559,9 @@ namespace clipboard {
     compounds.clear();
     file_echoes.clear();
     clipboard_file_offer::clear();
+    // No worker can publish after join. Never replay pending data on re-enable.
+    std::deque<outbound_msg_t> discarded;
+    bridge_t::instance().drain_outbound(discarded);
   }
 
   bool available() {

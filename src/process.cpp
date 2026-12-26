@@ -31,6 +31,9 @@
 #include "config.h"
 #include "crypto.h"
 #include "display_device.h"
+#ifdef __APPLE__
+  #include "local_control.h"
+#endif
 #include "logging.h"
 #include "platform/common.h"
 #include "process.h"
@@ -139,6 +142,24 @@ namespace proc {
 
     // Now that we have a complete path, we can just use parent_path()
     return cmd_path.parent_path();
+  }
+
+  bool only_opens(const std::string &cmd) {
+#ifdef __APPLE__
+    try {
+      const auto parts = boost::program_options::split_unix(cmd);
+      // With -W the command waits until the app is closed.
+      return !parts.empty() && (parts[0] == "open" || parts[0] == "/usr/bin/open") &&
+             std::none_of(parts.begin() + 1, parts.end(), [](const std::string &part) {
+               return part == "--wait-apps" || (part.size() > 1 && part[0] == '-' && part[1] != '-' && part.find('W') != std::string::npos);
+             });
+    } catch (const boost::escaped_list_error &) {
+      return false;
+    }
+#else
+    (void) cmd;
+    return false;
+#endif
   }
 
   namespace {
@@ -383,6 +404,9 @@ namespace proc {
     }
 
     run_stop_notification(failure_stop.notify, failure_stop.app_name);
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
     return result;
   }
 
@@ -406,8 +430,8 @@ namespace proc {
         // The app is still running only if the initial process launched is still running
         running_app_id = _app_id;
       } else if (_app.auto_detach && _process.native_exit_code() == 0 &&
-                 std::chrono::steady_clock::now() - _app_launch_time < 5s) {
-        BOOST_LOG(info) << "App exited gracefully within 5 seconds of launch. Treating the app as a detached command."sv;
+                 (std::chrono::steady_clock::now() - _app_launch_time < 5s || only_opens(_app.cmd))) {
+        BOOST_LOG(info) << "The command only launched the app or exited gracefully within 5 seconds. Treating the app as a detached command."sv;
         BOOST_LOG(info) << "Adjust this behavior in the Applications tab or apps.json if this is not what you want."sv;
         placebo = true;
         running_app_id = _app_id;
@@ -477,6 +501,9 @@ namespace proc {
       stop_info = terminate_locked();
     }
     run_stop_notification(stop_info.notify, stop_info.app_name);
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
   }
 
   void proc_t::replace_catalog(app_catalog_t catalog) {
@@ -643,7 +670,7 @@ namespace proc {
     }
 
     // check if image is in assets directory
-    if (auto full_image_path = std::filesystem::path(SUNSHINE_ASSETS_DIR) / app_image_path; std::filesystem::exists(full_image_path)) {
+    if (auto full_image_path = platf::assets_dir() / app_image_path; std::filesystem::exists(full_image_path)) {
       // Validate PNG signature
       if (!check_valid_png(full_image_path)) {
         BOOST_LOG(warning) << "Invalid PNG file at path ["sv << full_image_path << ']';
@@ -654,7 +681,7 @@ namespace proc {
 
     if (app_image_path == "./assets/steam.png") {
       // handle old default steam image definition
-      return SUNSHINE_ASSETS_DIR "/steam.png";
+      return (platf::assets_dir() / "steam.png").string();
     }
 
     // check if specified image exists

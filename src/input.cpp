@@ -225,6 +225,7 @@ namespace input {
   };
 
   struct input_t {
+    devices::input_access_t access;
     enum shortkey_e {
       CTRL = 0x1,  ///< Control key
       ALT = 0x2,  ///< Alt key
@@ -300,8 +301,10 @@ namespace input {
             next_cursor = !display_cursor;
             display_cursor = next_cursor;
           }
-          config::save_show_cursor(next_cursor);
-          mail::man->event<bool>(mail::switch_cursor)->raise(next_cursor);
+          // Runtime only: the next session start or end re-evaluates visibility, so clients
+          // without a way to send this shortcut are never left without a cursor.
+          BOOST_LOG(info) << "Shortcut Ctrl+Alt+Shift+N toggled host cursor="sv
+                          << (next_cursor ? "on"sv : "off"sv);
           return 1;
         }
     }
@@ -531,7 +534,7 @@ namespace input {
   }
 
   void passthrough(std::shared_ptr<input_t> &input, PNV_REL_MOUSE_MOVE_PACKET packet) {
-    if (!config::input.mouse) {
+    if (!config::input.mouse || !input->access.mouse) {
       return;
     }
 
@@ -628,7 +631,7 @@ namespace input {
   }
 
   void passthrough(std::shared_ptr<input_t> &input, PNV_ABS_MOUSE_MOVE_PACKET packet) {
-    if (!config::input.mouse) {
+    if (!config::input.mouse || !input->access.mouse) {
       return;
     }
 
@@ -676,7 +679,7 @@ namespace input {
   }
 
   void passthrough(std::shared_ptr<input_t> &input, PNV_MOUSE_BUTTON_PACKET packet) {
-    if (!config::input.mouse) {
+    if (!config::input.mouse || !input->access.mouse) {
       return;
     }
 
@@ -855,7 +858,7 @@ namespace input {
   }
 
   void passthrough(std::shared_ptr<input_t> &input, PNV_KEYBOARD_PACKET packet) {
-    if (!config::input.keyboard) {
+    if (!config::input.keyboard || !input->access.keyboard) {
       return;
     }
 
@@ -939,7 +942,7 @@ namespace input {
    * @param packet The scroll packet.
    */
   void passthrough(std::shared_ptr<input_t> &input, PNV_SCROLL_PACKET packet) {
-    if (!config::input.mouse) {
+    if (!config::input.mouse || !input->access.mouse) {
       return;
     }
 
@@ -962,7 +965,7 @@ namespace input {
    * @param packet The scroll packet.
    */
   void passthrough(std::shared_ptr<input_t> &input, PSS_HSCROLL_PACKET packet) {
-    if (!config::input.mouse) {
+    if (!config::input.mouse || !input->access.mouse) {
       return;
     }
 
@@ -979,8 +982,8 @@ namespace input {
     }
   }
 
-  void passthrough(PNV_UNICODE_PACKET packet) {
-    if (!config::input.keyboard) {
+  void passthrough(std::shared_ptr<input_t> &input, PNV_UNICODE_PACKET packet) {
+    if (!config::input.keyboard || !input->access.keyboard) {
       return;
     }
 
@@ -994,7 +997,7 @@ namespace input {
    * @param packet The controller arrival packet.
    */
   void passthrough(std::shared_ptr<input_t> &input, PSS_CONTROLLER_ARRIVAL_PACKET packet) {
-    if (!config::input.controller) {
+    if (!config::input.controller || !input->access.controller) {
       return;
     }
 
@@ -1034,7 +1037,7 @@ namespace input {
    * @param packet The touch packet.
    */
   void passthrough(std::shared_ptr<input_t> &input, PSS_TOUCH_PACKET packet) {
-    if (!config::input.mouse) {
+    if (!config::input.mouse || !input->access.mouse) {
       return;
     }
 
@@ -1099,7 +1102,7 @@ namespace input {
    * @param packet The pen packet.
    */
   void passthrough(std::shared_ptr<input_t> &input, PSS_PEN_PACKET packet) {
-    if (!config::input.mouse) {
+    if (!config::input.mouse || !input->access.mouse) {
       return;
     }
 
@@ -1166,7 +1169,7 @@ namespace input {
    * @param packet The controller touch packet.
    */
   void passthrough(std::shared_ptr<input_t> &input, PSS_CONTROLLER_TOUCH_PACKET packet) {
-    if (!config::input.controller) {
+    if (!config::input.controller || !input->access.controller) {
       return;
     }
 
@@ -1199,7 +1202,7 @@ namespace input {
    * @param packet The controller motion packet.
    */
   void passthrough(std::shared_ptr<input_t> &input, PSS_CONTROLLER_MOTION_PACKET packet) {
-    if (!config::input.controller) {
+    if (!config::input.controller || !input->access.controller) {
       return;
     }
 
@@ -1231,7 +1234,7 @@ namespace input {
    * @param packet The controller battery packet.
    */
   void passthrough(std::shared_ptr<input_t> &input, PSS_CONTROLLER_BATTERY_PACKET packet) {
-    if (!config::input.controller) {
+    if (!config::input.controller || !input->access.controller) {
       return;
     }
 
@@ -1256,7 +1259,7 @@ namespace input {
   }
 
   void passthrough(std::shared_ptr<input_t> &input, PNV_MULTI_CONTROLLER_PACKET packet) {
-    if (!config::input.controller) {
+    if (!config::input.controller || !input->access.controller) {
       return;
     }
 
@@ -1733,7 +1736,7 @@ namespace input {
         passthrough(input, (PNV_KEYBOARD_PACKET) payload);
         break;
       case UTF8_TEXT_EVENT_MAGIC:
-        passthrough((PNV_UNICODE_PACKET) payload);
+        passthrough(input, (PNV_UNICODE_PACKET) payload);
         break;
       case MULTI_CONTROLLER_MAGIC_GEN5:
         passthrough(input, (PNV_MULTI_CONTROLLER_PACKET) payload);
@@ -1943,10 +1946,12 @@ namespace input {
     return true;
   }
 
-  std::shared_ptr<input_t> alloc(safe::mail_t mail) {
-    return std::make_shared<input_t>(
+  std::shared_ptr<input_t> alloc(safe::mail_t mail, devices::input_access_t access) {
+    auto input = std::make_shared<input_t>(
       mail->event<input::touch_port_t>(mail::touch_port),
       mail->queue<platf::gamepad_feedback_msg_t>(mail::gamepad_feedback)
     );
+    input->access = access;
+    return input;
   }
 }  // namespace input

@@ -1,176 +1,194 @@
 <template>
-  <!-- Docked 3-Tab Button Property Inspector -->
-  <div v-if="button" class="cb-inspector-docked">
-    <div class="cb-ins-subbar">
+  <!-- Flat Single-Page Button Property Editor (primary action/trigger open; style & fine-tuning collapsible) -->
+  <div v-if="button" class="cb-inspector-docked" :class="{ 'cb-ins-touch': section }">
+    <div v-if="!section" class="cb-ins-subbar">
       <div class="cb-ins-title">
-        <span>{{ button.label || $t('play.custom_btn_settings') }}</span>
+        <button
+          type="button"
+          class="cb-tbtn cb-tbtn-plain cb-back-btn"
+          :title="$t('play.custom_back_to_canvas')"
+          :aria-label="$t('play.custom_back_to_canvas')"
+          @click="emit('deselect')"
+        >
+          <ChevronLeft :size="14" />
+        </button>
+        <span class="cb-ins-name">{{ layoutLabel(button.label) || $t('play.custom_btn_settings') }}</span>
         <span class="cb-ins-coords">{{ Math.round(resolvedGeom.xPct) }}%, {{ Math.round(resolvedGeom.yPct) }}%</span>
       </div>
       <div class="cb-ins-header-actions">
         <button
           type="button"
-          class="cb-tbtn"
+          class="cb-tbtn cb-tbtn-plain"
           :class="{ active: button.locked }"
           @click="emit('toggle-lock')"
           :title="button.locked ? $t('play.custom_unlock_btn') : $t('play.custom_lock_btn')"
+              :aria-label="button.locked ? $t('play.custom_unlock_btn') : $t('play.custom_lock_btn')"
         >
-          <Lock v-if="button.locked" :size="13" />
-          <Unlock v-else :size="13" />
+          <Lock v-if="button.locked" :size="14" />
+          <Unlock v-else :size="14" />
         </button>
-        <button type="button" class="cb-tbtn" @click="emit('duplicate')" :title="$t('play.custom_duplicate_btn')">
-          <Copy :size="13" />
+        <button type="button" class="cb-tbtn cb-tbtn-plain" @click="emit('duplicate')" :title="$t('play.custom_duplicate_btn')"
+              :aria-label="$t('play.custom_duplicate_btn')">
+          <Copy :size="14" />
         </button>
         <button
           type="button"
-          class="cb-tbtn cb-tbtn-danger"
+          class="cb-tbtn cb-tbtn-plain cb-tbtn-danger"
           @click="emit('delete')"
           :title="$t('play.custom_delete_btn')"
+              :aria-label="$t('play.custom_delete_btn')"
         >
-          <Trash2 :size="13" />
+          <Trash2 :size="14" />
         </button>
       </div>
     </div>
 
-    <!-- Inspector Tabs -->
-    <div class="cb-ins-tabs">
-      <button
-        type="button"
-        class="cb-ins-tab"
-        :class="{ active: tab === 'action' }"
-        @click="emit('update:tab', 'action')"
-      >
-        {{ $t('play.custom_tab_action') }}
-      </button>
-      <button
-        type="button"
-        class="cb-ins-tab"
-        :class="{ active: tab === 'style' }"
-        @click="emit('update:tab', 'style')"
-      >
-        {{ $t('play.custom_tab_style') }}
-      </button>
-      <button
-        type="button"
-        class="cb-ins-tab"
-        :class="{ active: tab === 'layout' }"
-        @click="emit('update:tab', 'layout')"
-      >
-        {{ $t('play.custom_tab_layout') }}
-      </button>
-    </div>
-
     <div
-      class="cb-ins-body play-ui-scroll"
+      class="cb-ins-body"
       @focusin="emit('prepare-control-undo', $event)"
       @pointerdown="onInspectorBodyPointerDown"
       @input="emit('commit-control-undo', $event)"
       @change="emit('clear-control-undo')"
       @focusout="emit('clear-control-undo')"
     >
-      <!-- TAB 1: ACTION -->
-      <template v-if="tab === 'action'">
-        <div class="cb-ins-section">
-          <div class="cb-ins-label mb-1">{{ $t('play.custom_action_type') }}</div>
-          <div class="cb-seg cb-seg-wrap">
-            <button
-              v-for="t in ACTION_TYPES"
-              :key="t.value"
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: button.type === t.value }"
-              @click="changeButtonType(button, t.value)"
-            >
-              {{ $t(t.labelKey) }}
-            </button>
-          </div>
+      <template v-if="!section || section === 'settings'">
+        <!-- PRIMARY SECTION: Label + Action + Trigger + Placement -->
+        <div class="cb-ins-row">
+          <label class="cb-ins-label">{{ $t('play.custom_label') }}</label>
+          <input type="text" class="cb-input" v-model="labelInput" maxlength="24" />
         </div>
 
-        <!-- Key / Combo Physical Key Recorder -->
-        <div v-if="button.type === 'key' || button.type === 'combo'" class="cb-ins-section">
-          <div class="cb-ins-label mb-1">{{ $t('play.custom_key_record') }}</div>
-          <input
-            type="text"
-            readonly
-            class="cb-input cb-recorder-input"
-            :class="{ recording: isRecordingKey }"
-            :value="isRecordingKey ? $t('play.custom_key_recording') : currentBindingPreview(button)"
-            @focus="isRecordingKey = true"
-            @blur="isRecordingKey = false"
-            @keydown.prevent.stop="onRecordKeyDown($event)"
-          />
-        </div>
-
-        <!-- Modifiers (for combo) -->
-        <div v-if="button.type === 'combo'" class="cb-ins-section">
-          <div class="cb-ins-label mb-1">{{ $t('play.custom_modifiers') }}</div>
-          <div class="cb-seg">
-            <button
-              v-for="m in modifierOptions"
-              :key="m.vk"
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: button.modifiers.includes(m.vk) }"
-              @click="toggleComboModifier(button, m.vk)"
-            >
-              {{ m.symbol }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Key Selector (for key & combo) -->
-        <div v-if="button.type === 'key' || button.type === 'combo'" class="cb-ins-row">
-          <label class="cb-ins-label">{{ $t('play.custom_key_code') }}</label>
-          <select
-            class="cb-select"
-            :value="button.vk"
-            @change="onSelectKeyVk(button, Number($event.target.value))"
+        <!-- Host-aware Symbol Quick Picks -->
+        <div class="cb-symbol-bar">
+          <button
+            v-for="sym in symbolQuickPicks"
+            :key="sym"
+            type="button"
+            class="cb-sym-btn"
+            @click="appendSymbol(button, sym)"
           >
-            <option v-if="button.type === 'combo'" :value="0">—</option>
-            <optgroup v-for="g in keyGroups" :key="g.group" :label="g.group">
-              <option v-for="k in g.keys" :key="k.vk" :value="k.vk">
-                {{ k.label }}
+            {{ sym }}
+          </button>
+        </div>
+
+        <!-- What it sends: phones choose this in CustomButtonsKeyPicker -->
+        <template v-if="!section">
+          <div class="cb-ins-section">
+            <div class="cb-ins-label">{{ $t('play.custom_action_type') }}</div>
+            <div class="cb-seg cb-seg-wrap">
+              <button
+                v-for="t in ACTION_TYPES"
+                :key="t.value"
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: button.type === t.value }"
+                @click="changeButtonType(button, t.value)"
+              >
+                {{ $t(t.labelKey) }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Key / Combo Physical Key Recorder -->
+          <div v-if="button.type === 'key' || button.type === 'combo'" class="cb-ins-section">
+            <div class="cb-ins-label">{{ $t('play.custom_key_record') }}</div>
+            <input
+              type="text"
+              readonly
+              class="cb-input cb-recorder-input"
+              :class="{ recording: isRecordingKey }"
+              :value="isRecordingKey ? $t('play.custom_key_recording') : currentBindingPreview(button)"
+              @focus="isRecordingKey = true"
+              @blur="isRecordingKey = false"
+              @keydown.prevent.stop="onRecordKeyDown($event)"
+            />
+          </div>
+
+          <!-- Modifiers (for combo) -->
+          <div v-if="button.type === 'combo'" class="cb-ins-section">
+            <div class="cb-ins-label">{{ $t('play.custom_modifiers') }}</div>
+            <div class="cb-seg">
+              <button
+                v-for="m in modifierOptions"
+                :key="m.vk"
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: button.modifiers.includes(m.vk) }"
+                @click="toggleComboModifier(button, m.vk)"
+              >
+                {{ m.symbol }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Key Selector (for key & combo) -->
+          <div v-if="button.type === 'key' || button.type === 'combo'" class="cb-ins-row">
+            <label class="cb-ins-label">{{ $t('play.custom_key_code') }}</label>
+            <select
+              class="cb-select"
+              :value="button.vk"
+              @change="onSelectKeyVk(button, Number(readTargetValue($event)))"
+            >
+              <option v-if="button.type === 'combo'" :value="0">—</option>
+              <optgroup v-for="g in keyGroups" :key="g.group" :label="keyGroupLabel(g.group)">
+                <option v-for="k in g.keys" :key="k.vk" :value="k.vk">
+                  {{ k.label }}
+                </option>
+              </optgroup>
+            </select>
+          </div>
+
+          <!-- Mouse Button Selector -->
+          <div v-if="button.type === 'mouse'" class="cb-ins-row">
+            <label class="cb-ins-label">{{ $t('play.custom_mouse_btn') }}</label>
+            <select
+              class="cb-select"
+              :value="button.mouseButton"
+              @change="onSelectMouseButton(button, Number(readTargetValue($event)))"
+            >
+              <option v-for="m in MOUSE_BUTTON_OPTIONS" :key="m.value" :value="m.value">
+                {{ $t(m.labelKey) }}
               </option>
-            </optgroup>
-          </select>
-        </div>
+            </select>
+          </div>
 
-        <!-- Mouse Button Selector -->
-        <div v-if="button.type === 'mouse'" class="cb-ins-row">
-          <label class="cb-ins-label">{{ $t('play.custom_mouse_btn') }}</label>
-          <select
-            class="cb-select"
-            :value="button.mouseButton"
-            @change="onSelectMouseButton(button, Number($event.target.value))"
-          >
-            <option v-for="m in MOUSE_BUTTON_OPTIONS" :key="m.value" :value="m.value">
-              {{ m.label }}
-            </option>
-          </select>
-        </div>
-
-        <!-- Scroll Options -->
-        <template v-if="button.type === 'scroll'">
-          <div class="cb-ins-row">
+          <!-- Scroll Direction -->
+          <div v-if="button.type === 'scroll'" class="cb-ins-row">
             <label class="cb-ins-label">{{ $t('play.custom_scroll_dir') }}</label>
             <select
               class="cb-select"
               :value="button.scrollDir"
-              @change="onSelectScrollDir(button, $event.target.value)"
+              @change="onSelectScrollDir(button, readTargetValue($event))"
             >
               <option v-for="s in SCROLL_DIRECTION_OPTIONS" :key="s.value" :value="s.value">
-                {{ s.label }}
+                {{ $t(s.labelKey) }}
               </option>
             </select>
           </div>
-          <div class="cb-ins-row">
-            <span class="cb-ins-label">{{ $t('play.custom_scroll_step') }}: <strong>{{ button.scrollStep }}</strong></span>
-            <input type="range" class="cb-range" min="1" max="12" step="1" v-model.number="button.scrollStep" />
+
+          <!-- Client Action Selector -->
+          <div v-if="button.type === 'action'" class="cb-ins-row">
+            <label class="cb-ins-label">{{ $t('play.custom_client_action') }}</label>
+            <select
+              class="cb-select"
+              :value="button.action"
+              @change="onSelectClientAction(button, readTargetValue($event))"
+            >
+              <option v-for="a in CLIENT_ACTION_OPTIONS" :key="a.value" :value="a.value">
+                {{ $t(a.labelKey) }}
+              </option>
+            </select>
           </div>
         </template>
 
+        <div v-if="button.type === 'scroll'" class="cb-ins-row">
+          <span class="cb-ins-label">{{ $t('play.custom_scroll_step') }} <strong>{{ button.scrollStep }}</strong></span>
+          <PlayRange class="cb-range" min="1" max="12" step="1" v-model="button.scrollStep" />
+        </div>
+
         <!-- Text Snippet -->
         <div v-if="button.type === 'text'" class="cb-ins-section">
-          <label class="cb-ins-label mb-1">{{ $t('play.custom_text_payload') }}</label>
+          <label class="cb-ins-label">{{ $t('play.custom_text_payload') }}</label>
           <input
             type="text"
             class="cb-input"
@@ -180,14 +198,20 @@
           />
         </div>
 
-        <!-- Macro Sequence Builder (VoidLink-style multi-step macro) -->
+        <!-- Macro Sequence Builder -->
         <div v-if="button.type === 'macro'" class="cb-ins-section">
-          <div class="cb-ins-row mb-1">
+          <div class="cb-ins-row">
             <span class="cb-ins-label">{{ $t('play.custom_macro_steps') }} ({{ button.macroSteps.length }})</span>
-            <div class="cb-seg">
-              <button type="button" class="cb-seg-btn" @click="addMacroStep(button, 'combo')">+键</button>
-              <button type="button" class="cb-seg-btn" @click="addMacroStep(button, 'text')">+文本</button>
-              <button type="button" class="cb-seg-btn" @click="addMacroStep(button, 'delay')">+延时</button>
+            <div class="cb-actions">
+              <button type="button" class="cb-tbtn" @click="addMacroStep(button, 'combo')">
+                {{ $t('play.custom_macro_add_key') }}
+              </button>
+              <button type="button" class="cb-tbtn" @click="addMacroStep(button, 'text')">
+                {{ $t('play.custom_macro_add_text') }}
+              </button>
+              <button type="button" class="cb-tbtn" @click="addMacroStep(button, 'delay')">
+                {{ $t('play.custom_macro_add_delay') }}
+              </button>
             </div>
           </div>
 
@@ -196,7 +220,7 @@
           </div>
 
           <div v-for="(step, sIdx) in button.macroSteps" :key="sIdx" class="cb-macro-step">
-            <span class="cb-macro-idx">{{ sIdx + 1 }}</span>
+            <span class="cb-macro-idx">{{ Number(sIdx) + 1 }}</span>
 
             <template v-if="step.kind === 'delay'">
               <span class="cb-ins-label">ms</span>
@@ -204,7 +228,7 @@
             </template>
 
             <template v-else-if="step.kind === 'text'">
-              <input type="text" class="cb-input cb-macro-grow" v-model="step.text" placeholder="Text..." maxlength="128" />
+              <input type="text" class="cb-input cb-macro-grow" v-model="step.text" :placeholder="$t('play.custom_macro_text')" maxlength="128" />
             </template>
 
             <template v-else>
@@ -220,36 +244,22 @@
                   {{ m.symbol }}
                 </button>
               </div>
-              <select class="cb-select cb-macro-key" :value="step.vk" @change="onSelectMacroStepVk(step, Number($event.target.value))">
-                <optgroup v-for="g in keyGroups" :key="g.group" :label="g.group">
+              <select class="cb-select cb-macro-key" :value="step.vk" @change="onSelectMacroStepVk(step, Number(readTargetValue($event)))">
+                <optgroup v-for="g in keyGroups" :key="g.group" :label="keyGroupLabel(g.group)">
                   <option v-for="k in g.keys" :key="k.vk" :value="k.vk">{{ k.label }}</option>
                 </optgroup>
               </select>
             </template>
 
             <button type="button" class="cb-tbtn cb-tbtn-danger cb-macro-del" @click="removeMacroStep(button, sIdx)">
-              <X :size="11" />
+              <X :size="14" />
             </button>
           </div>
         </div>
 
-        <!-- Client Action Selector -->
-        <div v-if="button.type === 'action'" class="cb-ins-row">
-          <label class="cb-ins-label">{{ $t('play.custom_client_action') }}</label>
-          <select
-            class="cb-select"
-            :value="button.action"
-            @change="onSelectClientAction(button, $event.target.value)"
-          >
-            <option v-for="a in CLIENT_ACTION_OPTIONS" :key="a.value" :value="a.value">
-              {{ $t(a.labelKey) }}
-            </option>
-          </select>
-        </div>
-
-        <!-- Trigger Mode (Tap / Hold / Toggle / Auto-Tap) -->
+        <!-- Trigger Mode -->
         <div v-if="supportsTriggerMode(button.type)" class="cb-ins-section">
-          <div class="cb-ins-label mb-1">{{ $t('play.custom_trigger_mode') }}</div>
+          <div class="cb-ins-label">{{ $t('play.custom_trigger_mode') }}</div>
           <div class="cb-seg cb-seg-wrap">
             <button
               type="button"
@@ -295,195 +305,30 @@
               {{ $t('play.custom_trigger_autotap') }}
             </button>
           </div>
-          <div v-if="button.trigger === 'switcher'" class="cb-ins-hint mt-1">
+          <div v-if="button.trigger === 'switcher'" class="cb-ins-hint">
             {{ $t('play.custom_switcher_hint') }}
           </div>
         </div>
 
         <!-- Auto-Tap Interval -->
         <div v-if="button.trigger === 'autotap'" class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_autotap_ms') }}: <strong>{{ button.autoTapMs }} ms</strong></span>
-          <input type="range" class="cb-range" min="40" max="1000" step="20" v-model.number="button.autoTapMs" />
-        </div>
-      </template>
-
-      <!-- TAB 2: STYLE -->
-      <template v-else-if="tab === 'style'">
-        <div class="cb-ins-row">
-          <label class="cb-ins-label">{{ $t('play.custom_label') }}</label>
-          <input type="text" class="cb-input" v-model="button.label" maxlength="24" />
+          <span class="cb-ins-label">{{ $t('play.custom_autotap_ms') }} <strong>{{ button.autoTapMs }} ms</strong></span>
+          <PlayRange class="cb-range" min="40" max="1000" step="20" v-model="button.autoTapMs" />
         </div>
 
-        <!-- Host-aware Symbol Quick Picks -->
-        <div class="cb-symbol-bar">
-          <button
-            v-for="sym in symbolQuickPicks"
-            :key="sym"
-            type="button"
-            class="cb-sym-btn"
-            @click="appendSymbol(button, sym)"
-          >
-            {{ sym }}
-          </button>
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_shape') }}</span>
-          <div class="cb-seg">
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: button.shape === 'rounded' }"
-              @click="setShapePreset(button, 'rounded')"
-            >
-              {{ $t('play.custom_shape_rounded') }}
-            </button>
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: button.shape === 'pill' }"
-              @click="setShapePreset(button, 'pill')"
-            >
-              {{ $t('play.custom_shape_pill') }}
-            </button>
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: button.shape === 'circle' }"
-              @click="setShapePreset(button, 'circle')"
-            >
-              {{ $t('play.custom_shape_circle') }}
-            </button>
-          </div>
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">
-            {{ $t('play.custom_corner_radius') }}:
-            <strong>{{ button.borderRadius === null ? $t('play.custom_auto') : `${button.borderRadius}px` }}</strong>
-          </span>
-          <input
-            type="range"
-            class="cb-range"
-            min="0"
-            max="40"
-            step="2"
-            :value="button.borderRadius ?? (button.shape === 'rounded' ? 10 : 40)"
-            @input="button.borderRadius = Number($event.target.value)"
-          />
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_border_width') }}: <strong>{{ button.borderWidth }}px</strong></span>
-          <input type="range" class="cb-range" min="0" max="3" step="1" v-model.number="button.borderWidth" />
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_tone') }}</span>
-          <div class="cb-tone-dots">
-            <button
-              v-for="tone in TONE_OPTIONS"
-              :key="tone"
-              type="button"
-              class="cb-tone-dot"
-              :class="[`cb-dot-${tone}`, { active: button.tone === tone }]"
-              @click="setButtonTone(button, tone)"
-            ></button>
-          </div>
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_orient_size_mode') }}</span>
-          <div class="cb-seg">
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: !button.syncOrientationSize }"
-              @click="emit('set-sync-orientation-size', false)"
-            >
-              {{ $t('play.custom_orient_size_independent') }}
-            </button>
-            <button
-              type="button"
-              class="cb-seg-btn"
-              :class="{ active: Boolean(button.syncOrientationSize) }"
-              @click="emit('set-sync-orientation-size', true)"
-            >
-              {{ $t('play.custom_orient_size_sync') }}
-            </button>
-          </div>
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_width') }}: <strong>{{ resolvedGeom.width }}</strong></span>
-          <input
-            type="range"
-            class="cb-range"
-            :min="BUTTON_SIZE_BOUNDS.minW"
-            :max="BUTTON_SIZE_BOUNDS.maxW"
-            step="2"
-            :value="resolvedGeom.width"
-            @input="onGeomNumberInput('width', $event)"
-          />
-        </div>
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_height') }}: <strong>{{ resolvedGeom.height }}</strong></span>
-          <input
-            type="range"
-            class="cb-range"
-            :min="BUTTON_SIZE_BOUNDS.minH"
-            :max="BUTTON_SIZE_BOUNDS.maxH"
-            step="2"
-            :value="resolvedGeom.height"
-            @input="onGeomNumberInput('height', $event)"
-          />
-        </div>
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_font_size') }}: <strong>{{ button.fontSize }}</strong></span>
-          <input type="range" class="cb-range" min="10" max="22" step="1" v-model.number="button.fontSize" />
-        </div>
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">
-            {{ $t('play.custom_btn_opacity') }}:
-            <strong>{{ button.opacity === null ? $t('play.custom_inherit') : `${Math.round(button.opacity * 100)}%` }}</strong>
-          </span>
-          <div class="d-flex align-items-center gap-1">
-            <input
-              type="range"
-              class="cb-range"
-              style="width: 90px"
-              min="0.2"
-              max="1"
-              step="0.05"
-              :value="button.opacity ?? globalOpacity"
-              @input="button.opacity = Number($event.target.value)"
-            />
-            <button
-              v-if="button.opacity !== null"
-              type="button"
-              class="cb-tbtn"
-              @click="resetButtonOpacity(button)"
-              :title="$t('play.custom_inherit')"
-            >
-              <RotateCcw :size="11" />
-            </button>
-          </div>
-        </div>
-      </template>
-
-      <!-- TAB 3: LAYOUT (Dock Assignment / Free Move / Fixed Lock / Precision Nudge / Layer Order) -->
-      <template v-else>
+        <!-- Placement & In-Stream Move Mode -->
         <div class="cb-ins-row">
           <span class="cb-ins-label">{{ $t('play.custom_placement_label') }}</span>
           <select
             class="cb-select"
             :value="button.dockId || ''"
-            @change="emit('assign-dock', $event.target.value || null)"
+            @change="onDockSelectChange($event)"
           >
             <option value="">{{ $t('play.custom_placement_pinned') }}</option>
             <option v-for="d in docks" :key="d.id" :value="d.id">
-              {{ d.label || $t('play.custom_drawer_preview') }}
+              {{ layoutLabel(d.label) || $t('play.custom_drawer_preview') }}
             </option>
+            <option v-if="docks.length < 6" value="__new__">+ {{ $t('play.custom_dock_add') }}</option>
           </select>
         </div>
 
@@ -496,7 +341,7 @@
               :class="{ active: !button.locked }"
               @click="setButtonLocked(button, false)"
             >
-              <Move :size="11" />
+              <Move :size="14" />
               <span>{{ $t('play.custom_free_move') }}</span>
             </button>
             <button
@@ -505,99 +350,269 @@
               :class="{ active: button.locked }"
               @click="setButtonLocked(button, true)"
             >
-              <Lock :size="11" />
+              <Lock :size="14" />
               <span>{{ $t('play.custom_fixed_lock') }}</span>
             </button>
           </div>
         </div>
 
-        <!-- Precision Nudge Pad (VoidLink-style micro positioning for touchscreens) -->
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_nudge') }}</span>
-          <div class="cb-nudge-pad">
-            <button type="button" class="cb-tbtn" @click="emit('nudge', -0.5, 0)">←</button>
-            <button type="button" class="cb-tbtn" @click="emit('nudge', 0, -0.5)">↑</button>
-            <button type="button" class="cb-tbtn" @click="emit('nudge', 0, 0.5)">↓</button>
-            <button type="button" class="cb-tbtn" @click="emit('nudge', 0.5, 0)">→</button>
-          </div>
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">X / Y (%)</span>
-          <div class="cb-seg">
-            <input
-              type="number"
-              class="cb-input cb-coord-num"
-              :min="BUTTON_POS_BOUNDS.minX"
-              :max="BUTTON_POS_BOUNDS.maxX"
-              step="0.5"
-              :value="resolvedGeom.xPct"
-              @input="onGeomNumberInput('xPct', $event)"
-            />
-            <input
-              type="number"
-              class="cb-input cb-coord-num"
-              :min="BUTTON_POS_BOUNDS.minY"
-              :max="BUTTON_POS_BOUNDS.maxY"
-              step="0.5"
-              :value="resolvedGeom.yPct"
-              @input="onGeomNumberInput('yPct', $event)"
-            />
-          </div>
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_quick_place') }}</span>
-          <div class="cb-seg">
-            <button type="button" class="cb-seg-btn" @click="quickPlace(button, 'left')">左</button>
-            <button type="button" class="cb-seg-btn" @click="quickPlace(button, 'centerX')">中</button>
-            <button type="button" class="cb-seg-btn" @click="quickPlace(button, 'right')">右</button>
-            <button type="button" class="cb-seg-btn" @click="quickPlace(button, 'centerY')">垂中</button>
-          </div>
-        </div>
-
-        <div class="cb-ins-row">
-          <span class="cb-ins-label">{{ $t('play.custom_layer_order') }}</span>
-          <div class="cb-seg">
-            <button type="button" class="cb-seg-btn" @click="emit('move-layer', button, 'front')">{{ $t('play.custom_bring_front') }}</button>
-            <button type="button" class="cb-seg-btn" @click="emit('move-layer', button, 'back')">{{ $t('play.custom_send_back') }}</button>
-          </div>
-        </div>
+        <template v-if="section">
+          <button type="button" class="cb-fold cb-fold-head" @click="emit('open-section', 'style')">
+            <span class="cb-fold-title">{{ $t('play.custom_section_style') }}</span>
+            <span class="cb-fold-meta cb-fold-link">
+              {{ resolvedGeom.width }}×{{ resolvedGeom.height }}
+              <ChevronRight :size="16" />
+            </span>
+          </button>
+          <button type="button" class="cb-fold cb-fold-head" @click="emit('open-section', 'position')">
+            <span class="cb-fold-title">{{ $t('play.custom_section_position') }}</span>
+            <span class="cb-fold-meta cb-fold-link">
+              {{ Math.round(resolvedGeom.xPct) }}%, {{ Math.round(resolvedGeom.yPct) }}%
+              <ChevronRight :size="16" />
+            </span>
+          </button>
+        </template>
       </template>
-    </div>
 
-    <!-- Inspector Footer: Undo / Redo / Cancel / Apply -->
-    <div class="cb-ins-footer">
-      <div class="cb-ins-footer-group">
+      <!-- COLLAPSIBLE SECTION 1: Appearance & Size -->
+      <div v-if="!section || section === 'style'" :class="{ 'cb-fold': !section }">
         <button
+          v-if="!section"
           type="button"
-          class="cb-tbtn"
-          :disabled="!canUndo"
-          @click="emit('undo')"
-          :title="$t('play.custom_undo')"
+          class="cb-fold-head"
+          :aria-expanded="showStyleSection"
+          @click="showStyleSection = !showStyleSection"
         >
-          <Undo2 :size="12" />
-          <span>{{ $t('play.custom_undo_short') }}</span>
+          <span class="cb-fold-title">
+            <ChevronDown v-if="showStyleSection" :size="14" />
+            <ChevronRight v-else :size="14" />
+            <span>{{ $t('play.custom_section_style') }}</span>
+          </span>
+          <span class="cb-fold-meta">{{ resolvedGeom.width }}×{{ resolvedGeom.height }}</span>
         </button>
-        <button
-          type="button"
-          class="cb-tbtn"
-          :disabled="!canRedo"
-          @click="emit('redo')"
-          :title="$t('play.custom_redo')"
-        >
-          <Redo2 :size="12" />
-        </button>
+
+        <div v-if="section || showStyleSection" class="cb-fold-body">
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_shape') }}</span>
+            <div class="cb-seg">
+              <button
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: button.shape === 'rounded' }"
+                @click="setShapePreset(button, 'rounded')"
+              >
+                {{ $t('play.custom_shape_rounded') }}
+              </button>
+              <button
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: button.shape === 'pill' }"
+                @click="setShapePreset(button, 'pill')"
+              >
+                {{ $t('play.custom_shape_pill') }}
+              </button>
+              <button
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: button.shape === 'circle' }"
+                @click="setShapePreset(button, 'circle')"
+              >
+                {{ $t('play.custom_shape_circle') }}
+              </button>
+            </div>
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_tone') }}</span>
+            <div class="cb-tone-dots">
+              <button
+                v-for="tone in TONE_OPTIONS"
+                :key="tone"
+                type="button"
+                class="cb-tone-dot"
+                :class="[`cb-dot-${tone}`, { active: button.tone === tone }]"
+                @click="setButtonTone(button, tone)"
+              ></button>
+            </div>
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_orient_size_mode') }}</span>
+            <div class="cb-seg">
+              <button
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: !button.syncOrientationSize }"
+                @click="emit('set-sync-orientation-size', false)"
+              >
+                {{ $t('play.custom_orient_size_independent') }}
+              </button>
+              <button
+                type="button"
+                class="cb-seg-btn"
+                :class="{ active: Boolean(button.syncOrientationSize) }"
+                @click="emit('set-sync-orientation-size', true)"
+              >
+                {{ $t('play.custom_orient_size_sync') }}
+              </button>
+            </div>
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_width') }} <strong>{{ resolvedGeom.width }}</strong></span>
+            <PlayRange
+              class="cb-range"
+              :min="BUTTON_SIZE_BOUNDS.minW"
+              :max="BUTTON_SIZE_BOUNDS.maxW"
+              step="2"
+              :model-value="resolvedGeom.width"
+              @input="onGeomNumberInput('width', $event)"
+            />
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_height') }} <strong>{{ resolvedGeom.height }}</strong></span>
+            <PlayRange
+              class="cb-range"
+              :min="BUTTON_SIZE_BOUNDS.minH"
+              :max="BUTTON_SIZE_BOUNDS.maxH"
+              step="2"
+              :model-value="resolvedGeom.height"
+              @input="onGeomNumberInput('height', $event)"
+            />
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_font_size') }} <strong>{{ button.fontSize }}</strong></span>
+            <PlayRange class="cb-range" min="10" max="22" step="1" v-model="button.fontSize" />
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">
+              {{ $t('play.custom_btn_opacity') }}
+              <strong>{{ button.opacity === null ? $t('play.custom_inherit') : `${Math.round(button.opacity * 100)}%` }}</strong>
+            </span>
+            <div class="cb-ins-inline">
+              <PlayRange
+                class="cb-range"
+                min="0.2"
+                max="1"
+                step="0.05"
+                :model-value="button.opacity ?? globalOpacity"
+                @input="button.opacity = Number(readTargetValue($event))"
+              />
+              <button
+                v-if="button.opacity !== null"
+                type="button"
+                class="cb-tbtn"
+                @click="resetButtonOpacity(button)"
+                :title="$t('play.custom_inherit')"
+              :aria-label="$t('play.custom_inherit')"
+              >
+                <RotateCcw :size="14" />
+              </button>
+            </div>
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">
+              {{ $t('play.custom_corner_radius') }}
+              <strong>{{ button.borderRadius === null ? $t('play.custom_auto') : `${button.borderRadius} px` }}</strong>
+            </span>
+            <PlayRange
+              class="cb-range"
+              min="0"
+              max="40"
+              step="2"
+              :model-value="button.borderRadius ?? (button.shape === 'rounded' ? 10 : 40)"
+              @input="button.borderRadius = Number(readTargetValue($event))"
+            />
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_border_width') }} <strong>{{ button.borderWidth }} px</strong></span>
+            <PlayRange class="cb-range" min="0" max="3" step="1" v-model="button.borderWidth" />
+          </div>
+        </div>
       </div>
-      <div class="cb-ins-footer-group">
-        <button type="button" class="cb-tbtn cb-tbtn-cancel" @click="emit('cancel')">
-          <X :size="12" />
-          <span>{{ $t('play.custom_cancel_edit') }}</span>
+
+      <!-- COLLAPSIBLE SECTION 2: Fine Position & Layer -->
+      <div v-if="!section || section === 'position'" :class="{ 'cb-fold': !section }">
+        <button
+          v-if="!section"
+          type="button"
+          class="cb-fold-head"
+          :aria-expanded="showPositionSection"
+          @click="showPositionSection = !showPositionSection"
+        >
+          <span class="cb-fold-title">
+            <ChevronDown v-if="showPositionSection" :size="14" />
+            <ChevronRight v-else :size="14" />
+            <span>{{ $t('play.custom_section_position') }}</span>
+          </span>
+          <span class="cb-fold-meta">{{ Math.round(resolvedGeom.xPct) }}%, {{ Math.round(resolvedGeom.yPct) }}%</span>
         </button>
-        <button type="button" class="cb-tbtn cb-tbtn-done" @click="emit('confirm')">
-          <Check :size="12" />
-          <span>{{ openedViaQuickRightHold ? $t('play.custom_save_edit') : $t('play.custom_apply_btn') }}</span>
-        </button>
+
+        <div v-if="section || showPositionSection" class="cb-fold-body">
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_nudge') }}</span>
+            <div class="cb-nudge-pad">
+              <button type="button" class="cb-tbtn" @click="emit('nudge', -0.5, 0)">←</button>
+              <button type="button" class="cb-tbtn" @click="emit('nudge', 0, -0.5)">↑</button>
+              <button type="button" class="cb-tbtn" @click="emit('nudge', 0, 0.5)">↓</button>
+              <button type="button" class="cb-tbtn" @click="emit('nudge', 0.5, 0)">→</button>
+            </div>
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">X / Y (%)</span>
+            <div class="cb-actions">
+              <input
+                type="number"
+                class="cb-input cb-coord-num"
+                :min="BUTTON_POS_BOUNDS.minX"
+                :max="BUTTON_POS_BOUNDS.maxX"
+                step="0.5"
+                :value="resolvedGeom.xPct"
+                @input="onGeomNumberInput('xPct', $event)"
+              />
+              <input
+                type="number"
+                class="cb-input cb-coord-num"
+                :min="BUTTON_POS_BOUNDS.minY"
+                :max="BUTTON_POS_BOUNDS.maxY"
+                step="0.5"
+                :value="resolvedGeom.yPct"
+                @input="onGeomNumberInput('yPct', $event)"
+              />
+            </div>
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_quick_place') }}</span>
+            <div class="cb-actions">
+              <button
+                v-for="place in QUICK_PLACES"
+                :key="place.id"
+                type="button"
+                class="cb-tbtn"
+                :title="$t(place.labelKey)"
+                :aria-label="$t(place.labelKey)"
+                @click="quickPlace(button, place.id)"
+              >
+                <component :is="place.icon" :size="14" />
+              </button>
+            </div>
+          </div>
+
+          <div class="cb-ins-row">
+            <span class="cb-ins-label">{{ $t('play.custom_layer_order') }}</span>
+            <div class="cb-actions">
+              <button type="button" class="cb-tbtn" @click="emit('move-layer', button, 'front')">{{ $t('play.custom_bring_front') }}</button>
+              <button type="button" class="cb-tbtn" @click="emit('move-layer', button, 'back')">{{ $t('play.custom_send_back') }}</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -606,17 +621,23 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import {
-  Check,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartVertical,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Lock,
   Move,
-  Redo2,
   RotateCcw,
   Trash2,
-  Undo2,
   Unlock,
   X,
 } from 'lucide-vue-next';
+import { useLayoutText } from './custom_buttons_text.js';
+import PlayRange from './PlayRange.vue';
 import { codeToWindowsVk } from './moonlight_input.js';
 import {
   CLIENT_ACTION_OPTIONS,
@@ -627,10 +648,10 @@ import {
   getKeyGroupsForPlatform,
   getModifierOptionsForPlatform,
   getSymbolQuickPicksForPlatform,
-  isWindowsHostPlatform,
   sanitizeMacroStep,
   vkToShortLabel,
 } from './custom_buttons.js';
+import { createStarterMacroSteps, primaryModifier } from './custom_buttons_binding.js';
 import {
   BUTTON_POS_BOUNDS,
   BUTTON_SIZE_BOUNDS,
@@ -649,43 +670,76 @@ const ACTION_TYPES = [
   { value: 'action', labelKey: 'play.custom_type_action' },
 ];
 
+const QUICK_PLACES = [
+  { id: 'left', labelKey: 'play.custom_place_left', icon: AlignStartVertical },
+  { id: 'centerX', labelKey: 'play.custom_place_center', icon: AlignCenterVertical },
+  { id: 'right', labelKey: 'play.custom_place_right', icon: AlignEndVertical },
+  { id: 'centerY', labelKey: 'play.custom_place_middle', icon: AlignCenterHorizontal },
+];
+
 const props = defineProps({
   button: { type: Object, default: null },
-  docks: { type: Array, default: () => [] },
+  docks: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), default: () => [] },
   geometry: { type: Object, default: null },
   hostPlatform: { type: String, default: '' },
-  tab: { type: String, default: 'action' },
   globalOpacity: { type: Number, default: 0.85 },
-  canUndo: { type: Boolean, default: false },
-  canRedo: { type: Boolean, default: false },
-  openedViaQuickRightHold: { type: Boolean, default: false },
+  /** Phones show one part at a time: 'settings', 'style' or 'position'. Empty shows everything. */
+  section: { type: String, default: '' },
 });
 
+const { layoutLabel, keyGroupLabel } = useLayoutText();
+
 const emit = defineEmits([
-  'update:tab',
+  'deselect',
   'update-geometry',
   'set-sync-orientation-size',
   'assign-dock',
+  'create-dock',
   'toggle-lock',
   'duplicate',
   'delete',
-  'undo',
-  'redo',
-  'cancel',
-  'confirm',
   'push-undo',
   'prepare-control-undo',
   'commit-control-undo',
   'clear-control-undo',
   'nudge',
   'move-layer',
+  'open-section',
 ]);
 
 const isRecordingKey = ref(false);
+const showStyleSection = ref(false);
+const showPositionSection = ref(false);
+
+/**
+ * @param {Event} event
+ */
+function readTargetValue(event) {
+  const el = /** @type {HTMLInputElement | HTMLSelectElement | null} */ (event?.target);
+  return el ? el.value : '';
+}
+
 const modifierOptions = computed(() => getModifierOptionsForPlatform(props.hostPlatform));
+// Shows the translated text, but keeps exactly what is typed while typing
+const labelDraft = ref('');
+watch(
+  () => [props.button?.id, props.button?.label],
+  ([, label]) => {
+    if (label !== labelDraft.value) labelDraft.value = layoutLabel(label);
+  },
+  { immediate: true }
+);
+const labelInput = computed({
+  get: () => labelDraft.value,
+  set: (value) => {
+    labelDraft.value = value;
+    props.button.label = value;
+  },
+});
+
 const keyGroups = computed(() => getKeyGroupsForPlatform(props.hostPlatform));
 const symbolQuickPicks = computed(() => getSymbolQuickPicksForPlatform(props.hostPlatform));
-const primaryModifierVk = computed(() => (isWindowsHostPlatform(props.hostPlatform) ? 0xa2 : 0x5b));
+const primaryModifierVk = computed(() => primaryModifier(props.hostPlatform));
 
 const resolvedGeom = computed(() => ({
   xPct: props.geometry?.xPct ?? props.button?.xPct ?? 50,
@@ -698,6 +752,16 @@ function onGeomNumberInput(field, event) {
   const num = Number(event.target.value);
   if (!Number.isFinite(num)) return;
   emit('update-geometry', { [field]: num });
+}
+
+function onDockSelectChange(e) {
+  const val = e.target.value;
+  if (val === '__new__') {
+    emit('create-dock');
+    e.target.value = props.button?.dockId || '';
+    return;
+  }
+  emit('assign-dock', val || null);
 }
 
 watch(
@@ -733,11 +797,7 @@ function changeButtonType(btn, nextType) {
   } else if (nextType === 'macro') {
     btn.trigger = 'tap';
     if (!Array.isArray(btn.macroSteps) || btn.macroSteps.length === 0) {
-      btn.macroSteps = [
-        sanitizeMacroStep({ kind: 'combo', modifiers: [primaryModifierVk.value], vk: 0x41 }),
-        sanitizeMacroStep({ kind: 'delay', delayMs: 60 }),
-        sanitizeMacroStep({ kind: 'combo', modifiers: [primaryModifierVk.value], vk: 0x43 }),
-      ];
+      btn.macroSteps = createStarterMacroSteps(props.hostPlatform);
     }
     if (!btn.label || btn.label.length <= 2) btn.label = 'Macro';
   } else if (nextType === 'mouse') {
@@ -823,7 +883,7 @@ function onSelectMacroStepVk(step, vk) {
 }
 
 function appendSymbol(btn, sym) {
-  const cur = String(btn.label || '');
+  const cur = layoutLabel(btn.label);
   const next = (cur.length >= 10 ? sym : cur + sym).slice(0, 24);
   if (next === cur) return;
   emit('push-undo');
@@ -912,69 +972,100 @@ function quickPlace(btn, where) {
 .cb-inspector-docked {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--play-space-5);
 }
 
 .cb-ins-subbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--play-space-2);
+  padding-bottom: var(--play-space-3);
+  border-bottom: 1px solid var(--play-border);
+}
+
+.cb-back-btn {
+  padding: 0;
+}
+
+.cb-range {
+  flex: 0 0 148px;
+  width: 148px;
+}
+
+.cb-ins-name {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cb-ins-coords {
-  font-size: 10px;
+  font-size: var(--play-font-note);
   font-weight: 500;
-  color: #94a3b8;
+  color: var(--play-text-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.cb-ins-tabs {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(2, 6, 23, 0.22);
-}
-
-.cb-ins-tab {
-  border: none;
-  background: transparent;
-  color: #94a3b8;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 6px 4px;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-}
-
-.cb-ins-tab.active {
-  color: var(--play-accent-text);
-  border-bottom-color: var(--play-accent);
-  background: var(--play-accent-subtle);
 }
 
 .cb-ins-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 11px;
+  gap: var(--play-space-5);
+  font-size: var(--play-font-body);
 }
 
-.cb-ins-footer {
+.cb-ins-hint {
+  font-size: var(--play-font-note);
+  line-height: 1.4;
+  color: var(--play-text-muted);
+}
+
+.cb-fold {
+  border-radius: 9px;
+  border: 1px solid var(--play-border);
+  background: rgba(255, 255, 255, 0.03);
+  overflow: hidden;
+}
+
+.cb-fold-head {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  gap: var(--play-space-3);
+  min-height: var(--play-row-h);
+  padding: 0 var(--play-space-5);
+  border: none;
+  background: transparent;
+  color: var(--play-text);
+  font-size: var(--play-font-body);
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.cb-ins-footer-group {
+.cb-fold-head:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.cb-fold-title {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+}
+
+.cb-fold-meta {
+  font-size: var(--play-font-note);
+  font-weight: 500;
+  color: var(--play-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--play-space-4);
+  padding: var(--play-space-4) var(--play-space-5) var(--play-space-5);
+  border-top: 1px solid var(--play-border);
 }
 
 .cb-recorder-input {
@@ -991,20 +1082,19 @@ function quickPlace(btn, where) {
 
 /* Symbol Quick Picks */
 .cb-symbol-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
+  gap: var(--play-space-1);
 }
 
 .cb-sym-btn {
-  width: 24px;
-  height: 22px;
+  height: 28px;
   padding: 0;
   border-radius: 5px;
   border: 1px solid var(--play-border);
   background: var(--play-surface-control);
   color: var(--play-text);
-  font-size: 11px;
+  font-size: var(--play-font-body);
   cursor: pointer;
 }
 
@@ -1014,11 +1104,11 @@ function quickPlace(btn, where) {
 
 /* Macro Builder */
 .cb-macro-empty {
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
   padding: 6px;
   text-align: center;
-  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border: 1px dashed var(--play-border);
   border-radius: 7px;
 }
 
@@ -1030,13 +1120,13 @@ function quickPlace(btn, where) {
   margin-top: 4px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--play-border);
 }
 
 .cb-macro-idx {
   width: 16px;
-  font-size: 10px;
-  color: #94a3b8;
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
   text-align: center;
   flex-shrink: 0;
 }
@@ -1047,14 +1137,14 @@ function quickPlace(btn, where) {
 }
 
 .cb-mini-mod {
-  width: 20px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  border: 1px solid var(--play-border);
   background: rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
-  font-size: 10px;
+  color: var(--play-text-secondary);
+  font-size: var(--play-font-note);
   cursor: pointer;
 }
 
@@ -1066,25 +1156,19 @@ function quickPlace(btn, where) {
 .cb-macro-key {
   flex: 1;
   min-width: 0;
-  height: 23px;
   padding: 0 4px;
 }
 
 .cb-macro-num {
   width: 72px;
-  height: 23px;
 }
 
 .cb-macro-grow {
   flex: 1;
   min-width: 0;
-  height: 23px;
 }
 
 .cb-macro-del {
-  width: 22px;
-  min-width: 22px;
-  height: 22px;
   padding: 0;
 }
 
@@ -1106,8 +1190,8 @@ function quickPlace(btn, where) {
 }
 
 .cb-tone-dot {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.25);
   cursor: pointer;
@@ -1115,7 +1199,7 @@ function quickPlace(btn, where) {
 
 .cb-tone-dot.active {
   border-color: #ffffff;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 2px var(--play-accent-glow);
 }
 
 .cb-dot-default { background: #334155; }
@@ -1125,10 +1209,52 @@ function quickPlace(btn, where) {
 .cb-dot-amber { background: #d97706; }
 .cb-dot-red { background: #dc2626; }
 
-@media (max-width: 768px), (pointer: coarse) {
-  .cb-macro-num,
-  .cb-macro-grow {
-    height: 36px;
-  }
+.cb-ins-inline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Phones: a page of its own, so everything can be finger-sized */
+.cb-ins-touch .cb-ins-row {
+  flex-wrap: wrap;
+}
+
+.cb-ins-touch .cb-fold-body {
+  padding: 0;
+  border-top: none;
+}
+
+.cb-ins-touch .cb-fold-head {
+  border: 1px solid var(--play-border);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.cb-ins-touch .cb-fold-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cb-ins-touch .cb-symbol-bar {
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+}
+
+.cb-ins-touch .cb-sym-btn {
+  height: 40px;
+}
+
+.cb-ins-touch .cb-mini-mod {
+  width: 36px;
+  height: 40px;
+}
+
+.cb-ins-touch .cb-tone-dots {
+  gap: 8px;
+}
+
+.cb-ins-touch .cb-tone-dot {
+  width: 36px;
+  height: 36px;
 }
 </style>

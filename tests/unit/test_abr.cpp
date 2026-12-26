@@ -271,7 +271,8 @@ TEST(AbrHostCeiling, RecomputesAndRestoresClientRangeWhenHostCeilingChanges) {
   EXPECT_EQ(abr::process_feedback(client, {.packet_loss = 0.0}, t0 + 4s).new_bitrate_kbps, 0);
 
   // Raise ceiling to 50000 -> explicit client recovers min=30000 and max=50000; omitted rises to 50000.
-  abr::apply_host_ceiling(50000);
+  abr::apply_ceiling(client, 50000);
+  abr::apply_ceiling(omitted_client, 50000);
   EXPECT_EQ(abr::current_range(client), (abr::bitrate_range_t {30000, 50000}));
   EXPECT_EQ(abr::current_bitrate(client), 30000);
   EXPECT_EQ(abr::current_range(omitted_client), (abr::bitrate_range_t {2000, 50000}));
@@ -285,12 +286,14 @@ TEST(AbrHostCeiling, RecomputesAndRestoresClientRangeWhenHostCeilingChanges) {
   EXPECT_LE(probe_after_raise.new_bitrate_kbps, 50000);
 
   // Raise ceiling to 120000 -> explicit client stops at its own 80000; omitted climbs to 120000.
-  abr::apply_host_ceiling(120000);
+  abr::apply_ceiling(client, 120000);
+  abr::apply_ceiling(omitted_client, 120000);
   EXPECT_EQ(abr::current_range(client), (abr::bitrate_range_t {30000, 80000}));
   EXPECT_EQ(abr::current_range(omitted_client), (abr::bitrate_range_t {2000, 120000}));
 
   // Remove ceiling (0) -> explicit stays [30000, 80000]; omitted returns to default [2000, 150000].
-  abr::apply_host_ceiling(0);
+  abr::apply_ceiling(client, 0);
+  abr::apply_ceiling(omitted_client, 0);
   EXPECT_EQ(abr::current_range(client), (abr::bitrate_range_t {30000, 80000}));
   EXPECT_EQ(abr::current_range(omitted_client), (abr::bitrate_range_t {2000, 150000}));
 
@@ -299,13 +302,13 @@ TEST(AbrHostCeiling, RecomputesAndRestoresClientRangeWhenHostCeilingChanges) {
   EXPECT_EQ(abr::current_range(client), (abr::bitrate_range_t {30000, 40000}));
   EXPECT_EQ(abr::current_bitrate(client), 40000);
 
-  abr::apply_host_ceiling(100000);
+  abr::apply_ceiling(client, 100000);
   EXPECT_EQ(abr::current_range(client), (abr::bitrate_range_t {30000, 90000}));
 
   // Lowering ceiling mid-stream clamps current bitrate immediately, and loss drops from the new ceiling.
   abr::update_current_bitrate(client, 70000, 0);
   EXPECT_EQ(abr::current_bitrate(client), 70000);
-  abr::apply_host_ceiling(45000);
+  abr::apply_ceiling(client, 45000);
   EXPECT_EQ(abr::current_bitrate(client), 45000);
   const auto drop_after_cap = abr::process_feedback(client, {.packet_loss = 8.0}, t0 + 30s);
   EXPECT_EQ(drop_after_cap.new_bitrate_kbps, static_cast<int>(45000 * 0.70));
@@ -342,7 +345,7 @@ TEST(AbrHostCeiling, ResolveTargetFollowsAbrInsteadOfJumpingToWanted) {
   EXPECT_EQ(abr::resolve_host_ceiling_target_kbps(/*abr_enabled=*/true, 30000, 80000, 50000), 30000);
   // Active ABR under WebRTC REMB cap at 11600 stays at 11600 when host ceiling rises to 50000.
   EXPECT_EQ(abr::resolve_host_ceiling_target_kbps(/*abr_enabled=*/true, 11600, 50000, 50000), 11600);
-  // Active ABR when host lowers ceiling to 20000 (after apply_host_ceiling clamped ABR to 20000) targets 20000.
+  // Active ABR when host lowers ceiling to 20000 (after apply_ceiling clamped ABR to 20000) targets 20000.
   EXPECT_EQ(abr::resolve_host_ceiling_target_kbps(/*abr_enabled=*/true, 20000, 80000, 20000), 20000);
   // Active ABR with uninitialized bitrate returns 0 (no-op).
   EXPECT_EQ(abr::resolve_host_ceiling_target_kbps(/*abr_enabled=*/true, 0, 80000, 50000), 0);

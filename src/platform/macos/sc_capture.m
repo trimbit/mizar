@@ -7,9 +7,13 @@
 #import "macos_colorimetry.h"
 #import "metal_downscaler.h"
 #import "sc_capture_pacing.h"
+#import "sc_capture_pipeline.h"
 #import "virtual_display.h"
+#import "virtual_display_barrier.h"
+#import "virtual_display_identity.h"
 
 // system includes
+#import <dlfcn.h>
 #import <math.h>
 #import <os/lock.h>
 #import <time.h>
@@ -54,19 +58,17 @@ static void resolveDisplayBackingGeometry(
         CFRelease(mode);
     }
 
-    // 3. ScreenCaptureKit filter pointPixelScale fallback (macOS 14+) for physical Retina displays
+    // 3. ScreenCaptureKit filter pointPixelScale fallback for physical Retina displays
     // when CGDisplayCopyDisplayMode is unavailable.
 #if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
     if (resolvedW <= 0 || resolvedH <= 0) {
-        if (@available(macOS 14.0, *)) {
-            if (filter && display && display.width > 0 && display.height > 0) {
-                const double pps = filter.pointPixelScale > 0.0f ? (double) filter.pointPixelScale : 1.0;
-                const int scaledW = (int) llround((double) display.width * pps);
-                const int scaledH = (int) llround((double) display.height * pps);
-                if (scaledW > 0 && scaledH > 0) {
-                    resolvedW = scaledW;
-                    resolvedH = scaledH;
-                }
+        if (filter && display && display.width > 0 && display.height > 0) {
+            const double pps = filter.pointPixelScale > 0.0f ? (double) filter.pointPixelScale : 1.0;
+            const int scaledW = (int) llround((double) display.width * pps);
+            const int scaledH = (int) llround((double) display.height * pps);
+            if (scaledW > 0 && scaledH > 0) {
+                resolvedW = scaledW;
+                resolvedH = scaledH;
             }
         }
     }
@@ -86,22 +88,74 @@ static void resolveDisplayBackingGeometry(
     if (outDisplayHz) *outDisplayHz = displayHz;
 }
 
-BOOL SCIsPrivacyIndicatorWindow(NSString *title, NSString *bundle_identifier) {
-    return [title isEqualToString:@"StatusIndicator"] && bundle_identifier.length == 0;
+static BOOL isPrivacyIndicatorWindow(NSString *title, NSString *bundleIdentifier) {
+    return [title isEqualToString:@"StatusIndicator"] && bundleIdentifier.length == 0;
 }
 
-API_AVAILABLE(macos(12.3))
+// SCShareableContent queries take 0.5-2s right after WindowServer reconfigures displays. The content
+// that confirmed a new virtual display is handed to the capture created next, so it is queried once.
+static const NSTimeInterval kReadyContentMaxAgeSec = 3.0;
+static os_unfair_lock readyContentLock = OS_UNFAIR_LOCK_INIT;
+static SCShareableContent *readyContent = nil;
+static CGDirectDisplayID readyContentDisplayID = kCGNullDirectDisplay;
+static NSTimeInterval readyContentUptime = 0.0;
+
+static void storeReadyContent(SCShareableContent *content, CGDirectDisplayID displayID) {
+    os_unfair_lock_lock(&readyContentLock);
+    SCShareableContent *previous = readyContent;
+    readyContent = content;
+    readyContentDisplayID = displayID;
+    readyContentUptime = [[NSProcessInfo processInfo] systemUptime];
+    os_unfair_lock_unlock(&readyContentLock);
+    (void) previous;  // Released after unlocking.
+}
+
+static SCShareableContent *takeReadyContent(CGDirectDisplayID displayID) {
+    os_unfair_lock_lock(&readyContentLock);
+    SCShareableContent *content = readyContent;
+    const BOOL usable = content && readyContentDisplayID == displayID &&
+                        [[NSProcessInfo processInfo] systemUptime] - readyContentUptime <= kReadyContentMaxAgeSec;
+    readyContent = nil;
+    os_unfair_lock_unlock(&readyContentLock);
+    return usable ? content : nil;
+}
+
+void macos_invalidate_sck_ready_content(void) {
+    os_unfair_lock_lock(&readyContentLock);
+    SCShareableContent *previous = readyContent;
+    readyContent = nil;
+    readyContentDisplayID = kCGNullDirectDisplay;
+    readyContentUptime = 0.0;
+    os_unfair_lock_unlock(&readyContentLock);
+    (void) previous;  // Released after unlocking.
+}
+
+static BOOL isDisplayCaptureTargetValid(CGDirectDisplayID displayID, int targetWidth, int targetHeight) {
+    const CGRect bounds = (displayID != kCGNullDirectDisplay) ? CGDisplayBounds(displayID) : CGRectZero;
+    const vd_capture_target_check_t check = {
+        .display_id = (uint32_t) displayID,
+        .is_online = (displayID != kCGNullDirectDisplay) && (CGDisplayIsOnline(displayID) ? true : false),
+        .bounds_width = (!CGRectIsEmpty(bounds) && isfinite(bounds.size.width)) ? (int) llround(bounds.size.width) : 0,
+        .bounds_height = (!CGRectIsEmpty(bounds) && isfinite(bounds.size.height)) ? (int) llround(bounds.size.height) : 0,
+        .target_width = targetWidth,
+        .target_height = targetHeight,
+        .reconfig_barrier_active = (displayID != kCGNullDirectDisplay &&
+                                    displayID == virtual_display_get_id() &&
+                                    virtual_display_is_reconfiguring()),
+    };
+    return vd_capture_target_is_valid(&check) ? YES : NO;
+}
+
 static NSArray<SCWindow *> *privacyIndicatorWindows(SCShareableContent *content) {
     NSMutableArray<SCWindow *> *windows = [NSMutableArray array];
     for (SCWindow *window in content.windows) {
-        if (SCIsPrivacyIndicatorWindow(window.title, window.owningApplication.bundleIdentifier)) {
+        if (isPrivacyIndicatorWindow(window.title, window.owningApplication.bundleIdentifier)) {
             [windows addObject:window];
         }
     }
     return windows;
 }
 
-API_AVAILABLE(macos(12.3))
 @implementation SCCapture {
   /// Guards the scalar capture settings and the skipped-frame counter, which are written from
   /// the capture and encoder threads and read on the ScreenCaptureKit sample queues.
@@ -116,6 +170,8 @@ API_AVAILABLE(macos(12.3))
   NSInteger _lastOtherStatus;
   NSString *_lastCaptureConfigSummary;
   SCStreamConfiguration *_activeConfig;
+  int _expectedOutputWidth;
+  int _expectedOutputHeight;
 
   /// Phase-preserving fractional pacer used only when target FPS is below display Hz.
   macos_sck_fractional_pacer_t _fractionalPacer;
@@ -125,10 +181,82 @@ API_AVAILABLE(macos(12.3))
 }
 
 + (BOOL)isAvailable {
-    if (@available(macOS 12.3, *)) {
-        return YES;
+    return YES;
+}
+
+static NSString *extractPreferredProductName(NSDictionary *info) {
+    if (![info isKindOfClass:[NSDictionary class]]) {
+        return nil;
     }
-    return NO;
+    NSDictionary *names = info[@kDisplayProductName];
+    if (![names isKindOfClass:[NSDictionary class]] || names.count == 0) {
+        return nil;
+    }
+    NSString *localeId = [NSLocale currentLocale].localeIdentifier;
+    NSArray<NSString *> *preferredKeys = localeId.length > 0
+        ? @[localeId, @"en_US", @"en"]
+        : @[@"en_US", @"en"];
+    for (NSString *key in preferredKeys) {
+        id val = names[key];
+        if ([val isKindOfClass:[NSString class]]) {
+            NSString *trimmed = [(NSString *)val stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (trimmed.length > 0) {
+                return trimmed;
+            }
+        }
+    }
+    for (id val in [names allValues]) {
+        if ([val isKindOfClass:[NSString class]]) {
+            NSString *trimmed = [(NSString *)val stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+            if (trimmed.length > 0) {
+                return trimmed;
+            }
+        }
+    }
+    return nil;
+}
+
+static NSString *lookupDisplayNameFromCoreDisplay(CGDirectDisplayID displayID) {
+    // CoreDisplay_DisplayCreateInfoDictionary is thread-safe and works reliably on Apple Silicon
+    // (including headless/background threads where AppKit's [NSScreen screens] may lag or warn).
+    typedef CFDictionaryRef (*CoreDisplayCreateInfoFn)(CGDirectDisplayID);
+    static CoreDisplayCreateInfoFn createInfoFn = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        createInfoFn = (CoreDisplayCreateInfoFn)dlsym(RTLD_DEFAULT, "CoreDisplay_DisplayCreateInfoDictionary");
+    });
+    if (!createInfoFn) {
+        return nil;
+    }
+    CFDictionaryRef info = createInfoFn(displayID);
+    if (!info) {
+        return nil;
+    }
+    NSString *name = extractPreferredProductName((__bridge NSDictionary *)info);
+    CFRelease(info);
+    return name.length > 0 ? name : nil;
+}
+
+static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
+    if (CGDisplayIsBuiltin(displayID)) {
+        return @"Built-in Display";
+    }
+    size_t w = CGDisplayPixelsWide(displayID);
+    size_t h = CGDisplayPixelsHigh(displayID);
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(displayID);
+    if (mode) {
+        size_t pw = CGDisplayModeGetPixelWidth(mode);
+        size_t ph = CGDisplayModeGetPixelHeight(mode);
+        if (pw > 0 && ph > 0) {
+            w = pw;
+            h = ph;
+        }
+        CFRelease(mode);
+    }
+    if (w > 0 && h > 0) {
+        return [NSString stringWithFormat:@"macOS Display (%zux%zu)", w, h];
+    }
+    return @"macOS Display";
 }
 
 + (NSArray<NSDictionary *> *)displayNames {
@@ -141,10 +269,14 @@ API_AVAILABLE(macos(12.3))
     NSMutableArray *result = [NSMutableArray array];
 
     for (uint32_t i = 0; i < count; i++) {
+        NSString *displayName = [self getDisplayName:displays[i]];
+        if (displayName.length == 0) {
+            displayName = fallbackDisplayName(displays[i]);
+        }
         [result addObject:@{
             @"id": [NSNumber numberWithUnsignedInt:displays[i]],
             @"name": [NSString stringWithFormat:@"%d", displays[i]],
-            @"displayName": [self getDisplayName:displays[i]] ?: @"Unknown Display",
+            @"displayName": displayName,
         }];
     }
 
@@ -152,17 +284,43 @@ API_AVAILABLE(macos(12.3))
 }
 
 + (NSString *)getDisplayName:(CGDirectDisplayID)displayID {
-    for (NSScreen *screen in [NSScreen screens]) {
-        if ([screen.deviceDescription[@"NSScreenNumber"] isEqualToNumber:[NSNumber numberWithUnsignedInt:displayID]]) {
-            return screen.localizedName;
+    if (displayID == 0) {
+        return nil;
+    }
+    if (displayID == virtual_display_get_id()) {
+        return @MIZAR_VD_DISPLAY_NAME;
+    }
+    NSString *edidName = lookupDisplayNameFromCoreDisplay(displayID);
+    if (edidName.length > 0) {
+        return edidName;
+    }
+    if ([NSThread isMainThread]) {
+        for (NSScreen *screen in [NSScreen screens]) {
+            if ([screen.deviceDescription[@"NSScreenNumber"] isEqualToNumber:[NSNumber numberWithUnsignedInt:displayID]]) {
+                NSString *trimmed = [screen.localizedName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                if (trimmed.length > 0) {
+                    return trimmed;
+                }
+            }
         }
     }
-    return nil;
+    return fallbackDisplayName(displayID);
 }
 
 - (instancetype)initWithDisplay:(CGDirectDisplayID)displayID
-                      frameRate:(int)frameRate
-                   captureAudio:(BOOL)captureAudio {
+                      frameRate:(int)frameRate {
+    if (displayID == kCGNullDirectDisplay) {
+        NSLog(@"[SCCapture] Refusing to initialize capture for displayID=0");
+        return nil;
+    }
+    const CGRect initialBounds = CGDisplayBounds(displayID);
+    if (!CGDisplayIsOnline(displayID) || CGRectIsEmpty(initialBounds) ||
+        initialBounds.size.width <= 0.0 || initialBounds.size.height <= 0.0) {
+        NSLog(@"[SCCapture] Refusing to initialize capture for offline or zero-bounds display %u (online=%d, bounds=%.0fx%.0f)",
+              displayID, CGDisplayIsOnline(displayID) ? 1 : 0,
+              initialBounds.size.width, initialBounds.size.height);
+        return nil;
+    }
     self = [super init];
     if (self) {
         _stateLock = (os_unfair_lock) OS_UNFAIR_LOCK_INIT;
@@ -170,7 +328,6 @@ API_AVAILABLE(macos(12.3))
         self.displayID = displayID;
         self.frameRate = frameRate;
         self.pixelFormat = kCVPixelFormatType_32BGRA;
-        self.captureAudio = captureAudio;
 
         int initialSrcW = 0;
         int initialSrcH = 0;
@@ -180,17 +337,21 @@ API_AVAILABLE(macos(12.3))
         self.sourceWidth = initialSrcW;
         self.sourceHeight = initialSrcH;
 
-        // Create dispatch queues for video and audio processing.
+        // Create dispatch queue for video processing.
         // Note: relative_priority must be in [QOS_MIN_RELATIVE_PRIORITY, 0]; positive values
         // cause dispatch_queue_attr_make_with_qos_class to return NULL (silently falling back
         // to default QoS). 0 is the highest relative priority within QOS_CLASS_USER_INTERACTIVE.
         dispatch_queue_attr_t qos = dispatch_queue_attr_make_with_qos_class(
             DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
         self.videoQueue = dispatch_queue_create("dev.lizardbyte.sunshine.videoQueue", qos);
-        self.audioQueue = dispatch_queue_create("dev.lizardbyte.sunshine.audioQueue", qos);
 
         // Ensure display is awake before querying ScreenCaptureKit shareable content
         macos_wake_display();
+
+        self.shareableContent = takeReadyContent(displayID);
+        if (self.shareableContent) {
+            return self;
+        }
 
         // Initialize ScreenCaptureKit
         dispatch_semaphore_t initSemaphore = dispatch_semaphore_create(0);
@@ -361,9 +522,17 @@ API_AVAILABLE(macos(12.3))
     return nil;
 }
 
-- (dispatch_semaphore_t)captureVideo:(VideoFrameCallbackBlock)videoCallback
-                       audioCallback:(AudioSampleCallbackBlock)audioCallback {
+- (dispatch_semaphore_t)captureVideo:(VideoFrameCallbackBlock)videoCallback {
     @synchronized(self) {
+        // Hot-resume path: reuse the already-running SCStream after an in-place resolution update
+        // without stopping/restarting capture or re-querying SCShareableContent. A cursor change made
+        // while the capture was paused needs a restart, because a live stream cannot turn the cursor on.
+        if (self.stream && !self.stopping && _activeConfig && _activeConfig.showsCursor == _showsCursor) {
+            self.videoCallback = videoCallback;
+            self.captureSignal = dispatch_semaphore_create(0);
+            return self.captureSignal;
+        }
+
         // Stop any existing capture before starting a new one
         if (self.stream) {
             dispatch_semaphore_t stopSem = dispatch_semaphore_create(0);
@@ -377,21 +546,38 @@ API_AVAILABLE(macos(12.3))
 
         self.stopping = NO;  // Reset stopping flag for new capture cycle
         self.videoCallback = videoCallback;
-        self.audioCallback = audioCallback;
         self.captureSignal = dispatch_semaphore_create(0);
 
-        SCDisplay *display = [self findDisplayWithIDRetrying:self.displayID];
-        if (!display) {
-            NSLog(@"[SCCapture] Display not found after retries: %u", self.displayID);
+        if (self.displayID == kCGNullDirectDisplay) {
+            NSLog(@"[SCCapture] Refusing to start capture for displayID=0");
             self.captureSignal = nil;
             self.videoCallback = nil;
-            self.audioCallback = nil;
+            return nil;
+        }
+        if (self.displayID == virtual_display_get_id() && virtual_display_is_reconfiguring()) {
+            (void) virtual_display_wait_for_barrier(self.displayID, 1500);
+        }
+        const CGRect preStartBounds = CGDisplayBounds(self.displayID);
+        if (!CGDisplayIsOnline(self.displayID) || CGRectIsEmpty(preStartBounds) ||
+            preStartBounds.size.width <= 0.0 || preStartBounds.size.height <= 0.0) {
+            NSLog(@"[SCCapture] Refusing to start capture for offline/zero-bounds display %u (online=%d, bounds=%.0fx%.0f)",
+                  self.displayID, CGDisplayIsOnline(self.displayID) ? 1 : 0,
+                  preStartBounds.size.width, preStartBounds.size.height);
+            self.captureSignal = nil;
+            self.videoCallback = nil;
             return nil;
         }
 
-        // Create content filter for the display, excluding macOS privacy indicator windows if already present
-        NSArray<SCWindow *> *excludedWindows = privacyIndicatorWindows(self.shareableContent);
-        SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:excludedWindows];
+        SCDisplay *display = [self findDisplayWithIDRetrying:self.displayID];
+        if (!display || display.width <= 0 || display.height <= 0) {
+            NSLog(@"[SCCapture] Display not found or zero-sized after retries: %u", self.displayID);
+            self.captureSignal = nil;
+            self.videoCallback = nil;
+            return nil;
+        }
+
+        // Start with a full-display filter to inspect display backing scale and refresh rate.
+        SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:@[]];
 
         // Configure the stream
         SCStreamConfiguration *config = [[SCStreamConfiguration alloc] init];
@@ -438,12 +624,20 @@ API_AVAILABLE(macos(12.3))
             for (NSScreen *screen in [NSScreen screens]) {
                 NSNumber *screenNumber = screen.deviceDescription[@"NSScreenNumber"];
                 if (screenNumber && screenNumber.unsignedIntValue == self.displayID) {
-                    if (@available(macOS 12.0, *)) {
-                        displayHz = (double) screen.maximumFramesPerSecond;
-                    }
+                    displayHz = (double) screen.maximumFramesPerSecond;
                     break;
                 }
             }
+        }
+
+        const macos_sck_pipeline_plan_t pipelinePlan = macos_sck_pipeline_resolve(
+            captureFrameRate,
+            displayHz,
+            macos_sck_pipeline_env_override()
+        );
+        if (pipelinePlan.exclude_privacy_indicator) {
+            NSArray<SCWindow *> *excludedWindows = privacyIndicatorWindows(self.shareableContent);
+            filter = [[SCContentFilter alloc] initWithDisplay:display excludingWindows:excludedWindows];
         }
 
         const macos_sck_pacing_plan_t pacingPlan = macos_sck_resolve_pacing(captureFrameRate, displayHz);
@@ -484,18 +678,44 @@ API_AVAILABLE(macos(12.3))
         os_unfair_lock_lock(&_stateLock);
         macos_metal_downscaler_t *oldDownscaler = _downscaler;
         _downscaler = newDownscaler;
+        _expectedOutputWidth = captureWidth;
+        _expectedOutputHeight = captureHeight;
         os_unfair_lock_unlock(&_stateLock);
         macos_metal_downscaler_release(oldDownscaler);
 
         config.width = newDownscaler ? downscalePlan.sck_width : captureWidth;
         config.height = newDownscaler ? downscalePlan.sck_height : captureHeight;
+        if (config.width == 0 || config.height == 0 ||
+            !isDisplayCaptureTargetValid(self.displayID, (int) config.width, (int) config.height)) {
+            NSLog(@"[SCCapture] Aborting stream start: invalid display %u or zero capture size (%lux%lu)",
+                  self.displayID, (unsigned long) config.width, (unsigned long) config.height);
+            os_unfair_lock_lock(&_stateLock);
+            macos_metal_downscaler_t *staleDownscaler = _downscaler;
+            _downscaler = NULL;
+            os_unfair_lock_unlock(&_stateLock);
+            macos_metal_downscaler_release(staleDownscaler);
+            self.captureSignal = nil;
+            self.videoCallback = nil;
+            return nil;
+        }
 #if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
         if (newDownscaler) {
-            if (@available(macOS 14.0, *)) {
-                config.captureResolution = SCCaptureResolutionBest;
-            }
+            config.captureResolution = SCCaptureResolutionBest;
         }
 #endif
+        if (pipelinePlan.ignore_shadows_display || pipelinePlan.should_be_opaque) {
+#if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
+            if (pipelinePlan.ignore_shadows_display) {
+                config.ignoreShadowsDisplay = YES;
+            }
+            if (pipelinePlan.should_be_opaque) {
+                config.shouldBeOpaque = YES;
+            }
+#else
+            NSLog(@"[SCCapture] Pipeline mode %s requires macOS 14 SDK; using direct display capture",
+                  macos_sck_pipeline_mode_name(pipelinePlan.mode));
+#endif
+        }
         // Always use kCMTimeZero: prevents vblank jitter drops on native-rate displays and
         // avoids SCK's hardware timer counting SCFrameStatusIdle callbacks on sub-native rates
         // (which are paced in software after filtering idle frames).
@@ -516,17 +736,13 @@ API_AVAILABLE(macos(12.3))
         const char *appliedColorMatrix = "<default>";
         if (captureDynamicRange != 0) {
 #if defined(__MAC_15_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_15_0
-            if (@available(macOS 15.0, *)) {
-                config.captureDynamicRange = (SCCaptureDynamicRange) captureDynamicRange;
-                if (self.hdrColorSpaceName.length > 0) {
-                    config.colorSpaceName = (__bridge CFStringRef) self.hdrColorSpaceName;
-                    appliedColorSpace = self.hdrColorSpaceName.UTF8String ?: "<unset>";
-                }
-                NSLog(@"[SCCapture] HDR capture requested: dynamicRange=%ld colorSpace=%s", (long) captureDynamicRange,
-                      self.hdrColorSpaceName.UTF8String ?: "<unset>");
-            } else {
-                NSLog(@"[SCCapture] HDR capture requested, but ScreenCaptureKit needs macOS 15 or newer; capturing SDR");
+            config.captureDynamicRange = (SCCaptureDynamicRange) captureDynamicRange;
+            if (self.hdrColorSpaceName.length > 0) {
+                config.colorSpaceName = (__bridge CFStringRef) self.hdrColorSpaceName;
+                appliedColorSpace = self.hdrColorSpaceName.UTF8String ?: "<unset>";
             }
+            NSLog(@"[SCCapture] HDR capture requested: dynamicRange=%ld colorSpace=%s", (long) captureDynamicRange,
+                  self.hdrColorSpaceName.UTF8String ?: "<unset>");
 #else
             NSLog(@"[SCCapture] HDR capture requested, but built without macOS 15 SDK; capturing SDR");
 #endif
@@ -554,11 +770,12 @@ API_AVAILABLE(macos(12.3))
             '\0',
         };
         NSString *summary = [NSString stringWithFormat:
-            @"source=%dx%d -> sck=%lux%lu -> target=%dx%d at %dHz (display=%.2fHz, pacing=%s, downscale=%s, qdepth=%ld, pixfmt=%s, colorSpace=%s, colorMatrix=%s)",
+            @"source=%dx%d -> sck=%lux%lu -> target=%dx%d at %dHz (display=%.2fHz, pacing=%s, pipeline=%s, downscale=%s, qdepth=%ld, pixfmt=%s, colorSpace=%s, colorMatrix=%s)",
             captureSourceWidth, captureSourceHeight,
             (unsigned long) config.width, (unsigned long) config.height,
             captureWidth, captureHeight, captureFrameRate,
-            displayHz, pacingLabel, macos_metal_downscale_mode_name(activeDownscaleMode),
+            displayHz, pacingLabel, macos_sck_pipeline_mode_name(pipelinePlan.mode),
+            macos_metal_downscale_mode_name(activeDownscaleMode),
             (long) config.queueDepth,
             fourcc, appliedColorSpace, appliedColorMatrix];
         NSString *summaryCopy = [summary copy];
@@ -566,14 +783,6 @@ API_AVAILABLE(macos(12.3))
         _lastCaptureConfigSummary = summaryCopy;
         os_unfair_lock_unlock(&_stateLock);
         NSLog(@"[SCCapture] %@", summary);
-
-        // Enable audio capture - this is the key feature!
-        if (self.captureAudio) {
-            config.capturesAudio = YES;
-            config.excludesCurrentProcessAudio = YES;  // Don't capture our own audio
-            config.sampleRate = 48000;
-            config.channelCount = 2;
-        }
 
         // Create and configure the stream
         NSError *error = nil;
@@ -591,7 +800,6 @@ API_AVAILABLE(macos(12.3))
             macos_metal_downscaler_release(staleDownscaler);
             self.captureSignal = nil;
             self.videoCallback = nil;
-            self.audioCallback = nil;
             return nil;
         }
 
@@ -607,18 +815,7 @@ API_AVAILABLE(macos(12.3))
             macos_metal_downscaler_release(staleDownscaler);
             self.captureSignal = nil;
             self.videoCallback = nil;
-            self.audioCallback = nil;
             return nil;
-        }
-
-        // Add audio output if enabled
-        if (self.captureAudio) {
-            if (![self.stream addStreamOutput:self type:SCStreamOutputTypeAudio sampleHandlerQueue:self.audioQueue error:&error]) {
-                NSLog(@"[SCCapture] Failed to add audio output: %@", error.localizedDescription);
-                // Continue without audio - video is more important
-            } else {
-                NSLog(@"[SCCapture] System audio capture enabled!");
-            }
         }
 
         // Start capture
@@ -629,7 +826,7 @@ API_AVAILABLE(macos(12.3))
             if (startError) {
                 NSLog(@"[SCCapture] Failed to start capture: %@", startError.localizedDescription);
             } else {
-                NSLog(@"[SCCapture] Capture started successfully with%@ audio", self.captureAudio ? @"" : @"out");
+                NSLog(@"[SCCapture] Video capture started successfully");
                 startSuccess = YES;
             }
             dispatch_semaphore_signal(startSemaphore);
@@ -647,65 +844,78 @@ API_AVAILABLE(macos(12.3))
             macos_metal_downscaler_release(staleDownscaler);
             self.captureSignal = nil;
             self.videoCallback = nil;
-            self.audioCallback = nil;
             return nil;
         }
 
-        // macOS often spawns the purple/orange StatusIndicator privacy window right after capture starts.
-        // Re-query shareable content shortly after start so newly created indicator windows are excluded.
-        SCStream *startedStream = self.stream;
-        CGDirectDisplayID targetDisplayID = self.displayID;
-        __weak SCCapture *weakSelf = self;
-        dispatch_after(
-            dispatch_time(DISPATCH_TIME_NOW, (int64_t)(500 * NSEC_PER_MSEC)),
-            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
-            ^{
-                SCCapture *strongSelf = weakSelf;
-                if (!strongSelf) {
+        if (pipelinePlan.exclude_privacy_indicator) {
+            [self schedulePrivacyIndicatorRefreshForStream:self.stream
+                                                 displayID:self.displayID
+                                                   delayMs:500
+                                                allowRetry:YES];
+        }
+
+        return self.captureSignal;
+    }
+}
+
+- (void)schedulePrivacyIndicatorRefreshForStream:(SCStream *)startedStream
+                                       displayID:(CGDirectDisplayID)targetDisplayID
+                                         delayMs:(int64_t)delayMs
+                                      allowRetry:(BOOL)allowRetry {
+    __weak SCCapture *weakSelf = self;
+    dispatch_after(
+        dispatch_time(DISPATCH_TIME_NOW, delayMs * NSEC_PER_MSEC),
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+        ^{
+            SCCapture *strongSelf = weakSelf;
+            if (!strongSelf) {
+                return;
+            }
+            @synchronized(strongSelf) {
+                if (strongSelf.stopping || strongSelf.stream != startedStream) {
                     return;
                 }
+            }
+            [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *contentError) {
+                if (contentError || !content) {
+                    return;
+                }
+                NSArray<SCWindow *> *lateExcluded = privacyIndicatorWindows(content);
+                if (lateExcluded.count == 0) {
+                    if (allowRetry) {
+                        [strongSelf schedulePrivacyIndicatorRefreshForStream:startedStream
+                                                                   displayID:targetDisplayID
+                                                                     delayMs:1000
+                                                                  allowRetry:NO];
+                    }
+                    return;
+                }
+                SCDisplay *refreshedDisplay = nil;
+                for (SCDisplay *candidate in content.displays) {
+                    if (candidate.displayID == targetDisplayID) {
+                        refreshedDisplay = candidate;
+                        break;
+                    }
+                }
+                if (!refreshedDisplay) {
+                    return;
+                }
+                SCContentFilter *updatedFilter = [[SCContentFilter alloc] initWithDisplay:refreshedDisplay
+                                                                         excludingWindows:lateExcluded];
                 @synchronized(strongSelf) {
                     if (strongSelf.stopping || strongSelf.stream != startedStream) {
                         return;
                     }
+                    [startedStream updateContentFilter:updatedFilter completionHandler:^(NSError *updateError) {
+                        if (updateError) {
+                            NSLog(@"[SCCapture] Failed to exclude privacy indicator window: %@",
+                                  updateError.localizedDescription);
+                        }
+                    }];
                 }
-                [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *contentError) {
-                    if (contentError || !content) {
-                        return;
-                    }
-                    NSArray<SCWindow *> *lateExcluded = privacyIndicatorWindows(content);
-                    if (lateExcluded.count == 0) {
-                        return;
-                    }
-                    SCDisplay *refreshedDisplay = nil;
-                    for (SCDisplay *candidate in content.displays) {
-                        if (candidate.displayID == targetDisplayID) {
-                            refreshedDisplay = candidate;
-                            break;
-                        }
-                    }
-                    if (!refreshedDisplay) {
-                        return;
-                    }
-                    SCContentFilter *updatedFilter = [[SCContentFilter alloc] initWithDisplay:refreshedDisplay
-                                                                             excludingWindows:lateExcluded];
-                    @synchronized(strongSelf) {
-                        if (strongSelf.stopping || strongSelf.stream != startedStream) {
-                            return;
-                        }
-                        [startedStream updateContentFilter:updatedFilter completionHandler:^(NSError *updateError) {
-                            if (updateError) {
-                                NSLog(@"[SCCapture] Failed to exclude privacy indicator window: %@",
-                                      updateError.localizedDescription);
-                            }
-                        }];
-                    }
-                }];
-            }
-        );
-
-        return self.captureSignal;
-    }
+            }];
+        }
+    );
 }
 
 - (void)stopCapture {
@@ -740,7 +950,137 @@ API_AVAILABLE(macos(12.3))
         }
 
         self.videoCallback = nil;
-        self.audioCallback = nil;
+    }
+}
+
+- (void)pauseCaptureCallbacks {
+    @synchronized(self) {
+        self.videoCallback = nil;
+        if (self.captureSignal) {
+            dispatch_semaphore_signal(self.captureSignal);
+        }
+    }
+}
+
+- (BOOL)isStreamActive {
+    @synchronized(self) {
+        return !self.stopping && self.stream != nil && _activeConfig != nil;
+    }
+}
+
+- (BOOL)updateCaptureWidth:(int)frameWidth height:(int)frameHeight {
+    if (frameWidth <= 0 || frameHeight <= 0) {
+        return NO;
+    }
+    if (!isDisplayCaptureTargetValid(self.displayID, frameWidth, frameHeight)) {
+        NSLog(@"[SCCapture] Refusing live updateConfiguration(%dx%d): display %u not ready/valid",
+              frameWidth, frameHeight, self.displayID);
+        return NO;
+    }
+
+    SCStream *activeStream = nil;
+    SCStreamConfiguration *configToApply = nil;
+    macos_metal_downscaler_t *oldDownscaler = NULL;
+    macos_metal_downscaler_t *newDownscaler = NULL;
+    int captureSourceWidth = frameWidth;
+    int captureSourceHeight = frameHeight;
+    int captureFrameRate = 60;
+    OSType capturePixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+    macos_downscale_mode_e activeDownscaleMode = MACOS_DOWNSCALE_NONE;
+
+    @synchronized(self) {
+        if (self.stopping || !self.stream || !_activeConfig) {
+            return NO;
+        }
+
+        os_unfair_lock_lock(&_stateLock);
+        _frameWidth = frameWidth;
+        _frameHeight = frameHeight;
+        captureFrameRate = _frameRate;
+        capturePixelFormat = _pixelFormat;
+        os_unfair_lock_unlock(&_stateLock);
+
+        int resolvedSourceW = 0;
+        int resolvedSourceH = 0;
+        double displayHz = 0.0;
+        resolveDisplayBackingGeometry(self.displayID, nil, nil, &resolvedSourceW, &resolvedSourceH, &displayHz);
+        if (resolvedSourceW > 0 && resolvedSourceH > 0) {
+            captureSourceWidth = resolvedSourceW;
+            captureSourceHeight = resolvedSourceH;
+        }
+
+        const macos_metal_downscale_plan_t downscalePlan = macos_metal_downscale_resolve(
+            captureSourceWidth,
+            captureSourceHeight,
+            frameWidth,
+            frameHeight,
+            captureFrameRate,
+            capturePixelFormat,
+            macos_metal_downscale_env_override()
+        );
+        if (downscalePlan.mode != MACOS_DOWNSCALE_NONE) {
+            newDownscaler = macos_metal_downscaler_create(
+                downscalePlan.target_width,
+                downscalePlan.target_height,
+                capturePixelFormat,
+                downscalePlan.mode
+            );
+            if (newDownscaler) {
+                activeDownscaleMode = downscalePlan.mode;
+            }
+        }
+
+        _activeConfig.width = newDownscaler ? downscalePlan.sck_width : frameWidth;
+        _activeConfig.height = newDownscaler ? downscalePlan.sck_height : frameHeight;
+#if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
+        _activeConfig.captureResolution = newDownscaler ? SCCaptureResolutionBest : SCCaptureResolutionAutomatic;
+#endif
+
+        NSString *summary = [NSString stringWithFormat:
+            @"source=%dx%d -> sck=%lux%lu -> target=%dx%d at %dHz (live-update, downscale=%s, qdepth=%ld)",
+            captureSourceWidth, captureSourceHeight,
+            (unsigned long) _activeConfig.width, (unsigned long) _activeConfig.height,
+            frameWidth, frameHeight, captureFrameRate,
+            macos_metal_downscale_mode_name(activeDownscaleMode),
+            (long) _activeConfig.queueDepth];
+        NSString *summaryCopy = [summary copy];
+
+        os_unfair_lock_lock(&_stateLock);
+        _sourceWidth = captureSourceWidth;
+        _sourceHeight = captureSourceHeight;
+        oldDownscaler = _downscaler;
+        _downscaler = newDownscaler;
+        _expectedOutputWidth = frameWidth;
+        _expectedOutputHeight = frameHeight;
+        _lastCaptureConfigSummary = summaryCopy;
+        os_unfair_lock_unlock(&_stateLock);
+
+        activeStream = self.stream;
+        configToApply = _activeConfig;
+    }
+
+    macos_metal_downscaler_release(oldDownscaler);
+
+    dispatch_semaphore_t updateSem = dispatch_semaphore_create(0);
+    __block BOOL updated = NO;
+
+    [activeStream updateConfiguration:configToApply completionHandler:^(NSError *error) {
+        if (error) {
+            NSLog(@"[SCCapture] Live updateConfiguration(%dx%d) failed: %@",
+                  frameWidth, frameHeight, error.localizedDescription);
+        } else {
+            updated = YES;
+        }
+        dispatch_semaphore_signal(updateSem);
+    }];
+
+    const long waitRes = dispatch_semaphore_wait(updateSem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+    if (waitRes != 0 || !updated) {
+        return NO;
+    }
+
+    @synchronized(self) {
+        return !self.stopping && self.stream == activeStream;
     }
 }
 
@@ -785,10 +1125,25 @@ API_AVAILABLE(macos(12.3))
 
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
     NSLog(@"[SCCapture] Stream stopped with error: %@", error.localizedDescription);
-    macos_wake_display();
-    if (self.captureSignal) {
-        dispatch_semaphore_signal(self.captureSignal);
+    @synchronized(self) {
+        if (self.stream == stream) {
+            self.stopping = YES;
+        }
+        if (self.captureSignal) {
+            dispatch_semaphore_signal(self.captureSignal);
+        }
     }
+    const BOOL isPermissionError =
+        (error != nil &&
+         [error.domain isEqualToString:SCStreamErrorDomain] &&
+         (error.code == SCStreamErrorUserDeclined || error.code == SCStreamErrorMissingEntitlements));
+    if (isPermissionError || !CGPreflightScreenCaptureAccess()) {
+        const char *reason = (error.localizedDescription.length > 0)
+            ? error.localizedDescription.UTF8String
+            : "Screen Recording permission revoked";
+        macos_report_screen_capture_permission_revoked(reason);
+    }
+    macos_wake_display();
 }
 
 #pragma mark - SCStreamOutput
@@ -881,8 +1236,13 @@ API_AVAILABLE(macos(12.3))
             }
         }
 
+        os_unfair_lock_lock(&_stateLock);
+        const int expectW = _expectedOutputWidth;
+        const int expectH = _expectedOutputHeight;
+        os_unfair_lock_unlock(&_stateLock);
+
         // Take our own reference to the callback under the lock, then deliver outside of it:
-        // stopCapture can be called from another thread at any point and clears the callback.
+        // stopCapture/pauseCaptureCallbacks can be called from another thread at any point.
         VideoFrameCallbackBlock callback = nil;
         CMSampleBufferRef delivered = NULL;
 
@@ -906,41 +1266,45 @@ API_AVAILABLE(macos(12.3))
             return;
         }
 
+        if (expectW > 0 && expectH > 0) {
+            CVPixelBufferRef deliveredPb = CMSampleBufferGetImageBuffer(delivered);
+            if (deliveredPb &&
+                ((int) CVPixelBufferGetWidth(deliveredPb) != expectW ||
+                 (int) CVPixelBufferGetHeight(deliveredPb) != expectH)) {
+                // Drop stale transition frames emitted while live updateConfiguration: is taking effect.
+                CFRelease(delivered);
+                return;
+            }
+        }
+
         bool continueCapture = callback(delivered) ? true : false;
 
         CFRelease(delivered);
 
         if (!continueCapture) {
-            self.stopping = YES;
-            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                [self stopCapture];
-            });
-        }
-    } else if (type == SCStreamOutputTypeAudio) {
-        AudioSampleCallbackBlock callback = nil;
-
-        @synchronized(self) {
-            if (!self.stopping && self.audioCallback) {
-                callback = self.audioCallback;
+            @synchronized(self) {
+                self.videoCallback = nil;
+                if (self.captureSignal) {
+                    dispatch_semaphore_signal(self.captureSignal);
+                }
             }
         }
-
-        if (!callback) {
-            return;
-        }
-
-        callback(sampleBuffer);
     }
 }
 
 @end
 
-bool macos_wait_for_display_in_sck(uint32_t display_id, int timeout_ms) {
+bool macos_wait_for_display_in_sck_geometry(uint32_t display_id,
+                                            int expected_logical_w,
+                                            int expected_logical_h,
+                                            int timeout_ms) {
     if (display_id == 0) {
         return false;
     }
     if (timeout_ms <= 0) {
-        return true;
+        return isDisplayCaptureTargetValid((CGDirectDisplayID) display_id,
+                                           expected_logical_w > 0 ? expected_logical_w : 1,
+                                           expected_logical_h > 0 ? expected_logical_h : 1) ? true : false;
     }
 
     @autoreleasepool {
@@ -948,70 +1312,74 @@ bool macos_wait_for_display_in_sck(uint32_t display_id, int timeout_ms) {
         const NSTimeInterval deadline = startTime + ((NSTimeInterval) timeout_ms / 1000.0);
         NSTimeInterval lastWakeTime = startTime;
 
-        if (@available(macOS 12.3, *)) {
-            while (YES) {
-                const NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
-                const NSTimeInterval remaining = deadline - now;
-                if (remaining <= 0.0) {
-                    break;
-                }
+        while (YES) {
+            const NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
+            const NSTimeInterval remaining = deadline - now;
+            if (remaining <= 0.0) {
+                break;
+            }
 
-                dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-                __block BOOL found = NO;
-                [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *error) {
-                    if (!error && content) {
-                        for (SCDisplay *display in content.displays) {
-                            if (display.displayID == (CGDirectDisplayID) display_id &&
-                                display.width > 0 && display.height > 0) {
+            if (!CGDisplayIsOnline((CGDirectDisplayID) display_id) ||
+                CGRectIsEmpty(CGDisplayBounds((CGDirectDisplayID) display_id)) ||
+                (display_id == virtual_display_get_id() && virtual_display_is_reconfiguring())) {
+                const NSTimeInterval sleepSec = remaining < 0.03 ? remaining : 0.03;
+                if (sleepSec > 0.0) {
+                    [NSThread sleepForTimeInterval:sleepSec];
+                }
+                continue;
+            }
+
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            __block BOOL found = NO;
+            [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *error) {
+                if (!error && content) {
+                    for (SCDisplay *display in content.displays) {
+                        if (display.displayID == (CGDirectDisplayID) display_id &&
+                            display.width > 0 && display.height > 0) {
+                            const BOOL geometryMatches =
+                                (expected_logical_w <= 0 || expected_logical_h <= 0) ||
+                                vd_dims_match_within_one((int) display.width, (int) display.height,
+                                                         expected_logical_w, expected_logical_h);
+                            if (geometryMatches) {
+                                storeReadyContent(content, display.displayID);
                                 found = YES;
                                 break;
                             }
                         }
                     }
-                    dispatch_semaphore_signal(sem);
-                }];
+                }
+                dispatch_semaphore_signal(sem);
+            }];
 
-                const NSTimeInterval waitSec = remaining < 2.0 ? remaining : 2.0;
-                const long waitRes = dispatch_semaphore_wait(
-                    sem,
-                    dispatch_time(DISPATCH_TIME_NOW, (int64_t) (waitSec * (NSTimeInterval) NSEC_PER_SEC)));
+            const NSTimeInterval waitSec = remaining < 2.0 ? remaining : 2.0;
+            const long waitRes = dispatch_semaphore_wait(
+                sem,
+                dispatch_time(DISPATCH_TIME_NOW, (int64_t) (waitSec * (NSTimeInterval) NSEC_PER_SEC)));
 
-                if (waitRes == 0 && found) {
-                    const long long elapsedMs = (long long) ((([[NSProcessInfo processInfo] systemUptime] - startTime) * 1000.0) + 0.5);
-                    NSLog(@"[SCCapture] Virtual display %u ready in SCShareableContent after %lldms", display_id, elapsedMs);
-                    return true;
-                }
-
-                const NSTimeInterval after = [[NSProcessInfo processInfo] systemUptime];
-                if (after >= deadline) {
-                    break;
-                }
-                if (after - lastWakeTime >= 0.5) {
-                    macos_wake_display();
-                    lastWakeTime = after;
-                }
-                const NSTimeInterval sleepSec = (deadline - after) < 0.08 ? (deadline - after) : 0.08;
-                if (sleepSec > 0.0) {
-                    [NSThread sleepForTimeInterval:sleepSec];
-                }
+            if (waitRes == 0 && found) {
+                const long long elapsedMs = (long long) ((([[NSProcessInfo processInfo] systemUptime] - startTime) * 1000.0) + 0.5);
+                NSLog(@"[SCCapture] Virtual display %u ready in SCShareableContent after %lldms (expected=%dx%d)",
+                      display_id, elapsedMs, expected_logical_w, expected_logical_h);
+                return true;
             }
-            return false;
-        }
 
-        // Pre-macOS 12.3 fallback: wait until CGGetActiveDisplayList reports the display.
-        while ([[NSProcessInfo processInfo] systemUptime] < deadline) {
-            CGDirectDisplayID activeDisplays[kMaxDisplays];
-            uint32_t displayCount = 0;
-            if (CGGetActiveDisplayList(kMaxDisplays, activeDisplays, &displayCount) == kCGErrorSuccess) {
-                for (uint32_t i = 0; i < displayCount; i++) {
-                    if (activeDisplays[i] == (CGDirectDisplayID) display_id) {
-                        [NSThread sleepForTimeInterval:0.15];
-                        return true;
-                    }
-                }
+            const NSTimeInterval after = [[NSProcessInfo processInfo] systemUptime];
+            if (after >= deadline) {
+                break;
             }
-            [NSThread sleepForTimeInterval:0.05];
+            if (after - lastWakeTime >= 0.5) {
+                macos_wake_display();
+                lastWakeTime = after;
+            }
+            const NSTimeInterval sleepSec = (deadline - after) < 0.08 ? (deadline - after) : 0.08;
+            if (sleepSec > 0.0) {
+                [NSThread sleepForTimeInterval:sleepSec];
+            }
         }
         return false;
     }
+}
+
+bool macos_wait_for_display_in_sck(uint32_t display_id, int timeout_ms) {
+    return macos_wait_for_display_in_sck_geometry(display_id, 0, 0, timeout_ms);
 }

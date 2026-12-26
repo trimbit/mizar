@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   BUTTON_POS_BOUNDS,
   BUTTON_SIZE_BOUNDS,
+  EDITOR_SHEET_HEIGHT_BOUNDS,
   FAB_POS_BOUNDS,
   adjustTemplateForPlatform,
   applyDragDeltaToPositions,
@@ -11,6 +12,7 @@ import {
   autoArrangeButtonsForOrientation,
   clampButtonPosition,
   clampDockPosition,
+  clampEditorSheetHeightPct,
   clampFabPosition,
   clampPanelCoords,
   classifySoftKeyboardBehavior,
@@ -31,6 +33,7 @@ import {
   computeNewButtonPlacement,
   computeNudgedPositions,
   computePanelInlineStyle,
+  computePortraitSheetDragPreview,
   computeQuickPlacePosition,
   computeResizedDimensions,
   computeSnapDragDeltas,
@@ -44,8 +47,15 @@ import {
   rectsOverlapPx,
   resolveButtonGeometryForOrientation,
   resolveDockVisualEdge,
+  computeButtonsBox,
+  computeSelectionBarPlacement,
+  findFreeButtonSpot,
+  resolveEditorDodge,
+  resolveEditorLayoutMode,
   resolveFabPositionForOrientation,
+  resolveLandscapeSideDockAfterDrag,
   resolveNonOverlappingLayout,
+  resolvePortraitSheetGestureEnd,
   setButtonSyncOrientationSize,
   supportsTriggerMode,
 } from '../../src_assets/common/assets/web/play/custom_buttons_layout.js';
@@ -752,4 +762,189 @@ test('multi-dock free drag, edge snap, inward tray placement, and button groupin
   assert.deepEqual(grouped.pinned.map((b) => b.id), ['p1', 'orphan']);
   assert.deepEqual(grouped.byDock.get('d1').map((b) => b.id), ['b1']);
   assert.deepEqual(grouped.byDock.get('d2').map((b) => b.id), ['b2']);
+});
+
+test('mobile editor layout mode classification, portrait sheet resize/flip/collapse, and landscape side dock', () => {
+  assert.equal(resolveEditorLayoutMode({ viewportW: 1440, viewportH: 900, coarsePointer: false }), 'desktop');
+  assert.equal(resolveEditorLayoutMode({ viewportW: 1024, viewportH: 768, coarsePointer: true }), 'desktop');
+  assert.equal(resolveEditorLayoutMode({ viewportW: 390, viewportH: 844, coarsePointer: true }), 'mobile-portrait');
+  assert.equal(resolveEditorLayoutMode({ viewportW: 430, viewportH: 932, coarsePointer: false }), 'mobile-portrait');
+  assert.equal(resolveEditorLayoutMode({ viewportW: 844, viewportH: 390, coarsePointer: true }), 'mobile-landscape');
+  assert.equal(resolveEditorLayoutMode({ viewportW: 667, viewportH: 375, coarsePointer: false }), 'mobile-landscape');
+
+  assert.equal(clampEditorSheetHeightPct(10), EDITOR_SHEET_HEIGHT_BOUNDS.minPct);
+  assert.equal(clampEditorSheetHeightPct(95), EDITOR_SHEET_HEIGHT_BOUNDS.maxPct);
+  assert.equal(clampEditorSheetHeightPct(50), 50);
+
+  // Bottom sheet dragged upward grows; dragged downward shrinks and collapses past threshold
+  const growPreview = computePortraitSheetDragPreview({
+    dock: 'bottom',
+    startHeightPx: 350,
+    deltaY: -120,
+    viewportH: 800,
+  });
+  assert.equal(growPreview.previewHeightPx, 470);
+  assert.equal(growPreview.wouldCollapse, false);
+  assert.equal(growPreview.wouldFlipDock, false);
+
+  const resizeRes = resolvePortraitSheetGestureEnd({
+    dock: 'bottom',
+    startHeightPx: 350,
+    deltaY: -90,
+    viewportH: 800,
+    velocityY: -0.1,
+  });
+  assert.equal(resizeRes.action, 'resize');
+  assert.equal(resizeRes.dock, 'bottom');
+  assert.equal(resizeRes.heightPct, 55);
+
+  const collapseRes = resolvePortraitSheetGestureEnd({
+    dock: 'bottom',
+    startHeightPx: 350,
+    deltaY: 220,
+    viewportH: 800,
+    velocityY: 0.2,
+  });
+  assert.equal(collapseRes.action, 'collapse');
+  assert.equal(collapseRes.dock, 'bottom');
+
+  // Dragging bottom sheet far upward flips dock to top
+  const flipToTop = resolvePortraitSheetGestureEnd({
+    dock: 'bottom',
+    startHeightPx: 360,
+    deltaY: -320,
+    viewportH: 800,
+    velocityY: -0.4,
+  });
+  assert.equal(flipToTop.action, 'flip');
+  assert.equal(flipToTop.dock, 'top');
+  assert.equal(flipToTop.heightPct, EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct);
+
+  // Symmetric behavior when docked at top: dragging up collapses, dragging far down flips back to bottom
+  const topCollapse = resolvePortraitSheetGestureEnd({
+    dock: 'top',
+    startHeightPx: 350,
+    deltaY: -220,
+    viewportH: 800,
+    velocityY: -0.2,
+  });
+  assert.equal(topCollapse.action, 'collapse');
+  assert.equal(topCollapse.dock, 'top');
+
+  const flipToBottom = resolvePortraitSheetGestureEnd({
+    dock: 'top',
+    startHeightPx: 360,
+    deltaY: 320,
+    viewportH: 800,
+    velocityY: 0.4,
+  });
+  assert.equal(flipToBottom.action, 'flip');
+  assert.equal(flipToBottom.dock, 'bottom');
+
+  // Landscape side dock snaps left/right after meaningful horizontal drag
+  assert.equal(
+    resolveLandscapeSideDockAfterDrag({ currentDock: 'right', windowCenterX: 200, viewportW: 844, deltaX: -300 }),
+    'left'
+  );
+  assert.equal(
+    resolveLandscapeSideDockAfterDrag({ currentDock: 'left', windowCenterX: 650, viewportW: 844, deltaX: 300 }),
+    'right'
+  );
+  assert.equal(
+    resolveLandscapeSideDockAfterDrag({ currentDock: 'right', windowCenterX: 200, viewportW: 844, deltaX: -10 }),
+    'right'
+  );
+});
+
+test('phone editor panel keeps clear of the selected button', () => {
+  const portrait = { mode: 'mobile-portrait', viewportW: 390, viewportH: 844 };
+  const boxAt = (xPct, yPct, vw, vh) => computeButtonsBox([{ xPct, yPct, width: 54, height: 42 }], vw, vh);
+
+  // Visible: stays put. Hidden: moves to the other side, from either side
+  assert.deepEqual(
+    resolveEditorDodge({ ...portrait, dock: 'bottom', heightPct: 44, box: boxAt(50, 20, 390, 844) }),
+    { dock: 'bottom', heightPct: 44 }
+  );
+  assert.equal(resolveEditorDodge({ ...portrait, dock: 'bottom', heightPct: 44, box: boxAt(12, 90, 390, 844) }).dock, 'top');
+  assert.equal(resolveEditorDodge({ ...portrait, dock: 'top', heightPct: 44, box: boxAt(12, 10, 390, 844) }).dock, 'bottom');
+
+  // A tall sheet and a button in the middle: the sheet gets shorter instead of covering it
+  const box = boxAt(50, 45, 390, 844);
+  const tall = resolveEditorDodge({ ...portrait, dock: 'top', heightPct: 76, box });
+  assert.equal(tall.dock, 'bottom');
+  assert.ok(844 - (tall.heightPct / 100) * 844 >= box.bottom);
+
+  const landscape = { mode: 'mobile-landscape', viewportW: 844, viewportH: 390 };
+  assert.equal(resolveEditorDodge({ ...landscape, dock: 'right', box: boxAt(90, 50, 844, 390) }).dock, 'left');
+  assert.equal(resolveEditorDodge({ ...landscape, dock: 'right', box: boxAt(9, 89, 844, 390) }).dock, 'right');
+
+  // Desktop windows are placed by the user
+  assert.equal(
+    resolveEditorDodge({ mode: 'desktop', dock: 'right', viewportW: 1440, viewportH: 900, box: boxAt(95, 50, 1440, 900) }).dock,
+    'right'
+  );
+});
+
+test('selection toolbar stays on screen and off the buttons and the top bar', () => {
+  assert.equal(computeButtonsBox([], 390, 844), null);
+  const topBar = { left: 30, top: 60, right: 360, bottom: 114 };
+  for (const [viewportW, viewportH, obstacle] of [
+    [390, 844, topBar],
+    [320, 568, { left: 8, top: 60, right: 312, bottom: 114 }],
+    [844, 390, { left: 262, top: 10, right: 583, bottom: 64 }],
+  ]) {
+    const barW = Math.min(viewportW - 16, 290);
+    for (let xPct = 0; xPct <= 100; xPct += 10) {
+      for (let yPct = 0; yPct <= 100; yPct += 5) {
+        const box = computeButtonsBox([{ xPct, yPct, width: 54, height: 42 }], viewportW, viewportH);
+        const { x, y } = computeSelectionBarPlacement({ box, barW, barH: 56, viewportW, viewportH, obstacle });
+        const hits = (r) => x < r.right && x + barW > r.left && y < r.bottom && y + 56 > r.top;
+        const where = `${viewportW}x${viewportH} button at ${xPct}%, ${yPct}%`;
+        assert.ok(x >= 8 && y >= 8 && x + barW <= viewportW - 8 && y + 56 <= viewportH - 8, `off screen: ${where}`);
+        assert.ok(!hits(box), `covers the button: ${where}`);
+        assert.ok(!hits(obstacle), `covers the top bar: ${where}`);
+      }
+    }
+  }
+});
+
+test('selection toolbar leaves neighbouring buttons tappable when there is room', () => {
+  const viewportW = 390;
+  const viewportH = 844;
+  const boxAt = (xPct, yPct) => computeButtonsBox([{ xPct, yPct, width: 54, height: 42 }], viewportW, viewportH);
+  const place = (box, others) => {
+    const { x, y } = computeSelectionBarPlacement({ box, others, barW: 290, barH: 56, viewportW, viewportH });
+    return { left: x, top: y, right: x + 290, bottom: y + 56 };
+  };
+  const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+  // A column of three: the bar for the lowest one clears the one right above it
+  const column = [boxAt(88, 68), boxAt(88, 79)];
+  const lowest = place(boxAt(88, 90), column);
+  assert.ok(!column.some((b) => overlap(lowest, b)));
+  // Nothing in the way: right above the button
+  assert.equal(place(boxAt(50, 50), []).bottom, Math.round(boxAt(50, 50).top - 14));
+});
+
+test('a new button on a phone lands on an empty spot below the top bar', () => {
+  for (const [viewportW, viewportH, topInset] of [[390, 844, 120], [320, 568, 120], [844, 390, 68]]) {
+    const boxes = [];
+    for (let i = 0; i < 12; i += 1) {
+      const spot = findFreeButtonSpot({ width: 54, height: 42, boxes, viewportW, viewportH, topInset });
+      assert.ok(spot, `${viewportW}x${viewportH} has room for button ${i + 1}`);
+      const box = computeButtonsBox([{ ...spot, width: 54, height: 42 }], viewportW, viewportH);
+      assert.ok(box.top >= topInset && box.left >= 0 && box.right <= viewportW && box.bottom <= viewportH);
+      assert.ok(!boxes.some((b) => box.left < b.right && box.right > b.left && box.top < b.bottom && box.bottom > b.top));
+      boxes.push(box);
+    }
+  }
+  // Copies stay next to the original
+  const original = computeButtonsBox([{ xPct: 80, yPct: 80, width: 54, height: 42 }], 390, 844);
+  const copy = findFreeButtonSpot({
+    width: 54, height: 42, boxes: [original], viewportW: 390, viewportH: 844, near: { xPct: 80, yPct: 80 },
+  });
+  assert.ok(Math.hypot((copy.xPct - 80) * 3.9, (copy.yPct - 80) * 8.44) < 80);
+
+  const full = { left: 0, top: 0, right: 390, bottom: 844 };
+  assert.equal(findFreeButtonSpot({ width: 54, height: 42, boxes: [full], viewportW: 390, viewportH: 844 }), null);
 });

@@ -1,36 +1,25 @@
 /**
- * Chunked HTTPS upload + directory browsing client for Lumen Web UI file transfer.
+ * Chunked HTTPS upload + directory browsing client for Mizar Web UI file transfer.
  */
 
-import { getCsrfHeaders, postJson } from './play_http.js';
+import { isAppleTouchDevice } from './cursor_controller.js';
+import { RequestError, getCsrfHeaders, noAnswer, parseJsonResponse, postJson, request } from './play_http.js';
 
 export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
+/** A shared file is held in memory first, and running out of it would end the stream. */
+export const MAX_SHARE_SIZE_BYTES = 200 * 1024 * 1024;
 
-async function parseJsonResponse(res) {
-  let data = null;
-  try {
-    data = await res.json();
-  } catch {
-    data = null;
-  }
-  if (!res.ok || !data || typeof data !== 'object' || data.status === false) {
-    const err = new Error(
-      (data && typeof data === 'object' && data.error) ||
-        (!res.ok ? `HTTP ${res.status}` : `Invalid JSON response (HTTP ${res.status})`)
-    );
-    err.status = res.status;
-    throw err;
-  }
-  return data;
-}
-
-export async function listFiles(path = '', { includeHidden = false, signal } = {}) {
+/**
+ * @param {string} [path]
+ * @param {{ includeHidden?: boolean, signal?: AbortSignal }} [options]
+ */
+export async function listFiles(path = '', { includeHidden = false, signal = undefined } = {}) {
   const params = new URLSearchParams();
   if (path) params.set('path', path);
   if (includeHidden) params.set('hidden', '1');
   const qs = params.toString();
-  const res = await fetch(qs ? `/api/files/list?${qs}` : '/api/files/list', {
+  const res = await request(qs ? `/api/files/list?${qs}` : '/api/files/list', {
     method: 'GET',
     credentials: 'same-origin',
     cache: 'no-store',
@@ -41,6 +30,46 @@ export async function listFiles(path = '', { includeHidden = false, signal } = {
 
 export function buildDownloadUrl(path) {
   return `/api/files/download?path=${encodeURIComponent(path || '')}`;
+}
+
+/**
+ * A home screen app on iPhone and iPad has no download manager. A download link replaces the page
+ * with a file preview that has no way back, so files are saved through the share sheet there.
+ */
+export function savesThroughShareSheet(nav = globalThis.navigator) {
+  return Boolean(nav) && /** @type {any} */ (nav).standalone === true && isAppleTouchDevice(nav);
+}
+
+/**
+ * Reads a file on the host into memory.
+ * @param {string} path
+ * @param {string} name
+ * @param {{ signal?: AbortSignal, onProgress?: (pct: number) => void }} [options]
+ */
+export async function fetchFile(path, name, { signal = undefined, onProgress = undefined } = {}) {
+  const res = await request(buildDownloadUrl(path), {
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal,
+  });
+  if (!res.ok || !res.body) await parseJsonResponse(res);
+  const total = Number(res.headers.get('Content-Length')) || 0;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.byteLength;
+      if (total > 0) onProgress?.(Math.min(100, Math.floor((loaded / total) * 100)));
+    }
+  } catch (err) {
+    throw noAnswer(err);
+  }
+  return new File(chunks, name, { type: 'application/octet-stream' });
 }
 
 export async function setDefaultUploadDir(defaultDir = '') {
@@ -89,15 +118,32 @@ export function computePacingDelayMs(bytesSent, elapsedMs, maxBytesPerSecond) {
 
 /**
  * Upload a browser File object in sequential binary chunks with per-chunk retry and abort cleanup.
+ * @param {File} file
+ * @param {{
+ *   dir?: string,
+ *   maxFileSize?: number,
+ *   maxBytesPerSecond?: number,
+ *   now?: () => number,
+ *   onProgress?: (progress: { loaded: number, total: number, pct: number }) => void,
+ *   signal?: AbortSignal,
+ * }} [options]
  */
 export async function uploadFileChunked(
   file,
-  { dir = '', maxFileSize = MAX_FILE_SIZE_BYTES, maxBytesPerSecond = 0, now = () => Date.now(), onProgress, signal } = {}
+  {
+    dir = '',
+    maxFileSize = MAX_FILE_SIZE_BYTES,
+    maxBytesPerSecond = 0,
+    now = () => Date.now(),
+    onProgress = undefined,
+    signal = undefined,
+  } = {}
 ) {
   if (!file) {
     throw new Error('No file provided');
   }
   if (file.size > maxFileSize) {
+    /** @type {Error & { code?: string }} */
     const err = new Error(`File exceeds limit (${formatFileSize(maxFileSize)})`);
     err.code = 'FILE_TOO_LARGE';
     throw err;
@@ -120,7 +166,7 @@ export async function uploadFileChunked(
     );
     const initData = await parseJsonResponse(initRes);
     if (typeof initData.uploadId !== 'string' || !initData.uploadId) {
-      throw new Error('Invalid upload session response: missing uploadId');
+      throw new RequestError('Invalid upload session response: missing uploadId', { status: initRes.status });
     }
     uploadId = initData.uploadId;
     if (signal?.aborted) {
@@ -149,7 +195,7 @@ export async function uploadFileChunked(
         attempt += 1;
         try {
           const chunkUrl = `/api/files/upload/chunk?uploadId=${encodeURIComponent(uploadId)}&offset=${offset}`;
-          const chunkRes = await fetch(chunkUrl, {
+          const chunkRes = await request(chunkUrl, {
             method: 'POST',
             credentials: 'same-origin',
             headers: {

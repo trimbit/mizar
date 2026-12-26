@@ -35,7 +35,7 @@ import { StreamInputHandler } from '../../src_assets/common/assets/web/play/inpu
 
 /**
  * Mirrors src/input.cpp validate_input_packet() so every generated packet is
- * guaranteed to pass Sunshine/Lumen's C++ packet validator unchanged.
+ * guaranteed to pass Mizar's C++ packet validator unchanged.
  */
 function simulateValidateInputPacket(pkt) {
   assert.ok(pkt instanceof Uint8Array);
@@ -537,8 +537,8 @@ test('StreamInputHandler routes gamepad stick/trigger updates to motion and butt
   });
 });
 
-test('StreamInputHandler routes native iOS touch MOVE to motion and DOWN/UP/CANCEL/CANCEL_ALL to control', () => {
-  const { handler, controlPackets, motionPackets } = createInputTestHarness({ touchMode: 'ios' });
+test('StreamInputHandler routes native touch MOVE to motion and DOWN/UP/CANCEL/CANCEL_ALL to control', () => {
+  const { handler, controlPackets, motionPackets } = createInputTestHarness({ touchMode: 'native' });
   const makeTouchEvent = (type, changedTouches, touches = changedTouches) => ({
     type,
     target: {},
@@ -705,4 +705,172 @@ test('StreamInputHandler routes Apple Pencil MOVE/HOVER to motion and DOWN/UP/CA
   assert.equal(simulateValidateInputPacket(controlPackets[9]).magic, MAGIC.SCROLL_GEN5);
   assert.equal(simulateValidateInputPacket(controlPackets[10]).magic, MAGIC.SS_HSCROLL);
   handler.releaseAllInputs();
+});
+
+test('StreamInputHandler binds Ctrl+Alt+Shift+P to drawer even under IME keyCode 229 or focused input', () => {
+  const shortcuts = [];
+  const controlPackets = [];
+  const handler = new StreamInputHandler({
+    targetEl: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1920, height: 1080 }) },
+    videoEl: {
+      videoWidth: 1920,
+      videoHeight: 1080,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1920, height: 1080 }),
+    },
+    session: {
+      sendControlBinary: (buf) => controlPackets.push(new Uint8Array(buf)),
+      sendMotionBinary: () => {},
+    },
+    onShortcut: (action) => shortcuts.push(action),
+  });
+
+  let prevented = 0;
+  let stopped = 0;
+  const makeEvent = (overrides) => ({
+    code: 'KeyP',
+    keyCode: 80,
+    ctrlKey: true,
+    altKey: true,
+    shiftKey: true,
+    metaKey: false,
+    repeat: false,
+    isComposing: false,
+    target: { tagName: 'DIV' },
+    preventDefault() {
+      prevented += 1;
+    },
+    stopPropagation() {
+      stopped += 1;
+    },
+    ...overrides,
+  });
+
+  // Standard press on stage
+  handler._handleKeyDown(makeEvent({}));
+  // Active Chinese IME reporting keyCode 229
+  handler._handleKeyDown(makeEvent({ keyCode: 229, isComposing: true }));
+  // Focus resting on a drawer range/input element
+  handler._handleKeyDown(makeEvent({ target: { tagName: 'INPUT' } }));
+  // KeyD is no longer intercepted as drawer shortcut
+  handler._handleKeyDown(makeEvent({ code: 'KeyD', keyCode: 68 }));
+
+  assert.deepEqual(shortcuts, ['drawer', 'drawer', 'drawer']);
+  assert.equal(prevented, 4); // 3 shortcuts + 1 forwarded KeyD keydown
+  assert.equal(stopped, 4);
+  assert.ok(controlPackets.length >= 1);
+  handler.releaseAllInputs();
+});
+
+// Decode what the host needs from a packet: absolute position or button edge.
+function describePointerPacket(pkt) {
+  const view = new DataView(pkt.buffer, pkt.byteOffset, pkt.byteLength);
+  const magic = view.getUint32(4, true);
+  if (magic === 0x00000005) return `move ${view.getInt16(8, false)},${view.getInt16(10, false)}`;
+  if (magic === 0x00000008) return `down ${view.getUint8(8)}`;
+  if (magic === 0x00000009) return `up ${view.getUint8(8)}`;
+  return `other ${magic}`;
+}
+
+function createPointerHarness(options = {}) {
+  const control = [];
+  const targetEl = { addEventListener() {}, removeEventListener() {} };
+  const hud = {};
+  const handler = new StreamInputHandler({
+    targetEl,
+    isHudElement: (el) => el === hud,
+    videoEl: {
+      videoWidth: 1920,
+      videoHeight: 1080,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 960, height: 540 }),
+    },
+    session: {
+      sendMotionBinary: () => false, // congested: every motion packet is dropped
+      sendControlBinary: (pkt) => control.push(describePointerPacket(pkt)),
+    },
+    options,
+  });
+  const mouse = (clientX, clientY, target = {}) => ({ button: 0, clientX, clientY, target, preventDefault() {} });
+  const touch = (points, type = 'touchmove', lifted = []) => ({
+    type,
+    target: {},
+    preventDefault() {},
+    touches: points.map(([clientX, clientY], identifier) => ({ identifier, clientX, clientY, target: {} })),
+    changedTouches: lifted.map(([clientX, clientY], identifier) => ({ identifier, clientX, clientY, target: {} })),
+  });
+  return { handler, control, hud, mouse, touch };
+}
+
+function withDocument(activeElement, run) {
+  const previous = globalThis.document;
+  globalThis.document = { activeElement };
+  try {
+    run();
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+}
+
+test('mouse press and release carry their positions while the motion channel drops packets', () => {
+  const { handler, control, mouse } = createPointerHarness();
+  withDocument(handler.targetEl, () => {
+    handler._handleMouseDown(mouse(480, 270));
+    handler._handleMouseMove(mouse(600, 300));
+    handler._handleMouseUp(mouse(700, 350));
+  });
+  assert.deepEqual(control, ['move 960,540', 'down 1', 'move 1400,700', 'up 1']);
+});
+
+test('releasing a drag over the toolbar does not move the host cursor there', () => {
+  const { handler, control, hud, mouse } = createPointerHarness();
+  withDocument(handler.targetEl, () => {
+    handler._handleMouseDown(mouse(100, 100));
+    handler._handleMouseMove(mouse(200, 150));
+    handler._handleMouseUp(mouse(900, 10, hud));
+  });
+  assert.deepEqual(control.slice(2), ['up 1']);
+});
+
+test('locked pointers never send absolute positions with buttons', () => {
+  const { handler, control, mouse } = createPointerHarness({ mouseMode: 'gaming' });
+  withDocument(handler.targetEl, () => {
+    handler._handleMouseMove(mouse(100, 100));
+    handler.pointerLocked = true;
+    handler._handleMouseMove({ ...mouse(0, 0), movementX: 5, movementY: 5 });
+    handler._handleMouseDown(mouse(480, 270));
+    handler._handleMouseUp(mouse(480, 270));
+    handler.sendMouseClick(3);
+  });
+  assert.deepEqual(control, ['down 1', 'up 1', 'down 3', 'up 3']);
+});
+
+test('toolbar mouse buttons click wherever the host cursor is now', () => {
+  const { handler, control, mouse } = createPointerHarness();
+  withDocument(handler.targetEl, () => handler._handleMouseMove(mouse(100, 100)));
+  handler.sendMouseClick(3);
+  assert.deepEqual(control, ['down 3', 'up 3']);
+});
+
+test('direct touch drags release where the finger lifts', () => {
+  const { handler, control, touch } = createPointerHarness({ touchMode: 'direct' });
+  handler._handleTouchStart(touch([[100, 100]], 'touchstart'));
+  handler._handleTouchMove(touch([[300, 200]]));
+  handler._handleTouchEnd(touch([], 'touchend', [[300, 200]]));
+  assert.deepEqual(control, ['move 200,200', 'down 1', 'move 600,400', 'up 1']);
+});
+
+test('trackpad clicks land on the drawn virtual cursor', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { handler, control, touch } = createPointerHarness({
+    touchMode: 'trackpad',
+    trackpadSensitivity: 1,
+    virtualTrackpadCursor: true,
+  });
+  handler._handleTouchStart(touch([[100, 100]], 'touchstart'));
+  handler._handleTouchMove(touch([[196, 154]]));
+  handler._handleTouchEnd(touch([], 'touchend', [[196, 154]]));
+  handler._handleTouchStart(touch([[300, 300]], 'touchstart'));
+  handler._handleTouchEnd(touch([], 'touchend', [[300, 300]]));
+  t.mock.timers.tick(250);
+  assert.deepEqual(control, ['move 1152,648', 'down 1', 'up 1']);
 });

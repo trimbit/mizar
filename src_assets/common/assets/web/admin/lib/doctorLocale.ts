@@ -101,12 +101,12 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
 
   switch (check.id) {
     case 'security.credentials':
-      title = '管理员凭据';
+      title = '远程管理员凭据';
       if (check.status === 'pass') {
-        detail = '已配置管理控制台管理员账号与密码。';
+        detail = '已配置远程管理员账号与密码，允许受信任网络浏览器登录与访问 /play。';
       } else {
-        detail = '尚未配置管理员用户名和密码。';
-        if (rawRemediation) remediation = '请完成初始引导，创建管理员账号。';
+        detail = '本机控制台已由 local-auth.token 保护；远程管理员凭据未配置，远程浏览器登录与 /play 保持关闭。';
+        if (rawRemediation) remediation = '如需从局域网或远程浏览器访问，请在“设置 → 远程管理员凭据”中创建账号。';
       }
       break;
 
@@ -199,8 +199,11 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
       if (match) {
         detail = `编码器：${mapFlagZh(match[1])}，H.264：${mapFlagZh(match[2])}，HEVC：${mapFlagZh(match[3])}，AV1：${mapFlagZh(match[4])}`;
       }
+      if (rawDetail === 'No active display.') detail = '当前没有活动显示器。';
+      if (rawDetail === 'Encoder probe pending.') detail = '编码器尚未完成检测。';
+      if (rawDetail === 'No usable display or encoder.') detail = '没有可用的显示器或编码器。';
       if (rawRemediation) {
-        remediation = '若客户端支持硬件解码，建议在设置中开启 HEVC 或 AV1。';
+        remediation = '请检查显示器是否处于活动状态、屏幕录制权限是否开启，再查看编码设置。';
       }
       break;
     }
@@ -217,6 +220,18 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
       break;
     }
 
+    case 'network.listeners': {
+      title = '本机 TCP 监听';
+      const count = rawDetail.match(/Missing TCP listeners: (\d+)/)?.[1];
+      detail = count == null ? '暂时无法读取监听状态。' : '未监听的 TCP 端口数为 ' + count;
+      remediation = '检查绑定地址与端口冲突。部分 UDP 端口仅在串流期间使用。';
+      break;
+    }
+    case 'network.ice':
+      title = 'WebRTC ICE 配置';
+      detail = rawDetail.replace('authenticated=', '已配置凭据的 TURN 数量=');
+      remediation = '检查网络设置中的 ICE 服务器地址和 UDP 端口范围。';
+      break;
     case 'network.ports': {
       title = '串流与控制台端口';
       const match = rawDetail.match(/^web=(\d+),\s*nvhttp_https=(\d+),\s*rtsp=(\d+),\s*bind=([^\s(]+)(.*)$/);
@@ -236,7 +251,7 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
       title = '可用网络接口';
       const match = rawDetail.match(/^(\d+) endpoint\(s\) discovered\.$/);
       if (match) {
-        detail = `已发现 ${match[1]} 个可访问网络地址。`;
+        detail = `已发现 ${match[1]} 个本机网络地址。`;
       }
       if (rawRemediation) {
         remediation = '请连接 Wi-Fi、有线网络或 Tailscale，以便其他设备连接串流。';
@@ -285,6 +300,16 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
       }
       if (rawRemediation) {
         remediation = '请前往「日志与维护」页面查看最近的严重错误记录。';
+      }
+      break;
+    }
+
+    case 'host.recent_crash': {
+      title = '近期崩溃';
+      const match = rawDetail.match(/^(.+) crashed at (.+)\.$/);
+      detail = match ? `${match[1]} 曾在 ${match[2]} 崩溃。` : '最近 24 小时没有崩溃。';
+      if (rawRemediation) {
+        remediation = '请导出诊断信息，其中包含崩溃摘要和上一次运行的日志。';
       }
       break;
     }

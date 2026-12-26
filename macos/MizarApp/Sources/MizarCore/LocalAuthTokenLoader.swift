@@ -15,24 +15,24 @@ public enum LocalAuthTokenError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .emptyPath:
-            return "Local auth token path is empty"
+            return MizarStrings.text("Local auth token path is empty")
         case .openFailed(let code):
-            return "Unable to open local auth token file (errno \(code))"
+            return MizarStrings.text("Unable to open local auth token file (errno %@)", "\(code)")
         case .symlinkRejected:
-            return "Local auth token path must not be a symlink"
+            return MizarStrings.text("Local auth token path must not be a symlink")
         case .notRegularFile:
-            return "Local auth token path must be a regular file"
+            return MizarStrings.text("Local auth token path must be a regular file")
         case .wrongOwner:
-            return "Local auth token file owner does not match current user"
+            return MizarStrings.text("Local auth token file owner does not match current user")
         case .insecurePermissions(let mode):
             let octal = String(mode & 0o777, radix: 8)
-            return "Local auth token file permissions are too permissive (0\(octal)); expected 0600"
+            return MizarStrings.text("Local auth token file permissions are too permissive (0%@); expected 0600", "\(octal)")
         case .tooLarge:
-            return "Local auth token file exceeds maximum allowed size"
+            return MizarStrings.text("Local auth token file exceeds maximum allowed size")
         case .readFailed(let code):
-            return "Unable to read local auth token file (errno \(code))"
+            return MizarStrings.text("Unable to read local auth token file (errno %@)", "\(code)")
         case .invalidTokenFormat:
-            return "Local auth token file contains an invalid token format"
+            return MizarStrings.text("Local auth token file contains an invalid token format")
         }
     }
 }

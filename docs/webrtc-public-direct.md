@@ -1,6 +1,6 @@
 # WebRTC (`/play`) Remote & Public Deployment Guide
 
-This guide explains how to configure Lumen's built-in WebRTC browser client
+This guide explains how to configure Mizar's built-in WebRTC browser client
 (`/play`) for remote access—covering VPN access, optional STUN/TURN traversal,
 fixed UDP port ranges, custom TLS certificates, and essential security
 boundaries.
@@ -12,17 +12,17 @@ boundaries.
 > (`/api/config`, `/api/apps`, `/api/pin`, `/api/files/*`) behind the same
 > HTTPS listener and Web UI credentials.
 >
-> **Recommended:** Access Lumen remotely over a private VPN (such as WireGuard
+> **Recommended:** Access Mizar remotely over a private VPN (such as WireGuard
 > or Tailscale). If you must expose `/play` without a VPN, place an HTTPS
-> reverse proxy in front of Lumen that **strictly allowlists only `/play` and
+> reverse proxy in front of Mizar that **strictly allowlists only `/play` and
 > `/api/webrtc/*`** and enforces independent strong authentication and rate
 > limiting.
 
 ---
 
-## 1. Configuration Options (`sunshine.conf`)
+## 1. Configuration Options (`mizar.conf`)
 
-Lumen supports configurable ICE servers, ephemeral Coturn TURN credentials,
+Mizar supports configurable ICE servers, ephemeral Coturn TURN credentials,
 fixed ICE UDP port ranges, and a dedicated Web UI TLS certificate (SNI-switched
 on `:47990` so your Moonlight pairing certificate remains untouched):
 
@@ -39,7 +39,7 @@ webrtc_port_range = 48100-48120
 webrtc_ice_servers = stun:stun.example.com:3478,turn:turn.example.com:3478?transport=udp
 
 # Option A (Recommended for TURN): Coturn REST API HMAC-SHA1 shared secret.
-# Lumen issues short-lived per-session credentials via /api/webrtc/config and
+# Mizar issues short-lived per-session credentials via /api/webrtc/config and
 # masks the shared secret in GET /api/config.
 webrtc_turn_secret = your-coturn-static-auth-secret
 
@@ -77,8 +77,8 @@ your host network has a public IPv4/IPv6 address with DDNS:
 
 | Component | Role |
 |-----------|------|
-| **Lumen Host (Mac)** | Configures `webrtc_port_range` (e.g., `48100-48120`), optional `webrtc_ice_servers` / `webrtc_turn_secret`, and `web_cert` / `web_pkey` if terminating TLS directly |
-| **Reverse Proxy** | Terminates a trusted HTTPS certificate (e.g., Let's Encrypt), **only** forwards `/play` and `/api/webrtc/*` to Lumen, blocks `/api/config`, `/api/apps`, `/api/pin`, and `/api/files/*`, and adds rate limiting / extra auth |
+| **Mizar Host (Mac)** | Configures `webrtc_port_range` (e.g., `48100-48120`), optional `webrtc_ice_servers` / `webrtc_turn_secret`, and `web_cert` / `web_pkey` if terminating TLS directly |
+| **Reverse Proxy** | Terminates a trusted HTTPS certificate (e.g., Let's Encrypt), **only** forwards `/play` and `/api/webrtc/*` to Mizar, blocks `/api/config`, `/api/apps`, `/api/pin`, and `/api/files/*`, and adds rate limiting / extra auth |
 | **Router NAT** | Performs kernel-level UDP port forwarding for `webrtc_port_range` directly to the Mac so remote browsers (including mobile CGNAT) can connect directly without media relay overhead |
 | **External TURN Server (Optional)** | A Coturn instance on a public VPS (e.g., TLS on TCP 443) used **only** as a fallback when a client is behind a firewall that blocks all outbound UDP |
 
@@ -107,7 +107,7 @@ your host network has a public IPv4/IPv6 address with DDNS:
   gathering to complete before returning the SDP answer. When public STUN/TURN
   servers are configured, initial connection establishment can take a few extra
   seconds compared to LAN-only connections.
-- **UDP-Blocked Networks & ICE-TCP:** Lumen builds `libdatachannel` with its
+- **UDP-Blocked Networks & ICE-TCP:** Mizar builds `libdatachannel` with its
   default `libjuice` ICE backend (`USE_NICE=OFF`), which does not provide a
   passive server-side ICE-TCP listener or direct TURN-TCP/TLS on the server
   side. Because browsers also act as active TCP peers, clients behind networks

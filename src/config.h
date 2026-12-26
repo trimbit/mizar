@@ -5,6 +5,7 @@
 #pragma once
 
 // standard includes
+#include <atomic>
 #include <bitset>
 #include <chrono>
 #include <mutex>
@@ -19,16 +20,10 @@ namespace config {
   inline std::unordered_map<std::string, std::string> modified_config_settings;
 
   struct video_t {
-    // ffmpeg params
-    int qp;  // higher == more compression and less quality
-
     int hevc_mode;
     int av1_mode;
 
     int min_threads;  // Minimum number of threads/slices for CPU encoding
-
-    int max_stream_width;  ///< Maximum streamed video width; larger client requests are downscaled. 0 disables the cap.
-    int max_stream_height;  ///< Maximum streamed video height; larger client requests are downscaled. 0 disables the cap.
 
     struct {
       std::string sw_preset;
@@ -39,7 +34,6 @@ namespace config {
     struct {
       int vt_allow_sw;
       int vt_require_sw;
-      int vt_realtime;
       int vt_coder;
 
       /**
@@ -86,10 +80,13 @@ namespace config {
     std::string virtual_display;  ///< "enabled" or "disabled" — whether to create on-demand virtual displays (macOS only).
     double virtual_display_scale;  ///< Stream pixels per logical desktop point, from 1.0 to 2.0 (macOS only).
     std::unordered_map<std::string, double> virtual_display_scale_overrides;  ///< Per-Moonlight-client scale overrides, keyed by normalized uniqueid (macOS only).
-    bool show_cursor;  ///< Whether to show the cursor in the captured stream.
 
     int max_bitrate;  // Maximum bitrate, sets ceiling in kbps for bitrate requested from client
-    double minimum_fps_target;  ///< Deep-idle minimum framerate (0 = staged ramp-down: active hold -> 5 FPS after 2s -> 0.25 FPS after 10s). Range 0-1000.
+    bool idle_fps_enabled;  ///< Enable staged idle framerate reduction when the screen is static.
+    double idle_stage1_delay;  ///< Seconds of idle time before stepping down to stage 1 framerate.
+    double idle_stage1_fps;  ///< Stage 1 (light idle) minimum framerate.
+    double idle_stage2_delay;  ///< Seconds of idle time before stepping down to deep idle framerate.
+    double idle_stage2_fps;  ///< Stage 2 (deep idle) minimum framerate.
     int video_pacing_threshold;  ///< Minimum encoded frame size in bytes for UDP video pacing (0 disables pacing).
   };
 
@@ -126,7 +123,7 @@ namespace config {
     std::string webrtc_turn_secret;
     std::string webrtc_port_range;
 
-    // Web (/play) file transfer default directory (defaults to ~/Downloads/lumen/webplay when empty)
+    // Web (/play) file transfer default directory (sandbox root by default, ~/Downloads/Mizar/webplay in Home mode)
     std::string web_file_transfer_dir;
   };
 
@@ -155,16 +152,14 @@ namespace config {
     std::chrono::milliseconds key_repeat_delay;
     std::chrono::duration<double> key_repeat_period;
 
-    std::string gamepad;
-
     bool keyboard;
     bool mouse;
-    bool mouse_confine_to_stream_display;
+    std::atomic_bool mouse_confine_to_stream_display;
     bool controller;
 
     bool high_resolution_scrolling;
     bool native_pen_touch;
-    bool clipboard_sync;
+    std::atomic_bool clipboard_sync;
   };
 
   namespace flag {
@@ -196,7 +191,6 @@ namespace config {
   };
 
   struct sunshine_t {
-    std::string locale;
     int min_log_level;
     std::bitset<flag::FLAG_SIZE> flags;
     std::string credentials_file;
@@ -218,9 +212,8 @@ namespace config {
     std::string bind_address;
 
     std::string log_file;
-    bool notify_pre_releases;
-    bool system_tray;
-    bool web_files_allow_home;
+    std::atomic_bool web_file_transfer;
+    std::atomic_bool web_files_allow_home;
     std::vector<prep_cmd_t> prep_cmds;
   };
 
@@ -232,6 +225,29 @@ namespace config {
   extern sunshine_t sunshine;
 
   std::string normalize_virtual_display_client_id(std::string_view client_id);
+
+  /**
+   * @brief Thread-safe snapshot of live-reloaded display configuration fields.
+   */
+  struct display_runtime_config_t {
+    bool virtual_display_enabled {true};
+    std::string output_name;
+    double virtual_display_scale {1.0};
+  };
+
+  /**
+   * @brief Read live-reloaded display configuration safely across threads.
+   */
+  [[nodiscard]] display_runtime_config_t display_runtime_config();
+
+  /**
+   * @brief Atomically update live-reloaded display configuration fields.
+   */
+  void update_display_runtime_config(
+    bool virtual_display_enabled,
+    std::string output_name,
+    double virtual_display_scale
+  );
 
   /**
    * @brief Resolve the virtual-display scale for one Moonlight client.
@@ -250,22 +266,25 @@ namespace config {
   void clear_virtual_display_scale_overrides();
   std::size_t virtual_display_scale_override_count();
 
+  inline constexpr int missing_apps_asset = -2;
+  inline constexpr int min_base_port = 1029;
+  inline constexpr int max_base_port = 65514;
+
+  /**
+   * @brief Strictly parse a configuration boolean string.
+   *
+   * Accepts exact case-insensitive tokens (after trimming ASCII whitespace):
+   * - true:  "true", "yes", "enable", "enabled", "on", "1"
+   * - false: "false", "no", "disable", "disabled", "off", "0"
+   * Returns std::nullopt for empty or unrecognized strings (e.g. "abc1", "10").
+   */
+  std::optional<bool> parse_bool_strict(std::string_view value);
+
   int parse(int argc, char *argv[]);
   std::unordered_map<std::string, std::string> parse_config(const std::string_view &file_content);
+  void apply_config(std::unordered_map<std::string, std::string> &&vars);
   std::mutex &config_file_mutex();
-  void save_show_cursor(bool show_cursor);
   int parse_max_bitrate(std::string_view value);
   int host_max_bitrate_kbps();
   void set_host_max_bitrate_kbps(int kbps);
-
-  /**
-   * @brief Apply the configured stream resolution cap to a client-requested resolution.
-   *
-   * The result preserves the aspect ratio of the request and is rounded down to even
-   * dimensions as required by encoders and decoders.
-   * @param width Client-requested width, updated in place when the cap applies.
-   * @param height Client-requested height, updated in place when the cap applies.
-   * @return `true` when the resolution was capped.
-   */
-  bool cap_stream_resolution(int &width, int &height);
 }  // namespace config

@@ -1,162 +1,193 @@
 <template>
-  <div class="play-bitrate-ctl" :class="`play-bitrate-ctl-${variant}`">
-    <div v-if="variant === 'form'" class="d-flex justify-content-between align-items-center mb-1">
-      <label :for="inputId" class="form-label mb-0">{{ $t('play.bitrate') }}</label>
-      <div class="input-group input-group-sm" style="width: 118px;">
+  <div class="play-bitrate" :class="[`play-bitrate-${variant}`, { 'mz-form-row': variant === 'form' }]">
+    <div class="play-bitrate-head">
+      <label :for="numberId" :class="variant === 'form' ? 'mz-label' : 'play-ui-card-title'">
+        {{ $t('play.bitrate') }}
+      </label>
+      <span class="play-bitrate-field">
         <input
+          :id="numberId"
           type="number"
-          class="form-control text-end"
-          :min="BITRATE_MIN_MBPS"
-          :max="BITRATE_MAX_MBPS"
+          inputmode="numeric"
+          class="play-bitrate-number tabular"
+          :class="variant === 'form' ? 'mz-input' : 'play-ui-input'"
+          :min="effectiveMin"
+          :max="effectiveMax"
           step="1"
           :value="modelValue"
           :disabled="disabled"
           @input="onNumericInput"
-          @change="onCommitInput"
+          @change="onNumericCommit"
         />
-        <span class="input-group-text">Mbps</span>
-      </div>
-    </div>
-
-    <div v-else-if="showHeader" class="play-bitrate-head">
-      <span class="play-bitrate-label">
-        {{ $t('play.bitrate') }}<template v-if="variant === 'drawer'">: <strong>{{ modelValue }} Mbps</strong></template>
+        <span class="play-bitrate-unit">Mbps</span>
       </span>
-      <slot name="header-end">
-        <span v-if="variant === 'popover'" class="play-bitrate-val">
-          <strong>{{ modelValue }}</strong> Mbps
-        </span>
-      </slot>
     </div>
 
-    <div v-if="presets.length" class="play-bitrate-presets">
-      <button
-        v-for="mbps in presets"
-        :key="mbps"
-        type="button"
-        class="play-ui-chip play-ui-chip-compact"
-        :class="{ active: Math.round(modelValue) === mbps }"
-        :disabled="disabled"
-        @click="selectPreset(mbps)"
-      >
-        {{ variant === 'popover' ? `${mbps}M` : `${mbps} Mbps` }}
-      </button>
-    </div>
-
-    <input
-      :id="inputId || undefined"
-      type="range"
-      class="form-range play-bitrate-range"
-      :min="BITRATE_MIN_MBPS"
-      :max="BITRATE_MAX_MBPS"
+    <PlayRange
+      class="play-bitrate-range"
+      :min="effectiveMin"
+      :max="effectiveMax"
       step="1"
-      :value="modelValue"
+      :model-value="modelValue"
       :disabled="disabled"
-      @input="onRangeInput"
-      @change="onCommitInput"
+      :aria-label="$t('play.bitrate')"
+      :aria-valuetext="`${modelValue} Mbps`"
+      @input="onRange($event, false)"
+      @change="onRange($event, true)"
     />
 
-    <div v-if="variant === 'form'" class="d-flex justify-content-between small text-muted">
-      <span>{{ BITRATE_MIN_MBPS }} Mbps</span>
-      <span>50 Mbps</span>
-      <span>150 Mbps</span>
-      <span>{{ BITRATE_MAX_MBPS }} Mbps</span>
+    <div v-if="variant === 'form'" class="play-bitrate-scale" aria-hidden="true">
+      <span v-for="mark in marks" :key="mark" :style="{ '--at': (mark - effectiveMin) / (effectiveMax - effectiveMin || 1) }">{{ mark }}</span>
     </div>
   </div>
 </template>
 
 <script setup>
-import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS } from './play_settings.js';
+import { computed, useId } from 'vue';
+import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS, bitrateMarks } from './play_settings.js';
+import PlayRange from './PlayRange.vue';
 
+/** Every whole Mbps can be dragged to, stepped to with the arrow keys, or typed. */
 const props = defineProps({
   modelValue: { type: Number, required: true },
   variant: {
     type: String,
-    default: 'drawer',
-    validator: (v) => ['popover', 'drawer', 'form'].includes(v),
+    default: 'panel',
+    validator: (v) => ['panel', 'form'].includes(String(v)),
   },
-  presets: { type: Array, default: () => [] },
-  showHeader: { type: Boolean, default: true },
+  minMbps: { type: Number, default: BITRATE_MIN_MBPS },
+  maxMbps: { type: Number, default: BITRATE_MAX_MBPS },
   disabled: { type: Boolean, default: false },
   inputId: { type: String, default: '' },
 });
 
 const emit = defineEmits(['update:modelValue', 'commit']);
 
+const fallbackId = useId();
+const numberId = computed(() => props.inputId || fallbackId);
+
+const effectiveMin = computed(() => {
+  const n = Number(props.minMbps);
+  return Number.isFinite(n) && n > 0
+    ? Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(n)))
+    : BITRATE_MIN_MBPS;
+});
+
+const effectiveMax = computed(() => {
+  const n = Number(props.maxMbps);
+  const maxVal =
+    Number.isFinite(n) && n > 0
+      ? Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(n)))
+      : BITRATE_MAX_MBPS;
+  return Math.max(effectiveMin.value, maxVal);
+});
+
+const marks = computed(() => bitrateMarks(effectiveMin.value, effectiveMax.value));
+
 function parseMbps(raw) {
   const num = Number(raw);
   if (!Number.isFinite(num)) return props.modelValue;
-  return Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(num)));
+  return Math.max(effectiveMin.value, Math.min(effectiveMax.value, Math.round(num)));
 }
 
-function onRangeInput(event) {
-  emit('update:modelValue', parseMbps(event.target.value));
+function onRange(event, commit) {
+  setValue(parseMbps(event.target.value), commit);
+}
+
+function setValue(value, commit) {
+  emit('update:modelValue', value);
+  if (commit) emit('commit', value);
 }
 
 function onNumericInput(event) {
   const num = Number(event.target.value);
-  if (Number.isFinite(num)) {
-    emit('update:modelValue', num);
-  }
+  if (event.target.value !== '' && Number.isFinite(num)) emit('update:modelValue', num);
 }
 
-function onCommitInput(event) {
-  const value = parseMbps(event.target.value);
-  emit('update:modelValue', value);
-  emit('commit', value);
-}
-
-function selectPreset(mbps) {
-  const value = parseMbps(mbps);
-  emit('update:modelValue', value);
-  emit('commit', value);
+function onNumericCommit(event) {
+  const value = event.target.value === '' ? props.modelValue : parseMbps(event.target.value);
+  event.target.value = String(value);
+  setValue(value, true);
 }
 </script>
 
 <style scoped>
-.play-bitrate-ctl {
+.play-bitrate {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.play-bitrate-ctl-form {
-  gap: 0;
+  gap: var(--play-space-2);
 }
 
 .play-bitrate-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--play-space-3);
 }
 
-.play-bitrate-ctl-popover .play-bitrate-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--play-text-secondary);
+.play-bitrate-field {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
-.play-bitrate-val {
-  font-size: 11px;
-  color: var(--play-text-secondary);
+.play-bitrate-number {
+  width: 104px;
+  padding-right: 48px;
+  text-align: right;
+}
+
+.play-bitrate-unit {
+  position: absolute;
+  right: 10px;
+  color: var(--play-text-muted);
+  font-size: var(--play-font-note);
+  pointer-events: none;
+}
+
+/* On the connect page this is a setting row. The slider is as wide as the card, so that every
+ * Mbps has a place of its own on it. */
+.play-bitrate-form.mz-form-row {
+  display: grid;
+  grid-template: 'name value' auto 'range range' auto 'scale scale' auto / minmax(0, 1fr) 104px;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.play-bitrate-form .play-bitrate-head {
+  display: contents;
+}
+
+.play-bitrate-form .mz-label {
+  grid-area: name;
+}
+
+.play-bitrate-form .play-bitrate-field {
+  grid-area: value;
+}
+
+.play-bitrate-form .play-bitrate-unit {
+  color: var(--mz-text-muted);
+}
+
+.play-bitrate-form .play-bitrate-range {
+  grid-area: range;
+  --range-accent: var(--mz-accent);
+  --range-track: var(--mz-border-strong);
+}
+
+.play-bitrate-scale {
+  position: relative;
+  grid-area: scale;
+  height: 16px;
+  color: var(--mz-text-muted);
+  font-size: var(--play-font-note);
   font-variant-numeric: tabular-nums;
 }
 
-.play-bitrate-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.play-bitrate-ctl-popover .play-bitrate-presets {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-}
-
-.play-bitrate-ctl-popover .play-bitrate-range {
-  margin: 0;
-  height: 18px;
+.play-bitrate-scale > span {
+  position: absolute;
+  left: calc(8px + (100% - 16px) * var(--at));
+  transform: translateX(-50%);
 }
 </style>

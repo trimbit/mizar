@@ -15,10 +15,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <boost/algorithm/string/replace.hpp>
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 
 #include "src/config.h"
+#ifdef __APPLE__
+  #include "src/local_control.h"
+#endif
 #include "src/logging.h"
 #include "src/platform/common.h"
 #include "src/utility.h"
@@ -34,6 +38,7 @@ namespace confighttp::local_auth_token {
     std::string g_current_token;
     std::filesystem::path g_published_path;
     bool g_owns_file = false;
+    std::uint64_t g_token_generation = 0;
 
     void cleanse_token_locked() {
       if (!g_current_token.empty()) {
@@ -68,13 +73,11 @@ namespace confighttp::local_auth_token {
         return false;
       }
 
-      const mode_t old_umask = ::umask(0177);
       const int fd = ::open(
         temporary.c_str(),
         O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW,
         S_IRUSR | S_IWUSR
       );
-      ::umask(old_umask);
       if (fd < 0) {
         return false;
       }
@@ -145,49 +148,60 @@ namespace confighttp::local_auth_token {
   }
 
   bool initialize() {
-    std::lock_guard lock(g_token_mutex);
+    bool ok = false;
+    {
+      std::lock_guard lock(g_token_mutex);
 
-    const auto prev_path = g_owns_file ? g_published_path : std::filesystem::path {};
-    cleanse_token_locked();
+      const auto prev_path = g_owns_file ? g_published_path : std::filesystem::path {};
+      cleanse_token_locked();
 
-    std::array<unsigned char, kTokenBytes> random_bytes {};
-    if (RAND_bytes(random_bytes.data(), static_cast<int>(random_bytes.size())) != 1) {
-      OPENSSL_cleanse(random_bytes.data(), random_bytes.size());
-      remove_file_if_owned_locked();
-      BOOST_LOG(error) << "Could not generate the local Web UI authentication token"sv;
-      return false;
+      std::array<unsigned char, kTokenBytes> random_bytes {};
+      if (RAND_bytes(random_bytes.data(), static_cast<int>(random_bytes.size())) != 1) {
+        OPENSSL_cleanse(random_bytes.data(), random_bytes.size());
+        remove_file_if_owned_locked();
+        BOOST_LOG(error) << "Could not generate the local Web UI authentication token"sv;
+      } else {
+        std::string token = hex_encode_lower(random_bytes.data(), random_bytes.size());
+        OPENSSL_cleanse(random_bytes.data(), random_bytes.size());
+
+        const auto path = token_path();
+        const auto parent = path.parent_path();
+        std::error_code dir_error;
+        if (!parent.empty()) {
+          std::filesystem::create_directories(parent, dir_error);
+        }
+        if (dir_error || !write_token_file_atomic(path, token)) {
+          OPENSSL_cleanse(token.data(), token.size());
+          remove_file_if_owned_locked();
+          BOOST_LOG(error) << "Could not publish the local Web UI authentication token file"sv;
+        } else {
+          if (!prev_path.empty() && prev_path != path) {
+            std::error_code ignored;
+            std::filesystem::remove(prev_path, ignored);
+          }
+
+          g_current_token = std::move(token);
+          g_published_path = path;
+          g_owns_file = true;
+          ++g_token_generation;
+          ok = true;
+        }
+      }
     }
-
-    std::string token = hex_encode_lower(random_bytes.data(), random_bytes.size());
-    OPENSSL_cleanse(random_bytes.data(), random_bytes.size());
-
-    const auto path = token_path();
-    const auto parent = path.parent_path();
-    std::error_code dir_error;
-    if (!parent.empty()) {
-      std::filesystem::create_directories(parent, dir_error);
-    }
-    if (dir_error || !write_token_file_atomic(path, token)) {
-      OPENSSL_cleanse(token.data(), token.size());
-      remove_file_if_owned_locked();
-      BOOST_LOG(error) << "Could not publish the local Web UI authentication token file"sv;
-      return false;
-    }
-
-    if (!prev_path.empty() && prev_path != path) {
-      std::error_code ignored;
-      std::filesystem::remove(prev_path, ignored);
-    }
-
-    g_current_token = std::move(token);
-    g_published_path = path;
-    g_owns_file = true;
-    return true;
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
+    return ok;
   }
 
   bool is_initialized() {
     std::lock_guard lock(g_token_mutex);
     return !g_current_token.empty();
+  }
+
+  std::uint64_t generation() {
+    std::lock_guard lock(g_token_mutex);
+    return g_token_generation;
   }
 
   std::string current_path() {
@@ -207,35 +221,22 @@ namespace confighttp::local_auth_token {
   }
 
   std::string redact(const std::string_view text) {
-    std::string token_copy;
-    {
-      std::lock_guard lock(g_token_mutex);
-      token_copy = g_current_token;
+    std::string out {text};
+    std::lock_guard lock(g_token_mutex);
+    if (!g_current_token.empty()) {
+      boost::algorithm::replace_all(out, g_current_token, "[REDACTED]"sv);
     }
-    if (token_copy.empty() || text.find(token_copy) == std::string_view::npos) {
-      return std::string {text};
-    }
-
-    std::string out;
-    out.reserve(text.size());
-    std::size_t pos = 0;
-    while (pos < text.size()) {
-      const auto found = text.find(token_copy, pos);
-      if (found == std::string_view::npos) {
-        out.append(text.substr(pos));
-        break;
-      }
-      out.append(text.substr(pos, found - pos));
-      out.append("[REDACTED]"sv);
-      pos = found + token_copy.size();
-    }
-    OPENSSL_cleanse(token_copy.data(), token_copy.size());
     return out;
   }
 
   void cleanup() {
-    std::lock_guard lock(g_token_mutex);
-    cleanse_token_locked();
-    remove_file_if_owned_locked();
+    {
+      std::lock_guard lock(g_token_mutex);
+      cleanse_token_locked();
+      remove_file_if_owned_locked();
+    }
+#ifdef __APPLE__
+    local_control::notify_state_changed();
+#endif
   }
 }  // namespace confighttp::local_auth_token

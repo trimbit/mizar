@@ -135,10 +135,10 @@ namespace abr {
   );
 
   /**
-   * @brief Recompute all enabled ABR sessions' [min, max] ranges and current bitrate under a new host ceiling (0 = none).
+   * @brief Recompute a client's [min, max] range and current bitrate under a new bitrate ceiling (0 = none).
    * Restores the client's original range when the ceiling is raised or removed.
    */
-  void apply_host_ceiling(int host_max_bitrate_kbps);
+  void apply_ceiling(const std::string &client_key, int ceiling_kbps);
 
   void disable(const std::string &client_key);
   void cleanup(const std::string &client_key);

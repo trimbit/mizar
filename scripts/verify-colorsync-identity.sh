@@ -12,14 +12,14 @@ set -euo pipefail
 # Usage:
 #   ./scripts/build.sh
 #   ./scripts/verify-colorsync-identity.sh [iterations] [product_id]
-#     Loop mode (default 20 iterations, native 1920x1080 product 22136).
+#     Loop mode (default 20 iterations, native 1920x1080 product 19713).
 #   ./scripts/verify-colorsync-identity.sh --matrix
 #     Resolution/refresh matrix: native 1080p/1440p/4K at 60+120Hz plus
 #     HiDPI A/B/A-again. Prints one table row per geometry:
 #     geometry | refresh | vendor | product | serial | new Device? | new ICC?
 #   ./scripts/verify-colorsync-identity.sh --resolution WxH --refresh N
 #     Single custom geometry, e.g. --resolution 1920x1080 --refresh 120.
-#     Native product 0x5678 is used; HiDPI geometries need an explicit
+#     Native product 0x4D01 is used; HiDPI geometries need an explicit
 #     product (see --matrix for how HiDPI products are derived).
 #
 # Expected result after the stable-identity fix:
@@ -28,18 +28,18 @@ set -euo pipefail
 # - Same-geometry repeats (any refresh): zero growth.
 # - New HiDPI geometry: +1 bounded entry, reused forever after.
 
-LUMEN_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VD_HELPER="$LUMEN_DIR/build/vd_helper"
+MIZAR_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+VD_HELPER="$MIZAR_DIR/build/vd_helper"
 CACHE_FILE="/Library/Caches/ColorSync/com.apple.colorsync.devices"
 PROFILE_DIR="/Library/ColorSync/Profiles/Displays"
-NATIVE_PRODUCT=22136 # 0x5678: single identity shared by ALL native geometries
+NATIVE_PRODUCT=19713 # 0x4D01 (MIZAR_VD_NATIVE_PRODUCT_ID): single identity shared by ALL native geometries
 
 if [ ! -x "$VD_HELPER" ]; then
   echo "vd_helper not found at $VD_HELPER. Run ./scripts/build.sh first." >&2
   exit 1
 fi
 
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lumen-vd-verify.XXXXXX")"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mizar-vd-verify.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 VD_STDOUT="$TMP_DIR/vd_verify.stdout"
 VD_STDERR="$TMP_DIR/vd_verify.stderr"
@@ -57,7 +57,7 @@ count_devices() {
 count_profiles() {
   local matches=()
   shopt -s nullglob
-  matches=("$PROFILE_DIR"/Sunshine*)
+  matches=("$PROFILE_DIR"/"Mizar Virtual Display"*)
   shopt -u nullglob
   echo "${#matches[@]}"
 }
@@ -103,11 +103,11 @@ matrix_mode() {
   dev_before="$(count_devices)"
   icc_before="$(count_profiles)"
   echo "Device.mntr.* before: $dev_before (n/a = sudo unavailable; ICC column still measures per-row growth)"
-  echo "Sunshine ICC before:  $icc_before"
+  echo "Mizar ICC before:     $icc_before"
   echo
   printf '%-14s | %-7s | %-8s | %-12s | %-10s | %-5s | %s\n' \
     "geometry" "refresh" "vendor" "product" "serial" "valid" "new ICC?"
-  # Native: all rows share product 0x5678 by design (resolution/refresh vary by mode).
+  # Native: all rows share product 0x4D01 by design (resolution/refresh vary by mode).
   run_once "native-1080p" 1920 1080 60 1920 1080 1920 1080 "$NATIVE_PRODUCT" || fail=$((fail + 1))
   run_once "native-1080p" 1920 1080 120 1920 1080 1920 1080 "$NATIVE_PRODUCT" || fail=$((fail + 1))
   run_once "native-1440p" 2560 1440 60 2560 1440 2560 1440 "$NATIVE_PRODUCT" || fail=$((fail + 1))
@@ -125,7 +125,7 @@ matrix_mode() {
   dev_after="$(count_devices)"
   icc_after="$(count_profiles)"
   echo "Device.mntr.* after:  $dev_after"
-  echo "Sunshine ICC after:   $icc_after"
+  echo "Mizar ICC after:      $icc_after"
   echo "Validation failures:  $fail"
   echo "Rule: native rows must all share one product; hidpi-A rows must match;"
   echo "revisits must show 'new ICC? = no'. First-ever geometries may show +1 each."
@@ -160,7 +160,7 @@ fi
 echo "== Baseline =="
 BEFORE="$(count_devices)"
 echo "Device.mntr.* count before: $BEFORE"
-echo "Sunshine ICC profiles before: $(count_profiles)"
+echo "Mizar ICC profiles before:    $(count_profiles)"
 
 echo "== Loop: $ITERATIONS x create/destroy (product=$PRODUCT_ID) =="
 echo "Each iteration holds the display ~3s (stdin pipe lifetime), then exits."
@@ -181,7 +181,7 @@ done
 echo "== Result =="
 AFTER="$(count_devices)"
 echo "Device.mntr.* count after:  $AFTER"
-echo "Sunshine ICC profiles after:  $(count_profiles)"
+echo "Mizar ICC profiles after:     $(count_profiles)"
 echo "Validation failures: $FAIL"
 if [ "$BEFORE" != "n/a" ] && [ "$AFTER" != "n/a" ] && [ "$AFTER" -gt "$BEFORE" ]; then
   echo "Growth: +$((AFTER - BEFORE)) entries. One new entry is expected ONLY on the"

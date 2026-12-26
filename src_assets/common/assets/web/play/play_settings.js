@@ -1,12 +1,20 @@
 import { CURSOR_MODE_REMOTE, normalizeCursorMode } from './cursor_controller.js';
 
-export const PLAY_SETTINGS_STORAGE_KEY = 'lumen.play.settings.v1';
-export const HUD_POS_STORAGE_KEY = 'lumen.play.hudPos.v1';
-export const PLAY_SCENE_PRESETS_STORAGE_KEY = 'lumen.play.scenePresets.v1';
+export const PLAY_SETTINGS_STORAGE_KEY = 'mizar.play.settings.v1';
+export const HUD_POS_STORAGE_KEY = 'mizar.play.hudPos.v1';
+export const PLAY_SCENE_PRESETS_STORAGE_KEY = 'mizar.play.scenePresets.v1';
+export const PLAY_SCENE_PRESETS_V2_STORAGE_KEY = 'mizar.play.scenePresets.v2';
+export const PLAY_BACKUP_SCHEMA = 'mizar-play-backup';
 export const BITRATE_MIN_MBPS = 1;
 export const BITRATE_MAX_MBPS = 500;
 export const VIDEO_FIT_MODES = ['contain', 'cover', 'fill'];
-export const TOUCH_MODES = ['ios', 'direct', 'trackpad'];
+export const TOUCH_MODES = ['native', 'direct', 'trackpad'];
+
+export function normalizeTouchMode(mode, fallback = 'direct') {
+  if (mode === 'ios') return 'native';
+  if (TOUCH_MODES.includes(mode)) return mode;
+  return fallback;
+}
 export const SCALE_MIN = 1.0;
 export const SCALE_MAX = 2.0;
 export const SHARPNESS_MIN = 0;
@@ -16,13 +24,27 @@ export const TRACKPAD_SENS_MAX = 3.0;
 
 export const BUILTIN_SCENE_PRESETS = [
   {
-    id: 'lan_hd',
+    id: '720p_60',
     builtin: true,
-    i18nKey: 'play.preset_lan_hd',
+    label: '720p 60Hz',
     patch: {
-      resolution: '2560x1440',
+      resolution: '1280x720',
       fps: 60,
-      bitrateMbps: 60,
+      bitrateMbps: 8,
+      codec: 'auto',
+      jitterMode: 'balanced',
+      enableAbr: true,
+      enableAdaptiveResolution: true,
+    },
+  },
+  {
+    id: '1080p_60',
+    builtin: true,
+    label: '1080p 60Hz',
+    patch: {
+      resolution: '1920x1080',
+      fps: 60,
+      bitrateMbps: 20,
       codec: 'auto',
       jitterMode: 'ultra',
       enableAbr: false,
@@ -30,9 +52,37 @@ export const BUILTIN_SCENE_PRESETS = [
     },
   },
   {
-    id: 'esports_144',
+    id: '1080p_120',
     builtin: true,
-    i18nKey: 'play.preset_esports_144',
+    label: '1080p 120Hz',
+    patch: {
+      resolution: '1920x1080',
+      fps: 120,
+      bitrateMbps: 40,
+      codec: 'auto',
+      jitterMode: 'ultra',
+      enableAbr: false,
+      enableAdaptiveResolution: false,
+    },
+  },
+  {
+    id: '1440p_60',
+    builtin: true,
+    label: '1440p 60Hz',
+    patch: {
+      resolution: '2560x1440',
+      fps: 60,
+      bitrateMbps: 50,
+      codec: 'auto',
+      jitterMode: 'ultra',
+      enableAbr: false,
+      enableAdaptiveResolution: false,
+    },
+  },
+  {
+    id: '1440p_144',
+    builtin: true,
+    label: '1440p 144Hz',
     patch: {
       resolution: '2560x1440',
       fps: 144,
@@ -44,28 +94,28 @@ export const BUILTIN_SCENE_PRESETS = [
     },
   },
   {
-    id: 'mobile_saver',
+    id: '2160p_60',
     builtin: true,
-    i18nKey: 'play.preset_mobile_saver',
+    label: '2160p 60Hz',
     patch: {
-      resolution: '1280x720',
+      resolution: '3840x2160',
       fps: 60,
-      bitrateMbps: 6,
+      bitrateMbps: 80,
       codec: 'auto',
-      jitterMode: 'balanced',
-      enableAbr: true,
-      enableAdaptiveResolution: true,
+      jitterMode: 'ultra',
+      enableAbr: false,
+      enableAdaptiveResolution: false,
     },
   },
 ];
 
 export const HIDPI_SCALE_OPTIONS = [
-  { value: 1.0, label: '1.0×', preLabel: '1.0× (Native)' },
-  { value: 1.25, label: '1.25×', preLabel: '1.25×' },
-  { value: 1.333333, label: '1.33×', preLabel: '1.33× (4:3 Retina)' },
-  { value: 1.5, label: '1.5×', preLabel: '1.5×' },
-  { value: 1.75, label: '1.75×', preLabel: '1.75×' },
-  { value: 2.0, label: '2.0×', preLabel: '2.0× (2× Retina)' },
+  { value: 1.0, label: '1.0×', noteKey: 'play.scale_note_native' },
+  { value: 1.25, label: '1.25×', noteKey: '' },
+  { value: 1.333333, label: '1.33×', noteKey: 'play.scale_note_4_3_retina' },
+  { value: 1.5, label: '1.5×', noteKey: '' },
+  { value: 1.75, label: '1.75×', noteKey: '' },
+  { value: 2.0, label: '2.0×', noteKey: 'play.scale_note_2x_retina' },
 ];
 
 export const RESOLUTION_MIN_WIDTH = 640;
@@ -75,26 +125,153 @@ export const RESOLUTION_MAX_HEIGHT = 4320;
 export const PORTRAIT_SPLIT_TOP_OFFSET_PX = 52;
 export const PORTRAIT_SPLIT_HEIGHT_RATIO = 0.58;
 
+export function formatResolution(width, height) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  return w > 0 && h > 0 ? `${w}×${h}` : '';
+}
+
+export const QUICK_RESOLUTION_PRESETS = [
+  { label: '720p', width: 1280, height: 720 },
+  { label: '1080p', width: 1920, height: 1080 },
+  { label: '1440p', width: 2560, height: 1440 },
+  { label: '2160p', width: 3840, height: 2160 },
+];
+
 export const RESOLUTION_PRESETS = [
-  { value: '1280x720', label: '1280×720 (720p)' },
-  { value: '1920x1080', label: '1920×1080 (1080p)' },
-  { value: '2560x1080', label: '2560×1080 (21:9)' },
-  { value: '2560x1440', label: '2560×1440 (1440p)' },
-  { value: '3440x1440', label: '3440×1440 (21:9)' },
-  { value: '3840x2160', label: '3840×2160 (4K)' },
+  { value: '1280x720', label: `${formatResolution(1280, 720)} (720p)` },
+  { value: '1920x1080', label: `${formatResolution(1920, 1080)} (1080p)` },
+  { value: '2560x1080', label: `${formatResolution(2560, 1080)} (21:9)` },
+  { value: '2560x1440', label: `${formatResolution(2560, 1440)} (1440p)` },
+  { value: '3440x1440', label: `${formatResolution(3440, 1440)} (21:9)` },
+  { value: '3840x2160', label: `${formatResolution(3840, 2160)} (2160p)` },
 ];
 
 export const FPS_OPTIONS = [30, 60, 90, 120, 144];
 export const FPS_MIN = 15;
-export const FPS_MAX = 240;
+export const FPS_MAX = 500;
 export const DEFAULT_FPS = 60;
 export const BACKGROUND_FPS_MODES = ['off', 'hidden', 'blur'];
 export const BACKGROUND_FPS_OPTIONS = [1, 5, 10, 15, 30];
 export const DEFAULT_BACKGROUND_FPS_MODE = 'off';
 export const DEFAULT_BACKGROUND_FPS = 10;
-export const PACKETSIZE_OPTIONS = [0, 1024, 1150, 1200, 1392];
-export const AUDIO_BITRATE_OPTIONS = [32, 48, 64, 96, 128, 192];
-export const AUDIO_PTIME_OPTIONS = [10, 20, 40];
+export const PACKETSIZE_PRESETS = [
+  { value: 1024, i18nKey: 'play.packetsize_conservative_vpn' },
+  { value: 1150, i18nKey: 'play.packetsize_wireguard' },
+  { value: 1200, i18nKey: 'play.packetsize_standard' },
+  { value: 1392, i18nKey: 'play.packetsize_lan' },
+];
+export const PACKETSIZE_OPTIONS = [0, ...PACKETSIZE_PRESETS.map((p) => p.value)];
+/** Values printed under the bitrate slider: both ends and round numbers at equal steps in between */
+export function bitrateMarks(minMbps, maxMbps) {
+  if (!(maxMbps > minMbps)) return [minMbps];
+  const step = [1, 2, 5, 10, 20, 50].find((size) => maxMbps / size <= 6) ?? 100;
+  const marks = [minMbps];
+  for (let mark = step; mark < maxMbps - step / 2; mark += step) if (mark > minMbps + step / 2) marks.push(mark);
+  return [...marks, maxMbps];
+}
+
+export const AUDIO_BITRATE_PRESETS = [
+  { value: 32, i18nKey: 'play.audio_bitrate_voice' },
+  { value: 48, i18nKey: 'play.audio_bitrate_saver' },
+  { value: 64, i18nKey: 'play.audio_bitrate_balanced' },
+  { value: 96, i18nKey: 'play.audio_bitrate_high' },
+  { value: 128, i18nKey: 'play.audio_bitrate_ultra' },
+  { value: 192, i18nKey: 'play.audio_bitrate_max' },
+];
+export const AUDIO_BITRATE_OPTIONS = AUDIO_BITRATE_PRESETS.map((p) => p.value);
+export const AUDIO_PTIME_PRESETS = [
+  { value: 10, i18nKey: 'play.audio_ptime_low_latency' },
+  { value: 20, i18nKey: 'play.audio_ptime_balanced' },
+  { value: 40, i18nKey: 'play.audio_ptime_low_overhead' },
+];
+export const AUDIO_PTIME_OPTIONS = AUDIO_PTIME_PRESETS.map((p) => p.value);
+export const COLOR_SPACE_LABELS = {
+  bt709: 'Rec.709',
+  p3: 'Display P3',
+  bt2020: 'Rec.2020',
+};
+export const COLOR_SPACE_SHORT_LABELS = {
+  bt709: 'Rec.709',
+  p3: 'P3',
+  bt2020: 'Rec.2020',
+};
+export const HDR_MODE_LABELS = {
+  sdr: 'SDR',
+  pq: 'HDR10',
+  hlg: 'HLG',
+};
+
+/**
+ * Formats negotiated video codec / bit-depth / chroma / color-space / HDR tags
+ * consistently across HUD badges, quick settings, and session summaries.
+ *
+ * @param {Record<string, any> | null | undefined} negotiated
+ * @param {{ includeCodec?: boolean, includeBaseline?: boolean, includeChroma?: boolean }} [opts]
+ * @returns {string}
+ */
+export function formatVideoProfileSummary(
+  negotiated,
+  { includeCodec = false, includeBaseline = false, includeChroma = false } = {}
+) {
+  if (!negotiated || typeof negotiated !== 'object') return '';
+  const parts = [];
+  if (includeCodec) {
+    const codec = String(negotiated.codec || '').trim().toUpperCase();
+    if (!codec) return '';
+    parts.push(codec);
+  }
+  const bitDepth = Number(negotiated.bitDepth) === 10 ? 10 : 8;
+  const chroma = negotiated.chromaSubsampling === '444' ? '4:4:4' : '4:2:0';
+  if (includeBaseline || bitDepth === 10) parts.push(`${bitDepth}-bit`);
+  if (includeBaseline || includeChroma || chroma === '4:4:4') parts.push(chroma);
+  const colorSpace = negotiated.colorSpace || 'bt709';
+  const hdrMode = negotiated.hdrMode || 'sdr';
+  if (includeBaseline) {
+    parts.push(COLOR_SPACE_SHORT_LABELS[colorSpace] || COLOR_SPACE_SHORT_LABELS.bt709);
+    if (hdrMode === 'pq' || hdrMode === 'hlg') parts.push(HDR_MODE_LABELS[hdrMode]);
+  } else if (hdrMode === 'pq' || hdrMode === 'hlg') {
+    parts.push(HDR_MODE_LABELS[hdrMode]);
+  } else if (colorSpace === 'p3' || colorSpace === 'bt2020') {
+    parts.push(COLOR_SPACE_SHORT_LABELS[colorSpace]);
+  }
+  return parts.join(' ');
+}
+
+/**
+ * Detects requested video profile capabilities (4:4:4, 10-bit, HDR) that fell back
+ * during WebRTC SDP negotiation.
+ *
+ * @param {Record<string, any> | null | undefined} form
+ * @param {Record<string, any> | null | undefined} negotiated
+ * @returns {{ missing: string[], actualLabel: string, hasFallback: boolean }}
+ */
+export function getVideoProfileFallbacks(form, negotiated) {
+  if (!form || !negotiated || typeof form !== 'object' || typeof negotiated !== 'object') {
+    return { missing: [], actualLabel: '', hasFallback: false };
+  }
+  const missing = [];
+  if (form.chromaSubsampling === '444' && negotiated.chromaSubsampling !== '444') {
+    missing.push('4:4:4');
+  }
+  const requested10Bit =
+    Number(form.bitDepth) === 10 ||
+    (form.hdrMode && form.hdrMode !== 'sdr') ||
+    form.colorSpace === 'bt2020';
+  if (requested10Bit && Number(negotiated.bitDepth) !== 10) {
+    missing.push('10-bit');
+  }
+  if ((form.hdrMode === 'pq' || form.hdrMode === 'hlg') && negotiated.hdrMode !== form.hdrMode) {
+    missing.push(HDR_MODE_LABELS[form.hdrMode] || 'HDR');
+  }
+  const actualBitDepth = Number(negotiated.bitDepth) === 10 ? 10 : 8;
+  const actualChroma = negotiated.chromaSubsampling === '444' ? '4:4:4' : '4:2:0';
+  return {
+    missing,
+    actualLabel: `${actualBitDepth}-bit ${actualChroma}`,
+    hasFallback: missing.length > 0,
+  };
+}
 export const SHARPNESS_PRESETS = [0, 0.35, 0.55, 0.75];
 export const SCREEN_MODE_OPTIONS = [-1, 0, 1, 2, 3, 4];
 export const HUD_DOCK_EDGES = ['none', 'left', 'right', 'top', 'bottom'];
@@ -140,15 +317,83 @@ export function formatScaleLabel(scale) {
   return matched ? matched.label : `${s.toFixed(2).replace(/\.?0+$/, '')}×`;
 }
 
-export function clampStreamFps(fps, fallback = DEFAULT_FPS) {
+export function clampStreamFps(fps, fallback = DEFAULT_FPS, maxFps = FPS_MAX) {
+  const ceiling =
+    Number.isFinite(Number(maxFps)) && Number(maxFps) >= FPS_MIN
+      ? Math.max(FPS_MIN, Math.min(FPS_MAX, Math.round(Number(maxFps))))
+      : FPS_MAX;
+  const boundedFallback = Math.max(FPS_MIN, Math.min(ceiling, Math.round(Number(fallback) || DEFAULT_FPS)));
   if (fps === '' || fps === null || fps === undefined || typeof fps === 'boolean') {
-    return fallback;
+    return boundedFallback;
   }
   const n = Number(fps);
   if (!Number.isFinite(n) || n <= 0) {
-    return fallback;
+    return boundedFallback;
   }
-  return Math.max(FPS_MIN, Math.min(FPS_MAX, Math.round(n)));
+  return Math.max(FPS_MIN, Math.min(ceiling, Math.round(n)));
+}
+
+function toFinitePositiveNumber(val) {
+  if (typeof val === 'boolean' || val === null || val === '') {
+    return Number.NaN;
+  }
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? n : Number.NaN;
+}
+
+export function resolveHostStreamLimits(serverConfig) {
+  const caps = serverConfig?.capabilities;
+  const rawMinKbps = toFinitePositiveNumber(caps?.minBitrateKbps);
+  const rawMaxKbps = toFinitePositiveNumber(caps?.maxBitrateKbps);
+  const rawMaxFps = toFinitePositiveNumber(caps?.maxFps);
+  const minBitrateMbps = Number.isFinite(rawMinKbps)
+    ? Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.ceil(rawMinKbps / 1000)))
+    : BITRATE_MIN_MBPS;
+  const maxBitrateMbps = Number.isFinite(rawMaxKbps)
+    ? Math.max(minBitrateMbps, Math.min(BITRATE_MAX_MBPS, Math.floor(rawMaxKbps / 1000)))
+    : BITRATE_MAX_MBPS;
+  const maxFps =
+    Number.isFinite(rawMaxFps) && rawMaxFps >= FPS_MIN
+      ? Math.max(FPS_MIN, Math.min(FPS_MAX, Math.round(rawMaxFps)))
+      : FPS_MAX;
+  return { minBitrateMbps, maxBitrateMbps, maxFps };
+}
+
+export function clampFormToHostLimits(form, serverConfig) {
+  if (!form || typeof form !== 'object') return;
+  const { minBitrateMbps, maxBitrateMbps, maxFps } = resolveHostStreamLimits(serverConfig);
+  const nextFps = clampStreamFps(form.fps, DEFAULT_FPS, maxFps);
+  if (nextFps !== form.fps) {
+    form.fps = nextFps;
+  }
+  const rawMbps = Number(form.bitrateMbps);
+  const nextMbps = Math.max(
+    minBitrateMbps,
+    Math.min(maxBitrateMbps, Math.round(Number.isFinite(rawMbps) && rawMbps > 0 ? rawMbps : 20))
+  );
+  if (nextMbps !== form.bitrateMbps) {
+    form.bitrateMbps = nextMbps;
+  }
+}
+
+const DEFAULT_IDLE_POLICY = { mode: 'host', stage1Delay: 2, stage1Fps: 5, stage2Delay: 10, stage2Fps: 0.25 };
+export const IDLE_FIELDS = [
+  { key: 'stage1Delay', min: 0.5, max: 60, label: 'play.idle_delay1' },
+  { key: 'stage1Fps', min: 0.1, max: 240, label: 'play.idle_fps1' },
+  { key: 'stage2Delay', min: 1, max: 300, label: 'play.idle_delay2' },
+  { key: 'stage2Fps', min: 0.1, max: 240, label: 'play.idle_fps2' },
+];
+
+export function normalizeIdlePolicy(input) {
+  if (!['host', 'off', 'on'].includes(input?.mode)) return null;
+  const policy = { ...DEFAULT_IDLE_POLICY, mode: input.mode };
+  for (const { key, min, max } of IDLE_FIELDS) {
+    const value = input[key];
+    if (!Number.isFinite(value) || value < min || value > max) return null;
+    policy[key] = value;
+  }
+  if (policy.stage2Delay < policy.stage1Delay || policy.stage2Fps > policy.stage1Fps) return null;
+  return policy;
 }
 
 export function computeEffectiveBackgroundFpsCap({
@@ -181,6 +426,7 @@ export function computeEffectiveBackgroundFpsCap({
 export function createDefaultPlayForm({ isCoarsePointer = false } = {}) {
   return {
     appid: 0,
+    targetDisplay: 'auto',
     displayMode: 'windowed',
     resolution: '1920x1080',
     customWidth: 1920,
@@ -214,6 +460,7 @@ export function createDefaultPlayForm({ isCoarsePointer = false } = {}) {
     audioSilenceSuppression: true,
     volume: 100,
     muteOnFocusLoss: false,
+    idlePolicy: { ...DEFAULT_IDLE_POLICY },
     backgroundFpsMode: DEFAULT_BACKGROUND_FPS_MODE,
     backgroundFps: DEFAULT_BACKGROUND_FPS,
     keepAwake: false,
@@ -223,7 +470,7 @@ export function createDefaultPlayForm({ isCoarsePointer = false } = {}) {
     cursorMode: CURSOR_MODE_REMOTE,
     hideLocalCursor: true,
     captureShortcuts: 'fullscreen',
-    touchMode: isCoarsePointer ? 'ios' : 'direct',
+    touchMode: isCoarsePointer ? 'native' : 'direct',
     trackpadSensitivity: 1.5,
     keyboardLift: true,
     swapCtrlMeta: false,
@@ -243,6 +490,11 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
     return out;
   }
 
+  if (typeof saved.targetDisplay === 'string' && saved.targetDisplay.trim()) {
+    out.targetDisplay = saved.targetDisplay.trim();
+  } else if (saved.useVdd === true) {
+    out.targetDisplay = 'virtual';
+  }
   if (['windowed', 'fullscreen'].includes(saved.displayMode)) out.displayMode = saved.displayMode;
   if (typeof saved.resolution === 'string') out.resolution = saved.resolution;
   if (typeof saved.customWidth === 'number' && saved.customWidth >= 640 && saved.customWidth <= 7680) {
@@ -298,6 +550,7 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
   if (typeof saved.audioSilenceSuppression === 'boolean') out.audioSilenceSuppression = saved.audioSilenceSuppression;
   if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 100) out.volume = saved.volume;
   if (typeof saved.muteOnFocusLoss === 'boolean') out.muteOnFocusLoss = saved.muteOnFocusLoss;
+  out.idlePolicy = normalizeIdlePolicy(saved.idlePolicy) ?? { ...DEFAULT_IDLE_POLICY };
   if (BACKGROUND_FPS_MODES.includes(saved.backgroundFpsMode)) out.backgroundFpsMode = saved.backgroundFpsMode;
   if (BACKGROUND_FPS_OPTIONS.includes(saved.backgroundFps)) out.backgroundFps = saved.backgroundFps;
   if (typeof saved.keepAwake === 'boolean') out.keepAwake = saved.keepAwake;
@@ -307,7 +560,7 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
   out.cursorMode = normalizeCursorMode(saved.cursorMode, saved.hideLocalCursor);
   if (typeof saved.hideLocalCursor === 'boolean') out.hideLocalCursor = saved.hideLocalCursor;
   if (['never', 'fullscreen', 'always'].includes(saved.captureShortcuts)) out.captureShortcuts = saved.captureShortcuts;
-  if (TOUCH_MODES.includes(saved.touchMode)) out.touchMode = saved.touchMode;
+  out.touchMode = normalizeTouchMode(saved.touchMode, out.touchMode);
   if (
     typeof saved.trackpadSensitivity === 'number' &&
     saved.trackpadSensitivity >= TRACKPAD_SENS_MIN &&
@@ -338,7 +591,10 @@ function resolveStorage(explicitStorage) {
   }
 }
 
-export function loadPlaySettings({ storage, isCoarsePointer = false } = {}) {
+/**
+ * @param {{ storage?: Storage | null, isCoarsePointer?: boolean }} [options]
+ */
+export function loadPlaySettings({ storage = undefined, isCoarsePointer = false } = {}) {
   const defaults = createDefaultPlayForm({ isCoarsePointer });
   const store = resolveStorage(storage);
   if (!store) return defaults;
@@ -351,7 +607,11 @@ export function loadPlaySettings({ storage, isCoarsePointer = false } = {}) {
   }
 }
 
-export function savePlaySettings(form, { storage } = {}) {
+/**
+ * @param {Record<string, any>} form
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function savePlaySettings(form, { storage = undefined } = {}) {
   const store = resolveStorage(storage);
   if (!store) return false;
   try {
@@ -428,7 +688,10 @@ function cacheHudOrientations(store, orientations) {
   }
 }
 
-export function loadHudPosition({ storage, orientation } = {}) {
+/**
+ * @param {{ storage?: Storage | null, orientation?: string }} [options]
+ */
+export function loadHudPosition({ storage = undefined, orientation = undefined } = {}) {
   const fallback = { custom: false, x: 0, y: 10 };
   const store = resolveStorage(storage);
   if (!store) return fallback;
@@ -495,7 +758,11 @@ export function loadHudPosition({ storage, orientation } = {}) {
   return fallback;
 }
 
-export function saveHudPosition(pos, { storage, orientation } = {}) {
+/**
+ * @param {Record<string, any>} pos
+ * @param {{ storage?: Storage | null, orientation?: string }} [options]
+ */
+export function saveHudPosition(pos, { storage = undefined, orientation = undefined } = {}) {
   const store = resolveStorage(storage);
   if (!store) return false;
   try {
@@ -765,7 +1032,11 @@ export function resolveHudPixelPosition(
   };
 }
 
-export function resolveHudAutoHideEdge(hudPos, { enabled = false, orientation } = {}) {
+/**
+ * @param {Record<string, any> | null | undefined} hudPos
+ * @param {{ enabled?: boolean, orientation?: string }} [options]
+ */
+export function resolveHudAutoHideEdge(hudPos, { enabled = false, orientation = undefined } = {}) {
   if (!enabled) return 'none';
   if (!hudPos || typeof hudPos !== 'object') return 'top';
 
@@ -851,7 +1122,12 @@ export function selectedAppId(apps, selection) {
  * Purely derive effective stream options from persisted user preferences + current host capabilities.
  * Never mutates the persisted `form` object so temporary host constraints never overwrite localStorage.
  */
-export function deriveEffectivePlayOptions(form, serverConfig, { hasTurnRelay } = {}) {
+/**
+ * @param {Record<string, any>} form
+ * @param {Record<string, any> | null | undefined} serverConfig
+ * @param {{ hasTurnRelay?: boolean }} [options]
+ */
+export function deriveEffectivePlayOptions(form, serverConfig, { hasTurnRelay = undefined } = {}) {
   if (!form || typeof form !== 'object') return {};
   const effective = { ...form };
   if (!serverConfig || typeof serverConfig !== 'object') {
@@ -935,6 +1211,23 @@ export function computeWindowResolution(
   const w = Math.max(RESOLUTION_MIN_WIDTH, Math.min(RESOLUTION_MAX_WIDTH, rawW)) & ~1;
   const h = Math.max(RESOLUTION_MIN_HEIGHT, Math.min(RESOLUTION_MAX_HEIGHT, rawH)) & ~1;
   return { width: w, height: h };
+}
+
+export const ROTATION_SETTLE_MAX_DELTA_CSS_PX = 120;
+
+/**
+ * Pick the resolution to request right after a rotation, or null to wait for the viewport to settle.
+ *
+ * iOS briefly reports the full-screen height after rotating to portrait and subtracts the status bar
+ * about 250ms later. Requesting the interim size reshapes the display twice, so prefer the size this
+ * orientation settled on last time.
+ */
+export function pickRotationResolution(measured, settled, { dpr = 1, landscape = false } = {}) {
+  const maxDelta = ROTATION_SETTLE_MAX_DELTA_CSS_PX * (Number(dpr) || 1);
+  if (settled && settled.width === measured.width && Math.abs(settled.height - measured.height) <= maxDelta) {
+    return settled;
+  }
+  return landscape ? measured : null;
 }
 
 export const AUTO_PIXEL_SNAP_MAX_DELTA_PX = 12;
@@ -1095,11 +1388,41 @@ export function mapHudModeToHudState(hudMode) {
   return 'expanded';
 }
 
-export function buildConnectOptions(form, serverConfig, { width, height, iceServers, hasTurnRelay }) {
+export function mapHudStateToHudMode(hudState) {
+  if (hudState === 'icon') return 'icon';
+  if (hudState === 'compact') return 'collapsed';
+  return 'expanded';
+}
+
+export function buildConnectOptions(
+  form,
+  serverConfig,
+  { width, height, iceServers, hasTurnRelay, targetDisplayOverride = '' }
+) {
   const effective = deriveEffectivePlayOptions(form, serverConfig, { hasTurnRelay });
-  const bitrateMbps = Math.max(BITRATE_MIN_MBPS, Math.min(BITRATE_MAX_MBPS, Math.round(Number(effective.bitrateMbps) || 20)));
-  const fps = clampStreamFps(effective.fps, DEFAULT_FPS);
+  const { minBitrateMbps, maxBitrateMbps, maxFps } = resolveHostStreamLimits(serverConfig);
+  const bitrateMbps = Math.max(
+    minBitrateMbps,
+    Math.min(maxBitrateMbps, Math.round(Number(effective.bitrateMbps) || 20))
+  );
+  const fps = clampStreamFps(effective.fps, DEFAULT_FPS, maxFps);
   const caps = serverConfig?.capabilities || {};
+  const rawTarget =
+    typeof targetDisplayOverride === 'string' && targetDisplayOverride.trim()
+      ? targetDisplayOverride.trim()
+      : typeof form?.targetDisplay === 'string'
+        ? form.targetDisplay.trim()
+        : 'auto';
+  let useVdd = null;
+  let displayName = '';
+  if (rawTarget === 'virtual') {
+    useVdd = caps.virtualDisplay ? true : null;
+  } else if (rawTarget === 'primary') {
+    useVdd = false;
+  } else if (rawTarget && rawTarget !== 'auto') {
+    useVdd = false;
+    displayName = rawTarget;
+  }
   return {
     bitrateMbps,
     options: {
@@ -1110,7 +1433,8 @@ export function buildConnectOptions(form, serverConfig, { width, height, iceServ
       scale: caps.hidpiScale ? effective.scale : 1.0,
       codec: effective.codec,
       appid: effective.appid,
-      useVdd: caps.virtualDisplay ? Boolean(effective.useVdd) : false,
+      useVdd,
+      displayName,
       customScreenMode: caps.virtualDisplay ? effective.customScreenMode : -1,
       enableMic: Boolean(effective.enableMic && serverConfig?.micEnabled),
       enableClipboard: Boolean(effective.enableClipboard && serverConfig?.clipboardEnabled),
@@ -1148,6 +1472,7 @@ export function createInitialStats() {
     nackCount: 0,
     pliCount: 0,
     freezeCount: 0,
+    idleFreezeCount: 0,
     videoWidth: 0,
     videoHeight: 0,
     renderWidth: 0,
@@ -1171,6 +1496,7 @@ export function resetStats(stats, { keepIceRoute = true } = {}) {
   stats.nackCount = 0;
   stats.pliCount = 0;
   stats.freezeCount = 0;
+  stats.idleFreezeCount = 0;
   stats.videoWidth = 0;
   stats.videoHeight = 0;
   stats.renderWidth = 0;
@@ -1196,6 +1522,7 @@ export function applySessionStats(stats, sample) {
   stats.nackCount = sample.nackCount || 0;
   stats.pliCount = sample.pliCount || 0;
   stats.freezeCount = sample.freezeCount || 0;
+  stats.idleFreezeCount = sample.idleFreezeCount || 0;
   stats.videoWidth = sample.videoWidth || 0;
   stats.videoHeight = sample.videoHeight || 0;
   stats.renderWidth = sample.renderWidth || 0;
@@ -1217,6 +1544,14 @@ export function clampViewportPan({ scale, panX, panY, viewportWidth, viewportHei
   };
 }
 
+/**
+ * @param {{
+ *   viewport: { scale: number, panX: number, panY: number },
+ *   gesture?: { scaleFactor?: number, panDx?: number, panDy?: number, cx?: number, cy?: number },
+ *   viewportWidth: number,
+ *   viewportHeight: number,
+ * }} params
+ */
 export function computeViewportGesture({ viewport, gesture = {}, viewportWidth, viewportHeight }) {
   const { scaleFactor = 1, panDx = 0, panDy = 0, cx = 0, cy = 0 } = gesture;
   const prevScale = viewport.scale;
@@ -1310,6 +1645,112 @@ const SCENE_PRESET_KEYS = [
   'rendererMode',
 ];
 
+export function createDefaultScenePresets() {
+  return BUILTIN_SCENE_PRESETS.map((preset) => ({
+    id: preset.id,
+    name: preset.label,
+    builtin: true,
+    patch: { ...preset.patch },
+  }));
+}
+
+export function normalizeScenePresets(raw) {
+  if (!Array.isArray(raw)) return [];
+  const defaults = createDefaultPlayForm();
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    const savedName = String(item.name || item.label || '').trim().slice(0, 32);
+    // Built-in names used to be saved as "1080p*60Hz"
+    const name = item.builtin ? savedName.replace(/^(\d+p)\*(\d+Hz)$/, '$1 $2') : savedName;
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    const normalized = normalizePlaySettings(item.patch || {}, defaults);
+    const patch = {};
+    for (const k of SCENE_PRESET_KEYS) {
+      if (item.patch && Object.prototype.hasOwnProperty.call(item.patch, k)) {
+        patch[k] = normalized[k];
+      }
+    }
+    out.push({ id, name, builtin: Boolean(item.builtin), patch });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
+/**
+ * Loads the unified editable list of scene presets (built-in + custom).
+ * Migrates from v1 custom presets on first run if v2 storage has not been written yet.
+ *
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function loadScenePresets({ storage = undefined } = {}) {
+  const store = resolveStorage(storage);
+  if (!store) return createDefaultScenePresets();
+  try {
+    const rawV2 = store.getItem(PLAY_SCENE_PRESETS_V2_STORAGE_KEY);
+    if (rawV2 !== null) {
+      const parsed = JSON.parse(rawV2);
+      if (Array.isArray(parsed)) {
+        return normalizeScenePresets(parsed);
+      }
+    }
+  } catch (_) {}
+  const builtins = createDefaultScenePresets();
+  const builtinIds = new Set(builtins.map((p) => p.id));
+  const legacyCustom = loadCustomScenePresets({ storage: store }).filter((p) => !builtinIds.has(p.id));
+  return [...builtins, ...legacyCustom];
+}
+
+/**
+ * @param {any[]} presets
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function saveScenePresets(presets, { storage = undefined } = {}) {
+  const store = resolveStorage(storage);
+  if (!store) return false;
+  try {
+    store.setItem(PLAY_SCENE_PRESETS_V2_STORAGE_KEY, JSON.stringify(normalizeScenePresets(presets)));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export function updateScenePreset(presets, id, { name = undefined, form = undefined } = {}) {
+  const list = Array.isArray(presets) ? presets : [];
+  return list.map((preset) => {
+    if (!preset || preset.id !== id) return preset;
+    const nextName = name !== undefined ? String(name || '').trim().slice(0, 32) : preset.name;
+    let nextPatch = preset.patch;
+    if (form && typeof form === 'object') {
+      const normalized = normalizePlaySettings(form);
+      nextPatch = {};
+      for (const k of SCENE_PRESET_KEYS) {
+        nextPatch[k] = normalized[k];
+      }
+    }
+    return {
+      ...preset,
+      name: nextName || preset.name,
+      patch: nextPatch,
+    };
+  });
+}
+
+export function deleteScenePreset(presets, id) {
+  return (Array.isArray(presets) ? presets : []).filter((p) => p && p.id !== id);
+}
+
+export function restoreDefaultScenePresets(presets = []) {
+  const defaults = createDefaultScenePresets();
+  const defaultIds = new Set(defaults.map((p) => p.id));
+  const custom = normalizeScenePresets(presets).filter((p) => !p.builtin && !defaultIds.has(p.id));
+  return [...defaults, ...custom];
+}
+
 export function normalizeCustomScenePresets(raw) {
   if (!Array.isArray(raw)) return [];
   const defaults = createDefaultPlayForm();
@@ -1334,7 +1775,10 @@ export function normalizeCustomScenePresets(raw) {
   return out;
 }
 
-export function loadCustomScenePresets({ storage } = {}) {
+/**
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function loadCustomScenePresets({ storage = undefined } = {}) {
   const store = resolveStorage(storage);
   if (!store) return [];
   try {
@@ -1346,7 +1790,11 @@ export function loadCustomScenePresets({ storage } = {}) {
   }
 }
 
-export function saveCustomScenePresets(presets, { storage } = {}) {
+/**
+ * @param {any[]} presets
+ * @param {{ storage?: Storage | null }} [options]
+ */
+export function saveCustomScenePresets(presets, { storage = undefined } = {}) {
   const store = resolveStorage(storage);
   if (!store) return false;
   try {
@@ -1391,14 +1839,33 @@ export function deleteCustomScenePreset(presets, id) {
   return (Array.isArray(presets) ? presets : []).filter((p) => p && p.id !== id);
 }
 
-export function exportFullPlayBackup({ form, customPresets = [], hudConfig = null, customButtons = null } = {}) {
+/**
+ * @param {{ form?: Record<string, any>, customPresets?: any[], scenePresets?: any[], hudConfig?: any, hudPresets?: any[], customButtons?: any }} [params]
+ */
+export function exportFullPlayBackup({
+  form = undefined,
+  customPresets = [],
+  scenePresets = null,
+  hudConfig = null,
+  hudPresets = null,
+  customButtons = null,
+} = {}) {
+  const normalizedScenePresets = Array.isArray(scenePresets) ? normalizeScenePresets(scenePresets) : null;
+  const legacyCustom =
+    Array.isArray(customPresets) && customPresets.length > 0
+      ? normalizeCustomScenePresets(customPresets)
+      : normalizedScenePresets
+        ? normalizeCustomScenePresets(normalizedScenePresets.filter((p) => !p.builtin))
+        : [];
   return {
-    schema: 'lumen-play-backup',
+    schema: PLAY_BACKUP_SCHEMA,
     version: 1,
     exportedAt: new Date().toISOString(),
     settings: normalizePlaySettings(form),
-    scenePresets: normalizeCustomScenePresets(customPresets),
+    scenePresets: legacyCustom,
+    ...(normalizedScenePresets ? { scenePresetsV2: normalizedScenePresets } : {}),
     hudConfig: hudConfig && typeof hudConfig === 'object' ? JSON.parse(JSON.stringify(hudConfig)) : null,
+    ...(Array.isArray(hudPresets) ? { hudPresets: JSON.parse(JSON.stringify(hudPresets)) } : {}),
     customButtons: customButtons && typeof customButtons === 'object' ? JSON.parse(JSON.stringify(customButtons)) : null,
   };
 }
@@ -1412,7 +1879,7 @@ export function parseFullPlayBackup(rawInput) {
       return { ok: false, error: 'invalid_json', data: null };
     }
   }
-  if (!obj || typeof obj !== 'object' || obj.schema !== 'lumen-play-backup') {
+  if (!obj || typeof obj !== 'object' || obj.schema !== PLAY_BACKUP_SCHEMA) {
     return { ok: false, error: 'invalid_schema', data: null };
   }
   return {
@@ -1421,8 +1888,95 @@ export function parseFullPlayBackup(rawInput) {
     data: {
       settings: obj.settings && typeof obj.settings === 'object' ? normalizePlaySettings(obj.settings) : null,
       scenePresets: Array.isArray(obj.scenePresets) ? normalizeCustomScenePresets(obj.scenePresets) : null,
+      scenePresetsV2: Array.isArray(obj.scenePresetsV2) ? normalizeScenePresets(obj.scenePresetsV2) : null,
       hudConfig: obj.hudConfig && typeof obj.hudConfig === 'object' ? obj.hudConfig : null,
+      hudPresets: Array.isArray(obj.hudPresets) ? obj.hudPresets : null,
       customButtons: obj.customButtons && typeof obj.customButtons === 'object' ? obj.customButtons : null,
     },
   };
+}
+
+/**
+ * Formats a devicePixelRatio value without floating-point noise (e.g. 3, 2, 1.25).
+ *
+ * @param {number | string | null | undefined} dpr
+ * @returns {string}
+ */
+export function formatDprValue(dpr) {
+  const num = Number(dpr);
+  if (!Number.isFinite(num) || num <= 0) return '1';
+  const rounded = Math.round(num * 100) / 100;
+  return String(rounded);
+}
+
+/**
+ * Compares decoded video stream dimensions with rendered physical canvas dimensions
+ * so the performance overlay can report exact 1:1 matching or scaling ratio.
+ *
+ * @param {number} streamWidth
+ * @param {number} streamHeight
+ * @param {number} renderWidth
+ * @param {number} renderHeight
+ * @returns {{ status: 'exact' | 'near' | 'upscaled' | 'downscaled', ratio: number, ratioText: string, severity: 'ok' | 'warn' | 'muted' } | null}
+ */
+export function computeRenderMatchInfo(streamWidth, streamHeight, renderWidth, renderHeight) {
+  const sw = Number(streamWidth);
+  const sh = Number(streamHeight);
+  const rw = Number(renderWidth);
+  const rh = Number(renderHeight);
+  if (!Number.isFinite(sw) || !Number.isFinite(sh) || !Number.isFinite(rw) || !Number.isFinite(rh)) {
+    return null;
+  }
+  if (sw <= 0 || sh <= 0 || rw <= 0 || rh <= 0) {
+    return null;
+  }
+  if (Math.abs(rw - sw) <= 1 && Math.abs(rh - sh) <= 1) {
+    return { status: 'exact', ratio: 1, ratioText: '1', severity: 'ok' };
+  }
+  const rawRatio = Math.sqrt((rw * rh) / (sw * sh));
+  const ratio = Math.round(rawRatio * 100) / 100;
+  const ratioText = String(ratio);
+  if (rawRatio >= 0.98 && rawRatio <= 1.02) {
+    return { status: 'near', ratio, ratioText, severity: 'ok' };
+  }
+  if (rawRatio > 1.02) {
+    return {
+      status: 'upscaled',
+      ratio,
+      ratioText,
+      severity: rawRatio >= 1.25 ? 'warn' : 'muted',
+    };
+  }
+  return { status: 'downscaled', ratio, ratioText, severity: 'muted' };
+}
+
+/** Settings the host only reads while connecting. */
+const RECONNECT_DEFAULTS = {
+  colorSpace: 'bt709',
+  bitDepth: 8,
+  chromaSubsampling: '420',
+  hdrMode: 'sdr',
+  fullRange: false,
+  audioBitrateKbps: 64,
+  audioPacketDurationMs: 20,
+  audioVbr: true,
+  audioSilenceSuppression: true,
+  hostAudio: false,
+  enableMic: false,
+};
+
+export function pickReconnectSettings(form) {
+  return Object.fromEntries(
+    Object.entries(RECONNECT_DEFAULTS).map(([key, fallback]) => [key, form?.[key] ?? fallback])
+  );
+}
+
+/**
+ * Compares with what was asked for at connect time, not with what was granted: a host that
+ * falls back or a browser that refuses the microphone must not nag the user to reconnect forever.
+ */
+export function hasPendingReconnect(form, requested) {
+  if (!requested) return false;
+  const next = pickReconnectSettings(form);
+  return Object.keys(next).some((key) => String(next[key]) !== String(requested[key]));
 }

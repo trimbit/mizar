@@ -6,9 +6,13 @@ import {
   computeVideoPresentationStyle,
   computeViewportGesture,
   computeWindowResolution,
+  pickRotationResolution,
 } from './play_settings.js';
+import { applyTheme } from '../theme.js';
 
 const VIEWPORT_RESET_FALLBACK_MS = 280;
+const ROTATION_VERIFY_MS = 400;
+const RESIZE_REPEAT_GUARD_MS = 2000;
 
 /**
  * Owns stage geometry, portrait-split adaptation, viewport zoom/pan, soft keyboard proxy
@@ -22,6 +26,7 @@ export function useStageViewport({
   isStreaming,
   connectionLost,
   multiSessionResizeLocked,
+  canResizeDisplay,
   getSession,
   getInputHandler,
   stageRef,
@@ -32,6 +37,7 @@ export function useStageViewport({
   clampHudPosition,
   showHudToast,
   isUnmounted,
+  t,
 }) {
   const windowSize = reactive({
     width: typeof window !== 'undefined' ? window.innerWidth : 1920,
@@ -58,7 +64,8 @@ export function useStageViewport({
   let kbFallbackTimer = null;
   let resizeTimer = null;
   let orientationTimer = null;
-  let defaultThemeColor = '#0f172a';
+  const settledResolutions = { portrait: null, landscape: null };
+  let lastResizeRequest = null;
   let defaultViewportContent = '';
   let stageListenersAbort = null;
   let dprMediaQuery = null;
@@ -81,17 +88,20 @@ export function useStageViewport({
     form.scaleMode === 'native' ? 'contain' : form.videoFitMode || 'contain'
   );
 
+  /** @type {import('vue').ComputedRef<import('vue').CSSProperties>} */
   const videoStyle = computed(() =>
-    computeVideoPresentationStyle({
-      scaleMode: form.scaleMode,
-      videoFitMode: form.videoFitMode,
-      videoWidth: stats.videoWidth || negotiated.value?.width || 0,
-      videoHeight: stats.videoHeight || negotiated.value?.height || 0,
-      viewportWidth: windowSize.width,
-      viewportHeight: windowSize.height,
-      dpr: windowSize.dpr,
-      portraitSplit: isPortraitSplitActive.value,
-    })
+    /** @type {import('vue').CSSProperties} */ (
+      computeVideoPresentationStyle({
+        scaleMode: form.scaleMode,
+        videoFitMode: form.videoFitMode,
+        videoWidth: stats.videoWidth || negotiated.value?.width || 0,
+        videoHeight: stats.videoHeight || negotiated.value?.height || 0,
+        viewportWidth: windowSize.width,
+        viewportHeight: windowSize.height,
+        dpr: windowSize.dpr,
+        portraitSplit: isPortraitSplitActive.value,
+      })
+    )
   );
 
   const viewportTransform = computed(() => {
@@ -222,17 +232,10 @@ export function useStageViewport({
     if (typeof document === 'undefined') return;
     document.documentElement.classList.toggle('play-streaming-active', Boolean(streaming));
     document.body?.classList.toggle('play-streaming-active', Boolean(streaming));
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      if (streaming) {
-        const current = themeMeta.getAttribute('content');
-        if (current && current !== '#000000') {
-          defaultThemeColor = current;
-        }
-        themeMeta.setAttribute('content', '#000000');
-      } else {
-        themeMeta.setAttribute('content', defaultThemeColor || '#0f172a');
-      }
+    if (streaming) {
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#000000');
+    } else {
+      applyTheme();
     }
     const viewportMeta = getPrimaryViewportMeta();
     if (viewportMeta) {
@@ -325,13 +328,26 @@ export function useStageViewport({
     orientationTimer = null;
   }
 
-  function maybeResizeForCurrentWindow({ force = false } = {}) {
+  function orientationKey() {
+    return windowSize.width > windowSize.height ? 'landscape' : 'portrait';
+  }
+
+  function rememberSettledResolution() {
+    if (softKeyboardOpen.value) return;
+    const { width, height } = windowResolution.value;
+    settledResolutions[orientationKey()] = { width, height };
+  }
+
+  function maybeResizeForCurrentWindow({ force = false, resolution = null } = {}) {
     const session = getSession?.();
     if (!isStreaming.value || !session || softKeyboardOpen.value || multiSessionResizeLocked.value) {
       return;
     }
+    if (typeof canResizeDisplay === 'function' && !canResizeDisplay()) {
+      return;
+    }
     syncWindowMetrics();
-    const target = windowResolution.value;
+    const target = resolution || windowResolution.value;
     const curW = negotiated.value?.width || stats.videoWidth || 0;
     const curH = negotiated.value?.height || stats.videoHeight || 0;
     if (Math.abs(target.width - curW) < 2 && Math.abs(target.height - curH) < 2) {
@@ -340,6 +356,18 @@ export function useStageViewport({
     if (!force && !form.dynamicResize) {
       return;
     }
+    // The settle check after a rotation can run before the host confirms the size already requested.
+    const now = Date.now();
+    if (
+      !force &&
+      lastResizeRequest?.session === session &&
+      lastResizeRequest.width === target.width &&
+      lastResizeRequest.height === target.height &&
+      now - lastResizeRequest.at < RESIZE_REPEAT_GUARD_MS
+    ) {
+      return;
+    }
+    lastResizeRequest = { session, width: target.width, height: target.height, at: now };
     session.requestResize(target.width, target.height);
   }
 
@@ -401,6 +429,7 @@ export function useStageViewport({
           return;
         }
         if (!wasStreaming) {
+          rememberSettledResolution();
           if (active) {
             const target = windowResolution.value;
             const curW = negotiated.value?.width || stats.videoWidth || 0;
@@ -445,7 +474,7 @@ export function useStageViewport({
     viewport.scale = 1;
     viewport.panX = 0;
     viewport.panY = 0;
-    showHudToast?.('Zoom: 1.0×');
+    showHudToast?.(typeof t === 'function' ? t('play.zoom_reset_toast') : 'Zoom: 1.0×');
   }
 
   function setTouchAnchor(pt) {
@@ -579,12 +608,22 @@ export function useStageViewport({
     syncWindowMetrics();
     syncBaselineViewportHeight();
     clampHudPosition?.();
-    if (isStreaming.value && form.dynamicResize && getSession?.() && !multiSessionResizeLocked.value) {
+    if (
+      isStreaming.value &&
+      form.dynamicResize &&
+      getSession?.() &&
+      !multiSessionResizeLocked.value &&
+      (typeof canResizeDisplay !== 'function' || canResizeDisplay())
+    ) {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        maybeResizeForCurrentWindow({ force: false });
-      }, 650);
+      resizeTimer = setTimeout(resizeForSettledWindow, 250);
     }
+  }
+
+  function resizeForSettledWindow() {
+    syncWindowMetrics();
+    rememberSettledResolution();
+    maybeResizeForCurrentWindow({ force: false });
   }
 
   function onOrientationChange() {
@@ -596,6 +635,20 @@ export function useStageViewport({
         window.scrollTo(0, 0);
       }
       onResize();
+      // Resize right away when the final size is known, then verify once the viewport has settled.
+      // Any later resize event replaces this timer with the regular debounce.
+      if (form.dynamicResize) {
+        const orientation = orientationKey();
+        const resolution = pickRotationResolution(windowResolution.value, settledResolutions[orientation], {
+          dpr: windowSize.dpr,
+          landscape: orientation === 'landscape',
+        });
+        if (resolution) {
+          maybeResizeForCurrentWindow({ force: false, resolution });
+        }
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(resizeForSettledWindow, ROTATION_VERIFY_MS);
+      }
       if (isStreaming.value) {
         getSession?.()?.ensureVideoPlayback();
       }

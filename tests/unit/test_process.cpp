@@ -30,6 +30,17 @@ TEST(ProcessCatalog, RefreshPreservesRunningDesktop) {
   EXPECT_EQ(manager.running(), 0);
 }
 
+#ifdef __APPLE__
+TEST(ProcessCatalog, KnowsCommandsThatOnlyOpenAnApp) {
+  EXPECT_TRUE(proc::only_opens(R"(/usr/bin/open "/Applications/Some App.app")"));
+  EXPECT_TRUE(proc::only_opens("open -a Steam"));
+  EXPECT_FALSE(proc::only_opens("open -W -a Steam"));
+  EXPECT_FALSE(proc::only_opens("open -nW -a Steam"));
+  EXPECT_FALSE(proc::only_opens(R"("/Applications/Steam.app/Contents/MacOS/steam_osx")"));
+  EXPECT_FALSE(proc::only_opens(""));
+}
+#endif
+
 class ProcessPNGTest: public ::testing::Test {
 protected:
   void SetUp() override {

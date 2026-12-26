@@ -485,6 +485,20 @@ export function encodeTouchPacket({
  *   offset 28..31: float32 contactAreaMajor (LE, 0..1)
  *   offset 32..35: float32 contactAreaMinor (LE, 0..1)
  */
+/**
+ * @param {{
+ *   eventType: number,
+ *   toolType?: number,
+ *   penButtons?: number,
+ *   x?: number,
+ *   y?: number,
+ *   pressure?: number,
+ *   rotation?: number,
+ *   tilt?: number,
+ *   contactAreaMajor?: number,
+ *   contactAreaMinor?: number,
+ * }} params
+ */
 export function encodePenPacket({
   eventType,
   toolType = PEN_TOOL_TYPE.PEN,
@@ -556,6 +570,12 @@ export function encodeUtf8TextPackets(text) {
 
 /**
  * Encode SS_CONTROLLER_ARRIVAL_PACKET (16 bytes, header.size = 12 BE).
+ */
+/**
+ * @param {number} controllerNumber
+ * @param {number} [type]
+ * @param {number} [capabilities]
+ * @param {number} [supportedButtonFlags]
  */
 export function encodeControllerArrivalPacket(
   controllerNumber,

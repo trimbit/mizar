@@ -38,6 +38,14 @@ export interface PickDialogOptions {
   multiple?: boolean;
 }
 
+export interface PickedApplication {
+  name: string;
+  /** The .app bundle */
+  path: string;
+  executablePath: string;
+  iconPNG?: string;
+}
+
 export interface MizarNativeApi {
   isNative: boolean;
   platform?: string;
@@ -49,7 +57,7 @@ export interface MizarNativeApi {
   openPermissionSettings?: (kind: string) => Promise<unknown>;
   getLoginItem?: () => Promise<boolean | { enabled?: boolean; status?: string; [key: string]: unknown }>;
   setLoginItem?: (enabled: boolean) => Promise<boolean | { enabled?: boolean; status?: string; [key: string]: unknown }>;
-  pickFile?: (options?: PickDialogOptions) => Promise<string | string[] | { path?: string; paths?: string[]; cancelled?: boolean } | null>;
+  pickFile?: (options?: PickDialogOptions) => Promise<string | string[] | { path?: string; paths?: string[]; cancelled?: boolean; application?: Omit<PickedApplication, 'path'> } | null>;
   pickDirectory?: (options?: PickDialogOptions) => Promise<string | { path?: string; cancelled?: boolean } | null>;
   exportDiagnostics?: (payload: unknown) => Promise<{ saved?: boolean; path?: string; cancelled?: boolean } | boolean>;
   getNetworkEndpoints?: () => Promise<NativeEndpoint[] | { endpoints?: NativeEndpoint[] }>;
@@ -225,6 +233,17 @@ export function createMizarBridge(win: { __MIZAR__?: MizarNativeApi } | undefine
       if (!native?.pickFile) return null;
       return unwrapPickedPath(await native.pickFile(options));
     },
+    async pickApplication(title: string): Promise<PickedApplication | null> {
+      const result = await native?.pickFile?.({
+        title,
+        allowedTypes: ['com.apple.application-bundle'],
+        defaultPath: '/Applications',
+      });
+      if (!result || typeof result !== 'object' || Array.isArray(result) || result.cancelled) return null;
+      if (!result.path) return null;
+      if (!result.application?.executablePath) throw new Error(title);
+      return { ...result.application, path: result.path };
+    },
     async pickDirectory(options?: PickDialogOptions): Promise<string | null> {
       if (!native?.pickDirectory) return null;
       return unwrapPickedPath(await native.pickDirectory(options));
@@ -244,7 +263,7 @@ export function createMizarBridge(win: { __MIZAR__?: MizarNativeApi } | undefine
         return { saved: false, via: 'browser' };
       }
       const text = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-      const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+      const blob = new Blob([text], { type: typeof payload === 'string' ? 'text/plain;charset=utf-8' : 'application/json;charset=utf-8' });
       const href = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = href;

@@ -1,6 +1,6 @@
 /**
  * @file tests/unit/test_touch_input.cpp
- * @brief Unit tests for the macOS iOS-style touch gesture engine and stylus tilt math.
+ * @brief Unit tests for the macOS native touch gesture engine and stylus tilt math.
  */
 
 #ifdef __APPLE__

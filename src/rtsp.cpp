@@ -1257,11 +1257,16 @@ namespace rtsp_stream {
       config.monitor.height = (int) util::from_view(args.at("x-nv-video[0].clientViewportHt"sv));
       config.monitor.width = (int) util::from_view(args.at("x-nv-video[0].clientViewportWd"sv));
 
-      // Optionally cap the encode resolution below what the client requested: encoder latency
-      // scales with pixel count, and the capture backend already scales to the encode resolution.
-      config::cap_stream_resolution(config.monitor.width, config.monitor.height);
+      if (session.profile.width) {
+        config.monitor.width = session.width;
+        config.monitor.height = session.height;
+      }
       config.monitor.framerate = (int) util::from_view(args.at("x-nv-video[0].maxFPS"sv));
       config.monitor.framerateX100 = (int) util::from_view(args.at("x-nv-video[0].clientRefreshRateX100"sv));
+      if (session.profile.fps) {
+        config.monitor.framerate = session.profile.fps;
+        config.monitor.framerateX100 = session.profile.fps * 100;
+      }
       config.monitor.bitrate = (int) util::from_view(args.at("x-nv-vqos[0].bw.maximumBitrateKbps"sv));
       config.monitor.slicesPerFrame = (int) util::from_view(args.at("x-nv-video[0].videoEncoderSlicesPerFrame"sv));
       config.monitor.numRefFrames = (int) util::from_view(args.at("x-nv-video[0].maxNumReferenceFrames"sv));
@@ -1274,6 +1279,7 @@ namespace rtsp_stream {
       config.monitor.clientMaxBrightness = session.client_max_brightness;
       config.monitor.clientMinBrightness = session.client_min_brightness;
       config.monitor.clientMaxAverageBrightness = session.client_max_average_brightness;
+      config.monitor.useVdd = session.use_vdd;
       config.monitor.outputName = (session.use_vdd && *session.use_vdd) ? std::string {} : session.display_name;
 
       configuredBitrateKbps = util::from_view(args.at("x-ml-video.configuredBitrateKbps"sv));
@@ -1321,6 +1327,10 @@ namespace rtsp_stream {
       config.audio.flags[audio::config_t::CONTINUOUS_AUDIO] = true;
     }
 
+    const int bitrate_limit = session.profile.bitrate_limit(config::host_max_bitrate_kbps());
+    if (bitrate_limit > 0 && configuredBitrateKbps <= 0) {
+      config.monitor.bitrate = std::min(config.monitor.bitrate, bitrate_limit);
+    }
     config.configuredBitrateKbps = static_cast<int>(configuredBitrateKbps);
     if (configuredBitrateKbps > 0) {
       BOOST_LOG(debug) << "Client configured bitrate is "sv << configuredBitrateKbps << " Kbps"sv;
@@ -1336,7 +1346,7 @@ namespace rtsp_stream {
         initial_fec_pct,
         config.audio.channels,
         config.audio.flags[audio::config_t::HIGH_QUALITY],
-        config::host_max_bitrate_kbps()
+        bitrate_limit
       );
       BOOST_LOG(debug) << "Final adjusted video encoding bitrate is "sv << config.monitor.bitrate << " Kbps"sv;
     }

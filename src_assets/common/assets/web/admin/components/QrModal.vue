@@ -79,7 +79,7 @@ const qrSvg = computed(() => {
         <div class="mz-modal" style="max-width: 440px;">
           <div class="mz-row-between">
             <div>
-              <h3 style="margin: 0; font-size: 16.5px; font-weight: 640;">{{ t('qr.title') }}</h3>
+              <h3 style="margin: 0; font-size: var(--mz-font-display); font-weight: 600;">{{ t('qr.title') }}</h3>
               <p class="mz-card-sub">{{ t('qr.subtitle') }}</p>
             </div>
             <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon" :aria-label="t('common.close')" @click="emit('close')">
@@ -126,7 +126,7 @@ const qrSvg = computed(() => {
             </div>
           </div>
 
-          <div class="mono" style="font-size: 12px; color: var(--mz-text-secondary); word-break: break-all; text-align: center; padding: 6px 10px; border-radius: 8px; background: var(--mz-surface-subtle); border: 1px solid var(--mz-border);">
+          <div class="mono" style="font-size: var(--mz-font-note); color: var(--mz-text-secondary); word-break: break-all; text-align: center; padding: 6px 10px; border-radius: 8px; background: var(--mz-surface-subtle); border: 1px solid var(--mz-border);">
             {{ targetUrl }}
           </div>
 

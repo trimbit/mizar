@@ -58,8 +58,7 @@ for rel in \
     "Contents/MacOS/mizar-core" \
     "Contents/MacOS/vd_helper" \
     "Contents/Resources/Mizar.icns" \
-    "Contents/Resources/assets/web/index.html" \
-    "Contents/Resources/assets/web/play.html"; do
+    "Contents/Resources/assets/web/index.html"; do
     if [ ! -e "$SOURCE_APP/$rel" ]; then
         echo "error: source bundle missing $rel" >&2
         exit 1

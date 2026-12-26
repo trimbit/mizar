@@ -214,14 +214,14 @@ namespace virtual_display {
       // CGDisplaySetDisplayMode fallback in vd_helper is reliable, so every
       // native resolution (720p/1080p/1440p/4K) and refresh rate reuses this
       // one device. Verified on Tahoe 26.6.2.
-      return 0x5678;
+      return MIZAR_VD_NATIVE_PRODUCT_ID;
     }
 
     // One BOUNDED identity per distinct HiDPI (logical, backing) geometry.
     // Same-identity recreation with a different geometry restores the
     // REMEMBERED mode instead of the new preferred mode on macOS 26
-    // (verified on Tahoe 26.6.2: recreating identity 0x5678 for 2560x1440
-    // after 1920x1080 came up at 1920x1080), and post-hoc HiDPI mode
+    // (verified on Tahoe 26.6.2: recreating a single native identity for
+    // 2560x1440 after 1920x1080 came up at 1920x1080), and post-hoc HiDPI mode
     // switching is the fragile path vd_helper deliberately avoids as
     // primary. A fresh deterministic identity per geometry has nothing
     // remembered, so WindowServer honors the requested preferred mode on
@@ -237,9 +237,10 @@ namespace virtual_display {
     //   Refresh is honored through the mode list (verified 60/90/120Hz on
     //   the same identity), never through the identity.
     // - BOUND: at most one persistent identity per canonical HiDPI
-    //   (logical, backing) pair. Native geometries always share 0x5678, so
-    //   long-term growth is O(distinct HiDPI geometries ever used), and each
-    //   is reused forever — never O(connections).
+    //   (logical, backing) pair. Native geometries always share
+    //   MIZAR_VD_NATIVE_PRODUCT_ID (0x4D01), so long-term growth is
+    //   O(distinct HiDPI geometries ever used), and each is reused forever —
+    //   never O(connections).
     std::uint32_t hash = 2166136261u;
     // Bump this when the CGVirtualDisplay mode-list construction changes.
     // macOS caches the selected mode by vendor/product, so reusing the old
@@ -252,15 +253,17 @@ namespace virtual_display {
     hash_value(hash, static_cast<std::uint32_t>(geometry.backing_width));
     hash_value(hash, static_cast<std::uint32_t>(geometry.backing_height));
 
-    // Keep the value non-zero and visibly separate from the legacy identity.
-    return (hash & 0x7fffffffu) | 0x10000000u;
+    // Keep the value strictly disjoint from MIZAR_VD_NATIVE_PRODUCT_ID and
+    // hard-bounded to MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE slots so ColorSync
+    // ICC files cannot grow unboundedly under arbitrary resize/scale changes.
+    return MIZAR_VD_HIDPI_PRODUCT_ID_BASE + (hash % MIZAR_VD_HIDPI_PRODUCT_ID_POOL_SIZE);
   }
 
   identity_t identity_for_geometry(const geometry_t &geometry, std::uint32_t slot) {
     return identity_t {
-      LUMEN_VD_VENDOR_ID,
+      MIZAR_VD_VENDOR_ID,
       product_id(geometry),
-      lumen_vd_serial_for_slot(slot),
+      mizar_vd_serial_for_slot(slot),
     };
   }
 

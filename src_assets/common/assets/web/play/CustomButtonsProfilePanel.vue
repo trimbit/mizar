@@ -12,7 +12,7 @@
         @keydown.enter.prevent="onCreateBlankProfile"
       />
       <button type="button" class="cb-tbtn cb-tbtn-accent" @click="onCreateBlankProfile">
-        <FilePlus2 :size="13" />
+        <FilePlus2 :size="14" />
         <span>{{ $t('play.custom_new_blank_short') }}</span>
       </button>
       <button
@@ -20,8 +20,9 @@
         class="cb-tbtn"
         @click="onSaveCurrentAsNewProfile"
         :title="$t('play.custom_save_as_profile_hint')"
+              :aria-label="$t('play.custom_save_as_profile_hint')"
       >
-        <Copy :size="13" />
+        <Copy :size="14" />
         <span>{{ $t('play.custom_save_as_short') }}</span>
       </button>
     </div>
@@ -43,7 +44,6 @@
             maxlength="40"
             @click.stop
             @keydown.enter.prevent="onCommitProfileRename(p.id)"
-            @keydown.esc.prevent="cancelProfileRename"
           />
           <div class="cb-pm-item-actions" @click.stop>
             <button
@@ -51,11 +51,12 @@
               class="cb-tbtn cb-tbtn-done"
               @click="onCommitProfileRename(p.id)"
               :title="$t('play.custom_rename')"
+              :aria-label="$t('play.custom_rename')"
             >
-              <Check :size="12" />
+              <Check :size="14" />
             </button>
             <button type="button" class="cb-tbtn" @click="cancelProfileRename">
-              <X :size="12" />
+              <X :size="14" />
             </button>
           </div>
         </template>
@@ -63,51 +64,42 @@
         <template v-else>
           <div class="cb-pm-item-main">
             <div class="cb-pm-item-name">
-              <Check v-if="p.id === activeProfileId" :size="12" class="cb-pm-active-icon" />
-              <span class="cb-pm-name-text">{{ p.name }}</span>
+              <Check v-if="p.id === activeProfileId" :size="14" />
+              <span class="cb-pm-name-text">{{ layoutLabel(p.name) }}</span>
             </div>
-            <div class="cb-pm-item-meta">
-              <span class="cb-pm-badge" :class="p.builtin ? 'cb-pm-badge-builtin' : 'cb-pm-badge-custom'">
-                {{ p.builtin ? $t('play.custom_profile_builtin') : $t('play.custom_profile_custom') }}
-              </span>
-              <span
-                v-if="p.device === 'desktop' || p.device === 'mobile'"
-                class="cb-pm-badge"
-                :class="p.device === 'desktop' ? 'cb-pm-badge-desktop' : 'cb-pm-badge-mobile'"
-              >
-                {{ p.device === 'desktop' ? $t('play.custom_profile_desktop') : $t('play.custom_profile_mobile') }}
-              </span>
-              <span>{{ $t('play.custom_profile_btn_count', { count: p.buttons.length }) }}</span>
-            </div>
+            <div class="cb-pm-item-meta">{{ profileMeta(p) }}</div>
           </div>
           <div class="cb-pm-item-actions" @click.stop>
-            <button type="button" class="cb-tbtn" @click="startProfileRename(p)" :title="$t('play.custom_rename')">
-              <Pencil :size="12" />
+            <button type="button" class="cb-tbtn cb-tbtn-plain" @click="startProfileRename(p)" :title="$t('play.custom_rename')"
+              :aria-label="$t('play.custom_rename')">
+              <Pencil :size="14" />
             </button>
             <button
               type="button"
-              class="cb-tbtn"
+              class="cb-tbtn cb-tbtn-plain"
               @click="emit('duplicate-profile', p.id)"
               :title="$t('play.custom_duplicate_profile')"
+              :aria-label="$t('play.custom_duplicate_profile')"
             >
-              <Copy :size="12" />
+              <Copy :size="14" />
             </button>
             <button
               type="button"
-              class="cb-tbtn"
+              class="cb-tbtn cb-tbtn-plain"
               @click="emit('export-profile', p.id)"
               :title="$t('play.custom_export_json')"
+              :aria-label="$t('play.custom_export_json')"
             >
-              <Download :size="12" />
+              <Download :size="14" />
             </button>
             <button
               v-if="profiles.length > 1"
               type="button"
-              class="cb-tbtn cb-tbtn-danger"
+              class="cb-tbtn cb-tbtn-plain cb-tbtn-danger"
               @click="onDeleteProfile(p.id)"
               :title="$t('play.custom_delete_profile')"
             >
-              <Trash2 :size="12" />
+              <Trash2 :size="14" />
             </button>
           </div>
         </template>
@@ -124,7 +116,7 @@
           :disabled="activeDocks.length >= 6"
           @click="emit('create-dock', '')"
         >
-          <Plus :size="12" />
+          <Plus :size="14" />
           <span>{{ $t('play.custom_dock_add') }}</span>
         </button>
       </div>
@@ -137,10 +129,10 @@
         <input
           type="text"
           class="cb-input cb-pm-dock-name"
-          :value="dock.label"
+          :value="layoutLabel(dock.label)"
           :placeholder="$t('play.custom_drawer_preview')"
           maxlength="14"
-          @change="emit('rename-dock', { dockId: dock.id, label: $event.target.value })"
+          @change="onDockLabelChange(dock.id, $event)"
         />
         <span class="cb-pm-dock-count">{{ dockButtonCount(dock.id) }}</span>
         <button
@@ -148,53 +140,52 @@
           class="cb-tbtn"
           :class="{ active: !dock.autoCollapse }"
           :title="dock.autoCollapse ? $t('play.custom_drawer_pin_hint') : $t('play.custom_drawer_unpin_hint')"
+              :aria-label="dock.autoCollapse ? $t('play.custom_drawer_pin_hint') : $t('play.custom_drawer_unpin_hint')"
           @click="emit('toggle-dock-autocollapse', dock.id)"
         >
-          <Pin v-if="!dock.autoCollapse" :size="12" />
-          <PinOff v-else :size="12" />
+          <Pin v-if="!dock.autoCollapse" :size="14" />
+          <PinOff v-else :size="14" />
         </button>
         <button
           type="button"
           class="cb-tbtn cb-tbtn-danger"
           :title="$t('play.custom_dock_delete')"
+              :aria-label="$t('play.custom_dock_delete')"
           @click="emit('delete-dock', dock.id)"
         >
-          <Trash2 :size="12" />
+          <Trash2 :size="14" />
         </button>
       </div>
 
-      <label class="cb-pm-toggle">
-        <input
-          type="checkbox"
-          :checked="idleDim"
-          @change="emit('toggle-idle-dim', $event.target.checked)"
+      <div class="play-ui-rows play-ui-rows-after">
+        <PlaySwitchRow
+          :label="$t('play.custom_idle_dim')"
+          :hint="$t('play.custom_idle_dim_hint')"
+          :model-value="idleDim"
+          @update:model-value="emit('toggle-idle-dim', $event)"
         />
-        <span>{{ $t('play.custom_idle_dim') }}</span>
-      </label>
-
-      <label class="cb-pm-toggle">
-        <input
-          type="checkbox"
-          :checked="showFloatingBall"
-          @change="emit('toggle-show-floating-ball', $event.target.checked)"
+        <PlaySwitchRow
+          :label="$t('play.custom_show_fab')"
+          :hint="$t('play.custom_show_fab_hint')"
+          :model-value="showFloatingBall"
+          @update:model-value="emit('toggle-show-floating-ball', $event)"
         />
-        <span>{{ $t('play.custom_show_fab') }}</span>
-      </label>
+      </div>
     </div>
 
     <!-- Manager Footer -->
     <div class="cb-pm-footer">
       <div class="cb-pm-footer-btns">
         <button type="button" class="cb-tbtn" @click="emit('open-import')">
-          <Upload :size="12" />
+          <Upload :size="14" />
           <span>{{ $t('play.custom_import_json') }}</span>
         </button>
         <button type="button" class="cb-tbtn" @click="emit('open-export-all')">
-          <Download :size="12" />
-          <span>{{ $t('play.custom_export_all') }}</span>
+          <Download :size="14" />
+          <span>{{ $t('play.custom_export_all_btn') }}</span>
         </button>
         <button type="button" class="cb-tbtn" @click="emit('reset-presets')">
-          <RotateCcw :size="12" />
+          <RotateCcw :size="14" />
           <span>{{ $t('play.custom_reset_presets') }}</span>
         </button>
       </div>
@@ -204,6 +195,7 @@
 
 <script setup>
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import {
   Check,
   Copy,
@@ -218,12 +210,18 @@ import {
   Upload,
   X,
 } from 'lucide-vue-next';
+import { useLayoutText } from './custom_buttons_text.js';
+import PlaySwitchRow from './PlaySwitchRow.vue';
+import { useEscapeKey } from './use_escape_stack.js';
+
+const { t } = useI18n();
+const { layoutLabel } = useLayoutText();
 
 const props = defineProps({
-  profiles: { type: Array, required: true },
+  profiles: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), required: true },
   activeProfileId: { type: String, default: '' },
-  activeDocks: { type: Array, default: () => [] },
-  activeButtons: { type: Array, default: () => [] },
+  activeDocks: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), default: () => [] },
+  activeButtons: { type: /** @type {import('vue').PropType<Array<Record<string, any>>>} */ (Array), default: () => [] },
   idleDim: { type: Boolean, default: true },
   showFloatingBall: { type: Boolean, default: true },
 });
@@ -251,13 +249,32 @@ function dockButtonCount(dockId) {
   return (props.activeButtons || []).filter((b) => b.dockId === dockId).length;
 }
 
+function onDockLabelChange(dockId, event) {
+  const input = /** @type {HTMLInputElement | null} */ (event?.target);
+  const dock = props.activeDocks.find((d) => d.id === dockId);
+  // The field shows the translated name: writing it back unchanged would replace the stored one
+  if (!input || input.value.trim() === layoutLabel(dock?.label)) return;
+  emit('rename-dock', { dockId, label: input.value });
+}
+
+function profileMeta(p) {
+  const device = { desktop: 'play.custom_profile_desktop', mobile: 'play.custom_profile_mobile' }[p.device];
+  return [
+    t(p.builtin ? 'play.custom_profile_builtin' : 'play.custom_profile_custom'),
+    device ? t(device) : '',
+    t('play.custom_profile_btn_count', { count: p.buttons.length }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 const newProfileName = ref('');
 const renamingProfileId = ref(null);
 const renameBuffer = ref('');
 
 function startProfileRename(profile) {
   renamingProfileId.value = profile.id;
-  renameBuffer.value = profile.name || '';
+  renameBuffer.value = layoutLabel(profile.name);
 }
 
 function cancelProfileRename() {
@@ -265,8 +282,14 @@ function cancelProfileRename() {
   renameBuffer.value = '';
 }
 
+// Escape leaves the rename before it closes the editor
+useEscapeKey(() => renamingProfileId.value, cancelProfileRename);
+
 function onCommitProfileRename(profileId) {
-  emit('rename-profile', { profileId, name: renameBuffer.value });
+  const profile = props.profiles.find((p) => p.id === profileId);
+  if (renameBuffer.value.trim() !== layoutLabel(profile?.name)) {
+    emit('rename-profile', { profileId, name: renameBuffer.value });
+  }
   cancelProfileRename();
 }
 
@@ -319,17 +342,17 @@ function onDeleteProfile(profileId) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 9px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  gap: var(--play-space-3);
+  padding: var(--play-space-3) var(--play-space-3) var(--play-space-3) var(--play-space-4);
+  border-radius: var(--play-radius-control);
+  border: 1px solid var(--play-border);
   background: rgba(255, 255, 255, 0.05);
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .cb-pm-item:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--play-border);
 }
 
 .cb-pm-item.active {
@@ -349,14 +372,9 @@ function onDeleteProfile(profileId) {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--play-font-body);
   font-weight: 600;
-  color: #f8fafc;
-}
-
-.cb-pm-active-icon {
-  color: #38bdf8;
-  flex-shrink: 0;
+  color: var(--play-text);
 }
 
 .cb-pm-name-text {
@@ -369,35 +387,8 @@ function onDeleteProfile(profileId) {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
-  color: #94a3b8;
-}
-
-.cb-pm-badge {
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 9px;
-  font-weight: 600;
-}
-
-.cb-pm-badge-custom {
-  background: rgba(59, 130, 246, 0.25);
-  color: #93c5fd;
-}
-
-.cb-pm-badge-builtin {
-  background: rgba(148, 163, 184, 0.2);
-  color: #cbd5e1;
-}
-
-.cb-pm-badge-desktop {
-  background: rgba(124, 92, 255, 0.24);
-  color: #c4b5fd;
-}
-
-.cb-pm-badge-mobile {
-  background: rgba(20, 184, 166, 0.24);
-  color: #5eead4;
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
 }
 
 .cb-pm-rename-input {
@@ -408,24 +399,24 @@ function onDeleteProfile(profileId) {
 .cb-pm-item-actions {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 0;
   flex-shrink: 0;
 }
 
 .cb-pm-dock-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 9px 10px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: var(--play-space-3);
+  padding: var(--play-space-5) var(--play-space-5) var(--play-space-1);
+  border-radius: var(--play-radius-card);
+  border: 1px solid var(--play-border);
   background: rgba(255, 255, 255, 0.03);
 }
 
 .cb-pm-dock-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: rgba(226, 232, 240, 0.9);
+  font-size: var(--play-font-body);
+  font-weight: 600;
+  color: var(--play-text-secondary);
   letter-spacing: 0.02em;
 }
 
@@ -437,8 +428,8 @@ function onDeleteProfile(profileId) {
 }
 
 .cb-pm-dock-empty {
-  font-size: 11px;
-  color: rgba(148, 163, 184, 0.8);
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
 }
 
 .cb-pm-dock-item {
@@ -453,8 +444,8 @@ function onDeleteProfile(profileId) {
 }
 
 .cb-pm-dock-count {
-  font-size: 10px;
-  color: rgba(148, 163, 184, 0.9);
+  font-size: var(--play-font-note);
+  color: var(--play-text-muted);
   min-width: 18px;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -465,22 +456,16 @@ function onDeleteProfile(profileId) {
   flex-direction: column;
   gap: 8px;
   padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.cb-pm-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px;
-  font-size: 12px;
-  color: #e2e8f0;
-  cursor: pointer;
+  border-top: 1px solid var(--play-border);
 }
 
 .cb-pm-footer-btns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--play-space-2);
+}
+
+.cb-pm-footer-btns > :last-child {
+  grid-column: 1 / -1;
 }
 </style>
