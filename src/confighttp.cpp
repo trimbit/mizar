@@ -327,25 +327,20 @@ namespace confighttp {
       return current_creds_fingerprint(http::get_user_creds());
     }
 
-    bool verify_user_credentials(
-      std::string_view username,
-      std::string_view password,
-      std::string *matched_username = nullptr
-    ) {
-      const auto creds = http::get_user_creds();
+    /// Returns the credentials that matched, so a session can be bound to exactly what was verified.
+    std::optional<http::user_creds_t> verify_user_credentials(std::string_view username, std::string_view password) {
+      auto creds = http::get_user_creds();
       if (creds.username.empty() || creds.password.empty()) {
-        return false;
+        return std::nullopt;
       }
       if (username.empty() || password.empty()) {
-        return false;
+        return std::nullopt;
       }
       const auto hash = util::hex(crypto::hash(std::string(password) + creds.salt)).to_string();
-      const bool ok = boost::iequals(username, creds.username) &&
-                      constant_time_equals(hash, creds.password);
-      if (ok && matched_username) {
-        *matched_username = creds.username;
+      if (!boost::iequals(username, creds.username) || !constant_time_equals(hash, creds.password)) {
+        return std::nullopt;
       }
-      return ok;
+      return creds;
     }
 
     std::string trim_ascii_whitespace(std::string_view value) {
@@ -542,15 +537,14 @@ namespace confighttp {
 
     class web_session_store_t {
     public:
-      std::string create_session(const std::string &username, session_scope_e scope,
+      std::string create_session(const http::user_creds_t &verified, session_scope_e scope,
                                  const browser_client::agent_t &agent, const std::string &address,
                                  const std::string &key, const std::string &name) {
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
 
         const std::int64_t now = unix_now_seconds();
-        const std::string fingerprint = current_creds_fingerprint();
-        prune_locked(fingerprint);
+        prune_locked(current_creds_fingerprint());
 
         std::array<std::uint8_t, 32> raw_bytes {};
         std::string raw_token;
@@ -563,8 +557,8 @@ namespace confighttp {
 
         sessions_.push_back(web_session_entry_t {
           token_hash,
-          username,
-          fingerprint,
+          verified.username,
+          current_creds_fingerprint(verified),
           now,
           scope,
           agent,
@@ -575,7 +569,7 @@ namespace confighttp {
         entry.device_id = device_locked(key, name.empty() ? agent.label() : name, !name.empty()).id;
 
         while (sessions_.size() > MAX_WEB_SESSIONS) {
-          sessions_.erase(sessions_.begin());
+          sessions_.erase(std::ranges::min_element(sessions_, {}, &web_session_entry_t::last_active));
         }
 
         persist_locked();
@@ -689,13 +683,11 @@ namespace confighttp {
         prune_locked(current_creds_fingerprint());
         const auto it = std::ranges::find_if(sessions_, [&](const auto &entry) { return device_id(entry) == id; });
         if (it == sessions_.end()) return grant_update_e::missing;
-        auto previous = devices_;
-        auto *device = find_device_locked(id);
-        if (!device) device = &device_locked({}, it->agent.label(), false, id);
-        device->alias = name;
-        if (persist_locked()) return grant_update_e::ok;
-        devices_.swap(previous);
-        return grant_update_e::write_failed;
+        return commit_locked([&] {
+          auto *device = find_device_locked(id);
+          if (!device) device = &device_locked({}, it->agent.label(), false, id);
+          device->alias = name;
+        });
       }
 
       grant_update_e revoke_others(std::string_view token, bool local, std::size_t &count) {
@@ -707,50 +699,28 @@ namespace confighttp {
           return !token.empty() && constant_time_equals(entry.token_hash, hash);
         };
         if (!local && !std::ranges::any_of(sessions_, keep)) return grant_update_e::missing;
-        auto previous = sessions_;
-        count = std::erase_if(sessions_, [&](const auto &entry) { return !keep(entry); });
-        if (!count || persist_locked()) return grant_update_e::ok;
-        sessions_.swap(previous);
-        return grant_update_e::write_failed;
+        return commit_locked([&] {
+          count = std::erase_if(sessions_, [&](const auto &entry) { return !keep(entry); });
+        });
       }
 
       grant_update_e revoke_by_id(const std::string &id) {
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
-        auto previous = sessions_;
-        const auto removed = std::erase_if(sessions_, [&](const auto &entry) { return entry.public_id == id; });
-        if (!removed) return grant_update_e::missing;
-        if (persist_locked()) return grant_update_e::ok;
-        sessions_.swap(previous);
-        return grant_update_e::write_failed;
+        return revoke_where_locked([&](const auto &entry) { return entry.public_id == id; });
       }
 
-      void revoke_session(std::string_view raw_token) {
-        if (raw_token.empty()) {
-          return;
-        }
+      grant_update_e revoke_session(std::string_view raw_token) {
         const std::string token_hash = util::hex(crypto::hash(raw_token)).to_string();
-
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
-
-        const auto old_size = sessions_.size();
-        sessions_.erase(
-          std::remove_if(sessions_.begin(), sessions_.end(), [&](const web_session_entry_t &entry) {
-            return constant_time_equals(entry.token_hash, token_hash);
-          }),
-          sessions_.end()
-        );
-        if (sessions_.size() != old_size) {
-          persist_locked();
-        }
+        return revoke_where_locked([&](const auto &entry) { return constant_time_equals(entry.token_hash, token_hash); });
       }
 
-      void clear_all() {
+      grant_update_e clear_all() {
         std::lock_guard<std::mutex> lock(mutex_);
         ensure_loaded_locked();
-        sessions_.clear();
-        persist_locked();
+        return commit_locked([&] { sessions_.clear(); });
       }
 
       void reload_from_disk() {
@@ -761,6 +731,24 @@ namespace confighttp {
       }
 
     private:
+      /// Apply a change that the caller reports as done. It is undone if it cannot be saved.
+      template<class Change>
+      grant_update_e commit_locked(Change &&change) {
+        auto sessions = sessions_;
+        auto devices = devices_;
+        change();
+        if (persist_locked()) return grant_update_e::ok;
+        sessions_.swap(sessions);
+        devices_.swap(devices);
+        return grant_update_e::write_failed;
+      }
+
+      template<class Match>
+      grant_update_e revoke_where_locked(Match &&matches) {
+        if (std::ranges::none_of(sessions_, matches)) return grant_update_e::missing;
+        return commit_locked([&] { std::erase_if(sessions_, matches); });
+      }
+
       static const std::string &device_id(const web_session_entry_t &entry) {
         return entry.device_id.empty() ? entry.public_id : entry.device_id;
       }
@@ -904,7 +892,7 @@ namespace confighttp {
       }
 
       bool persist_locked() {
-        if (loaded_path_.empty()) return false;
+        if (loaded_path_.empty()) return true;  // FRESH_STATE keeps logins in memory only.
         try {
           std::error_code ec;
           const auto parent = loaded_path_.parent_path();
@@ -1881,7 +1869,7 @@ namespace confighttp {
     nlohmann::json active_resolution = nullptr;
     for (const auto &s : running_sessions) {
       sessions_json.push_back({
-        {"clientName", s.client_name},
+        {"clientName", s.transport == "webrtc" ? browser_display_name(s.device_id, s.client_name) : s.client_name},
         {"address", s.client_address},
         {"transport", s.transport},
         {"width", s.width},
@@ -2438,8 +2426,8 @@ namespace confighttp {
         return;
       }
 
-      std::string verified_username;
-      if (!verify_user_credentials(username, password, &verified_username)) {
+      const auto verified = verify_user_credentials(username, password);
+      if (!verified) {
         login_rate_limiter().record_failure(address);
         BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login failed"sv;
         nlohmann::json err {
@@ -2468,7 +2456,7 @@ namespace confighttp {
         return bad_request(response, request, "Invalid browser details");
       }
       const std::string token = web_session_store().create_session(
-        verified_username, *parsed_scope, browser_agent(request->header), address, key, name);
+        *verified, *parsed_scope, browser_agent(request->header), address, key, name);
       BOOST_LOG(info) << "Web UI: ["sv << address << "] -- login succeeded (scope="sv << to_string(*parsed_scope)
                       << ")"sv;
 
@@ -2490,12 +2478,18 @@ namespace confighttp {
     }
   }
 
+  static void grant_write_failed(resp_https_t response) {
+    response->write(SimpleWeb::StatusCode::server_error_internal_server_error,
+                    R"({"error":"Failed to save browser sessions"})", make_json_security_headers());
+  }
+
   /**
    * @brief Revoke the current session cookie and clear it from the browser.
    */
   void postLogout(resp_https_t response, req_https_t request) {
-    if (const auto session_token = extract_cookie(request, SESSION_COOKIE_NAME)) {
-      web_session_store().revoke_session(*session_token);
+    const auto session_token = extract_cookie(request, SESSION_COOKIE_NAME);
+    if (session_token && web_session_store().revoke_session(*session_token) == grant_update_e::write_failed) {
+      return grant_write_failed(response);
     }
 
     nlohmann::json ok {
@@ -2509,11 +2503,6 @@ namespace confighttp {
       {"Content-Security-Policy", "frame-ancestors 'none';"},
     };
     response->write(SimpleWeb::StatusCode::success_ok, ok.dump(), headers);
-  }
-
-  static void grant_write_failed(resp_https_t response) {
-    response->write(SimpleWeb::StatusCode::server_error_internal_server_error,
-                    R"({"error":"Failed to save browser sessions"})", make_json_security_headers());
   }
 
   void postRenameBrowser(resp_https_t response, req_https_t request) {
@@ -2560,7 +2549,9 @@ namespace confighttp {
 
   void postRevokeAllSessions(resp_https_t response, req_https_t request) {
     print_req(request);
-    web_session_store().clear_all();
+    if (web_session_store().clear_all() == grant_update_e::write_failed) {
+      return grant_write_failed(response);
+    }
     nlohmann::json ok {
       {"status", true},
     };
@@ -4445,6 +4436,7 @@ namespace confighttp {
                 http::reload_user_creds(config::sunshine.credentials_file) != 0) {
               errors.emplace_back("Failed to save credentials");
             } else {
+              // The new fingerprint already rejects every earlier login. This only tidies the store.
               web_session_store().clear_all();
               output_tree["status"] = true;
             }

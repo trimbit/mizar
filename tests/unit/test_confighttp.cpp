@@ -43,6 +43,7 @@
 #include <src/browser_client.h>
 #include <src/session_history.h>
 #include <src/crypto.h>
+#include <src/file_handler.h>
 #include <src/web_files/web_files.h>
 #include <src/httpcommon.h>
 #include <src/local_auth_token.h>
@@ -1309,6 +1310,106 @@ TEST_F(ConfigHttpTest, WebRtcConfigReturnsPlatformCapabilitiesAndIntegerAppIds) 
   EXPECT_TRUE(body.contains("hasVirtualDisplay") && body.at("hasVirtualDisplay").is_boolean());
   EXPECT_EQ(caps.at("mic").get<bool>(), body.at("micEnabled").get<bool>());
   EXPECT_EQ(caps.at("clipboard").get<bool>(), body.at("clipboardEnabled").get<bool>());
+}
+
+TEST_F(ConfigHttpTest, FailedLogoutAndRevocationKeepLoginsAndReportTheError) {
+  const auto origin = std::format("https://localhost:{}", port);
+  const auto login = client->request(
+    "POST",
+    "/api/login",
+    R"({"username":"testuser","password":"testpass"})",
+    {{"Content-Type", "application/json"}, {"Origin", origin}}
+  );
+  ASSERT_EQ(login->status_code, "200 OK");
+  const auto cookie = login->header.find("Set-Cookie")->second;
+  const SimpleWeb::CaseInsensitiveMultimap session {
+    {"Cookie", cookie.substr(0, cookie.find(';'))},
+    {"Content-Type", "application/json"},
+    {"Origin", origin},
+  };
+
+  // Replacing a directory with the saved file must fail.
+  const auto store = test_dir / "web_sessions.json";
+  std::filesystem::remove(store);
+  std::filesystem::create_directory(store);
+  auto restore = util::fail_guard([&]() {
+    std::filesystem::remove(store);
+  });
+  EXPECT_EQ(client->request("POST", "/api/logout", "", session)->status_code, "500 Internal Server Error");
+  EXPECT_EQ(client->request("POST", "/api/auth/revoke-sessions", "", session)->status_code, "500 Internal Server Error");
+  EXPECT_EQ(client->request("GET", "/api/config", "", session)->status_code, "200 OK");
+
+  std::filesystem::remove(store);
+  EXPECT_EQ(client->request("POST", "/api/logout", "", session)->status_code, "200 OK");
+  EXPECT_EQ(client->request("GET", "/api/config", "", session)->status_code, "401 Unauthorized");
+}
+
+TEST_F(ConfigHttpTest, LoginLimitEvictsTheLeastRecentlyUsedLogin) {
+  const auto origin = std::format("https://localhost:{}", port);
+  const auto login = [&]() {
+    const auto resp = client->request(
+      "POST",
+      "/api/login",
+      R"({"username":"testuser","password":"testpass"})",
+      {{"Content-Type", "application/json"}, {"Origin", origin}}
+    );
+    const auto cookie = resp->header.find("Set-Cookie")->second;
+    return cookie.substr(0, cookie.find(';'));
+  };
+  const auto status = [&](const std::string &cookie) {
+    return client->request("GET", "/api/config", "", {{"Cookie", cookie}})->status_code;
+  };
+  const auto oldest_but_active = login();
+
+  // Fill the store with logins that are newer but have been idle for longer.
+  const auto store = test_dir / "web_sessions.json";
+  auto doc = nlohmann::json::parse(std::ifstream(store));
+  auto &sessions = doc.at("sessions");
+  const auto first = sessions.at(0);
+  for (int i = 1; i < 32; ++i) {
+    auto idle = first;
+    idle["token_hash"] = util::hex(crypto::hash(std::to_string(i))).to_string();
+    idle["public_id"] = std::format("00000000-0000-4000-8000-{:012}", i);
+    idle["last_active"] = first.at("last_active").get<std::int64_t>() - 1000 + i;
+    sessions.push_back(idle);
+  }
+  std::ofstream(store) << doc;
+  confighttp::reload_web_sessions();
+
+  const auto newest = login();
+  EXPECT_EQ(status(oldest_but_active), "200 OK");
+  EXPECT_EQ(status(newest), "200 OK");
+  EXPECT_EQ(nlohmann::json::parse(std::ifstream(store)).at("sessions").size(), 32u);
+}
+
+TEST_F(ConfigHttpTest, LoginRacingAPasswordChangeNeverOutlivesTheOldPassword) {
+  const auto set_password = [&](const std::string &password) {
+    ASSERT_EQ(http::save_user_creds(config::sunshine.credentials_file, "testuser", password), 0);
+    ASSERT_EQ(http::reload_user_creds(config::sunshine.credentials_file), 0);
+  };
+  for (int round = 0; round < 20; ++round) {
+    set_password("testpass");
+    std::string cookie;
+    std::thread racing_login {[&]() {
+      SimpleWeb::Client<SimpleWeb::HTTPS> browser(std::format("localhost:{}", port), false);
+      const auto resp = browser.request(
+        "POST",
+        "/api/login",
+        R"({"username":"testuser","password":"testpass"})",
+        {{"Content-Type", "application/json"}, {"Origin", std::format("https://localhost:{}", port)}}
+      );
+      if (const auto it = resp->header.find("Set-Cookie"); it != resp->header.end()) {
+        cookie = it->second.substr(0, it->second.find(';'));
+      }
+    }};
+    std::this_thread::sleep_for(std::chrono::microseconds(500 * round));
+    set_password("rotated");
+    racing_login.join();
+    confighttp::reset_login_rate_limits();
+    if (!cookie.empty()) {
+      EXPECT_EQ(client->request("GET", "/api/config", "", {{"Cookie", cookie}})->status_code, "401 Unauthorized");
+    }
+  }
 }
 
 TEST_F(ConfigHttpTest, AdminDisplaysEndpointsAndLiveConfigDefaultResetWork) {
