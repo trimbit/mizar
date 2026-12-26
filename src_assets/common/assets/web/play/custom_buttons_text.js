@@ -95,13 +95,21 @@ const KEY_GROUP_ZH = Object.freeze({
 
 const MIGRATED_SUFFIX = ' (自定义)';
 
+/** Imported layouts without a name are saved with these. Several of them are numbered. */
+const DEFAULT_NAME_ZH = Object.freeze({
+  'Custom Layout': '自定义方案',
+  'Imported Layout': '导入的方案',
+});
+
 /**
  * @param {unknown} text
  * @param {string} locale
  */
 export function layoutText(text, locale) {
   const raw = String(text ?? '');
-  if (locale.startsWith('zh')) return raw;
+  if (locale.startsWith('zh')) {
+    return raw.replace(/^(Custom Layout|Imported Layout)(?= \d+$|$)/, (name) => DEFAULT_NAME_ZH[name]);
+  }
   if (raw.endsWith(MIGRATED_SUFFIX)) {
     const base = LAYOUT_TEXT_EN[raw.slice(0, -MIGRATED_SUFFIX.length)];
     if (base) return `${base} (custom)`;

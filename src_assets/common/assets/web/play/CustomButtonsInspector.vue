@@ -228,7 +228,7 @@
             </template>
 
             <template v-else-if="step.kind === 'text'">
-              <input type="text" class="cb-input cb-macro-grow" v-model="step.text" placeholder="Text..." maxlength="128" />
+              <input type="text" class="cb-input cb-macro-grow" v-model="step.text" :placeholder="$t('play.custom_macro_text')" maxlength="128" />
             </template>
 
             <template v-else>

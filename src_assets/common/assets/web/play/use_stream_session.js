@@ -716,8 +716,8 @@ export function useStreamSession({
         autoplayMuted.value = true;
         showHudToast(t('play.autoplay_muted_toast'));
       }),
-      onWarning: guard((msg) => {
-        warningMsg.value = msg;
+      onMicUnavailable: guard(() => {
+        warningMsg.value = t('play.mic_unavailable');
       }),
       onError: guard((msg) => {
         if (isStreaming.value) {
@@ -891,6 +891,7 @@ export function useStreamSession({
       }
       return { ok: true };
     } catch (err) {
+      console.warn('[play] Could not start the stream:', err);
       const msg = requestErrorText(err, t, 'play.connect_failed');
       if (isCurrent()) {
         if (!isReconnect) errorMsg.value = msg;

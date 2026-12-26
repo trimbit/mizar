@@ -21,6 +21,7 @@ import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError, type ServerStatus, type StreamApp } from '../lib/api';
 import { createDraftGuard } from '../lib/draftGuard';
 import { errorText } from '../lib/errorText';
+import { hostReasonText } from '../lib/hostErrors';
 import { mizarBridge } from '../lib/mizarBridge';
 
 const props = defineProps<{
@@ -321,7 +322,7 @@ async function saveApp() {
   try {
     const res = await api.saveApp(payload, etag.value);
     if (!res?.status) {
-      emit('toast', { tone: 'danger', message: res?.error || t('common.unknownError') });
+      emit('toast', { tone: 'danger', message: hostReasonText(res?.error, t) || t('common.unknownError') });
       return;
     }
     editorOpen.value = false;

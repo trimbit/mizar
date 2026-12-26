@@ -205,7 +205,7 @@ export function useHostDisplays({ serverConfig, isStreaming, getSession, showHud
     } else if (typeof target === 'number' && Number.isInteger(target) && target >= 0) {
       sent = Boolean(session.switchDisplay?.(target));
       const matched = serverConfig.displays.find((d) => d.index === target);
-      label = matched?.label || matched?.name || `Display #${target + 1}`;
+      label = matched?.label || matched?.name || tr('play.display_index_label', `Display #${target + 1}`, { index: target + 1 });
     }
     if (sent) {
       startDisplayOpBusy();

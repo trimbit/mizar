@@ -6,6 +6,8 @@
  * on hosts without CSRF tokens (e.g. macOS Mizar).
  */
 
+import { hostReasonText } from './host_errors.ts';
+
 const CSRF_HEADER = 'X-CSRF-Token';
 const CSRF_COOKIE_PREFIX = '__Host-sunshine_csrf_';
 const CSRF_COOKIE_DEFAULT = '__Host-sunshine_csrf';
@@ -127,7 +129,7 @@ export async function parseJsonResponse(res) {
 
 /**
  * What to tell the user. Browser messages such as "Failed to fetch" are English in every locale,
- * so they never appear. A reason given by the host does.
+ * so they never appear. A reason given by the host is translated when it is a known one.
  *
  * @param {any} err
  * @param {(key: string, params?: Record<string, unknown>) => string} t
@@ -135,7 +137,7 @@ export async function parseJsonResponse(res) {
  */
 export function requestErrorText(err, t, fallbackKey) {
   if (!(err instanceof RequestError)) return err?.message || t(fallbackKey);
-  if (err.reason) return err.reason;
+  if (err.reason) return hostReasonText(err.reason, t);
   if (!err.status) return t(err.timedOut ? 'play.request_timed_out' : 'play.request_failed');
   return err.status >= 400 ? t('play.request_rejected', { status: err.status }) : t(fallbackKey);
 }

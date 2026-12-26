@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
           <Download :size="13" />{{ t('logs.export') }}
         </button>
       </div>
-      <div ref="viewer" class="mz-log-viewer" role="region" aria-label="Logs" tabindex="0" @scroll.passive="follower.onScroll">
+      <div ref="viewer" class="mz-log-viewer" role="region" :aria-label="t('nav.logs')" tabindex="0" @scroll.passive="follower.onScroll">
         <div v-if="filtered.length === 0" style="padding: 36px 16px; text-align: center; color: #8496af;">
           {{ t(sessionFilter ? 'logs.sessionEmpty' : 'logs.empty') }}
         </div>

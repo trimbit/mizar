@@ -35,13 +35,13 @@
       <div class="play-setup-body">
         <div v-if="errorMsg" class="mz-alert danger play-alert-row" role="alert">
           <span class="play-alert-text">{{ errorMsg }}</span>
-          <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon mz-btn-sm" aria-label="Close" @click="emit('clear-error')">
+          <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon mz-btn-sm" :aria-label="$t('play.close')" @click="emit('clear-error')">
             <X :size="14" />
           </button>
         </div>
         <div v-if="warningMsg" class="mz-alert warn play-alert-row" role="alert">
           <span class="play-alert-text">{{ warningMsg }}</span>
-          <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon mz-btn-sm" aria-label="Close" @click="emit('clear-warning')">
+          <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon mz-btn-sm" :aria-label="$t('play.close')" @click="emit('clear-warning')">
             <X :size="14" />
           </button>
         </div>
@@ -1222,7 +1222,7 @@ function handleResetDefaults() {
 
 const hostDisplayName = computed(() => {
   const name = String(props.serverConfig?.hostName || '').trim();
-  return name || 'Mizar Host';
+  return name || t('play.host_name_unknown');
 });
 
 const hostPlatformLabel = computed(() => {

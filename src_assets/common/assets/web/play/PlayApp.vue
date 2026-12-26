@@ -757,6 +757,7 @@ const clipboardController = new PlayClipboardController({
   getInputHandler: () => streamCtx?.getInputHandler() || null,
   getHostPlatform: () => serverConfig.platform || 'macos',
   onToast: showHudToast,
+  t,
 });
 
 const displaysCtx = useHostDisplays({

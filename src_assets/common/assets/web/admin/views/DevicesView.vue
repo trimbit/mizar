@@ -8,6 +8,7 @@ import ConfirmModal from '../components/ConfirmModal.vue';
 import DeviceProfileEditor from '../components/DeviceProfileEditor.vue';
 import { api, ApiError, type HistoryEntry, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
 import { errorText } from '../lib/errorText';
+import { hostReasonText } from '../lib/hostErrors';
 import type { ToastInput } from '../lib/toasts';
 import { validatePin } from '../lib/validators';
 
@@ -128,7 +129,7 @@ async function submitPin() {
       emit('toast', { tone: 'ok', message: t('devices.pairSuccess') });
       await loadClients();
     } else {
-      pairError.value = res?.error || t('devices.pairFailed');
+      pairError.value = hostReasonText(res?.error, t) || t('devices.pairFailed');
     }
   } catch (err) {
     pairError.value = errorText(err, t, 'devices.pairFailed');
@@ -148,10 +149,10 @@ async function saveScale(client: ScaledClient, rawValue: number) {
       emit('toast', { tone: 'ok', message: t('devices.scaleSaved', { name: client.name || client.uuid }) });
       await loadClients();
     } else {
-      scaleFailed(client, scale, res?.message || undefined);
+      scaleFailed(client, scale, hostReasonText(res?.message, t) || undefined);
     }
   } catch (err) {
-    scaleFailed(client, scale, err instanceof ApiError ? err.message : undefined);
+    scaleFailed(client, scale, err instanceof ApiError ? hostReasonText(err.reason, t) || `HTTP ${err.status}` : undefined);
   }
 }
 

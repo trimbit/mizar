@@ -851,7 +851,7 @@ export class WebRtcStreamSession {
           return null;
         }
         console.warn('[play] Microphone unavailable, falling back to recvonly audio:', err);
-        this.callbacks.onWarning?.('Microphone permission denied or unavailable; continuing without mic.');
+        this.callbacks.onMicUnavailable?.();
       }
     }
     if (this.closed || this.pc !== pc) {

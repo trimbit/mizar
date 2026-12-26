@@ -16,6 +16,7 @@ import MizarLogo from '../components/MizarLogo.vue';
 import StatusPill from '../components/StatusPill.vue';
 import { api } from '../lib/api';
 import { errorText } from '../lib/errorText';
+import { hostReasonText } from '../lib/hostErrors';
 import type { NormalizedPermissions } from '../lib/mizarBridge';
 import { mizarBridge } from '../lib/mizarBridge';
 import { currentTheme, selectTheme } from '../../theme';
@@ -89,7 +90,7 @@ async function submitCreds() {
       confirmNewPassword: confirmPassword.value,
     });
     if (!res?.status) {
-      error.value = res?.error || t('common.unknownError');
+      error.value = hostReasonText(res?.error, t) || t('common.unknownError');
       return;
     }
     step.value = 'done';

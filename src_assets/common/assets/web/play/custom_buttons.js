@@ -2013,19 +2013,40 @@ export function exportAllProfilesJson(state) {
   );
 }
 
+/** `key` and `params` name the text for the user, `message` is for logs. */
+export class LayoutImportError extends Error {
+  constructor(message, key, params = {}) {
+    super(message);
+    this.name = 'LayoutImportError';
+    this.key = key;
+    this.params = params;
+  }
+}
+
+function unsupportedLayoutError() {
+  return new LayoutImportError('Unsupported button layout schema', 'play.custom_import_unsupported');
+}
+
+/** @throws {LayoutImportError} */
 export function parseImportedProfilesJson(jsonText) {
   const rawText = String(jsonText || '').trim();
   if (!rawText) {
-    throw new Error('JSON content is empty');
+    throw new LayoutImportError('JSON content is empty', 'play.custom_import_invalid');
   }
   const byteLength =
     typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(rawText).byteLength : rawText.length * 2;
   if (byteLength > MAX_IMPORT_JSON_BYTES) {
-    throw new Error(`JSON content exceeds maximum size (${Math.round(MAX_IMPORT_JSON_BYTES / 1024)} KB)`);
+    const size = Math.round(MAX_IMPORT_JSON_BYTES / 1024);
+    throw new LayoutImportError(`JSON content exceeds maximum size (${size} KB)`, 'play.custom_import_too_large', { size });
   }
-  const parsed = JSON.parse(rawText);
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    // Reported below, like any other content that is not a JSON object.
+  }
   if (!parsed || typeof parsed !== 'object') {
-    throw new Error('Invalid JSON format');
+    throw new LayoutImportError('Invalid JSON format', 'play.custom_import_invalid');
   }
 
   let candidates = [];
@@ -2041,11 +2062,11 @@ export function parseImportedProfilesJson(jsonText) {
       parsed.schema !== CUSTOM_BUTTONS_PROFILE_SCHEMA &&
       parsed.schema !== CUSTOM_BUTTONS_BUNDLE_SCHEMA
     ) {
-      throw new Error('Unsupported button layout schema');
+      throw unsupportedLayoutError();
     }
     if (Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
       if (parsed.schema !== undefined && parsed.schema !== CUSTOM_BUTTONS_BUNDLE_SCHEMA) {
-        throw new Error('Unsupported button layout schema');
+        throw unsupportedLayoutError();
       }
       candidates = parsed.profiles.filter((p) => isPlainObject(p) && Array.isArray(p.buttons));
       isBundle = candidates.length > 1 || parsed.schema === CUSTOM_BUTTONS_BUNDLE_SCHEMA;
@@ -2054,7 +2075,7 @@ export function parseImportedProfilesJson(jsonText) {
       }
     } else if (isPlainObject(parsed.profile) && Array.isArray(parsed.profile.buttons)) {
       if (parsed.schema !== undefined && parsed.schema !== CUSTOM_BUTTONS_PROFILE_SCHEMA) {
-        throw new Error('Unsupported button layout schema');
+        throw unsupportedLayoutError();
       }
       candidates = [parsed.profile];
     } else if (Array.isArray(parsed.buttons)) {
@@ -2063,7 +2084,7 @@ export function parseImportedProfilesJson(jsonText) {
   }
 
   if (candidates.length === 0) {
-    throw new Error('No button layout found in JSON');
+    throw new LayoutImportError('No button layout found in JSON', 'play.custom_import_no_layout');
   }
 
   const boundedCandidates = candidates.slice(0, MAX_PROFILES_COUNT);

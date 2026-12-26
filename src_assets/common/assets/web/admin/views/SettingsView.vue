@@ -61,6 +61,7 @@ import {
   type PrepCmdPair,
 } from '../lib/configSchema';
 import { errorText } from '../lib/errorText';
+import { hostReasonText } from '../lib/hostErrors';
 import { runHostPower } from '../lib/hostPower';
 import { mizarBridge } from '../lib/mizarBridge';
 import type { AdminRouteName } from '../lib/router';
@@ -567,7 +568,7 @@ async function save(andRestart = false) {
     const payload = buildConfigPayload(combinedDraft.value, original.value, schema.value);
     const res = await api.saveConfig(payload);
     if (!res?.status) {
-      emit('toast', { tone: 'danger', message: res?.error || t('common.unknownError') });
+      emit('toast', { tone: 'danger', message: hostReasonText(res?.error, t) || t('common.unknownError') });
       return;
     }
     if (andRestart) {
@@ -653,7 +654,7 @@ async function updatePassword() {
       closePasswordEditor();
       emit('credentials-updated');
     } else {
-      emit('toast', { tone: 'danger', message: res?.error || t('common.unknownError') });
+      emit('toast', { tone: 'danger', message: hostReasonText(res?.error, t) || t('common.unknownError') });
     }
   } catch (err) {
     emit('toast', { tone: 'danger', message: errorText(err, t) });

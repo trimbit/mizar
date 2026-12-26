@@ -1,4 +1,5 @@
 import { api, ApiError } from './api.ts';
+import { hostReasonText } from './hostErrors.ts';
 import { mizarBridge } from './mizarBridge.ts';
 import type { ToastInput } from './toasts.ts';
 
@@ -32,7 +33,7 @@ export async function runHostPower(action: keyof typeof REQUESTS, options: HostP
     toast({ tone: 'info', message: t(done) });
     return true;
   } catch (err) {
-    const reason = err instanceof ApiError ? err.message : t('common.noAnswer');
+    const reason = err instanceof ApiError ? hostReasonText(err.reason, t) || `HTTP ${err.status}` : t('common.noAnswer');
     toast({
       tone: 'danger',
       message: t(failed, { reason }),

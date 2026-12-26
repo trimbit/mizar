@@ -91,6 +91,7 @@ export class PlayClipboardController {
    *   getInputHandler?: () => any,
    *   getHostPlatform?: () => string,
    *   onToast?: (msg: string, opts?: any) => void,
+   *   t?: (key: string) => string,
    *   isMacClient?: boolean,
    *   navigatorObj?: any,
    *   documentObj?: any,
@@ -108,6 +109,7 @@ export class PlayClipboardController {
     getInputHandler = undefined,
     getHostPlatform = undefined,
     onToast = undefined,
+    t = (key) => key,
     isMacClient = undefined,
     navigatorObj = undefined,
     documentObj = undefined,
@@ -123,6 +125,7 @@ export class PlayClipboardController {
     this._getInputHandler = getInputHandler || (() => null);
     this._getHostPlatform = getHostPlatform || (() => 'macos');
     this._onToast = onToast || (() => {});
+    this._t = t;
     this._nav = navigatorObj;
     this._doc = documentObj;
     this._pasteFallbackDelayMs = pasteFallbackDelayMs;
@@ -440,7 +443,7 @@ export class PlayClipboardController {
       const synced = await this._sendLocalPayload(session, payload).catch(() => ({ ok: false, sent: false }));
       if (token !== this.pasteToken) return;
       if (!synced.ok) {
-        this._onToast('Clipboard sync failed');
+        this._onToast(this._t('play.clipboard_sync_failed'));
         return;
       }
       // Legacy hosts do not acknowledge pasteboard writes; only settle when new content was sent.
@@ -480,7 +483,7 @@ export class PlayClipboardController {
       this.readLocalPayload(true)
         .then((payload) => this.syncAndTriggerRemotePaste(payload, combo, token))
         .catch(() => {
-          if (token === this.pasteToken) this._onToast('Clipboard sync failed');
+          if (token === this.pasteToken) this._onToast(this._t('play.clipboard_sync_failed'));
         });
       return true;
     }
@@ -518,7 +521,7 @@ export class PlayClipboardController {
         try {
           await nav.clipboard.readText();
         } catch (_) {
-          this._onToast('Clipboard read denied by browser');
+          this._onToast(this._t('play.clipboard_read_denied'));
         }
       }
       return;
@@ -526,8 +529,8 @@ export class PlayClipboardController {
 
     const synced = await this._sendLocalPayload(session, payload, { force: explicit }).catch(() => ({ ok: false, sent: false }));
     if (explicit && !session.closed) {
-      if (!synced.ok) this._onToast('Clipboard sync failed');
-      else this._onToast(payload.kind === 'png' ? 'Clipboard image synced' : 'Clipboard text synced');
+      if (!synced.ok) this._onToast(this._t('play.clipboard_sync_failed'));
+      else this._onToast(this._t(payload.kind === 'png' ? 'play.clipboard_image_sent' : 'play.clipboard_text_sent'));
     }
   }
 
@@ -538,7 +541,7 @@ export class PlayClipboardController {
       await this.flushPendingRemoteClipboard();
       if (!this.hasPendingRemoteClipboard()) {
         if (explicit) {
-          this._onToast(hadText ? 'Remote clipboard copied locally' : 'Remote image copied locally');
+          this._onToast(this._t(hadText ? 'play.clipboard_text_received' : 'play.clipboard_image_received'));
         }
         return;
       }
@@ -631,7 +634,7 @@ export class PlayClipboardController {
       pngBlobSignature(pngBlob)
         .then((sig) => this.syncAndTriggerRemotePaste({ kind: 'png', blob: pngBlob, sig }, combo, token))
         .catch(() => {
-          if (token === this.pasteToken) this._onToast('Clipboard sync failed');
+          if (token === this.pasteToken) this._onToast(this._t('play.clipboard_sync_failed'));
         });
       return;
     }

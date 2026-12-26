@@ -110,7 +110,7 @@ test('a restart or quit that did not happen is an error with the reason and a re
   assert.equal(rejected.accepted, false);
   assert.equal(rejected.toasts.length, 1);
   assert.equal(rejected.toasts[0].tone, 'danger');
-  assert.equal(rejected.toasts[0].message, 'failed Unauthorized');
+  assert.equal(rejected.toasts[0].message, 'failed play.host_error_unauthorized');
   assert.equal(rejected.toasts[0].action.label, 'common.retry');
 
   const offline = await runWithHost(() => { throw new TypeError('Failed to fetch'); }, 'quit');

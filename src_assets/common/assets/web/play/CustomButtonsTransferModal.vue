@@ -156,6 +156,7 @@ import { useI18n } from 'vue-i18n';
 import { Check, ChevronLeft, Copy, Download, Upload } from 'lucide-vue-next';
 import { useLayoutText } from './custom_buttons_text.js';
 import {
+  LayoutImportError,
   MAX_IMPORT_JSON_BYTES,
   exportAllProfilesJson,
   exportProfileJson,
@@ -271,7 +272,7 @@ const importPreview = computed(() => {
       error: '',
     };
   } catch (err) {
-    return { ok: false, profiles: [], globalOpacity: null, summary: '', error: err?.message || 'Invalid JSON' };
+    return { ok: false, profiles: [], globalOpacity: null, summary: '', error: importErrorText(err) };
   }
 });
 
@@ -313,7 +314,7 @@ async function copyExportJson() {
     await navigator.clipboard.writeText(text.value);
     emit('toast', t('play.custom_json_copied'));
   } catch (_) {
-    error.value = 'Clipboard write unavailable';
+    error.value = t('play.custom_copy_failed');
   }
 }
 
@@ -334,10 +335,14 @@ function downloadExportJson() {
   URL.revokeObjectURL(url);
 }
 
+function importErrorText(err) {
+  return err instanceof LayoutImportError ? t(err.key, err.params) : t('play.custom_import_invalid');
+}
+
 function loadImportFile(file) {
   if (!file) return;
   if (file.size > MAX_IMPORT_JSON_BYTES) {
-    error.value = `Import file too large (max ${Math.round(MAX_IMPORT_JSON_BYTES / 1024)} KB)`;
+    error.value = t('play.custom_import_too_large', { size: Math.round(MAX_IMPORT_JSON_BYTES / 1024) });
     return;
   }
   const reader = new FileReader();
@@ -347,7 +352,7 @@ function loadImportFile(file) {
     error.value = '';
   };
   reader.onerror = () => {
-    error.value = 'Failed to read import file';
+    error.value = t('play.custom_import_read_failed');
   };
   reader.readAsText(file);
 }
@@ -371,7 +376,7 @@ function commitImportJson() {
   error.value = '';
   const preview = importPreview.value;
   if (!preview.ok || !preview.parsed) {
-    error.value = preview.error || 'Invalid JSON';
+    error.value = preview.error || t('play.custom_import_invalid');
     return;
   }
   emit('apply-import', {
