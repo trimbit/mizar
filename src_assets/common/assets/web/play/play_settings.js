@@ -162,31 +162,13 @@ export const PACKETSIZE_PRESETS = [
   { value: 1392, i18nKey: 'play.packetsize_lan' },
 ];
 export const PACKETSIZE_OPTIONS = [0, ...PACKETSIZE_PRESETS.map((p) => p.value)];
-/**
- * Values printed under the bitrate slider, at equal distances. A slider that is linear from 1 to
- * 500 Mbps would squeeze the range people actually use into its first tenth.
- */
+/** Values printed under the bitrate slider: both ends and round numbers at equal steps in between */
 export function bitrateMarks(minMbps, maxMbps) {
   if (!(maxMbps > minMbps)) return [minMbps];
-  return [minMbps, ...[20, 50, 100, 200].filter((v) => v > minMbps * 1.5 && v * 1.2 < maxMbps), maxMbps];
-}
-
-/** Whole Mbps at a slider position from 0 to 1 */
-export function bitrateAt(marks, position) {
-  const last = marks.length - 1;
-  if (last < 1) return marks[0];
-  const at = Math.max(0, Math.min(1, position)) * last;
-  const i = Math.min(last - 1, Math.floor(at));
-  return Math.round(marks[i] + (marks[i + 1] - marks[i]) * (at - i));
-}
-
-/** Slider position from 0 to 1 of a bitrate */
-export function bitratePosition(marks, mbps) {
-  const last = marks.length - 1;
-  if (last < 1 || !(mbps > marks[0])) return 0;
-  if (mbps >= marks[last]) return 1;
-  const i = marks.findIndex((mark) => mark > mbps) - 1;
-  return (i + (mbps - marks[i]) / (marks[i + 1] - marks[i])) / last;
+  const step = [1, 2, 5, 10, 20, 50].find((size) => maxMbps / size <= 6) ?? 100;
+  const marks = [minMbps];
+  for (let mark = step; mark < maxMbps - step / 2; mark += step) if (mark > minMbps + step / 2) marks.push(mark);
+  return [...marks, maxMbps];
 }
 
 export const AUDIO_BITRATE_PRESETS = [

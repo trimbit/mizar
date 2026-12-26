@@ -6,9 +6,7 @@ import { WEB_DIR, createComponentRenderer } from './helpers/render.mjs';
 import { layoutText } from '../../src_assets/common/assets/web/play/custom_buttons_text.js';
 import { createDefaultHudConfig } from '../../src_assets/common/assets/web/play/hud_config.js';
 import {
-  bitrateAt,
   bitrateMarks,
-  bitratePosition,
   createDefaultPlayForm,
   normalizeScenePresets,
   pickReconnectSettings,
@@ -113,19 +111,16 @@ test('bitrate is one slider plus an exact value, without presets', async () => {
 
 });
 
-test('the bitrate slider has evenly spaced marks and reaches every whole Mbps', () => {
-  assert.deepEqual(bitrateMarks(1, 500), [1, 20, 50, 100, 200, 500]);
-  assert.deepEqual(bitrateMarks(1, 40), [1, 20, 40]);
-  assert.deepEqual(bitrateMarks(1, 22), [1, 22], 'no mark right next to the end');
+test('the bitrate slider is linear, with marks at equal steps', async () => {
+  assert.deepEqual(bitrateMarks(1, 500), [1, 100, 200, 300, 400, 500]);
+  assert.deepEqual(bitrateMarks(1, 150), [1, 50, 100, 150]);
+  assert.deepEqual(bitrateMarks(1, 40), [1, 10, 20, 30, 40]);
+  assert.deepEqual(bitrateMarks(1, 85), [1, 20, 40, 60, 85], 'no mark right next to the end');
   assert.deepEqual(bitrateMarks(5, 5), [5]);
-  for (const [min, max] of [[1, 500], [2, 150], [5, 5]]) {
-    const marks = bitrateMarks(min, max);
-    marks.forEach((mark, i) => assert.equal(bitratePosition(marks, mark), marks.length > 1 ? i / (marks.length - 1) : 0));
-    for (let mbps = min; mbps <= max; mbps += 1) assert.equal(bitrateAt(marks, bitratePosition(marks, mbps)), mbps);
-  }
-  // Up to 100 Mbps the pointer moves by at most 1 Mbps per pixel of the 252 px the thumb can travel.
-  const marks = bitrateMarks(1, 500);
-  for (let px = 0; px < 151; px += 1) assert.ok(bitrateAt(marks, (px + 1) / 252) - bitrateAt(marks, px / 252) <= 1, `${px}px`);
+  const html = await renderer.render('PlayBitrateControl.vue', { modelValue: 33, minMbps: 1, maxMbps: 500, variant: 'form' });
+  assert.match(html, /type="range"[^>]*min="1"[^>]*max="500"[^>]*step="1"/);
+  const at = [...html.matchAll(/--at:([\d.]+)/g)].map((m) => Number(m[1]));
+  at.slice(1).forEach((x, i) => assert.ok(Math.abs(x - at[i] - 0.2) < 0.002, `${at[i]} to ${x}`));
 });
 
 test('fitting once stays available next to following the window', async () => {

@@ -25,27 +25,26 @@
 
     <PlayRange
       class="play-bitrate-range"
-      min="0"
-      :max="RANGE_STEPS"
+      :min="effectiveMin"
+      :max="effectiveMax"
       step="1"
-      :model-value="bitratePosition(marks, modelValue) * RANGE_STEPS"
+      :model-value="modelValue"
       :disabled="disabled"
       :aria-label="$t('play.bitrate')"
       :aria-valuetext="`${modelValue} Mbps`"
       @input="onRange($event, false)"
       @change="onRange($event, true)"
-      @keydown="onRangeKey"
     />
 
     <div v-if="variant === 'form'" class="play-bitrate-scale" aria-hidden="true">
-      <span v-for="(mark, i) in marks" :key="mark" :style="{ '--at': marks.length > 1 ? i / (marks.length - 1) : 0 }">{{ mark }}</span>
+      <span v-for="mark in marks" :key="mark" :style="{ '--at': (mark - effectiveMin) / (effectiveMax - effectiveMin || 1) }">{{ mark }}</span>
     </div>
   </div>
 </template>
 
 <script setup>
 import { computed, useId } from 'vue';
-import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS, bitrateAt, bitrateMarks, bitratePosition } from './play_settings.js';
+import { BITRATE_MAX_MBPS, BITRATE_MIN_MBPS, bitrateMarks } from './play_settings.js';
 import PlayRange from './PlayRange.vue';
 
 /** Every whole Mbps can be dragged to, stepped to with the arrow keys, or typed. */
@@ -63,10 +62,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:modelValue', 'commit']);
-
-/** Finer than the pixels of the slider, so the thumb follows the pointer */
-const RANGE_STEPS = 2000;
-const KEY_STEPS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10 };
 
 const fallbackId = useId();
 const numberId = computed(() => props.inputId || fallbackId);
@@ -96,14 +91,7 @@ function parseMbps(raw) {
 }
 
 function onRange(event, commit) {
-  setValue(bitrateAt(marks.value, Number(event.target.value) / RANGE_STEPS), commit);
-}
-
-function onRangeKey(event) {
-  const step = KEY_STEPS[event.key];
-  if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
-  event.preventDefault();
-  setValue(parseMbps(props.modelValue + step), true);
+  setValue(parseMbps(event.target.value), commit);
 }
 
 function setValue(value, commit) {
@@ -157,11 +145,11 @@ function onNumericCommit(event) {
   pointer-events: none;
 }
 
-/* On the connect page this is a setting row: name, slider with its scale, exact value.
- * The two parts on the right are as wide as .mz-form-row-control.wide. */
+/* On the connect page this is a setting row. The slider is as wide as the card, so that every
+ * Mbps has a place of its own on it. */
 .play-bitrate-form.mz-form-row {
   display: grid;
-  grid-template: 'name range value' auto '. scale .' auto / minmax(0, 1fr) 268px 104px;
+  grid-template: 'name value' auto 'range range' auto 'scale scale' auto / minmax(0, 1fr) 104px;
   align-items: center;
   gap: 2px 8px;
 }
@@ -201,11 +189,5 @@ function onNumericCommit(event) {
   position: absolute;
   left: calc(8px + (100% - 16px) * var(--at));
   transform: translateX(-50%);
-}
-
-@media (max-width: 860px) {
-  .play-bitrate-form.mz-form-row {
-    grid-template: 'name value' auto 'range range' auto 'scale scale' auto / minmax(0, 1fr) 104px;
-  }
 }
 </style>
