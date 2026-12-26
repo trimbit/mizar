@@ -1109,9 +1109,13 @@ export function snapHudPositionToNearestEdge({
   });
 }
 
+// An ID depends on the cover, so the built-in Desktop got a new one when its cover changed in 0.3.0.
+const OLD_DESKTOP_ID = 881448767;
+
 // Older clients stored a list position. Hosts that supply IDs can now reorder apps freely.
 export function selectedAppId(apps, selection) {
-  const app = apps.find((a) => a.id === selection) ?? apps.find((a) => a.index === selection);
+  const app = apps.find((a) => a.id === selection) ?? apps.find((a) => a.index === selection) ??
+    (selection === OLD_DESKTOP_ID ? apps.find((a) => a.name === 'Desktop') : undefined);
   if (app) return app.id ?? app.index;
   // A deleted ID must not silently launch another application. Index-only hosts
   // have no stable identity to restore, so keep their original default selection.

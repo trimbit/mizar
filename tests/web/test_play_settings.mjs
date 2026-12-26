@@ -251,6 +251,9 @@ test('application preferences survive reordering and still accept legacy indexes
   assert.equal(selectedAppId(reordered, 87), 87);
   assert.equal(selectedAppId(reordered, 99), 99);
   assert.equal(selectedAppId([{ index: 4 }], 4), 4);
+  // The Desktop entry saved by versions before 0.3.0, which had another cover.
+  assert.equal(selectedAppId([{ id: 7, index: 1, name: 'Game' }, { id: 545261353, index: 2, name: 'Desktop' }], 881448767), 545261353);
+  assert.equal(selectedAppId([{ id: 7, index: 1, name: 'Game' }], 881448767), 881448767);
 });
 
 test('resolution, HiDPI logical preview, and buildConnectOptions respect capabilities gating', () => {
