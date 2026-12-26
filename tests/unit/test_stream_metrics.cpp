@@ -32,3 +32,19 @@ TEST(StreamMetrics, MissingAndExpiredNetworkReportsAreNotZero) {
   EXPECT_FALSE(metrics.snapshot(now + 12s).rtt_ms);
   EXPECT_FALSE(metrics.snapshot(now + 12s).loss_pct);
 }
+
+#ifdef MIZAR_DEV_PROBES
+TEST(StreamMetrics, DevelopmentOutputRingWrapsWithoutResettingOtherReaders) {
+  stream::session::metrics_t metrics;
+  for (int i = 0; i < 515; ++i) {
+    metrics.frame(4, "test", 42);
+  }
+  const auto snapshot = metrics.snapshot(stream::session::metrics_t::clock::now());
+  ASSERT_EQ(snapshot.video_frames, 515);
+  for (auto stamp : snapshot.output_us) {
+    EXPECT_GT(stamp, 0);
+  }
+  EXPECT_GE(snapshot.output_us[2], snapshot.output_us[3]);
+  EXPECT_EQ(snapshot.output_us, metrics.snapshot(stream::session::metrics_t::clock::now()).output_us);
+}
+#endif

@@ -304,6 +304,9 @@ namespace webrtc {
   class session_sink_t {
   public:
     virtual ~session_sink_t() = default;
+#ifdef MIZAR_DEV_PROBES
+    virtual std::uint64_t sent_frames() const { return 0; }
+#endif
 
     virtual void send_video(
       const std::uint8_t *data,

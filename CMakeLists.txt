@@ -76,6 +76,11 @@ if(BUILD_TESTS)
 endif()
 
 # target definitions
+option(MIZAR_DEV_PROBES "Collect development-only frame timings" OFF)
+if(MIZAR_DEV_PROBES)
+    add_compile_definitions(MIZAR_DEV_PROBES)
+endif()
+
 include(${CMAKE_MODULE_PATH}/targets/common.cmake)
 
 # packaging

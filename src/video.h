@@ -94,6 +94,9 @@ namespace video {
     // explicitly marked SDR-only (e.g. WebRTC 10-bit SDR or Moonlight hdrMode=0 + 10-bit).
     bool allowHdr {true};
     std::string outputName {};
+#ifdef MIZAR_DEV_PROBES
+    std::shared_ptr<std::atomic<std::uint64_t>> captured {};
+#endif
     std::optional<bool> useVdd {};
 
     bool requests_10bit() const {

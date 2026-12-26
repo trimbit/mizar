@@ -1,6 +1,10 @@
 #pragma once
 
 #include <chrono>
+#ifdef MIZAR_DEV_PROBES
+#include <array>
+#include <cstdint>
+#endif
 #include <cmath>
 #include <cstdint>
 #include <mutex>
@@ -15,6 +19,11 @@ namespace stream::session {
     const char *encoder = nullptr;
     std::optional<double> rtt_ms;
     std::optional<double> loss_pct;
+#ifdef MIZAR_DEV_PROBES
+    std::array<std::int64_t, 512> output_us {};
+    std::uint64_t captured = 0;
+    std::uint64_t sent = 0;
+#endif
   };
 
   // Counters are cumulative so two independent consoles never reset each
@@ -26,6 +35,10 @@ namespace stream::session {
     void frame(std::size_t size, const char *encoder, std::int64_t encode_us) {
       std::lock_guard lock {mutex_};
       ++data_.video_frames;
+#ifdef MIZAR_DEV_PROBES
+      data_.output_us[(data_.video_frames - 1) % data_.output_us.size()] =
+        std::chrono::duration_cast<std::chrono::microseconds>(clock::now().time_since_epoch()).count();
+#endif
       data_.video_bytes += size;
       data_.encoder = encoder;
       if (encode_us >= 0) {

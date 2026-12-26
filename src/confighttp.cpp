@@ -3850,6 +3850,12 @@ namespace confighttp {
         if (s.metrics.encoder) {
           row["encoder"] = s.metrics.encoder;
         }
+#ifdef MIZAR_DEV_PROBES
+        row["capturedFrames"] = s.metrics.captured;
+        row["sentFrames"] = s.metrics.sent;
+        row["displayId"] = video::active_display_id();
+        row["outputUs"] = s.metrics.output_us;
+#endif
         if (s.metrics.rtt_ms) {
           row["rttMs"] = *s.metrics.rtt_ms;
         }

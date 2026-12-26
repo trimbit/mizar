@@ -439,6 +439,10 @@ namespace stream {
 
   struct session_t: std::enable_shared_from_this<session_t> {
     session::metrics_t metrics;
+#ifdef MIZAR_DEV_PROBES
+    std::shared_ptr<std::atomic<std::uint64_t>> captured = std::make_shared<std::atomic<std::uint64_t>>(0);
+    std::atomic<std::uint64_t> sent {0};
+#endif
     devices::profile_t profile;
     int bitrate_limit() const {
       return profile.bitrate_limit(config::host_max_bitrate_kbps());
@@ -3396,6 +3400,9 @@ namespace stream {
 
         video_pacer.end_frame(pacing, ratecontrol_frame_packets_sent, blocksize, std::chrono::steady_clock::now());
         session->video.lowseq = lowseq;
+#ifdef MIZAR_DEV_PROBES
+        session->sent.fetch_add(1, std::memory_order_relaxed);
+#endif
 
         const auto measured_now = std::chrono::steady_clock::now();
         if (session->measured_video_window_start == std::chrono::steady_clock::time_point {}) {
@@ -3752,6 +3759,9 @@ namespace stream {
     }
 
     BOOST_LOG(debug) << "Start capturing Video"sv;
+#ifdef MIZAR_DEV_PROBES
+    session->config.monitor.captured = session->captured;
+#endif
     video::capture(session->mail, session->config.monitor, session);
   }
 
@@ -4234,6 +4244,11 @@ namespace stream {
           continue;
         }
         const auto now = std::chrono::steady_clock::now();
+        auto metrics = session->metrics.snapshot(now);
+#ifdef MIZAR_DEV_PROBES
+        metrics.captured = session->captured->load(std::memory_order_relaxed);
+        metrics.sent = session->webrtc ? session->webrtc->sent_frames() : session->sent.load(std::memory_order_relaxed);
+#endif
         out.push_back(running_session_summary_t {
           .id = session->admin_id,
           .device_id = session->webrtc ? session->browser_id : session->client_uuid,
@@ -4242,7 +4257,7 @@ namespace stream {
             now - session->started_at
           ).count(),
           .video_format = session->config.monitor.videoFormat,
-          .metrics = session->metrics.snapshot(now),
+          .metrics = metrics,
           .client_name = session->client_name,
           .client_address = session->client_address,
           .transport = session->webrtc ? "webrtc" : "moonlight",

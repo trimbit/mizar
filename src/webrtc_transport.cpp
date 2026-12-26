@@ -498,6 +498,11 @@ namespace webrtc {
         return true;
       }
 
+#ifdef MIZAR_DEV_PROBES
+      std::uint64_t sent_frames() const override {
+        return video_frames_sent_.load(std::memory_order_relaxed);
+      }
+#endif
       void send_video(
         const std::uint8_t *data,
         std::size_t size,

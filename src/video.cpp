@@ -1387,6 +1387,11 @@ namespace video {
           }
 
           if (frame_captured) {
+#ifdef MIZAR_DEV_PROBES
+            if (capture_ctx->config.captured) {
+              capture_ctx->config.captured->fetch_add(1, std::memory_order_relaxed);
+            }
+#endif
             capture_ctx->images->raise(img);
           }
 

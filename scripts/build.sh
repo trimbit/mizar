@@ -151,6 +151,7 @@ STAMP_FILE="$BUILD_DIR/.mizar-configure.stamp"
 CURRENT_STAMP="$(printf '%s\n' \
     "dir=$MIZAR_DIR" \
     "assets=$RUNTIME_ASSETS_DIR" \
+    "probes=${MIZAR_DEV_PROBES:-OFF}" \
     "tests=$BUILD_TESTS" \
     "macos_target=$MACOS_DEPLOYMENT_TARGET" \
     "sdk=$SDK_PATH" \
@@ -178,6 +179,7 @@ if [ "$NEED_CONFIGURE" = true ]; then
       "${CMAKE_EXTRA_ARGS[@]}" \
       -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_DOCS=OFF \
+      -DMIZAR_DEV_PROBES="${MIZAR_DEV_PROBES:-OFF}" \
       -DBUILD_TESTS="$BUILD_TESTS" \
       -DBUILD_WERROR=ON \
       -DOPENSSL_ROOT_DIR="$OPENSSL_PREFIX" \
