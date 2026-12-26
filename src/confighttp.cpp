@@ -1921,7 +1921,7 @@ namespace confighttp {
                          {"hevc", codec_caps.hevc.supports_10bit_yuv444},
                          {"av1", codec_caps.av1.supports_10bit_yuv444},
                        }},
-      {"hdr", codec_caps.hevc.supports_10bit || codec_caps.av1.supports_10bit},
+      {"hdr", codec_caps.hevc.supports_hdr || codec_caps.av1.supports_hdr},
       {"maxFps", webrtc::max_stream_fps},
       {"minBitrateKbps", webrtc::min_bitrate_kbps},
       {"maxBitrateKbps", webrtc::effective_max_bitrate_kbps(config::host_max_bitrate_kbps())},

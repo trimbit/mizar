@@ -3258,7 +3258,6 @@ namespace webrtc {
     caps.h264.supports_10bit = video::last_encoder_probe_supported_dynamic_range_for_codec[0];
     caps.h264.supports_yuv444 = video::last_encoder_probe_supported_yuv444_for_codec[0];
     caps.h264.supports_10bit_yuv444 = video::last_encoder_probe_supported_dynamic_range_yuv444_for_codec[0];
-    caps.h264.supports_hdr = false;
 
     // HEVC (index 1): active_hevc_mode encoding from video.cpp:
     // 0/1=disabled, 2=SDR, 3=+HDR 4:2:0, 4=+HDR 4:4:4, 5=+HDR 4:2:0 & 4:4:4.

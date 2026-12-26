@@ -54,6 +54,7 @@
 #include <src/process.h>
 #include <src/utility.h>
 #include <src/uuid.h>
+#include <src/video.h>
 
 namespace confighttp {
   void register_routes(SimpleWeb::Server<SimpleWeb::HTTPS> &server);
@@ -1310,6 +1311,26 @@ TEST_F(ConfigHttpTest, WebRtcConfigReturnsPlatformCapabilitiesAndIntegerAppIds) 
   EXPECT_TRUE(body.contains("hasVirtualDisplay") && body.at("hasVirtualDisplay").is_boolean());
   EXPECT_EQ(caps.at("mic").get<bool>(), body.at("micEnabled").get<bool>());
   EXPECT_EQ(caps.at("clipboard").get<bool>(), body.at("clipboardEnabled").get<bool>());
+}
+
+TEST_F(ConfigHttpTest, WebRtcHdrCapabilityRequiresHdrCaptureNotJustTenBitEncoding) {
+  const auto saved_hevc_mode = video::active_hevc_mode;
+  const auto saved_dynamic_range = video::last_encoder_probe_supported_dynamic_range_for_codec;
+  const auto saved_capture = config::video.vt.capture_dynamic_range_macos;
+  auto restore = util::fail_guard([&]() {
+    video::active_hevc_mode = saved_hevc_mode;
+    video::last_encoder_probe_supported_dynamic_range_for_codec = saved_dynamic_range;
+    config::video.vt.capture_dynamic_range_macos = saved_capture;
+  });
+  video::active_hevc_mode = 3;
+  video::last_encoder_probe_supported_dynamic_range_for_codec[1] = true;
+  config::video.vt.capture_dynamic_range_macos = "sdr";
+
+  const auto resp = client->request("GET", "/api/webrtc/config", "", authenticated_json_headers());
+  ASSERT_EQ(resp->status_code, "200 OK");
+  const auto caps = nlohmann::json::parse(resp->content.string()).at("capabilities");
+  EXPECT_TRUE(caps.at("tenBit").at("hevc").get<bool>());
+  EXPECT_FALSE(caps.at("hdr").get<bool>());
 }
 
 TEST_F(ConfigHttpTest, FailedLogoutAndRevocationKeepLoginsAndReportTheError) {

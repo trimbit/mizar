@@ -1851,6 +1851,7 @@ TEST(WebRtcTransportTest, NegotiateVideoProfileSupports10Bit444DisplayP3AndHdrWi
     .supports_10bit = true,
     .supports_yuv444 = true,
     .supports_10bit_yuv444 = true,
+    .supports_hdr = true,
   };
 
   // 1) 10-bit Display P3 Full Range selects Main10 PT=51 and Display P3 CICP (12, 13, 1)
