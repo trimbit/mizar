@@ -199,33 +199,27 @@ public final class UnixControlEventStream: ControlEventStreaming, @unchecked Sen
 
     public func setTelemetry(_ enabled: Bool) {
         lock.lock()
-        let changed = (desiredTelemetry != enabled)
+        defer { lock.unlock() }
+        guard desiredTelemetry != enabled else { return }
         desiredTelemetry = enabled
-        let writeFd = wakeWriteFd
-        let isStopped = stopped
-        lock.unlock()
-
-        if changed && !isStopped && writeFd >= 0 {
-            var byte: UInt8 = 1
-            _ = Darwin.write(writeFd, &byte, 1)
-        }
+        wakeWorkerLocked()
     }
 
     public func stop() {
         lock.lock()
-        if stopped {
-            lock.unlock()
-            return
-        }
+        defer { lock.unlock() }
+        guard !stopped else { return }
         stopped = true
         onEvent = nil
-        let writeFd = wakeWriteFd
-        lock.unlock()
+        wakeWorkerLocked()
+    }
 
-        if writeFd >= 0 {
-            var byte: UInt8 = 2
-            _ = Darwin.write(writeFd, &byte, 1)
-        }
+    /// Writes while holding `lock`. The worker closes the pipe when it exits, and the descriptor could then
+    /// already belong to another file. The pipe is non-blocking, so this never waits.
+    private func wakeWorkerLocked() {
+        guard wakeWriteFd >= 0 else { return }
+        var byte: UInt8 = 1
+        _ = Darwin.write(wakeWriteFd, &byte, 1)
     }
 
     deinit {
@@ -234,6 +228,11 @@ public final class UnixControlEventStream: ControlEventStreaming, @unchecked Sen
     }
 
     // MARK: - Private I/O Loop
+
+    /// Seconds that neither a clock change nor system sleep can move.
+    private static func now() -> TimeInterval {
+        ProcessInfo.processInfo.systemUptime
+    }
 
     private func isStopped() -> Bool {
         lock.lock()
@@ -279,9 +278,9 @@ public final class UnixControlEventStream: ControlEventStreaming, @unchecked Sen
     }
 
     private func sleepInterruptibly(seconds: TimeInterval) {
-        let deadline = Date().addingTimeInterval(seconds)
+        let deadline = Self.now() + seconds
         while !isStopped() {
-            let remaining = deadline.timeIntervalSinceNow
+            let remaining = deadline - Self.now()
             if remaining <= 0 { return }
             let wakeFd = wakeFdForPoll()
             if wakeFd < 0 {
@@ -365,12 +364,12 @@ public final class UnixControlEventStream: ControlEventStreaming, @unchecked Sen
         var subscribed = false
         var activeTelemetry = initialTelemetry
         var latestTelemetryRequestId: String?
-        var lastActivity = Date()
-        var awaitingPongDeadline: Date?
+        var lastActivity = Self.now()
+        var awaitingPongDeadline: TimeInterval?
 
         while !isStopped() {
             // Check pending keepalive timeout.
-            if let pongDeadline = awaitingPongDeadline, Date() >= pongDeadline {
+            if let pongDeadline = awaitingPongDeadline, Self.now() >= pongDeadline {
                 return .disconnected(.receiveFailed(ETIMEDOUT), hadSubscribed: subscribed)
             }
 
@@ -388,7 +387,7 @@ public final class UnixControlEventStream: ControlEventStreaming, @unchecked Sen
                         activeTelemetry = desired
                         latestTelemetryRequestId = reqId
                         pendingCommands[reqId] = .setTelemetry(desired)
-                        lastActivity = Date()
+                        lastActivity = Self.now()
                     } catch let err as ControlSocketError {
                         return .disconnected(err, hadSubscribed: subscribed)
                     } catch {
@@ -398,25 +397,25 @@ public final class UnixControlEventStream: ControlEventStreaming, @unchecked Sen
             }
 
             // Compute next poll timeout.
-            let now = Date()
+            let now = Self.now()
             let nextTimeout: TimeInterval
             if !subscribed {
-                nextTimeout = max(0.05, policy.keepaliveTimeoutSeconds - now.timeIntervalSince(lastActivity))
-                if now.timeIntervalSince(lastActivity) >= policy.keepaliveTimeoutSeconds {
+                nextTimeout = max(0.05, policy.keepaliveTimeoutSeconds - (now - lastActivity))
+                if now - lastActivity >= policy.keepaliveTimeoutSeconds {
                     return .disconnected(.receiveFailed(ETIMEDOUT), hadSubscribed: false)
                 }
             } else if let pongDeadline = awaitingPongDeadline {
-                nextTimeout = max(0.05, pongDeadline.timeIntervalSince(now))
+                nextTimeout = max(0.05, pongDeadline - now)
             } else {
-                let sinceActivity = now.timeIntervalSince(lastActivity)
+                let sinceActivity = now - lastActivity
                 if sinceActivity >= policy.keepaliveIntervalSeconds {
                     let pingId = nextRequestId("ping")
                     do {
                         try sendJSONLine(fd: fd, object: ["cmd": "ping", "id": pingId])
                         pendingCommands[pingId] = .ping
-                        let pingSentAt = Date()
+                        let pingSentAt = Self.now()
                         lastActivity = pingSentAt
-                        awaitingPongDeadline = pingSentAt.addingTimeInterval(policy.keepaliveTimeoutSeconds)
+                        awaitingPongDeadline = pingSentAt + policy.keepaliveTimeoutSeconds
                         nextTimeout = policy.keepaliveTimeoutSeconds
                     } catch let err as ControlSocketError {
                         return .disconnected(err, hadSubscribed: subscribed)
@@ -471,7 +470,7 @@ public final class UnixControlEventStream: ControlEventStreaming, @unchecked Sen
                     return .disconnected(.emptyResponse, hadSubscribed: subscribed)
                 }
                 readBuffer.append(chunk, count: n)
-                lastActivity = Date()
+                lastActivity = Self.now()
 
                 if readBuffer.count > Self.maxLineBytes && !readBuffer.contains(0x0A) {
                     return .disconnected(.contractViolation("event line exceeded maximum length"), hadSubscribed: subscribed)
