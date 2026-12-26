@@ -205,7 +205,7 @@ test('StreamInputHandler handles touchcancel without synthetic clicks and preser
   handler.pressedMouseButtons.add(1);
   handler._onPointerUp({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
   assert.equal(handler.pressedMouseButtons.size, 0);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2, 'release sends its position, then the button');
 
   // Real mouse pointerdown works immediately after touch while touch pointerdown & emulated touch mouse events are ignored
   sent.length = 0;
@@ -222,7 +222,7 @@ test('StreamInputHandler handles touchcancel without synthetic clicks and preser
     });
     assert.equal(sent.length, 0, 'emulated touch mouse events and touch pointerdowns must not fire mouse clicks');
     handler._onPointerDown({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
-    assert.equal(sent.length, 1, 'real mouse pointerdown must fire immediately without 500ms touch cooldown');
+    assert.equal(sent.length, 2, 'real mouse pointerdown must fire immediately without 500ms touch cooldown');
     handler._onPointerUp({ pointerType: 'mouse', button: 0, clientX: 500, clientY: 250, preventDefault() {} });
   } finally {
     if (prevDoc === undefined) delete globalThis.document;

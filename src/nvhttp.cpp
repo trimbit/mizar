@@ -215,6 +215,7 @@ namespace nvhttp {
 
   bool write_state_file() {
     std::lock_guard lock {client_auth_mutex()};
+    std::lock_guard file_lock {http::state_file_mutex()};
     pt::ptree root;
 
     if (fs::exists(config::nvhttp.file_state)) {

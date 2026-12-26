@@ -6,6 +6,7 @@
 
 // standard includes
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include <mutex>
 #include <shared_mutex>
 #include <sstream>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -23,6 +25,8 @@
 #endif
 
 // lib includes
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
 #include <boost/asio/error.hpp>
 #include <boost/asio/ssl/context.hpp>
 #include <boost/asio/ssl/context_base.hpp>
@@ -115,7 +119,44 @@ namespace http {
       curl_url_cleanup(curlu);
       return result;
     }
+
+    constexpr std::string_view scrypt_tag = "scrypt$32768$8$3$";
+
+    /// Tagged so that a later change of cost can still read older entries.
+    std::string hash_password(std::string_view password, std::string_view salt) {
+      constexpr std::uint64_t cost = 32768;
+      constexpr std::uint64_t block_size = 8;
+      constexpr std::uint64_t parallelization = 3;
+      constexpr std::uint64_t max_memory = 64 * 1024 * 1024;
+      std::array<std::uint8_t, 32> key {};
+      if (EVP_PBE_scrypt(password.data(), password.size(), reinterpret_cast<const unsigned char *>(salt.data()), salt.size(), cost, block_size, parallelization, max_memory, key.data(), key.size()) != 1) {
+        throw std::runtime_error("scrypt failed");
+      }
+      return std::string(scrypt_tag) + util::hex(key).to_string();
+    }
   }  // namespace
+
+  bool password_long_enough(std::string_view password) {
+    // Count UTF-8 characters, not bytes.
+    return static_cast<std::size_t>(std::ranges::count_if(password, [](char c) {
+      return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+    })) >= min_password_length;
+  }
+
+  bool password_matches(const user_creds_t &creds, std::string_view password) {
+    if (creds.password.empty() || password.empty()) {
+      return false;
+    }
+    const auto hash = creds.password.starts_with(scrypt_tag) ?
+                        hash_password(password, creds.salt) :
+                        util::hex(crypto::hash(std::string(password) + creds.salt)).to_string();
+    return hash.size() == creds.password.size() && CRYPTO_memcmp(hash.data(), creds.password.data(), hash.size()) == 0;
+  }
+
+  std::mutex &state_file_mutex() {
+    static std::mutex mutex;
+    return mutex;
+  }
 
   int init() {
     bool clean_slate = config::sunshine.flags[config::flag::FRESH_STATE];
@@ -141,6 +182,7 @@ namespace http {
   }
 
   int save_user_creds(const std::string &file, const std::string &username, const std::string &password, bool run_our_mouth) {
+    std::lock_guard file_lock {state_file_mutex()};
     pt::ptree outputTree;
 
     if (fs::exists(file)) {
@@ -155,8 +197,8 @@ namespace http {
     auto salt = crypto::rand_alphabet(16);
     outputTree.put("username", username);
     outputTree.put("salt", salt);
-    outputTree.put("password", util::hex(crypto::hash(password + salt)).to_string());
     try {
+      outputTree.put("password", hash_password(password, salt));
       std::ostringstream json_out;
       pt::write_json(json_out, outputTree);
 

@@ -304,6 +304,16 @@ export function localizeDoctorCheck(check: DoctorCheck, locale: string): DoctorC
       break;
     }
 
+    case 'host.recent_crash': {
+      title = '近期崩溃';
+      const match = rawDetail.match(/^(.+) crashed at (.+)\.$/);
+      detail = match ? `${match[1]} 曾在 ${match[2]} 崩溃。` : '最近 24 小时没有崩溃。';
+      if (rawRemediation) {
+        remediation = '请导出诊断信息，其中包含崩溃摘要和上一次运行的日志。';
+      }
+      break;
+    }
+
     case 'host.config_files':
       title = '应用列表配置';
       if (check.status === 'pass') {

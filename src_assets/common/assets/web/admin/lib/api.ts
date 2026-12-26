@@ -235,11 +235,14 @@ export interface PairedClient {
 export class ApiError extends Error {
   reason: string;
   status: number;
-  constructor(reason: string, status: number) {
+  /** Seconds to wait before trying again; 0 when the host did not say. */
+  retryAfter: number;
+  constructor(reason: string, status: number, retryAfter = 0) {
     super(reason || `HTTP ${status}`);
     this.name = 'ApiError';
     this.reason = reason;
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -282,7 +285,7 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<{
       parsed && typeof parsed === 'object' && 'error' in parsed && parsed.error
         ? String((parsed as { error: unknown }).error)
         : '';
-    throw new ApiError(reason, res.status);
+    throw new ApiError(reason, res.status, Number(res.headers.get('Retry-After')) || 0);
   }
 
   return { data: parsed as T, headers: res.headers };

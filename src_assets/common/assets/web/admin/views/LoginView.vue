@@ -45,7 +45,7 @@ async function submit() {
   } catch (err) {
     if (err instanceof ApiError) {
       if (err.status === 401) error.value = t('auth.invalidCreds');
-      else if (err.status === 429) error.value = t('auth.tooManyAttempts');
+      else if (err.status === 429) error.value = t('auth.tooManyAttempts', { minutes: Math.max(1, Math.ceil(err.retryAfter / 60)) });
       else error.value = errorText(err, t);
     } else {
       error.value = t('auth.loginFailed');

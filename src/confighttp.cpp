@@ -77,6 +77,7 @@
 #include "globals.h"
 #include "httpcommon.h"
 #include "local_auth_token.h"
+#include "login_rate_limiter.h"
 #include "mizar_diagnostics.h"
 #include "logging.h"
 #include "network.h"
@@ -293,9 +294,6 @@ namespace confighttp {
     constexpr std::int64_t COOKIE_MAX_AGE_SECONDS = 400LL * 24 * 60 * 60;
     constexpr int WEB_SESSION_STORE_VERSION = 3;
     constexpr std::size_t MAX_WEB_SESSIONS = 32;
-    constexpr int LOGIN_RATE_LIMIT_WINDOW_SECONDS = 60;
-    constexpr std::size_t LOGIN_RATE_LIMIT_MAX_FAILURES = 10;
-    constexpr std::size_t LOGIN_RATE_LIMIT_MAX_TRACKED_IPS = 256;
 
     bool constant_time_equals(std::string_view lhs, std::string_view rhs) {
       if (lhs.size() != rhs.size()) {
@@ -338,8 +336,7 @@ namespace confighttp {
       if (username.empty() || password.empty()) {
         return std::nullopt;
       }
-      const auto hash = util::hex(crypto::hash(std::string(password) + creds.salt)).to_string();
-      if (!boost::iequals(username, creds.username) || !constant_time_equals(hash, creds.password)) {
+      if (!http::password_matches(creds, password) || !boost::iequals(username, creds.username)) {
         return std::nullopt;
       }
       return creds;
@@ -956,69 +953,6 @@ namespace confighttp {
       std::int64_t last_write_ = 0;
     };
 
-    class login_rate_limiter_t {
-    public:
-      bool is_rate_limited(const std::string &ip) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        const auto now = std::chrono::steady_clock::now();
-        auto it = failures_.find(ip);
-        if (it == failures_.end()) {
-          return false;
-        }
-        prune_queue(it->second, now);
-        if (it->second.empty()) {
-          failures_.erase(it);
-          return false;
-        }
-        return it->second.size() >= LOGIN_RATE_LIMIT_MAX_FAILURES;
-      }
-
-      void record_failure(const std::string &ip) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        const auto now = std::chrono::steady_clock::now();
-        if (failures_.size() >= LOGIN_RATE_LIMIT_MAX_TRACKED_IPS && failures_.find(ip) == failures_.end()) {
-          for (auto it = failures_.begin(); it != failures_.end();) {
-            prune_queue(it->second, now);
-            if (it->second.empty()) {
-              it = failures_.erase(it);
-            } else {
-              ++it;
-            }
-          }
-          if (failures_.size() >= LOGIN_RATE_LIMIT_MAX_TRACKED_IPS) {
-            failures_.erase(failures_.begin());
-          }
-        }
-        auto &q = failures_[ip];
-        prune_queue(q, now);
-        q.push_back(now);
-      }
-
-      void record_success(const std::string &ip) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        failures_.erase(ip);
-      }
-
-      void reset() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        failures_.clear();
-      }
-
-    private:
-      static void prune_queue(
-        std::deque<std::chrono::steady_clock::time_point> &q,
-        std::chrono::steady_clock::time_point now
-      ) {
-        const auto cutoff = now - std::chrono::seconds(LOGIN_RATE_LIMIT_WINDOW_SECONDS);
-        while (!q.empty() && q.front() < cutoff) {
-          q.pop_front();
-        }
-      }
-
-      std::mutex mutex_;
-      std::unordered_map<std::string, std::deque<std::chrono::steady_clock::time_point>> failures_;
-    };
-
     web_session_store_t &web_session_store() {
       static web_session_store_t store;
       return store;
@@ -1125,6 +1059,7 @@ namespace confighttp {
       {"Cache-Control", "no-store"},
       {"X-Frame-Options", "DENY"},
       {"Content-Security-Policy", "frame-ancestors 'none';"},
+      {"Retry-After", std::to_string(std::max<std::int64_t>(1, login_rate_limiter().retry_after(address).count()))},
     };
     response->write(SimpleWeb::StatusCode::client_error_too_many_requests, err.dump(), headers);
   }
@@ -1267,7 +1202,7 @@ namespace confighttp {
         if (!boost::istarts_with(rawAuth, "Basic "sv)) {
           return info;
         }
-        if (!address.empty() && login_rate_limiter().is_rate_limited(address)) {
+        if (!address.empty() && login_rate_limiter().retry_after(address).count() > 0) {
           info.result = auth_check_result_e::rate_limited;
           return info;
         }
@@ -1666,7 +1601,13 @@ namespace confighttp {
         headers.emplace("Cache-Control", "no-store");
       }
       headers.emplace("X-Frame-Options", "DENY");
-      headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+      headers.emplace("X-Content-Type-Options", "nosniff");
+      // Inline styles come from Vue; everything else must be served by this host.
+      headers.emplace(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+        "media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+      );
       response->write(content, headers);
     }
   }  // namespace
@@ -2421,7 +2362,7 @@ namespace confighttp {
       bad_request(response, request, "Credentials are not configured yet");
       return;
     }
-    if (login_rate_limiter().is_rate_limited(address)) {
+    if (login_rate_limiter().retry_after(address).count() > 0) {
       send_rate_limited(response, request);
       return;
     }
@@ -2751,7 +2692,26 @@ namespace confighttp {
     headers.emplace("X-Content-Type-Options", "nosniff");
     headers.emplace("X-Frame-Options", "DENY");
     headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
-    std::ifstream in(filePath.string(), std::ios::binary);
+
+    // Vite puts a content hash in the names it writes directly under assets/, so those files never change.
+    static const std::regex hashed_name {R"(.+-[A-Za-z0-9_-]{8}\.[a-z0-9]+)"};
+    const bool hashed = filePath.parent_path() == nodeModulesPath && std::regex_match(filePath.filename().string(), hashed_name);
+    headers.emplace("Cache-Control", hashed ? "public, max-age=31536000, immutable" : "no-cache");
+
+    auto servedPath = filePath;
+    if (hashed) {
+      auto compressed = filePath;
+      compressed += ".gz";
+      if (fs::is_regular_file(compressed, ec) && !ec) {
+        headers.emplace("Vary", "Accept-Encoding");
+        const auto encodings = request->header.find("Accept-Encoding");
+        if (encodings != request->header.end() && encodings->second.find("gzip") != std::string::npos) {
+          headers.emplace("Content-Encoding", "gzip");
+          servedPath = std::move(compressed);
+        }
+      }
+    }
+    std::ifstream in(servedPath, std::ios::binary);
     response->write(SimpleWeb::StatusCode::success_ok, in, headers);
   }
 
@@ -4242,11 +4202,16 @@ namespace confighttp {
     const auto paired_clients = nvhttp::get_all_clients();
     const std::size_t paired_count = paired_clients.is_array() ? paired_clients.size() : 0;
 
-    nlohmann::json log_lines = nlohmann::json::array();
-    const auto raw_lines = read_log_lines_tail(config::sunshine.log_file, kDiagnosticsLogTail);
-    for (const auto &line : raw_lines) {
-      log_lines.push_back(redact_diagnostic_text(line));
-    }
+    const auto redacted = [](std::vector<std::string> lines) {
+      for (auto &line : lines) {
+        line = redact_diagnostic_text(line);
+      }
+      return lines;
+    };
+    // One second earlier, because the uptime is in whole seconds.
+    const auto started_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() -
+                            (uptime_seconds() + 1) * 1000;
+    constexpr std::int64_t before_start_ms = 10 * 60 * 1000;
 
     nlohmann::json out {
       {"product", "Mizar"},
@@ -4275,8 +4240,11 @@ namespace confighttp {
       {"doctor", build_doctor_report()},
       {"logs", {
         {"logPath", redact_home_path(config::sunshine.log_file)},
-        {"lines", std::move(log_lines)},
+        {"lines", redacted(read_log_lines_tail(config::sunshine.log_file, kDiagnosticsLogTail))},
+        // Where the reason for an automatic restart is found.
+        {"previousLines", redacted(mizar_diagnostics::read_log_lines_between(config::sunshine.log_file, started_ms - before_start_ms, started_ms, kDiagnosticsLogTail))},
       }},
+      {"crashes", mizar_diagnostics::recent_crashes(mizar_diagnostics::crash_report_dir())},
     };
     response->write(SimpleWeb::StatusCode::success_ok, to_json_text(out), make_json_security_headers());
   }
@@ -4440,10 +4408,11 @@ namespace confighttp {
       } else if (newUsername.empty() || newUsername.find_first_not_of(" \t\r\n") == std::string::npos) {
         errors.emplace_back("Invalid Username");
       } else {
-        auto hash = util::hex(crypto::hash(password + creds.salt)).to_string();
-        if (effective_initial_setup || (boost::iequals(username, creds.username) && constant_time_equals(hash, creds.password))) {
+        if (effective_initial_setup || (boost::iequals(username, creds.username) && http::password_matches(creds, password))) {
           if (newPassword.empty() || newPassword != confirmPassword) {
             errors.emplace_back("Password Mismatch");
+          } else if (!http::password_long_enough(newPassword)) {
+            errors.emplace_back(std::format("Password must be at least {} characters", http::min_password_length));
           } else {
             if (http::save_user_creds(config::sunshine.credentials_file, newUsername, newPassword) != 0 ||
                 http::reload_user_creds(config::sunshine.credentials_file) != 0) {

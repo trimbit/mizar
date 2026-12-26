@@ -8,14 +8,14 @@ import ToastStack from './components/ToastStack.vue';
 import MizarLogo from './components/MizarLogo.vue';
 import SetupView from './views/SetupView.vue';
 import LoginView from './views/LoginView.vue';
-import OverviewView from './views/OverviewView.vue';
-import DevicesView from './views/DevicesView.vue';
-import AppsView from './views/AppsView.vue';
-import SettingsView from './views/SettingsView.vue';
-import DiagnosticsView from './views/DiagnosticsView.vue';
-import LogsView from './views/LogsView.vue';
 import UnreachableView from './views/UnreachableView.vue';
 
+const OverviewView = defineAsyncComponent(() => import('./views/OverviewView.vue'));
+const DevicesView = defineAsyncComponent(() => import('./views/DevicesView.vue'));
+const AppsView = defineAsyncComponent(() => import('./views/AppsView.vue'));
+const SettingsView = defineAsyncComponent(() => import('./views/SettingsView.vue'));
+const DiagnosticsView = defineAsyncComponent(() => import('./views/DiagnosticsView.vue'));
+const LogsView = defineAsyncComponent(() => import('./views/LogsView.vue'));
 const PlayApp = defineAsyncComponent(() => import('../play/PlayApp.vue'));
 import { api, type HostEndpoint } from './lib/api';
 import { createAuthSession } from './lib/authSession';
@@ -31,9 +31,10 @@ import {
 } from './lib/onboarding';
 import { revealElement } from './lib/revealElement';
 import { matchRoute, routeToPath, type AdminRouteName, type PageTarget, type RouteTarget } from './lib/router';
-import { persistLocale, type SupportedLocale } from './i18n';
+import { ensureLocale, persistLocale, type SupportedLocale } from './i18n';
 
-const { t, locale } = useI18n();
+const i18n = useI18n();
+const { t, locale } = i18n;
 
 const currentRoute = ref<AdminRouteName>(matchRoute(window.location.pathname));
 const playStreaming = ref(false);
@@ -112,7 +113,8 @@ function navigate(to: AdminRouteName | RouteTarget, replace = false) {
   }
 }
 
-function toggleLocale(next: SupportedLocale) {
+async function toggleLocale(next: SupportedLocale) {
+  await ensureLocale(i18n, next);
   locale.value = next;
   persistLocale(next);
 }

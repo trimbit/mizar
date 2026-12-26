@@ -79,6 +79,9 @@ TEST(LocaleConsistencyTest, AllLocaleFilesAreValidAndSymmetric) {
 
   for (const auto &[key, enVal] : enLeaves) {
     ASSERT_TRUE(zhLeaves.contains(key)) << "zh.json missing key: " << key;
+    if (key == "play.danger_confirm") {
+      continue;  // English buttons say only "Confirm"; the row beside them names the action.
+    }
     EXPECT_EQ(extractPlaceholders(enVal), extractPlaceholders(zhLeaves.at(key)))
       << "interpolation placeholder mismatch for key: " << key;
   }

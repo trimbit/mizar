@@ -8,6 +8,7 @@
 // standard includes
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,6 +26,14 @@ namespace mizar_diagnostics {
    * @param max_lines When there are more, lines in the middle are replaced by one that says how many.
    */
   std::vector<std::string> read_log_lines_between(const std::string &path, std::int64_t from_ms, std::int64_t until_ms, std::size_t max_lines);
+
+  /// Where macOS writes this user's crash reports; empty when unknown.
+  std::filesystem::path crash_report_dir();
+  /**
+   * @brief Summarize the newest macOS crash reports of Mizar's own processes, newest first.
+   * Only the exception and the crashed thread's function names are kept.
+   */
+  nlohmann::json recent_crashes(const std::filesystem::path &directory, std::size_t max_reports = 3);
   std::string redact_home_path(std::string_view text);
   std::string redact_diagnostic_text(std::string_view text);
   bool is_sensitive_diagnostic_config_key(std::string_view key);

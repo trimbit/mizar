@@ -1,8 +1,4 @@
 import { createI18n } from 'vue-i18n';
-import en from './en.ts';
-import zh from './zh.ts';
-import playEn from '../../public/assets/locale/en.json' with { type: 'json' };
-import playZh from '../../public/assets/locale/zh.json' with { type: 'json' };
 
 export const LOCALE_STORAGE_KEY = 'mizar_locale';
 export type SupportedLocale = 'zh' | 'en';
@@ -33,18 +29,28 @@ export function detectInitialLocale(serverLocale?: string): SupportedLocale {
   return 'zh';
 }
 
-export function createAdminI18n(initialLocale: SupportedLocale) {
+/** Each language is its own chunk, so a page only downloads the one it shows. */
+const loadMessages = {
+  zh: () => import('./messages.zh.ts'),
+  en: () => import('./messages.en.ts'),
+};
+
+export async function ensureLocale(
+  composer: { availableLocales: string[]; setLocaleMessage: (locale: SupportedLocale, messages: any) => void },
+  locale: SupportedLocale,
+): Promise<void> {
+  if (composer.availableLocales.includes(locale)) return;
+  composer.setLocaleMessage(locale, (await loadMessages[locale]()).default);
+}
+
+export async function createAdminI18n(initialLocale: SupportedLocale) {
   if (typeof document !== 'undefined') {
     document.documentElement.setAttribute('lang', initialLocale === 'zh' ? 'zh-CN' : 'en');
   }
   return createI18n({
     legacy: false,
     locale: initialLocale,
-    fallbackLocale: 'en',
-    messages: {
-      zh: { ...zh, play: playZh.play },
-      en: { ...en, play: playEn.play },
-    },
+    messages: { [initialLocale]: (await loadMessages[initialLocale]()).default },
   });
 }
 

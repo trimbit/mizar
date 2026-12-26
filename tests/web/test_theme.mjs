@@ -112,8 +112,9 @@ function createPage(saved, systemDark) {
 }
 
 test('the first paint already has the theme that the app applies later', (t) => {
-  const script = indexHtml.match(/<script>([\s\S]*?)<\/script>/)[1];
-  assert.ok(indexHtml.indexOf(script) < indexHtml.indexOf('</head>'), 'runs before anything is painted');
+  const script = read('public/assets/first-paint.js');
+  const tag = indexHtml.indexOf('<script src="/assets/first-paint.js"></script>');
+  assert.ok(tag > 0 && tag < indexHtml.indexOf('</head>'), 'runs before anything is painted');
   const expected = { light: THEMES.light['--mz-bg'], dark: THEMES.dark['--mz-bg'] };
 
   t.after(() => { delete globalThis.document; delete globalThis.window; });

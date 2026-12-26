@@ -235,7 +235,8 @@ async function addInstalled(app: InstalledApp, iconPNG?: string) {
 }
 
 async function uploadIcon(app: InstalledApp, iconPNG?: string) {
-  const res = await fetch(iconPNG ? `data:image/png;base64,${iconPNG}` : api.installedAppIcon(app.path));
+  if (iconPNG) return uploadCover(await iconCover(new Blob([Uint8Array.from(atob(iconPNG), (c) => c.charCodeAt(0))], { type: 'image/png' })));
+  const res = await fetch(api.installedAppIcon(app.path));
   return res.ok ? uploadCover(await iconCover(await res.blob())) : '';
 }
 

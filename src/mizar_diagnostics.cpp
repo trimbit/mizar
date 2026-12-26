@@ -6,6 +6,7 @@
 
 // standard includes
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -13,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -441,6 +443,71 @@ namespace mizar_diagnostics {
     return out;
   }
 
+  std::filesystem::path crash_report_dir() {
+#ifdef __APPLE__
+    if (const char *home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+      return std::filesystem::path(home) / "Library/Logs/DiagnosticReports";
+    }
+#endif
+    return {};
+  }
+
+  nlohmann::json recent_crashes(const std::filesystem::path &directory, std::size_t max_reports) {
+    namespace fs = std::filesystem;
+    constexpr std::size_t max_frames = 16;
+
+    std::error_code ec;
+    std::vector<std::pair<fs::file_time_type, fs::path>> reports;
+    for (const auto &entry : fs::directory_iterator(directory, ec)) {
+      const auto name = entry.path().filename().string();
+      const bool ours = name.starts_with("mizar-core-") || name.starts_with("Mizar-") || name.starts_with("vd_helper-");
+      if (ours && name.ends_with(".ips")) {
+        reports.emplace_back(entry.last_write_time(ec), entry.path());
+      }
+    }
+    std::ranges::sort(reports, std::greater {});
+
+    auto out = nlohmann::json::array();
+    for (const auto &[written, path] : reports) {
+      if (out.size() >= max_reports) {
+        break;
+      }
+      try {
+        // An .ips file is one line of JSON metadata followed by the JSON report.
+        std::ifstream file(path, std::ios::binary);
+        std::string header_line;
+        std::getline(file, header_line);
+        const auto header = nlohmann::json::parse(header_line);
+        const auto report = nlohmann::json::parse(file);
+        const auto &exception = report.at("exception");
+
+        auto frames = nlohmann::json::array();
+        for (const auto &frame : report.at("threads").at(report.at("faultingThread").get<std::size_t>()).at("frames")) {
+          if (frames.size() >= max_frames) {
+            break;
+          }
+          frames.push_back(frame.value("symbol", std::format("+0x{:x}", frame.at("imageOffset").get<std::uint64_t>())));
+        }
+
+        const auto age = std::chrono::duration_cast<std::chrono::seconds>(fs::file_time_type::clock::now() - written);
+        out.push_back({
+          {"file", path.filename().string()},
+          {"process", header.at("app_name").get<std::string>()},
+          {"version", header.value("app_version", "")},
+          {"timestamp", header.at("timestamp").get<std::string>()},
+          {"ageSeconds", age.count()},
+          {"exception", exception.value("type", "")},
+          {"signal", exception.value("signal", "")},
+          {"detail", exception.value("subtype", "")},
+          {"frames", std::move(frames)},
+        });
+      } catch (const nlohmann::json::exception &) {
+        // Half-written or in an unknown format; the other reports are still useful.
+      }
+    }
+    return out;
+  }
+
   std::string redact_home_path(std::string_view text) {
     std::string out(text);
     if (const char *home = std::getenv("HOME"); home != nullptr && std::strlen(home) > 1) {
@@ -737,6 +804,19 @@ namespace mizar_diagnostics {
         "File logging is disabled." :
         std::format("{} recent line(s) checked, {} fatal entry/entries.", log_tail.size(), fatal_count),
       fatal_count > 0 ? "Inspect recent errors in the Logs view." : ""
+    ));
+
+    const auto crashes = recent_crashes(crash_report_dir(), 1);
+    const bool crashed_today = !crashes.empty() && crashes[0].at("ageSeconds").get<std::int64_t>() < 24 * 60 * 60;
+    checks.push_back(make_doctor_check(
+      "host.recent_crash",
+      "host",
+      crashed_today ? "warn" : "pass",
+      "Recent crashes",
+      crashed_today ?
+        std::format("{} crashed at {}.", crashes[0].at("process").get<std::string>(), crashes[0].at("timestamp").get<std::string>().substr(0, 19)) :
+        "No crash in the last 24 hours.",
+      crashed_today ? "Export diagnostics; the file includes the crash summary and the previous log." : ""
     ));
 
     const bool apps_ok = is_regular_readable_file(config::stream.file_apps);

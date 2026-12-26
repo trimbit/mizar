@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 
 import { useI18n } from 'vue-i18n';
 import { AppWindow, FileText, MonitorPlay, MonitorSmartphone, Search, SearchX, Settings2, SquareArrowOutUpRight } from 'lucide-vue-next';
 import { api } from '../lib/api';
+import { ensureLocale } from '../i18n';
 import { buildDefaultsMap, isFieldVisible, type ConfigSchema } from '../lib/configSchema';
 import type { AdminRouteName, RouteTarget } from '../lib/router';
 import {
@@ -18,7 +19,8 @@ const LIMIT = 8;
 const icons = {
   pages: SquareArrowOutUpRight, settings: Settings2, play: MonitorPlay, apps: AppWindow, clients: MonitorSmartphone, content: FileText,
 };
-const { t, te, locale } = useI18n();
+const i18n = useI18n();
+const { t, te, locale } = i18n;
 const input = ref<HTMLInputElement>();
 const list = ref<HTMLElement>();
 const query = ref('');
@@ -28,9 +30,14 @@ const incomplete = ref(false);
 const sources = shallowRef<SearchSources>({ fields: [], apps: [], appIds: [], clients: [], browsers: [] });
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
+// Counts loaded languages, because vue-i18n does not tell the index when texts are added for a language that is not shown.
+const languagesLoaded = ref(0);
 // The host is a Mac, so the key that some texts name is Cmd.
 const text: TextOf = (key, language) => te(key, language ?? locale.value) ? t(key, { key: 'Cmd' }, { locale: language ?? locale.value }) : '';
-const entries = computed(() => props.playOnly ? playEntries(text) : consoleEntries(sources.value, text, props.isNative));
+const entries = computed(() => {
+  void languagesLoaded.value;
+  return props.playOnly ? playEntries(text) : consoleEntries(sources.value, text, props.isNative);
+});
 const term = computed(() => query.value.trim());
 const groups = computed(() => {
   if (!term.value) return [];
@@ -62,6 +69,8 @@ const showing = computed(() => open.value && !!term.value);
 
 let request = 0;
 async function load() {
+  // Pages load only their own language, but names are found in both. Without the other one, search still works.
+  for (const language of ['zh', 'en'] as const) ensureLocale(i18n, language).then(() => languagesLoaded.value++, () => {});
   if (props.playOnly) return;
   const id = ++request;
   const [config, apps, clients] = await Promise.allSettled([api.getConfig(), api.getApps(), api.getClients()]);

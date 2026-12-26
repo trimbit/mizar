@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vue 3 + TypeScript Admin SPA & Type-Checked `/play`**: Unified Mizar console (`admin/*`, strict `tsconfig.json`) and lazy-loaded `/play` WebRTC client (`play/*`, `tsconfig.play.json` `checkJs`, zero reverse dependency on `admin/*`) with Chinese/English localization and full `vue-tsc` coverage.
 - **Metal MPS Lanczos Fractional HiDPI Downscaler**: Resolves virtual display backing size from `vd_helper` and performs hardware Lanczos downscaling for crisp fractional HiDPI capture.
 - **Unified Engineering Standards & CI/Release**: Added single-source `VERSION.txt`, root `Makefile`, `scripts/check.sh`, full-stack CI (C++, Swift, Web TS/unit tests, `Mizar.app` bundle verification), `scripts/smoke-test-app.sh` isolated standalone bundle smoke testing, arm64 Mach-O `minos` verification, and hardened `Mizar.app` DMG release workflow with strict version metadata validation and isolated C++ unit tests.
+- Exported diagnostics include the ten minutes of log before the last start and a summary of recent Mizar crashes. The checks page warns for a day after a crash.
 
 ### Changed
 
@@ -76,6 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Bundle Version & Release Metadata Validation**: Enforced `MAJOR.MINOR.PATCH` for `CFBundleShortVersionString` and numeric dotted values for `CFBundleVersion` in `scripts/build-mizar-app.sh` and `.github/workflows/release.yml`, storing release channel and git commit SHA separately in `MizarReleaseChannel` / `MizarGitCommit` and removing hardcoded `/Applications/Mizar.app` runtime asset paths from release builds.
 - **Full Product Rebrand to Mizar**: Migrated runtime data directory to `~/Library/Application Support/Mizar/` (`mizar.conf`, `mizar_state.json`, `mizar.lock`, `mizar.log`), file transfer default directory to `~/Downloads/Mizar`, session cookie to `mizar_session`, and core binary to `mizar-core`.
 - **Removed Legacy Packaging & LaunchAgent Paths**: Removed legacy `install.sh`, `com.lumen.stream` LaunchAgent templates, and obsolete Sunshine/Lumen bundle assets.
+- Web pages load only the views and language they show, compressed and cached by the browser. The first script is 74 KB on the wire instead of 617 KB, which mostly helps the first visit over a slow link.
+- New web passwords are stored with scrypt and need at least 8 characters. An existing password keeps working and moves to scrypt when it is changed.
+- After ten failed logins an address waits one minute, doubling up to 15, and the login page says how long.
+- Mizar's web pages only run scripts served by the host itself.
 
 ### Removed
 
@@ -109,6 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Saving an app after the list changed elsewhere reloads the list and keeps the draft, so it can be saved again.
 - If the `/play` button editor cannot be loaded, for example in a tab left open across an update, the page says so and asks for a refresh instead of doing nothing.
 - The `/play` toolbar can be dragged from anywhere on it, including its buttons and stats. When it is too narrow for its content on a touch screen, swipe sideways to scroll the buttons and up or down to move the toolbar. The separate drag grip and its setting are gone; reset the position from the toolbar customizer.
+- Clicks and drags in `/play` land where the pointer is even when the network drops pointer moves.
 - The `/play` speaker button shows sound as off when the browser blocks autoplay or the volume is zero, and turning it on always brings sound back. On iPhone and iPad, where pages cannot change the volume, the slider is replaced by a hint.
 - Switching the microphone off in `/play` stops recording at once instead of at the next reconnect. If the browser refuses the microphone, the panel says so and offers a retry.
 - `/play` no longer counts a freeze when a static screen merely makes the browser request a keyframe. The freeze count in the performance overlay and the toolbar status now reflect real stalls.

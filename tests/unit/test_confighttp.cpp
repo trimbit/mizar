@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iomanip>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -1583,6 +1584,9 @@ TEST_F(ConfigHttpTest, SavingValidatesTheTargetFileRootAndResetsOmittedLiveSetti
 
 TEST_F(ConfigHttpTest, AdminDisplaysEndpointsAndLiveConfigDefaultResetWork) {
   using json = nlohmann::json;
+  const auto prior_config = config::sunshine.config_file;
+  auto restore_config = util::fail_guard([&]() { config::sunshine.config_file = prior_config; });
+  config::sunshine.config_file = (test_dir / "mizar.conf").string();
 
   SimpleWeb::CaseInsensitiveMultimap headers;
   headers.emplace("Authorization", create_auth_header("testuser", "testpass"));
@@ -1752,6 +1756,8 @@ TEST_F(ConfigHttpTest, BasicAuthRateLimitsInvalidAttemptsAndResetsOnSuccess) {
   {
     const auto resp = client->request("GET", "/api/config", "", bad_headers);
     EXPECT_EQ(resp->status_code, "429 Too Many Requests");
+    ASSERT_NE(resp->header.find("Retry-After"), resp->header.end());
+    EXPECT_NEAR(std::stoi(resp->header.find("Retry-After")->second), 60, 5);
   }
   {
     // Even valid credentials are rejected while locked out.
@@ -1835,6 +1841,126 @@ TEST_F(ConfigHttpTest, NodeModulesHandlesNonRegularAndEmptyExtensionSafely) {
     const auto resp = client->request("GET", "/assets/nonexistent_no_ext");
     EXPECT_EQ(resp->status_code, "404 Not Found");
   }
+}
+
+TEST_F(ConfigHttpTest, OldPasswordHashWorksUntilThePasswordIsChanged) {
+  using nlohmann::json;
+  const auto old_hash = util::hex(crypto::hash("testpass"s + "testsalt")).to_string();
+  std::ofstream(config::sunshine.credentials_file) << json {
+    {"username", "testuser"},
+    {"salt", "testsalt"},
+    {"password", old_hash},
+    {"root", {{"uniqueid", "KEEP-ME"}, {"named_devices", json::array({{{"name", "Deck"}, {"cert", "PEM"}, {"uuid", "u1"}}})}}},
+  }.dump();
+  ASSERT_EQ(http::reload_user_creds(config::sunshine.credentials_file), 0);
+  const auto login = [&](const std::string &password) {
+    return client->request("POST", "/api/login", json {{"username", "TestUser"}, {"password", password}}.dump(), {{"Content-Type", "application/json"}})->status_code;
+  };
+  const auto basic = [&](const std::string &password) {
+    return client->request("GET", "/api/config", "", {{"Authorization", create_auth_header("testuser", password)}})->status_code;
+  };
+
+  EXPECT_EQ(login("wrongpass"), "401 Unauthorized");
+  EXPECT_EQ(login("testpass"), "200 OK");
+  EXPECT_EQ(http::get_user_creds().password, old_hash);
+
+  const json change {
+    {"currentUsername", "testuser"},
+    {"currentPassword", "testpass"},
+    {"newPassword", "new-password"},
+    {"confirmNewPassword", "new-password"},
+  };
+  ASSERT_EQ(client->request("POST", "/api/password", change.dump(), authenticated_json_headers())->status_code, "200 OK");
+  EXPECT_EQ(login("testpass"), "401 Unauthorized");
+  EXPECT_EQ(login("new-password"), "200 OK");
+  EXPECT_EQ(basic("new-password"), "200 OK");
+  EXPECT_EQ(basic("new-passwore"), "401 Unauthorized");
+
+  // Paired clients live in the same file.
+  std::ifstream in(config::sunshine.credentials_file);
+  const auto state = json::parse(in);
+  EXPECT_TRUE(state.at("password").get<std::string>().starts_with("scrypt$"));
+  EXPECT_EQ(state.at("root").at("uniqueid"), "KEEP-ME");
+  EXPECT_EQ(state.at("root").at("named_devices").at(0).at("name"), "Deck");
+}
+
+TEST_F(ConfigHttpTest, ShortNewPasswordsAreRefused) {
+  using nlohmann::json;
+  const auto change = [&](const std::string &password) {
+    const json body {
+      {"currentUsername", "testuser"},
+      {"currentPassword", "testpass"},
+      {"newPassword", password},
+      {"confirmNewPassword", password},
+    };
+    return client->request("POST", "/api/password", body.dump(), authenticated_json_headers());
+  };
+  for (const char *password : {"1234567", "密码密码密码密"}) {
+    const auto resp = change(password);
+    EXPECT_EQ(resp->status_code, "400 Bad Request");
+    EXPECT_NE(resp->content.string().find("at least 8"), std::string::npos);
+  }
+  EXPECT_EQ(change("密码密码密码密码")->status_code, "200 OK");
+}
+
+TEST_F(ConfigHttpTest, PagesOnlyRunScriptsFromThisHost) {
+  const auto web = test_dir / "web";
+  std::filesystem::create_directories(web);
+  std::ofstream(web / "index.html") << "<!DOCTYPE html>";
+  const char *previous = std::getenv("MIZAR_WEB_DIR");
+  const std::string saved = previous ? previous : "";
+  setenv("MIZAR_WEB_DIR", web.c_str(), 1);
+  auto restore_guard = util::fail_guard([&]() {
+    previous ? setenv("MIZAR_WEB_DIR", saved.c_str(), 1) : unsetenv("MIZAR_WEB_DIR");
+  });
+  const auto resp = client->request("GET", "/login");
+  ASSERT_EQ(resp->status_code, "200 OK");
+  const auto policy = resp->header.find("Content-Security-Policy")->second;
+  EXPECT_NE(policy.find("script-src 'self';"), std::string::npos);
+  EXPECT_NE(policy.find("frame-ancestors 'none';"), std::string::npos);
+}
+
+TEST_F(ConfigHttpTest, HashedAssetsAreCompressedAndCachedForever) {
+  const auto web = test_dir / "web";
+  std::filesystem::create_directories(web / "assets/locale");
+  std::ofstream(web / "assets/index-Ab3_dE-9.js") << "plain";
+  std::ofstream(web / "assets/index-Ab3_dE-9.js.gz") << "packed";
+  std::ofstream(web / "assets/index-Zz3_dE-9.css") << "style";
+  std::ofstream(web / "assets/locale/en.json") << "{}";
+  const char *previous = std::getenv("MIZAR_WEB_DIR");
+  const std::string saved = previous ? previous : "";
+  setenv("MIZAR_WEB_DIR", web.c_str(), 1);
+  auto restore_guard = util::fail_guard([&]() {
+    previous ? setenv("MIZAR_WEB_DIR", saved.c_str(), 1) : unsetenv("MIZAR_WEB_DIR");
+  });
+
+  const auto get = [&](const std::string &path, const std::string &encoding) {
+    return client->request("GET", path, "", SimpleWeb::CaseInsensitiveMultimap {{"Accept-Encoding", encoding}});
+  };
+  const auto header = [](const auto &resp, const char *name) {
+    const auto it = resp->header.find(name);
+    return it == resp->header.end() ? std::string {} : it->second;
+  };
+  const std::string forever = "public, max-age=31536000, immutable";
+
+  for (const char *encoding : {"gzip", "gzip, deflate, br, zstd"}) {
+    const auto resp = get("/assets/index-Ab3_dE-9.js", encoding);
+    EXPECT_EQ(resp->content.string(), "packed") << encoding;
+    EXPECT_EQ(header(resp, "Content-Encoding"), "gzip");
+    EXPECT_EQ(header(resp, "Cache-Control"), forever);
+    EXPECT_EQ(header(resp, "Vary"), "Accept-Encoding");
+    EXPECT_EQ(header(resp, "Content-Type").find("gzip"), std::string::npos);
+  }
+  for (const char *encoding : {"identity", "br"}) {
+    const auto resp = get("/assets/index-Ab3_dE-9.js", encoding);
+    EXPECT_EQ(resp->content.string(), "plain") << encoding;
+    EXPECT_EQ(header(resp, "Content-Encoding"), "");
+    EXPECT_EQ(header(resp, "Vary"), "Accept-Encoding");
+  }
+  const auto css = get("/assets/index-Zz3_dE-9.css", "gzip");
+  EXPECT_EQ(css->content.string(), "style");
+  EXPECT_EQ(header(css, "Cache-Control"), forever);
+  EXPECT_EQ(header(get("/assets/locale/en.json", "gzip"), "Cache-Control"), "no-cache");
 }
 
 TEST_F(ConfigHttpTest, LoopbackAddressAndListenerHelpers) {
@@ -2063,6 +2189,8 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     EXPECT_EQ(raw.find(config::sunshine.salt), std::string::npos);
     EXPECT_EQ(raw.find("/tmp/some-private-key.pem"), std::string::npos);
     const auto body = json::parse(raw);
+    EXPECT_TRUE(body.at("crashes").is_array());
+    EXPECT_TRUE(body.at("logs").at("previousLines").is_array());
     EXPECT_EQ(body.at("config").at("sunshine_name"), "MizarTestBox");
     EXPECT_EQ(body.at("config").at("webrtc_turn_password"), "********");
     EXPECT_EQ(body.at("config").at("web_pkey"), "********");
@@ -2115,6 +2243,21 @@ TEST_F(ConfigHttpTest, LocalTokenAuthEndpointsDiagnosticsAndLogsWorkSafely) {
     // Anything that is not a time is ignored, like an invalid tail.
     const auto invalid = client->request("GET", "/api/logs?format=json&tail=2&from=x&until=99999999999999999999", "", token_hdr);
     EXPECT_EQ(json::parse(invalid->content.string()).at("lines").size(), 2u);
+  }
+
+  // Exported diagnostics carry what was logged shortly before this process started.
+  {
+    const auto diagnostics = [&]() {
+      return json::parse(client->request("GET", "/api/diagnostics", "", token_hdr)->content.string());
+    };
+    const auto earlier = std::time(nullptr) - diagnostics().at("uptimeSeconds").get<std::int64_t>() - 60;
+    const auto earlier_time = static_cast<std::time_t>(earlier);
+    std::tm local {};
+    localtime_r(&earlier_time, &local);
+    std::ofstream(tmp_log, std::ios::app) << std::put_time(&local, "[%Y-%m-%d %H:%M:%S.000]: ") << "Error: before the restart\n";
+    const auto previous = diagnostics().at("logs").at("previousLines");
+    ASSERT_EQ(previous.size(), 1u);
+    EXPECT_NE(previous[0].get<std::string>().find("before the restart"), std::string::npos);
   }
 
   // A long period keeps its beginning and its end.
@@ -2898,6 +3041,36 @@ TEST(MizarDiagnosticsTest, RedactionTailAndLoopbackEndpointsWorkDirectly) {
   ASSERT_FALSE(endpoints.empty());
   EXPECT_EQ(endpoints[0].at("kind"), "loopback");
   EXPECT_EQ(endpoints[0].at("playUrl"), "https://127.0.0.1:47990/play");
+}
+
+TEST(MizarDiagnosticsTest, SummarizesOnlyOwnCrashReportsNewestFirst) {
+  const auto dir = std::filesystem::temp_directory_path() / "mizar_crash_reports_test";
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const auto now = std::filesystem::file_time_type::clock::now();
+  const auto write = [&](const std::string &name, const std::string &process, std::chrono::hours age, const std::string &body) {
+    std::ofstream(dir / name) << nlohmann::json {{"app_name", process}, {"app_version", "0.3.0"}, {"timestamp", "2026-12-25 23:10:04.00 +0800"}}.dump() << '\n'
+                              << body;
+    std::filesystem::last_write_time(dir / name, now - age);
+  };
+  const std::string body = R"({"userID":501,"procPath":"/Users/someone/mizar-core",
+    "exception":{"type":"EXC_BAD_ACCESS","signal":"SIGSEGV","subtype":"KERN_INVALID_ADDRESS at 0x0"},"faultingThread":1,
+    "threads":[{"frames":[{"symbol":"idle","imageOffset":1}]},{"frames":[{"symbol":"stream::send","imageOffset":2},{"imageOffset":255}]}]})";
+  write("mizar-core-2026-12-25-231004.ips", "mizar-core", std::chrono::hours(2), body);
+  write("Mizar-2026-12-25-231200.ips", "Mizar", std::chrono::hours(1), R"({"exception":{"type":"EXC_CRASH","signal":"SIGABRT"},"faultingThread":0,"threads":[{"frames":[]}]})");
+  write("vd_helper-2026-12-25-231300.ips", "vd_helper", std::chrono::hours(0), "truncated {");
+  write("Safari-2026-12-25-231400.ips", "Safari", std::chrono::hours(0), body);
+
+  const auto crashes = mizar_diagnostics::recent_crashes(dir);
+  EXPECT_EQ(mizar_diagnostics::recent_crashes(dir, 1).size(), 1u);
+  std::filesystem::remove_all(dir);
+  ASSERT_EQ(crashes.size(), 2u);
+  EXPECT_EQ(crashes[0].at("process"), "Mizar");
+  EXPECT_EQ(crashes[0].at("detail"), "");
+  EXPECT_EQ(crashes[1].at("signal"), "SIGSEGV");
+  EXPECT_EQ(crashes[1].at("frames"), nlohmann::json::array({"stream::send", "+0xff"}));
+  EXPECT_EQ(crashes[1].dump().find("someone"), std::string::npos);
+  EXPECT_TRUE(mizar_diagnostics::recent_crashes(dir).empty());
 }
 
 TEST(ConfigHttpWebDirTest, HonorsValidEnvOverrideAndFallsBackOtherwise) {

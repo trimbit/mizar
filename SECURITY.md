@@ -63,6 +63,13 @@ security model centers on three explicit boundaries:
     to the credential fingerprint and revoked **immediately** upon `POST /api/logout`,
     credential rotation (`POST /api/password`), or `POST /api/auth/revoke-sessions`.
     Revocation also ends the WebRTC streams started with the revoked logins.
+  - New passwords are stored as a salted scrypt hash. A password set in an earlier
+    version keeps its salted SHA-256 hash until it is changed.
+  - After ten failed logins an address waits one minute, doubling with each
+    further failure up to 15 minutes (`429` with `Retry-After`). Behind a reverse
+    proxy or tunnel all visitors share the proxy's address.
+  - HTML pages carry a Content Security Policy that allows scripts, requests and
+    frames from the host itself only.
 
 ### 2. Browser `/play` Streaming Session Isolation from Admin Routes
 - Port `47990` serves both `/play` WebRTC streaming and administrative APIs over
