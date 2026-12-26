@@ -42,6 +42,7 @@
 #ifdef __APPLE__
   #include "local_control.h"
   #include "platform/macos/host_metrics.h"
+  #include "platform/macos/installed_apps.h"
   #include "platform/macos/misc.h"
   #include "platform/macos/virtual_display.h"
 #endif
@@ -3701,6 +3702,61 @@ namespace confighttp {
   }
 
   /**
+   * @brief List the applications installed on this Mac.
+   * @param response The HTTP response object.
+   * @param request The HTTP request object.
+   *
+   * @api_examples{/api/apps/installed| GET| null}
+   */
+  void getInstalledApps(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+    print_req(request);
+
+    nlohmann::json output_tree;
+    output_tree["status"] = true;
+    output_tree["apps"] = nlohmann::json::array();
+#ifdef __APPLE__
+    for (const auto &app : platf::installed_apps()) {
+      output_tree["apps"].push_back({{"name", app.name}, {"path", app.path}, {"system", app.system}});
+    }
+#endif
+    send_response(response, output_tree);
+  }
+
+  /**
+   * @brief Get the icon of an application installed on this Mac as PNG.
+   * @param response The HTTP response object.
+   * @param request The HTTP request object. The query contains the `path` of the application.
+   */
+  void getInstalledAppIcon(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+    print_req(request);
+
+    std::string icon;
+#ifdef __APPLE__
+    const auto query = request->parse_query_string();
+    if (const auto it = query.find("path"); it != query.end()) {
+      icon = platf::installed_app_icon(it->second);
+    }
+#endif
+    if (icon.empty()) {
+      not_found(response, request, "Application not found");
+      return;
+    }
+    SimpleWeb::CaseInsensitiveMultimap headers;
+    headers.emplace("Content-Type", "image/png");
+    headers.emplace("Cache-Control", "private, max-age=3600");
+    headers.emplace("X-Content-Type-Options", "nosniff");
+    headers.emplace("X-Frame-Options", "DENY");
+    headers.emplace("Content-Security-Policy", "frame-ancestors 'none';");
+    response->write(SimpleWeb::StatusCode::success_ok, icon, headers);
+  }
+
+  /**
    * @brief Upload a cover image.
    * @param response The HTTP response object.
    * @param request The HTTP request object.
@@ -5090,6 +5146,8 @@ namespace confighttp {
     server.resource["^/api/logout$"]["POST"] = with_route_guard(kLogoutPostPolicy, postLogout);
     server.resource["^/api/pin$"]["POST"] = with_route_guard(kSmallJsonMutate, savePin);
     server.resource["^/api/apps$"]["GET"] = getApps;
+    server.resource["^/api/apps/installed$"]["GET"] = getInstalledApps;
+    server.resource["^/api/apps/installed/icon$"]["GET"] = getInstalledAppIcon;
     server.resource["^/api/logs$"]["GET"] = getLogs;
     server.resource["^/api/history$"]["GET"] = sessionHistory;
     server.resource["^/api/history$"]["POST"] = with_route_guard(kSmallJsonMutate, sessionHistory);

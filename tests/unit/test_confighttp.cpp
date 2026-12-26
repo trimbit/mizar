@@ -297,6 +297,31 @@ TEST_F(ConfigHttpTest, SessionHistoryUsesHostClockAndExpiresWithoutTouchingPairi
   EXPECT_EQ(std::filesystem::file_size(history), 7u);
 }
 
+#ifdef __APPLE__
+TEST_F(ConfigHttpTest, InstalledAppsHaveIconsAndOtherFilesDoNot) {
+  const auto headers = authenticated_json_headers();
+  const auto get = [&](const std::string &path) { return client->request("GET", path, "", headers); };
+  EXPECT_NE(client->request("GET", "/api/apps/installed")->status_code, "200 OK");
+  EXPECT_NE(client->request("GET", "/api/apps/installed/icon?path=/System/Applications/Calculator.app")->status_code, "200 OK");
+
+  const auto apps = nlohmann::json::parse(get("/api/apps/installed")->content.string()).at("apps");
+  const auto calculator = std::find_if(apps.begin(), apps.end(), [](const auto &app) {
+    return app.at("path") == "/System/Applications/Calculator.app";
+  });
+  ASSERT_NE(calculator, apps.end());
+  EXPECT_TRUE(calculator->at("system").template get<bool>());
+  EXPECT_FALSE(calculator->at("name").template get<std::string>().empty());
+
+  const auto icon = get("/api/apps/installed/icon?path=/System/Applications/Calculator.app");
+  EXPECT_EQ(icon->status_code, "200 OK");
+  EXPECT_EQ(icon->content.string().substr(1, 3), "PNG");
+  for (const auto *other : {"", "?path=", "?path=/etc/hosts", "?path=/System/Applications/Missing.app", "?path=/Applications/../System/Applications/Calculator.app",
+                            "?path=/System/Library/CoreServices/Finder.app"}) {
+    EXPECT_EQ(get(std::string("/api/apps/installed/icon") + other)->status_code, "404 Not Found") << other;
+  }
+}
+#endif
+
 TEST_F(ConfigHttpTest, TestLaunchAndRestartUseOnlyTheSelectedDesktopEntry) {
   // No command, global preparation, capture or display configuration.
   ScopedSaveAppAppsFile apps_file("test_desktop");

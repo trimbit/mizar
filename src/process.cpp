@@ -144,6 +144,24 @@ namespace proc {
     return cmd_path.parent_path();
   }
 
+  bool only_opens(const std::string &cmd) {
+#ifdef __APPLE__
+    try {
+      const auto parts = boost::program_options::split_unix(cmd);
+      // With -W the command waits until the app is closed.
+      return !parts.empty() && (parts[0] == "open" || parts[0] == "/usr/bin/open") &&
+             std::none_of(parts.begin() + 1, parts.end(), [](const std::string &part) {
+               return part == "--wait-apps" || (part.size() > 1 && part[0] == '-' && part[1] != '-' && part.find('W') != std::string::npos);
+             });
+    } catch (const boost::escaped_list_error &) {
+      return false;
+    }
+#else
+    (void) cmd;
+    return false;
+#endif
+  }
+
   namespace {
     void run_stop_notification(bool notify, const std::string &app_name) {
       if (!notify) {
@@ -412,8 +430,8 @@ namespace proc {
         // The app is still running only if the initial process launched is still running
         running_app_id = _app_id;
       } else if (_app.auto_detach && _process.native_exit_code() == 0 &&
-                 std::chrono::steady_clock::now() - _app_launch_time < 5s) {
-        BOOST_LOG(info) << "App exited gracefully within 5 seconds of launch. Treating the app as a detached command."sv;
+                 (std::chrono::steady_clock::now() - _app_launch_time < 5s || only_opens(_app.cmd))) {
+        BOOST_LOG(info) << "The command only launched the app or exited gracefully within 5 seconds. Treating the app as a detached command."sv;
         BOOST_LOG(info) << "Adjust this behavior in the Applications tab or apps.json if this is not what you want."sv;
         placebo = true;
         running_app_id = _app_id;

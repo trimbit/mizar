@@ -144,6 +144,11 @@ namespace proc {
   app_catalog_t parse_catalog(std::istream &input);
 
   /**
+   * @brief Whether a command only asks macOS to open something and then ends, however long that takes.
+   */
+  bool only_opens(const std::string &cmd);
+
+  /**
    * @brief Initialize proc functions
    * @return Unique pointer to `deinit_t` to manage cleanup
    */
