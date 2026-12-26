@@ -4256,6 +4256,18 @@ namespace stream {
       return out;
     }
 
+    static active_session_info_t make_info(const session_t &session) {
+      return {
+        session.client_key,
+        session.client_name,
+        session.client_address,
+        session.current_total_bitrate_kbps.load(std::memory_order_relaxed),
+        session.current_video_bitrate_kbps.load(std::memory_order_relaxed),
+        session.bitrate_limit(),
+        session.launch_session_id,
+      };
+    }
+
     std::optional<active_session_info_t> find_running_session_by_address(const std::string &normalized_address) {
       std::lock_guard lg {g_active_sessions_mutex};
       for (auto *session : g_active_sessions) {
@@ -4263,14 +4275,7 @@ namespace stream {
           continue;
         }
         if (session->client_address == normalized_address) {
-          return active_session_info_t {
-            session->client_key,
-            session->client_name,
-            session->client_address,
-            session->current_total_bitrate_kbps.load(std::memory_order_relaxed),
-            session->current_video_bitrate_kbps.load(std::memory_order_relaxed),
-            session->launch_session_id,
-          };
+          return make_info(*session);
         }
       }
       return std::nullopt;
@@ -4281,24 +4286,13 @@ namespace stream {
       const std::string &normalized_address
     ) {
       std::lock_guard lg {g_active_sessions_mutex};
-      auto make_info = [](const session_t *session) {
-        return active_session_info_t {
-          session->client_key,
-          session->client_name,
-          session->client_address,
-          session->current_total_bitrate_kbps.load(std::memory_order_relaxed),
-          session->current_video_bitrate_kbps.load(std::memory_order_relaxed),
-          session->launch_session_id,
-        };
-      };
-
       if (!client_name.empty()) {
         for (auto *session : g_active_sessions) {
           if (!session || session->state.load(std::memory_order_acquire) != state_e::RUNNING) {
             continue;
           }
           if (session->client_name == client_name) {
-            return make_info(session);
+            return make_info(*session);
           }
         }
       }
@@ -4308,7 +4302,7 @@ namespace stream {
           continue;
         }
         if (session->client_address == normalized_address) {
-          return make_info(session);
+          return make_info(*session);
         }
       }
       return std::nullopt;
@@ -4328,21 +4322,20 @@ namespace stream {
     }
 
     void apply_host_bitrate_cap() {
-      const int cap = config::host_max_bitrate_kbps();
-      abr::apply_host_ceiling(cap);
-
       std::lock_guard lg {g_active_sessions_mutex};
       for (auto *session : g_active_sessions) {
         if (!session || session->state.load(std::memory_order_acquire) != state_e::RUNNING) {
           continue;
         }
+        const int limit = session->bitrate_limit();
+        abr::apply_ceiling(session->client_key, limit);
         const int current = session->current_total_bitrate_kbps.load(std::memory_order_relaxed);
         const bool abr_active = abr::is_enabled(session->client_key);
         const int abr_kbps = abr_active ? abr::current_bitrate(session->client_key) : 0;
         const int wanted = session->wanted_total_bitrate_kbps.load(std::memory_order_relaxed);
-        const int target = abr::resolve_host_ceiling_target_kbps(abr_active, abr_kbps, wanted, session->bitrate_limit());
+        const int target = abr::resolve_host_ceiling_target_kbps(abr_active, abr_kbps, wanted, limit);
         if (target > 0 && target != current) {
-          BOOST_LOG(info) << "Host bitrate ceiling ("sv << cap << " Kbps): adjusting session "sv
+          BOOST_LOG(info) << "Bitrate ceiling ("sv << limit << " Kbps): adjusting session "sv
                           << session->client_key << " "sv << current << " -> "sv << target << " Kbps"sv;
           apply_session_total_bitrate(*session, target, true, false);
         }
@@ -4379,6 +4372,22 @@ namespace stream {
         }
       }
     }
+
+#ifdef SUNSHINE_TESTS
+    /// List a session as running without opening its sockets or starting its threads.
+    void test_publish_running(session_t &session) {
+      session.client_key = session.client_name;
+      session.state.store(state_e::RUNNING, std::memory_order_release);
+      std::lock_guard lg {g_active_sessions_mutex};
+      g_active_sessions.push_back(&session);
+    }
+
+    void test_withdraw(session_t &session) {
+      std::lock_guard lg {g_active_sessions_mutex};
+      std::erase(g_active_sessions, &session);
+      session.state.store(state_e::STOPPED, std::memory_order_release);
+    }
+#endif
 
     void attach_webrtc(session_t &session, std::shared_ptr<webrtc::session_sink_t> sink) {
       session.webrtc = std::move(sink);

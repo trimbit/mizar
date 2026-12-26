@@ -54,6 +54,81 @@ namespace platf {
 
 #include "../tests_common.h"
 
+#include <src/abr.h>
+#include <src/config.h>
+#include <src/rtsp.h>
+#include <src/stream.h>
+
+namespace stream::session {
+  void test_publish_running(session_t &session);
+  void test_withdraw(session_t &session);
+}  // namespace stream::session
+
+namespace {
+  /// A session that the registry lists as running, without its sockets and threads.
+  class RunningSession {
+  public:
+    explicit RunningSession(const std::string &client, int device_max_kbps = 0, int bitrate_kbps = 20000) {
+      rtsp_stream::launch_session_t launch {};
+      launch.gcm_key.resize(16, 0x11);
+      launch.iv.resize(16, 0x22);
+      launch.client_name = client;
+      launch.client_uuid = client + "-uuid";
+      launch.profile.max_kbps = device_max_kbps;
+      stream::config_t config {};
+      config.monitor.bitrate = bitrate_kbps;
+      session_ = stream::session::alloc(config, launch);
+      stream::session::test_publish_running(*session_);
+    }
+
+    ~RunningSession() {
+      stream::session::test_withdraw(*session_);
+      abr::cleanup(stream::session::client_key(*session_));
+    }
+
+    stream::session_t &operator*() const {
+      return *session_;
+    }
+
+  private:
+    std::shared_ptr<stream::session_t> session_;
+  };
+}  // namespace
+
+TEST(StreamSessionTests, UnpairedClientLosesItsStreamsAndOthersKeepTheirs) {
+  const RunningSession unpaired {"unpaired-client"};
+  const RunningSession other {"other-client"};
+
+  stream::session::disconnect_client("unpaired-client-uuid");
+
+  EXPECT_EQ(stream::session::state(*unpaired), stream::session::state_e::STOPPING);
+  EXPECT_EQ(stream::session::state(*other), stream::session::state_e::RUNNING);
+}
+
+TEST(StreamSessionTests, DeviceBitrateLimitHoldsForAbrWhenTheHostLimitChanges) {
+  const int saved_limit = config::host_max_bitrate_kbps();
+  auto restore = util::fail_guard([&]() {
+    config::set_host_max_bitrate_kbps(saved_limit);
+  });
+  config::set_host_max_bitrate_kbps(10000);
+
+  const RunningSession limited {"limited-client", 30000};
+  const RunningSession unlimited {"unlimited-client"};
+  for (const auto *client : {"limited-client", "unlimited-client"}) {
+    abr::enable(client, {.min_bitrate_kbps = 2000, .client_max_kbps = 0}, 10000, 10000);
+  }
+
+  config::set_host_max_bitrate_kbps(80000);
+  stream::session::apply_host_bitrate_cap();
+  EXPECT_EQ(abr::current_range("limited-client")->max_kbps, 30000);
+  EXPECT_EQ(abr::current_range("unlimited-client")->max_kbps, 80000);
+
+  config::set_host_max_bitrate_kbps(5000);
+  stream::session::apply_host_bitrate_cap();
+  EXPECT_EQ(abr::current_range("limited-client")->max_kbps, 5000);
+  EXPECT_EQ(stream::session::current_total_bitrate_kbps(*limited), 5000);
+}
+
 TEST(StreamPingTests, KeepsLegacyAudioAndVideoSenderEndpointsSeparate) {
   for (int attempt = 0; attempt < 20; ++attempt) {
     ASSERT_TRUE(stream::test_receive_ping_endpoints(false)) << "Attempt " << attempt;

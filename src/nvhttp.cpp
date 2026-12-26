@@ -2057,7 +2057,7 @@ namespace nvhttp {
         return;
       }
 
-      const int host_max = config::host_max_bitrate_kbps();
+      const int host_max = session_info->bitrate_limit_kbps;
       int effective_max = max_bitrate;
       if (host_max > 0) {
         effective_max = (max_bitrate > 0) ? std::min(max_bitrate, host_max) : host_max;
@@ -2254,7 +2254,7 @@ namespace nvhttp {
 
       const auto updated = stream::session::find_running_session_by_client_or_address(client_name, client_addr);
       const int effective = updated ? updated->total_bitrate_kbps : bitrate;
-      abr::update_current_bitrate(session_info->client_key, bitrate, config::host_max_bitrate_kbps());
+      abr::update_current_bitrate(session_info->client_key, bitrate, session_info->bitrate_limit_kbps);
 
       tree.put("root.bitrate", 1);
       tree.put("root.<xmlattr>.status_code", 200);

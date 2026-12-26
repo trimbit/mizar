@@ -114,6 +114,7 @@ namespace stream {
       std::string client_address;
       int total_bitrate_kbps = 0;
       int video_bitrate_kbps = 0;
+      int bitrate_limit_kbps = 0;  ///< The lower of the host and device limits (0 = none).
       std::uint32_t launch_session_id = 0;
     };
 
