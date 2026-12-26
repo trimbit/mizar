@@ -2340,10 +2340,6 @@ watch(
   .play-hud-wrapper.play-hud-autohide-top:not(.play-hud-wrapper-custom) {
     top: env(safe-area-inset-top, 0px);
   }
-
-  .play-hud-pill {
-    gap: 0;
-  }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
@@ -2351,6 +2347,7 @@ watch(
   .play-hud-pill {
     position: relative;
     isolation: isolate;
+    gap: 0;
     padding: 0;
     border: none;
     background: transparent;
@@ -2362,7 +2359,7 @@ watch(
   .play-hud-pill::before {
     content: '';
     position: absolute;
-    inset: 4px 0;
+    inset: 4px;
     z-index: -1;
     pointer-events: none;
     border-radius: inherit;
@@ -2376,7 +2373,14 @@ watch(
     border-color: var(--play-border-accent-strong);
   }
 
+  .play-hud-sep {
+    margin-inline: calc(2px * var(--hud-scale, 1));
+  }
+
   .play-hud-status {
+    gap: calc(5px * var(--hud-scale, 1));
+    padding-inline: 4px 3px;
+    border-inline-start: 4px solid transparent;
     border-block: 4px solid transparent;
     background-clip: padding-box;
     box-sizing: border-box;
