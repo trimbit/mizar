@@ -98,7 +98,7 @@ namespace config {
           return std::string(opt.value);
         }
       }
-      return std::string(field.default_value);
+      return field.dynamic_options ? std::string(trimmed) : std::string(field.default_value);
     }
 
     return std::string(trimmed);
@@ -326,6 +326,7 @@ namespace config {
         .options = {
           {""sv, "settings.options.autoDisplay"sv, "Auto"sv, true},
         },
+        .dynamic_options = true,
       },
       {
         .key = "hdr_max_luminance_macos"sv,
@@ -558,6 +559,7 @@ namespace config {
         .options = {
           {""sv, "settings.options.systemAudio"sv, "System Audio (Core Audio)"sv, true},
         },
+        .dynamic_options = true,
       },
       {
         .key = "virtual_sink"sv,
@@ -571,6 +573,7 @@ namespace config {
         .options = {
           {""sv, "common.auto"sv, "Auto"sv, true},
         },
+        .dynamic_options = true,
       },
 
       // 5. Input
@@ -826,6 +829,7 @@ namespace config {
         .options = {
           {""sv, "settings.options.bindAll"sv, "All interfaces"sv, true},
         },
+        .dynamic_options = true,
       },
       {
         .key = "external_ip"sv,

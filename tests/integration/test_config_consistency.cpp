@@ -578,5 +578,14 @@ TEST(ConfigParsingSemantics, StartupSettingsAndPendingRestartNormalizeEffectiveV
   EXPECT_NE(std::find(pending.begin(), pending.end(), "port"), pending.end());
   EXPECT_NE(std::find(pending.begin(), pending.end(), "upnp"), pending.end());
 
+  // Devices and addresses detected on this Mac are not in the static option list.
+  for (const auto *key : {"bind_address", "audio_sink", "virtual_sink"}) {
+    config::remember_startup_settings({});
+    EXPECT_EQ(config::pending_restart_fields({{key, "detected-value"}}), std::vector<std::string> {key});
+    config::remember_startup_settings({{key, "detected-value"}});
+    EXPECT_EQ(config::pending_restart_fields({}), std::vector<std::string> {key});
+    EXPECT_TRUE(config::pending_restart_fields({{key, " detected-value "}}).empty());
+  }
+
   config::remember_startup_settings({});
 }

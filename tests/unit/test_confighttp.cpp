@@ -130,6 +130,7 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
     std::string saved_salt;
     std::string saved_credentials_file;
     net::net_e saved_origin = net::PC;
+    bool saved_clipboard_sync = false;
     std::filesystem::path test_dir;
     std::filesystem::path cert_file;
     std::filesystem::path key_file;
@@ -140,6 +141,7 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
       saved_salt = config::sunshine.salt;
       saved_credentials_file = config::sunshine.credentials_file;
       saved_origin = http::origin_web_ui_allowed;
+      saved_clipboard_sync = config::input.clipboard_sync;
 
       config::sunshine.username = "testuser";
       config::sunshine.salt = "testsalt";
@@ -200,6 +202,9 @@ X4wnh1bwdiidqpcgyuKossLOPxbS786WmsesaAWPnpoY6M8aija+ALwNNuWWmyMg
       config::sunshine.salt = saved_salt;
       config::sunshine.credentials_file = saved_credentials_file;
       http::origin_web_ui_allowed = saved_origin;
+      // Saving the configuration starts the live clipboard worker when sync is on.
+      clipboard::stop();
+      config::input.clipboard_sync = saved_clipboard_sync;
 
       std::error_code ec;
       std::filesystem::remove_all(test_dir, ec);
@@ -1431,6 +1436,57 @@ TEST_F(ConfigHttpTest, LoginRacingAPasswordChangeNeverOutlivesTheOldPassword) {
       EXPECT_EQ(client->request("GET", "/api/config", "", {{"Cookie", cookie}})->status_code, "401 Unauthorized");
     }
   }
+}
+
+TEST_F(ConfigHttpTest, SavingValidatesTheTargetFileRootAndResetsOmittedLiveSettings) {
+  using nlohmann::json;
+  const auto config_file = config::sunshine.config_file;
+  const auto upload_dir = config::stream.web_file_transfer_dir;
+  const bool transfer = config::sunshine.web_file_transfer;
+  const bool allow_home = config::sunshine.web_files_allow_home;
+  auto restore = util::fail_guard([&]() {
+    config::sunshine.config_file = config_file;
+    config::stream.web_file_transfer_dir = upload_dir;
+    config::sunshine.web_file_transfer = transfer;
+    config::sunshine.web_files_allow_home = allow_home;
+  });
+  const auto file = test_dir / "file-policy.conf";
+  config::sunshine.config_file = file.string();
+  config::stream.web_file_transfer_dir.clear();
+  config::sunshine.web_file_transfer = true;
+  config::sunshine.web_files_allow_home = false;
+  auto headers = authenticated_json_headers();
+  headers.emplace("Origin", std::format("https://localhost:{}", port));
+  const auto save = [&](const json &body) {
+    return client->request("POST", "/api/config", body.dump(), headers)->status_code;
+  };
+  const auto saved_vars = [&]() {
+    return config::parse_config(file_handler::read_file(file.string().c_str()));
+  };
+
+  // The folder is only reachable once Home access, sent in the same request, applies.
+  const auto home = std::filesystem::canonical(std::getenv("HOME"));
+  const auto shared = home / "Shared";
+  ASSERT_EQ(save({{"web_files_allow_home", "enabled"}, {"web_file_transfer_dir", shared.string()}}), "200 OK");
+  EXPECT_TRUE(config::sunshine.web_files_allow_home.load());
+  EXPECT_EQ(config::stream.web_file_transfer_dir, "~/Shared");
+  EXPECT_EQ(saved_vars().at("web_file_transfer_dir"), "~/Shared");
+  EXPECT_TRUE(std::filesystem::is_directory(shared));
+
+  // Leaving Home access and asking for a folder outside the sandbox changes nothing.
+  const auto before = file_handler::read_file(file.string().c_str());
+  const auto outside = (home / "Other").string();
+  EXPECT_EQ(save({{"web_files_allow_home", "disabled"}, {"web_file_transfer_dir", outside}}), "400 Bad Request");
+  EXPECT_TRUE(config::sunshine.web_files_allow_home.load());
+  EXPECT_EQ(file_handler::read_file(file.string().c_str()), before);
+
+  // Omitted live settings return to their schema defaults in memory, as they do in the file.
+  ASSERT_EQ(save({{"web_file_transfer", "disabled"}, {"web_files_allow_home", "enabled"}, {"web_file_transfer_dir", ""}}), "200 OK");
+  EXPECT_FALSE(config::sunshine.web_file_transfer);
+  ASSERT_EQ(save(json::object()), "200 OK");
+  EXPECT_TRUE(config::sunshine.web_file_transfer);
+  EXPECT_FALSE(config::sunshine.web_files_allow_home.load());
+  EXPECT_TRUE(saved_vars().empty());
 }
 
 TEST_F(ConfigHttpTest, AdminDisplaysEndpointsAndLiveConfigDefaultResetWork) {

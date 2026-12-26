@@ -42,6 +42,7 @@ namespace config {
     std::optional<schema_dependency_t> depends_on {};
     std::string_view link_route {};
     std::vector<schema_option_t> options {};
+    bool dynamic_options {false};  ///< `options` is only the static part. The rest is detected on this Mac, so any value is valid.
   };
 
   struct schema_group_t {

@@ -317,11 +317,9 @@ test('editable admin streaming presets support create, rename, overwrite, delete
   assert.deepEqual(loadStreamPresets(storage), []);
 });
 
-test('restoring live settings sends the default value to the running core', () => {
+test('restoring defaults omits them because the core resets omitted settings', () => {
   const original = { web_file_transfer: 'disabled', max_bitrate: '15000' };
-  const payload = buildConfigPayload(buildDefaultsMap(SAMPLE_SCHEMA), original, SAMPLE_SCHEMA);
-  assert.equal(payload.web_file_transfer, 'enabled');
-  assert.equal(payload.max_bitrate, '0');
+  assert.deepEqual(buildConfigPayload(buildDefaultsMap(SAMPLE_SCHEMA), original, SAMPLE_SCHEMA), {});
   assert.equal(matchRoute('/settings/network'), 'network');
   assert.equal(routeToPath('network'), '/settings/network');
 });

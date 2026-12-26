@@ -283,6 +283,7 @@ namespace confighttp {
   std::shared_mutex file_policy_mutex;
   std::atomic<std::uint64_t> file_policy_generation {0};
   web_files::transfer_service_t &web_files_service();
+  web_files::api_result_t resolve_web_files_dir(std::string_view dir, bool allow_home);
 
   namespace {
     constexpr std::string_view SESSION_COOKIE_NAME = "mizar_session";
@@ -3483,124 +3484,84 @@ namespace confighttp {
         const auto existing_vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
 
         std::unique_lock policy_lock(file_policy_mutex);
-        const bool update_dir = has_ft_dir && requested_ft_dir != config::stream.web_file_transfer_dir;
-        std::string effective_ft_dir = config::stream.web_file_transfer_dir;
-        if (update_dir) {
-          auto &wf_svc = web_files_service();
-          const auto ft_res = wf_svc.prepare_default_dir(requested_ft_dir);
+
+        // The body is the whole configuration, so a missing key means its schema default. Only the
+        // upload folder is kept when missing, because /play can change it while Settings is open.
+        std::map<std::string, std::string> target;
+        for (const auto &[k, v] : input_tree.items()) {
+          if (v.is_null()) {
+            continue;
+          }
+          std::string val = v.is_string() ? v.get<std::string>() : v.dump();
+          if (is_masked_config_key(k) && val == CONFIG_SECRET_MASK) {
+            const auto it = existing_vars.find(k);
+            val = it == existing_vars.end() || has_config_value_injection(it->second) ? std::string {} : it->second;
+          } else if (k == "webrtc_ice_servers"sv) {
+            const auto it = existing_vars.find(k);
+            if (it != existing_vars.end() && !it->second.empty() &&
+                !has_config_value_injection(it->second) &&
+                val == mask_webrtc_ice_servers(it->second)) {
+              val = it->second;
+            }
+          }
+          if (!val.empty()) {
+            target[k] = std::move(val);
+          }
+        }
+        const auto target_value = [&](std::string_view key) {
+          const auto it = target.find(std::string(key));
+          return config::normalize_schema_value(
+            *config::find_config_schema_field(key),
+            it == target.end() ? std::string_view {} : std::string_view {it->second}
+          );
+        };
+        const auto target_enabled = [&](std::string_view key) {
+          return target_value(key) == "enabled"sv;
+        };
+
+        const bool next_virtual_display = target_enabled("virtual_display"sv);
+        if (next_virtual_display) {
+          target.erase("output_name");
+        }
+        const bool next_allow_home = target_enabled("web_files_allow_home"sv);
+        const bool root_changed = next_allow_home != config::sunshine.web_files_allow_home.load();
+        std::string next_ft_dir = has_ft_dir ? requested_ft_dir : config::stream.web_file_transfer_dir;
+        const bool dir_changed = next_ft_dir != config::stream.web_file_transfer_dir;
+        if (!next_ft_dir.empty() && (dir_changed || root_changed)) {
+          const auto ft_res = resolve_web_files_dir(next_ft_dir, next_allow_home);
           if (ft_res.http_status != 200) {
             bad_request(response, request, ft_res.body.value("error", "Invalid web_file_transfer_dir"));
             return;
           }
-          effective_ft_dir = ft_res.body.value("configValue", std::string {});
-          if (has_config_value_injection(effective_ft_dir)) {
+          next_ft_dir = ft_res.body.value("configValue", std::string {});
+          if (has_config_value_injection(next_ft_dir)) {
             bad_request(response, request, "Invalid characters in web_file_transfer_dir");
             return;
           }
         }
-
-        auto parse_runtime_bool = [](const nlohmann::json &val, bool fallback) -> bool {
-          if (val.is_boolean()) {
-            return val.get<bool>();
-          }
-          if (val.is_number_integer()) {
-            const auto n = val.get<std::int64_t>();
-            if (n == 1) {
-              return true;
-            }
-            if (n == 0) {
-              return false;
-            }
-            return fallback;
-          }
-          if (val.is_string()) {
-            if (const auto parsed = config::parse_bool_strict(val.get<std::string>())) {
-              return *parsed;
-            }
-          }
-          return fallback;
-        };
-
-        const bool next_virtual_display = [&]() {
-          if (auto it = input_tree.find("virtual_display"); it != input_tree.end() && !it->is_null()) {
-            return parse_runtime_bool(*it, true);
-          }
-          return true;  // Schema default when omitted from saved config payload.
-        }();
-        std::string next_output_name;
-        if (!next_virtual_display) {
-          if (auto it = input_tree.find("output_name"); it != input_tree.end() && it->is_string()) {
-            next_output_name = it->get<std::string>();
-          }
+        if (next_ft_dir.empty()) {
+          target.erase("web_file_transfer_dir");
+        } else {
+          target["web_file_transfer_dir"] = next_ft_dir;
         }
 
         std::stringstream config_stream;
-        for (const auto &[k, v] : input_tree.items()) {
-          if (k == "web_file_transfer_dir") {
-            continue;
-          }
-          if (k == "output_name" && next_virtual_display) {
-            continue;
-          }
-          if (v.is_null()) {
-            continue;
-          }
-          if (v.is_string()) {
-            std::string val = v.get<std::string>();
-            if (val.empty()) {
-              continue;
-            }
-            if (is_masked_config_key(k) && val == CONFIG_SECRET_MASK) {
-              auto it = existing_vars.find(k);
-              if (it == existing_vars.end() || it->second.empty() || has_config_value_injection(it->second)) {
-                continue;
-              }
-              val = it->second;
-            } else if (k == "webrtc_ice_servers"sv) {
-              auto it = existing_vars.find(k);
-              if (it != existing_vars.end() && !it->second.empty() &&
-                  !has_config_value_injection(it->second) &&
-                  val == mask_webrtc_ice_servers(it->second)) {
-                val = it->second;
-              }
-            }
-            config_stream << k << " = " << val << std::endl;
-          } else {
-            config_stream << k << " = " << v.dump() << std::endl;
-          }
+        for (const auto &[k, v] : target) {
+          config_stream << k << " = " << v << std::endl;
         }
-        if (!effective_ft_dir.empty()) {
-          config_stream << "web_file_transfer_dir = " << effective_ft_dir << std::endl;
-        }
-
         file_handler::write_file_atomic(config::sunshine.config_file, config_stream.str());
-        double next_vd_scale = 1.0;  // Schema default when omitted from saved config payload.
-        if (auto it = input_tree.find("virtual_display_scale"); it != input_tree.end() && !it->is_null()) {
-          double parsed_scale = 0.0;
-          bool valid_scale = false;
-          if (it->is_number()) {
-            parsed_scale = it->get<double>();
-            valid_scale = std::isfinite(parsed_scale) && parsed_scale >= 1.0 && parsed_scale <= 2.0;
-          } else if (it->is_string()) {
-            try {
-              const auto &s = it->get_ref<const std::string &>();
-              std::size_t idx = 0;
-              parsed_scale = std::stod(s, &idx);
-              valid_scale = (idx == s.size()) && std::isfinite(parsed_scale) && parsed_scale >= 1.0 && parsed_scale <= 2.0;
-            } catch (...) {
-            }
-          }
-          if (valid_scale) {
-            next_vd_scale = parsed_scale;
-          }
-        }
-        config::update_display_runtime_config(next_virtual_display, next_output_name, next_vd_scale);
 
-        bool next_mouse_confine = true;  // Schema default when omitted from saved config payload.
-        if (auto it = input_tree.find("mouse_confine_to_stream_display"); it != input_tree.end() && !it->is_null()) {
-          next_mouse_confine = parse_runtime_bool(*it, true);
-        }
-        config::input.mouse_confine_to_stream_display.store(next_mouse_confine, std::memory_order_release);
+        // The file is saved. Bring every live setting to the same values.
+        const auto next_output_name = target_value("output_name"sv);
+        config::update_display_runtime_config(
+          next_virtual_display,
+          next_output_name,
+          std::stod(target_value("virtual_display_scale"sv))
+        );
+        config::input.mouse_confine_to_stream_display.store(
+          target_enabled("mouse_confine_to_stream_display"sv),
+          std::memory_order_release
+        );
 #ifdef __APPLE__
         ::virtual_display_set_policy(next_virtual_display && next_output_name.empty());
 #else
@@ -3608,41 +3569,29 @@ namespace confighttp {
           platf::virtual_display_destroy();
         }
 #endif
-        if (auto it = input_tree.find("web_file_transfer"); it != input_tree.end() && !it->is_null()) {
-          const bool prev_ft = config::sunshine.web_file_transfer;
-          config::sunshine.web_file_transfer = parse_runtime_bool(*it, prev_ft);
-          if (prev_ft && !config::sunshine.web_file_transfer) {
-            ++file_policy_generation;
-            web_files_service().cleanup_all();
-          }
+        const bool next_file_transfer = target_enabled("web_file_transfer"sv);
+        if (root_changed || (config::sunshine.web_file_transfer && !next_file_transfer)) {
+          ++file_policy_generation;
+          web_files_service().cleanup_all();
         }
-        if (auto it = input_tree.find("web_files_allow_home"); it != input_tree.end() && !it->is_null()) {
-          const bool previous = config::sunshine.web_files_allow_home.load();
-          const bool next = parse_runtime_bool(*it, previous);
-          if (next != previous) {
-            ++file_policy_generation;
-            web_files_service().cleanup_all();
-            config::sunshine.web_files_allow_home = next;
-            web_files_service();  // Reinitialize the root before admitting new operations.
-          }
-        }
-        if (update_dir) {
-          web_files_service().restore_configured_default_dir(effective_ft_dir);
-          config::stream.web_file_transfer_dir = effective_ft_dir;
+        config::sunshine.web_file_transfer = next_file_transfer;
+        config::sunshine.web_files_allow_home = next_allow_home;
+        config::stream.web_file_transfer_dir = next_ft_dir;
+        if (root_changed || dir_changed) {
+          // Applies the new root before admitting new operations.
+          web_files_service().restore_configured_default_dir(next_ft_dir);
         }
         policy_lock.unlock();
 
         // Serialize worker transitions with the persisted configuration. Publish
         // disabled before draining, and enabled only once the worker is ready.
-        if (auto it = input_tree.find("clipboard_sync"); it != input_tree.end() && !it->is_null()) {
-          const bool enabled = parse_runtime_bool(*it, config::input.clipboard_sync);
-          if (!enabled && config::input.clipboard_sync) {
-            config::input.clipboard_sync = false;
-            clipboard::stop();
-          } else if (enabled && !config::input.clipboard_sync) {
-            clipboard::start();
-            config::input.clipboard_sync = true;
-          }
+        const bool next_clipboard_sync = target_enabled("clipboard_sync"sv);
+        if (!next_clipboard_sync && config::input.clipboard_sync) {
+          config::input.clipboard_sync = false;
+          clipboard::stop();
+        } else if (next_clipboard_sync && !config::input.clipboard_sync) {
+          clipboard::start();
+          config::input.clipboard_sync = true;
         }
         if (next_max_bitrate != config::host_max_bitrate_kbps()) {
           BOOST_LOG(info) << "Host bitrate ceiling updated: "sv << config::host_max_bitrate_kbps()
@@ -4565,6 +4514,18 @@ namespace confighttp {
   std::mutex g_web_files_init_mutex;
   std::atomic<int> g_web_files_init_mode {-1};  // -1 = uninitialized, 0 = Downloads-only, 1 = allow_home
 
+  std::string web_files_default_subdir(bool allow_home) {
+    return allow_home ? std::string(web_files::DEFAULT_SUBDIR) : std::string {};
+  }
+
+  /// Check an upload folder against the root that `allow_home` selects, without switching the live service to it.
+  web_files::api_result_t resolve_web_files_dir(std::string_view dir, bool allow_home) {
+    web_files::transfer_service_t service {std::filesystem::path {}};
+    service.set_root_dir(web_files::default_root_dir(allow_home), web_files_default_subdir(allow_home));
+    service.set_extra_blocked_paths_provider(host_web_files_blocked_paths);
+    return service.prepare_default_dir(dir);
+  }
+
   web_files::transfer_service_t &web_files_service() {
     auto &svc = web_files::default_service();
     const bool allow_home = config::sunshine.web_files_allow_home;
@@ -4579,10 +4540,7 @@ namespace confighttp {
       const int prev_mode = g_web_files_init_mode.load(std::memory_order_relaxed);
       if (prev_mode != desired_mode || svc.root_dir() != desired_root || !svc.has_extra_blocked_paths_provider()) {
         if (svc.root_dir() != desired_root) {
-          svc.set_root_dir(
-            desired_root,
-            allow_home ? std::string(web_files::DEFAULT_SUBDIR) : std::string {}
-          );
+          svc.set_root_dir(desired_root, web_files_default_subdir(allow_home));
         }
         if (!svc.has_extra_blocked_paths_provider()) {
           svc.set_extra_blocked_paths_provider(host_web_files_blocked_paths);

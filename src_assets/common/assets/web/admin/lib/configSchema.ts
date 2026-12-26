@@ -196,15 +196,7 @@ export function buildConfigPayload(
     const strVal = field?.type === 'bool' ? normalizeToggleValue(val, field.default) : String(val);
     const defVal = field?.type === 'bool' ? normalizeToggleValue(defaults[key], field.default) : (defaults[key] ?? '');
 
-    if (strVal === '') continue;
-    if (strVal === defVal && (!hasOrig || origVal === undefined || origVal === null || String(origVal) === '')) {
-      continue;
-    }
-    if (strVal === defVal && Object.prototype.hasOwnProperty.call(defaults, key)) {
-      // Live switches are applied only if present in the POST body.
-      if (field && !field.requiresRestart && hasOrig && String(origVal) !== strVal) payload[key] = strVal;
-      continue;
-    }
+    if (strVal === '' || strVal === defVal) continue;
     payload[key] = strVal;
   }
 
