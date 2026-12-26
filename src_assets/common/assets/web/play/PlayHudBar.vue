@@ -452,6 +452,8 @@ const vkeysOffsetX = ref(0);
 const warnOffsetX = ref(0);
 const toastOffsetX = ref(0);
 const measuredPopoverFlipUp = ref(false);
+/** Room for a popover on either side of the toolbar, in CSS pixels. */
+const popoverSpace = reactive({ above: 0, below: 0 });
 const disconnectArmed = ref(false);
 const localToast = ref('');
 const trackFade = reactive({ left: false, right: false, scrollable: false });
@@ -700,9 +702,10 @@ const popoverFlipUp = computed(() => {
 });
 
 const popoverAnchorStyle = computed(() => {
-  if (!popoverOffsetX.value) return null;
+  const space = popoverFlipUp.value ? popoverSpace.above : popoverSpace.below;
   return {
     '--pop-offset-x': `${Math.round(popoverOffsetX.value)}px`,
+    ...(space > 0 ? { '--pop-max-height': `${Math.floor(space)}px` } : null),
   };
 });
 
@@ -973,13 +976,24 @@ function closePopover() {
   measuredPopoverFlipUp.value = false;
 }
 
+/** Pick the side to open on and how tall the popover may get before it scrolls. */
+function measurePopoverSpace() {
+  if (!hudRef.value || typeof window === 'undefined') return;
+  const rect = hudRef.value.getBoundingClientRect();
+  const sa = getSafeAreaInsets();
+  const gap = 6 + 8; // offset from the toolbar + screen margin
+  measuredPopoverFlipUp.value = rect.bottom > window.innerHeight * 0.6;
+  popoverSpace.above = rect.top - gap - (sa.top || 0);
+  popoverSpace.below = window.innerHeight - rect.bottom - gap - (sa.bottom || 0);
+}
+
 function computePopoverOffset(anchorEl) {
   if (!anchorEl || !hudRef.value || typeof window === 'undefined') {
     popoverOffsetX.value = 0;
     return;
   }
+  measurePopoverSpace();
   const wrapperRect = hudRef.value.getBoundingClientRect();
-  measuredPopoverFlipUp.value = wrapperRect.bottom > window.innerHeight * 0.6;
   const anchorRect = anchorEl.getBoundingClientRect();
   const wrapperCenterX = wrapperRect.left + wrapperRect.width / 2;
   const anchorCenterX = anchorRect.left + anchorRect.width / 2;
@@ -1025,6 +1039,7 @@ function updateAttachmentOffsets() {
   vkeysOffsetX.value = computeClampedAttachmentOffset(vkeysBarRef.value, wrapperCenterX);
   warnOffsetX.value = computeClampedAttachmentOffset(warnRef.value, wrapperCenterX);
   toastOffsetX.value = computeClampedAttachmentOffset(toastRef.value, wrapperCenterX);
+  if (activePopover.value) measurePopoverSpace();
 }
 
 function togglePopover(kind, anchorEl) {
@@ -1034,9 +1049,7 @@ function togglePopover(kind, anchorEl) {
     closePopover();
     return;
   }
-  if (hudRef.value && typeof window !== 'undefined') {
-    measuredPopoverFlipUp.value = hudRef.value.getBoundingClientRect().bottom > window.innerHeight * 0.6;
-  }
+  measurePopoverSpace();
   parentPopover.value = '';
   popoverAnchor = anchorEl;
   hideTip();

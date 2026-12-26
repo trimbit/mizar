@@ -55,6 +55,15 @@ test('player text uses only the shared sizes and three weights', () => {
   assert.deepEqual(offenders, []);
 });
 
+test('panels always have a height limit, or their content cannot be scrolled', () => {
+  // A dragged drawer is positioned with `bottom: auto`; without a limit it grows past a landscape phone screen.
+  for (const file of ['PlayDrawer.vue', 'PlayHudPopovers.vue']) {
+    const src = fs.readFileSync(path.join(PLAY_DIR, file), 'utf8');
+    assert.match(src, /max-height:/, file);
+    assert.doesNotMatch(src, /max-height:\s*none/, file);
+  }
+});
+
 test('Chinese and English texts cover the same keys', () => {
   const [zh, en] = [readLocale('zh'), readLocale('en')];
   assert.deepEqual(Object.keys(zh).filter((key) => !(key in en)), []);

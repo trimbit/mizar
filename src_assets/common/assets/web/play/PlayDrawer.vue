@@ -497,6 +497,7 @@ defineExpose({
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   font-size: var(--play-font-body);
@@ -559,7 +560,8 @@ defineExpose({
     top: max(6px, env(safe-area-inset-top));
     right: max(8px, env(safe-area-inset-right));
     bottom: max(6px, env(safe-area-inset-bottom));
-    max-height: none;
+    /* A dragged drawer drops `bottom`, so only this keeps the body scrollable */
+    max-height: calc(100dvh - max(6px, env(safe-area-inset-top)) - max(6px, env(safe-area-inset-bottom)));
   }
 
   .play-shell-drawer-header {
