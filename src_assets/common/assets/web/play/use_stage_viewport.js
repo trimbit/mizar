@@ -6,9 +6,12 @@ import {
   computeVideoPresentationStyle,
   computeViewportGesture,
   computeWindowResolution,
+  pickRotationResolution,
 } from './play_settings.js';
 
 const VIEWPORT_RESET_FALLBACK_MS = 280;
+const ROTATION_VERIFY_MS = 400;
+const RESIZE_REPEAT_GUARD_MS = 2000;
 
 /**
  * Owns stage geometry, portrait-split adaptation, viewport zoom/pan, soft keyboard proxy
@@ -60,6 +63,8 @@ export function useStageViewport({
   let kbFallbackTimer = null;
   let resizeTimer = null;
   let orientationTimer = null;
+  const settledResolutions = { portrait: null, landscape: null };
+  let lastResizeRequest = null;
   let defaultThemeColor = '#0f172a';
   let defaultViewportContent = '';
   let stageListenersAbort = null;
@@ -330,7 +335,17 @@ export function useStageViewport({
     orientationTimer = null;
   }
 
-  function maybeResizeForCurrentWindow({ force = false } = {}) {
+  function orientationKey() {
+    return windowSize.width > windowSize.height ? 'landscape' : 'portrait';
+  }
+
+  function rememberSettledResolution() {
+    if (softKeyboardOpen.value) return;
+    const { width, height } = windowResolution.value;
+    settledResolutions[orientationKey()] = { width, height };
+  }
+
+  function maybeResizeForCurrentWindow({ force = false, resolution = null } = {}) {
     const session = getSession?.();
     if (!isStreaming.value || !session || softKeyboardOpen.value || multiSessionResizeLocked.value) {
       return;
@@ -339,7 +354,7 @@ export function useStageViewport({
       return;
     }
     syncWindowMetrics();
-    const target = windowResolution.value;
+    const target = resolution || windowResolution.value;
     const curW = negotiated.value?.width || stats.videoWidth || 0;
     const curH = negotiated.value?.height || stats.videoHeight || 0;
     if (Math.abs(target.width - curW) < 2 && Math.abs(target.height - curH) < 2) {
@@ -348,6 +363,18 @@ export function useStageViewport({
     if (!force && !form.dynamicResize) {
       return;
     }
+    // The settle check after a rotation can run before the host confirms the size already requested.
+    const now = Date.now();
+    if (
+      !force &&
+      lastResizeRequest?.session === session &&
+      lastResizeRequest.width === target.width &&
+      lastResizeRequest.height === target.height &&
+      now - lastResizeRequest.at < RESIZE_REPEAT_GUARD_MS
+    ) {
+      return;
+    }
+    lastResizeRequest = { session, width: target.width, height: target.height, at: now };
     session.requestResize(target.width, target.height);
   }
 
@@ -409,6 +436,7 @@ export function useStageViewport({
           return;
         }
         if (!wasStreaming) {
+          rememberSettledResolution();
           if (active) {
             const target = windowResolution.value;
             const curW = negotiated.value?.width || stats.videoWidth || 0;
@@ -595,10 +623,14 @@ export function useStageViewport({
       (typeof canResizeDisplay !== 'function' || canResizeDisplay())
     ) {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        maybeResizeForCurrentWindow({ force: false });
-      }, 250);
+      resizeTimer = setTimeout(resizeForSettledWindow, 250);
     }
+  }
+
+  function resizeForSettledWindow() {
+    syncWindowMetrics();
+    rememberSettledResolution();
+    maybeResizeForCurrentWindow({ force: false });
   }
 
   function onOrientationChange() {
@@ -610,11 +642,19 @@ export function useStageViewport({
         window.scrollTo(0, 0);
       }
       onResize();
-      // Rotation is a single discrete change that has settled by now: resize the display right away
-      // instead of waiting out another window-drag debounce.
+      // Resize right away when the final size is known, then verify once the viewport has settled.
+      // Any later resize event replaces this timer with the regular debounce.
       if (form.dynamicResize) {
+        const orientation = orientationKey();
+        const resolution = pickRotationResolution(windowResolution.value, settledResolutions[orientation], {
+          dpr: windowSize.dpr,
+          landscape: orientation === 'landscape',
+        });
+        if (resolution) {
+          maybeResizeForCurrentWindow({ force: false, resolution });
+        }
         clearTimeout(resizeTimer);
-        maybeResizeForCurrentWindow({ force: false });
+        resizeTimer = setTimeout(resizeForSettledWindow, ROTATION_VERIFY_MS);
       }
       if (isStreaming.value) {
         getSession?.()?.ensureVideoPlayback();

@@ -501,9 +501,10 @@ static BOOL waitForDisplayValidation(CGDirectDisplayID displayID, int expectedLo
       }
     }
 
-    if (!mirrored && now >= unmirrorSettleUntil && checkDisplayInList(displayID, NULL)) {
-      if (now >= minSettleUntil &&
-          validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
+    // The settle window also gates the LoDPI-twin exit below: WindowServer is still applying its own
+    // configuration right after activation and can revert a mode switch issued that early.
+    if (!mirrored && now >= minSettleUntil && now >= unmirrorSettleUntil && checkDisplayInList(displayID, NULL)) {
+      if (validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
                           expectedPixelWidth, expectedPixelHeight, expectedFPS, hidpi, NO)) {
         return validateDisplay(displayID, expectedLogicalWidth, expectedLogicalHeight,
                                expectedPixelWidth, expectedPixelHeight, expectedFPS, hidpi, YES);
@@ -681,8 +682,10 @@ static BOOL tryLegacyModeSelection(CGDirectDisplayID displayID,
     }
     CFRelease(wanted);
 
+    // The switch above is synchronous. If WindowServer reverted the first one, move on to the
+    // transactional switch quickly instead of waiting for a mode that will not come back.
     if (waitForModeMatch(displayID, expectedLogicalWidth, expectedLogicalHeight,
-                         expectedPixelWidth, expectedPixelHeight, 800)) {
+                         expectedPixelWidth, expectedPixelHeight, attempt == 1 ? 250 : 800)) {
       return YES;
     }
   }
@@ -853,7 +856,7 @@ static BOOL tryCreateActivateAndValidate(const char *stage,
                                         100, 1000, YES);
   if (hidpi && !valid) {
     tryLegacyModeSelection(resultID, logicalWidth, logicalHeight, backingWidth, backingHeight, fps);
-    // The early LoDPI-twin exit skips the settle window, so re-check mirroring after the switch.
+    // The mode switch can change the arrangement, so re-check mirroring as well.
     valid = waitForDisplayValidation(resultID, logicalWidth, logicalHeight,
                                      backingWidth, backingHeight, fps, hidpi,
                                      0, 300, YES);

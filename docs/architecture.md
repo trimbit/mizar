@@ -96,7 +96,8 @@ constraints. Spawning `vd_helper` isolates display ownership in a clean process:
 3. Forces extend mode (macOS may otherwise auto-mirror new virtual displays,
    hiding them from `CGGetActiveDisplayList`).
 4. Validates the resulting logical/pixel dimensions. A new display may start in
-   the 1x twin of a HiDPI mode; `vd_helper` then switches it explicitly. If the
+   the 1x twin of a HiDPI mode; `vd_helper` then switches it explicitly, after a
+   short settle window so WindowServer does not revert the switch. If the
    HiDPI mode is not synthesized, creation is retried with a descriptor sized
    exactly to the request, then with native 1x.
 5. Writes `<displayID> <potentialEDR>` to stdout (consumed by Mizar).

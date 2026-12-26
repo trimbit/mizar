@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Changing resolution, orientation or HiDPI scale while streaming, and reconnecting with a different resolution, now reshapes the existing virtual display instead of recreating it. New virtual displays query ScreenCaptureKit once instead of twice, and rotating a device no longer waits out the window-drag delay.
+- Changing resolution, orientation or HiDPI scale while streaming, and reconnecting with a different resolution, now reshapes the existing virtual display instead of recreating it. New virtual displays query ScreenCaptureKit once instead of twice, and rotating a device no longer waits out the window-drag delay or reshapes the display twice when iOS settles its portrait height late.
 - The default `/play` toolbar shows stream status, latency and a few everyday buttons instead of every control. Saved layouts are untouched; use Reset to defaults or the Suggested preset to switch. The old layout remains as the Full preset.
 - Redesign the `/play` toolbar with larger, quieter icon buttons, tooltips that include shortcuts, 44 px touch targets, hand-drawn sliders, a visible keyboard focus ring and reduced-motion support. Accent color is reserved for active and primary controls.
 - Opening quick settings with Ctrl+Alt+Shift+P lets you operate the panel from the keyboard. Clicking anywhere or closing the panel returns the keyboard to the host.

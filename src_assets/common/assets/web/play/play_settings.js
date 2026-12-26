@@ -1205,6 +1205,23 @@ export function computeWindowResolution(
   return { width: w, height: h };
 }
 
+export const ROTATION_SETTLE_MAX_DELTA_CSS_PX = 120;
+
+/**
+ * Pick the resolution to request right after a rotation, or null to wait for the viewport to settle.
+ *
+ * iOS briefly reports the full-screen height after rotating to portrait and subtracts the status bar
+ * about 250ms later. Requesting the interim size reshapes the display twice, so prefer the size this
+ * orientation settled on last time.
+ */
+export function pickRotationResolution(measured, settled, { dpr = 1, landscape = false } = {}) {
+  const maxDelta = ROTATION_SETTLE_MAX_DELTA_CSS_PX * (Number(dpr) || 1);
+  if (settled && settled.width === measured.width && Math.abs(settled.height - measured.height) <= maxDelta) {
+    return settled;
+  }
+  return landscape ? measured : null;
+}
+
 export const AUTO_PIXEL_SNAP_MAX_DELTA_PX = 12;
 
 /**
