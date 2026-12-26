@@ -707,7 +707,7 @@ final class ZeroPollingArchitectureTests: XCTestCase {
         }
         let state = LockedBox(DiscoverState())
 
-        let monitor = NWNetworkEndpointMonitor(debounceInterval: 0.05) {
+        let monitor = NWNetworkEndpointMonitor(debounceInterval: 0.5) {
             state.withValue {
                 $0.count += 1
                 return $0.list
