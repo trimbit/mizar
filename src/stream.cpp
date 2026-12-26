@@ -4414,6 +4414,14 @@ namespace stream {
       return true;
     }
 
+    /// Only the session's display thread changes its size and scale. Other threads read them through the session list.
+    static void publish_geometry(session_t &session, int width, int height, double scale) {
+      std::lock_guard lg {g_active_sessions_mutex};
+      session.config.monitor.width = width;
+      session.config.monitor.height = height;
+      session.virtual_display_scale = scale;
+    }
+
     bool resize_session(session_t &session, int &width_io, int &height_io, double &scale_io) {
       if (session.state.load(std::memory_order_acquire) != state_e::RUNNING) {
         width_io = session.config.monitor.width;
@@ -4485,9 +4493,7 @@ namespace stream {
         return false;
       }
 
-      session.config.monitor.width = width;
-      session.config.monitor.height = height;
-      session.virtual_display_scale = actual_scale;
+      publish_geometry(session, width, height, actual_scale);
       width_io = width;
       height_io = height;
       scale_io = actual_scale;
@@ -4501,7 +4507,7 @@ namespace stream {
 
     void set_virtual_display_scale(session_t &session, double scale) {
       if (std::isfinite(scale) && scale >= 1.0 && scale <= 2.0) {
-        session.virtual_display_scale = scale;
+        publish_geometry(session, session.config.monitor.width, session.config.monitor.height, scale);
 #ifdef __APPLE__
         local_control::notify_state_changed();
 #endif
@@ -4533,8 +4539,7 @@ namespace stream {
         return true;
       }
 
-      session.config.monitor.width = width;
-      session.config.monitor.height = height;
+      publish_geometry(session, width, height, session.virtual_display_scale);
       width_io = width;
       height_io = height;
       session.mail->event<video::resize_t>(mail::video_resize)->raise(video::resize_t {width, height});
