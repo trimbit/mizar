@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n';
 import AppShell from './components/AppShell.vue';
 import QrModal from './components/QrModal.vue';
 import ConfirmModal from './components/ConfirmModal.vue';
-import ToastStack, { type ToastItem } from './components/ToastStack.vue';
+import ToastStack from './components/ToastStack.vue';
 import MizarLogo from './components/MizarLogo.vue';
 import SetupView from './views/SetupView.vue';
 import LoginView from './views/LoginView.vue';
@@ -19,6 +19,7 @@ import UnreachableView from './views/UnreachableView.vue';
 const PlayApp = defineAsyncComponent(() => import('../play/PlayApp.vue'));
 import { api, ApiError, type HostEndpoint } from './lib/api';
 import { createAuthSession } from './lib/authSession';
+import { createToasts } from './lib/toasts';
 import { useHostStatus } from './lib/useHostStatus';
 import { mizarBridge } from './lib/mizarBridge';
 import {
@@ -40,8 +41,7 @@ const nativeEndpoints = ref<HostEndpoint[]>([]);
 
 const qrOpen = ref(false);
 const qrInitialUrl = ref<string | undefined>(undefined);
-const toasts = ref<ToastItem[]>([]);
-let nextToastId = 1;
+const { toasts, push: pushToast, dismiss: dismissToast, runAction, pause: pauseToasts, resume: resumeToasts } = createToasts();
 let unsubHostEvent: (() => void) | null = null;
 
 const isNative = computed(() => mizarBridge.isNative);
@@ -70,18 +70,6 @@ const allEndpoints = computed<HostEndpoint[]>(() => {
   }
   return Array.from(map.values());
 });
-
-function pushToast(payload: { tone: 'ok' | 'danger' | 'info'; message: string }) {
-  const id = nextToastId++;
-  toasts.value.push({ id, ...payload });
-  window.setTimeout(() => {
-    dismissToast(id);
-  }, 3600);
-}
-
-function dismissToast(id: number) {
-  toasts.value = toasts.value.filter((item) => item.id !== id);
-}
 
 // Unsaved settings live here, not in the settings page, so an expired login does not throw them away.
 const settingsEdits = shallowRef<Record<string, unknown>>({});
@@ -383,5 +371,5 @@ onBeforeUnmount(() => {
     @open-native-qr="openNativeQr"
   />
 
-  <ToastStack :toasts="toasts" @dismiss="dismissToast" />
+  <ToastStack :toasts="toasts" @dismiss="dismissToast" @action="runAction" @pause="pauseToasts" @resume="resumeToasts" />
 </template>

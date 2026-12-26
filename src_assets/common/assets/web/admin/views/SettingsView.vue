@@ -40,6 +40,7 @@ import {
   privateField,
   restoreDefaultStreamPresets,
   saveStreamPresets,
+  undoStreamPresets,
   updateStreamPreset,
   validValue,
   type StreamPreset,
@@ -61,6 +62,7 @@ import {
 } from '../lib/configSchema';
 import { mizarBridge } from '../lib/mizarBridge';
 import type { AdminRouteName } from '../lib/router';
+import type { ToastInput } from '../lib/toasts';
 
 const props = defineProps<{
   network: boolean;
@@ -75,7 +77,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'navigate', route: AdminRouteName): void;
   (e: 'credentials-updated'): void;
-  (e: 'toast', payload: { tone: 'ok' | 'danger' | 'info'; message: string }): void;
+  (e: 'toast', payload: ToastInput): void;
 }>();
 
 /** Unsaved values by key. The app keeps them, so they survive this page being replaced by the login screen. */
@@ -240,12 +242,38 @@ function streamPresetLabel(preset: StreamPreset) {
 function openPresetDialog() {
   creatingPreset.value = false;
   renamingPreset.value = false;
+  presetNotice.value = undefined;
+  streamPresets.value = loadStreamPresets();
   if (matchedPreset.value) {
     selectedPresetId.value = matchedPreset.value.id;
   } else if (!streamPresets.value.some((p) => p.id === selectedPresetId.value)) {
     selectedPresetId.value = streamPresets.value[0]?.id ?? '';
   }
   presetDialog.value?.showModal();
+}
+/** The result is shown next to the buttons as well, because that is where the user is looking. */
+const presetNotice = ref<ToastInput>();
+function savePresets(next: StreamPreset[], message: string, undoable = false) {
+  const before = streamPresets.value;
+  streamPresets.value = next;
+  if (!saveStreamPresets(next)) {
+    streamPresets.value = before;
+    presetNotice.value = { tone: 'danger', message: t('prefs.presetSaveFailed') };
+    emit('toast', presetNotice.value);
+    return false;
+  }
+  presetNotice.value = {
+    tone: 'ok',
+    message,
+    action: undoable
+      ? {
+          label: t('common.undo'),
+          run: () => savePresets(undoStreamPresets(loadStreamPresets(), before, next), t('prefs.presetUndone')),
+        }
+      : undefined,
+  };
+  emit('toast', presetNotice.value);
+  return true;
 }
 function selectStreamPresetTab(id: string) {
   selectedPresetId.value = id;
@@ -261,12 +289,10 @@ function startCreateStreamPreset() {
 function confirmCreateStreamPreset() {
   const created = createStreamPresetFromDraft(newPresetName.value, draft.value);
   if (!created) return;
-  streamPresets.value = [...streamPresets.value, created];
-  saveStreamPresets(streamPresets.value);
+  if (!savePresets([...streamPresets.value, created], t('prefs.presetSaved', { name: created.name }))) return;
   selectedPresetId.value = created.id;
   creatingPreset.value = false;
   newPresetName.value = '';
-  emit('toast', { tone: 'ok', message: t('prefs.presetSaved', { name: created.name }) });
 }
 function startRenameStreamPreset() {
   const target = selectedPresetItem.value;
@@ -283,37 +309,31 @@ function confirmRenameStreamPreset() {
   const target = selectedPresetItem.value;
   const nextName = renamePresetName.value.trim();
   if (!target || !nextName) return;
-  streamPresets.value = updateStreamPreset(streamPresets.value, target.id, { name: nextName });
-  saveStreamPresets(streamPresets.value);
+  const next = updateStreamPreset(streamPresets.value, target.id, { name: nextName });
+  if (!savePresets(next, t('prefs.presetUpdated', { name: nextName }), true)) return;
   renamingPreset.value = false;
   renamePresetName.value = '';
-  emit('toast', { tone: 'ok', message: t('prefs.presetUpdated', { name: nextName }) });
 }
 function updateSelectedStreamPresetFromDraft() {
   const target = selectedPresetItem.value;
   if (!target) return;
-  streamPresets.value = updateStreamPreset(streamPresets.value, target.id, { draft: draft.value });
-  saveStreamPresets(streamPresets.value);
-  emit('toast', { tone: 'ok', message: t('prefs.presetUpdated', { name: streamPresetLabel(target) }) });
+  const next = updateStreamPreset(streamPresets.value, target.id, { draft: draft.value });
+  savePresets(next, t('prefs.presetUpdated', { name: streamPresetLabel(target) }), true);
 }
 function removeSelectedStreamPreset() {
   const target = selectedPresetItem.value;
   if (!target) return;
-  const label = streamPresetLabel(target);
-  streamPresets.value = deleteStreamPreset(streamPresets.value, target.id);
-  saveStreamPresets(streamPresets.value);
+  const next = deleteStreamPreset(streamPresets.value, target.id);
+  savePresets(next, t('prefs.presetDeleted', { name: streamPresetLabel(target) }), true);
   renamingPreset.value = false;
-  emit('toast', { tone: 'info', message: t('prefs.presetDeleted', { name: label }) });
 }
 function resetStreamPresets() {
-  streamPresets.value = restoreDefaultStreamPresets(streamPresets.value);
-  saveStreamPresets(streamPresets.value);
+  savePresets(restoreDefaultStreamPresets(streamPresets.value), t('prefs.presetRestored'), true);
   renamingPreset.value = false;
   creatingPreset.value = false;
   if (!streamPresets.value.some((p) => p.id === selectedPresetId.value)) {
     selectedPresetId.value = streamPresets.value[0]?.id ?? '';
   }
-  emit('toast', { tone: 'ok', message: t('prefs.presetRestored') });
 }
 function applyPreset() {
   const target = selectedPresetItem.value;
@@ -1086,6 +1106,10 @@ onMounted(() => {
           <RotateCcw :size="13" />{{ t('prefs.presetRestoreDefaults') }}
         </button>
       </div>
+      <div v-if="presetNotice" class="mz-alert preset-notice" :class="presetNotice.tone">
+        <span>{{ presetNotice.message }}</span>
+        <button v-if="presetNotice.action" class="mz-btn mz-btn-sm" @click="presetNotice.action.run">{{ presetNotice.action.label }}</button>
+      </div>
       <template v-if="selectedPresetItem">
         <p class="mz-hint">{{ t('prefs.presetHint') }}</p>
         <div class="diff captions"><span>{{ t('prefs.field') }}</span><span>{{ t('prefs.next') }}</span><span>{{ t('prefs.preset') }}</span></div>
@@ -1163,6 +1187,7 @@ onMounted(() => {
 .diff:not(.captions) span:last-child { color: var(--mz-accent); }
 .preset-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--mz-divider); }
 .preset-toolbar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.preset-notice { align-items: center; justify-content: space-between; margin-top: 10px; }
 .preset-inline-form { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
 .preset-inline-form-grow { flex: 1; min-width: 180px; margin-top: 0; }
 .preset-inline-form .mz-input { flex: 1; min-width: 0; padding: 5px 8px; font-size: 13px; }

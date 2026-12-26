@@ -17,9 +17,11 @@ const file = ref<HTMLInputElement>();
 const snapshots = ref<ConfigBackup[]>([]);
 const key = ['mizar', 'settings', 'snapshots', 'v1'].join('.');
 const error = ref('');
+const done = ref('');
 const busy = ref(false);
 function open() {
   error.value = '';
+  done.value = '';
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '[]');
     snapshots.value = Array.isArray(saved) ? saved.filter(s => Number.isFinite(s?.createdAt)).slice(0, 5) : [];
@@ -44,6 +46,7 @@ async function load() {
 }
 async function save(local: boolean) {
   error.value = '';
+  done.value = '';
   busy.value = true;
   try {
     const backup = makeBackup(props.schema, props.values);
@@ -51,7 +54,8 @@ async function save(local: boolean) {
       const next = [backup, ...snapshots.value].slice(0, 5);
       localStorage.setItem(key, JSON.stringify(next));
       snapshots.value = next;
-      emit('toast', { tone: 'ok', message: t('prefs.backupDone') });
+      done.value = t('prefs.backupDone');
+      emit('toast', { tone: 'ok', message: done.value });
     } else {
       await mizarBridge.exportDiagnostics(backup, 'mizar-settings-' + new Date().toISOString().slice(0, 10) + '.json');
     }
@@ -78,6 +82,7 @@ async function save(local: boolean) {
       <input ref="file" type="file" hidden accept=".json,application/json" @change="load" />
     </div>
     <p v-if="error" class="mz-alert danger" role="alert">{{ error }}</p>
+    <p v-else-if="done" class="mz-alert ok">{{ done }}</p>
     <p v-if="!snapshots.length" class="mz-empty">{{ t('prefs.noSnapshots') }}</p>
     <div v-for="backup in snapshots" :key="backup.createdAt" class="mz-form-row">
       <span>{{ new Date(backup.createdAt).toLocaleString(locale) }}</span>

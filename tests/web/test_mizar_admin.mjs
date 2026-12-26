@@ -14,6 +14,7 @@ import {
   restoreDefaultStreamPresets,
   saveStreamPresets,
   selectedPreset,
+  undoStreamPresets,
   updateStreamPreset,
 } from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
 import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
@@ -317,6 +318,29 @@ test('editable admin streaming presets support create, rename, overwrite, delete
   // Deleting all presets persists empty list
   saveStreamPresets([], storage);
   assert.deepEqual(loadStreamPresets(storage), []);
+});
+
+test('undoing a preset change brings back that preset and keeps later changes to the others', () => {
+  const start = createDefaultStreamPresets();
+  const [first, second] = start;
+  const ids = (list) => list.map((p) => p.id);
+
+  const deleted = deleteStreamPreset(start, second.id);
+  const added = { id: 'mine', name: 'Mine', values: { max_bitrate: '9000' } };
+  const undone = undoStreamPresets([...deleted, added], start, deleted);
+  assert.deepEqual(ids(undone), [...ids(start), 'mine'], 'the deleted preset returns to its place');
+
+  const overwritten = updateStreamPreset(start, first.id, { values: { max_bitrate: '1' } });
+  const renamedSince = updateStreamPreset(overwritten, second.id, { name: 'Renamed' });
+  const restored = undoStreamPresets(renamedSince, start, overwritten);
+  assert.deepEqual(restored[0], first);
+  assert.equal(restored[1].name, 'Renamed');
+
+  // Restoring the defaults brings back a preset the user had deleted. Undoing it removes that one again.
+  const custom = [overwritten[0], ...start.slice(2), added];
+  const defaults = restoreDefaultStreamPresets(custom);
+  assert.deepEqual(undoStreamPresets(defaults, custom, defaults).map((p) => p.id).sort(), ids(custom).sort());
+  assert.deepEqual(undoStreamPresets(defaults, custom, defaults).find((p) => p.id === first.id), overwritten[0]);
 });
 
 test('restoring defaults omits them because the core resets omitted settings', () => {

@@ -841,8 +841,14 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
 /* Toast Stack */
 .mz-toast-stack {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
+  /* The rest undoes the browser defaults for a popover. */
+  inset: auto 18px 18px auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
+  color: inherit;
   z-index: 150;
   display: flex;
   flex-direction: column;
@@ -863,6 +869,12 @@ dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
   padding: 10px 14px;
   box-shadow: var(--mz-shadow-md);
   font-size: 13px;
+}
+
+.mz-toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .mz-toast.ok {
