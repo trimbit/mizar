@@ -10,6 +10,8 @@ import type { AdminRouteName } from '../lib/router';
 import type { ServerStatus } from '../lib/api';
 import { currentTheme, selectTheme } from '../../theme';
 
+const toolbox = import.meta.env.DEV && import.meta.env.VITE_MIZAR_TOOLBOX === '1'
+  ? { href: '/toolbox', zh: '开发工具箱', en: 'Dev toolbox' } : null;
 const props = defineProps<{
   route: AdminRouteName;
   locale: 'zh' | 'en';
@@ -98,6 +100,9 @@ watch(() => props.route, closeDrawer);
             <span v-if="link.name === 'overview' && sessions && !stale" class="nav-text count tabular">{{ sessions }}</span>
           </button>
         </div>
+        <a v-if="toolbox && !playOnly" :href="toolbox.href" target="_blank" rel="noopener" class="mz-nav-item" :title="toolbox[locale]">
+          <Activity :size="17" /><span class="nav-text">{{ toolbox[locale] }}</span>
+        </a>
       </nav>
       <div class="mz-sidebar-foot">
         <button class="mz-nav-item" :class="{ active: route === 'play' }" :title="t('nav.play')" :aria-label="t('nav.play')" @click="go('play')">

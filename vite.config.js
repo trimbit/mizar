@@ -29,14 +29,15 @@ function rewriteCookieForHttpDev(cookie) {
   return String(cookie).replace(/;\s*Secure\b/gi, '');
 }
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(async ({ command }) => ({
   resolve: {
     alias: {
       vue: 'vue/dist/vue.esm-bundler.js',
     },
   },
   base: command === 'serve' ? '/' : './',
-  plugins: [vue()],
+  plugins: [vue(), ...(command === 'serve' && process.env.VITE_MIZAR_TOOLBOX === '1'
+    ? [(await import('./tools/toolbox/server.mjs')).toolbox(devPort)] : [])],
   root: resolve(assetsSrcPath),
   server: {
     host: devHost,

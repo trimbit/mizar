@@ -1798,6 +1798,35 @@ export class WebRtcStreamSession {
       iceProtocol,
     };
 
+      if (import.meta.env?.DEV && import.meta.env.VITE_MIZAR_TOOLBOX === '1' && videoInbound) {
+        const video = this.videoEl;
+        const previous = this._devProbe;
+        if (!previous && video?.requestVideoFrameCallback) {
+          const seen = () => {
+            if (this.videoEl !== video || !this._devProbe) return;
+            this._devCallbacks++;
+            video.requestVideoFrameCallback(seen);
+          };
+          this._devCallbacks = 0;
+          video.requestVideoFrameCallback(seen);
+        }
+        const current = this._devProbe = {
+          now, composite: this._devCallbacks, render: video?._devDraws,
+          frames: videoInbound.framesDecoded, decode: videoInbound.totalDecodeTime,
+          buffer: videoInbound.jitterBufferDelay, emitted: videoInbound.jitterBufferEmittedCount,
+        };
+        if (previous && now > previous.now && typeof BroadcastChannel !== 'undefined') {
+          const delta = key => current[key] - previous[key];
+          const rate = (key, base = 'now') => delta(key) >= 0 && delta(base) > 0
+            ? delta(key) * 1000 / delta(base) : undefined;
+          const channel = new BroadcastChannel('mizar-dev-video');
+          channel.postMessage({
+            fps: rate('frames'), decodeMs: rate('decode', 'frames'), bufferMs: rate('buffer', 'emitted'),
+            drops: videoInbound.framesDropped, composite: rate('composite'), render: rate('render'),
+          });
+          channel.close();
+        }
+      }
       if (this.statsUiVisible || !this._sentInitialStats) {
         this._sentInitialStats = true;
         this.callbacks.onStats?.(summary);
@@ -1900,6 +1929,7 @@ export class WebRtcStreamSession {
     }
     this._detachVideoPlaybackListeners();
     if (this.videoEl) {
+      if (import.meta.env?.DEV && import.meta.env.VITE_MIZAR_TOOLBOX === '1') this._devProbe = null;
       this.videoEl.srcObject = null;
     }
     this.remoteStream = null;

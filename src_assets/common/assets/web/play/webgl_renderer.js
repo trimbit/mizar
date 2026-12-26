@@ -539,6 +539,9 @@ export class WebGlVideoRenderer {
       gl.uniform1f(this.uniforms.uSharpness, this.sharpness);
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (import.meta.env?.DEV && import.meta.env.VITE_MIZAR_TOOLBOX === '1') {
+        this.videoEl._devDraws = (this.videoEl._devDraws || 0) + 1;
+      }
       this.consecutiveRenderErrors = 0;
     } catch (err) {
       this.consecutiveRenderErrors += 1;
