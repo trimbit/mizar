@@ -399,7 +399,8 @@ namespace mizar_diagnostics {
       localtime_r(&seconds, &local);
       char text[32] {};
       std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &local);
-      return std::format("{}.{:03}", text, ms % 1000);
+      // Not the array itself: the libc++ of Xcode 16 would also print the zero bytes after the text.
+      return std::format("{}.{:03}", std::string_view {text}, ms % 1000);
     };
     if (from_ms < 0 || until_ms < from_ms || max_lines < 3) {
       return {};
