@@ -525,8 +525,9 @@ static NSString *fallbackDisplayName(CGDirectDisplayID displayID) {
 - (dispatch_semaphore_t)captureVideo:(VideoFrameCallbackBlock)videoCallback {
     @synchronized(self) {
         // Hot-resume path: reuse the already-running SCStream after an in-place resolution update
-        // without stopping/restarting capture or re-querying SCShareableContent.
-        if (self.stream && !self.stopping && _activeConfig) {
+        // without stopping/restarting capture or re-querying SCShareableContent. A cursor change made
+        // while the capture was paused needs a restart, because a live stream cannot turn the cursor on.
+        if (self.stream && !self.stopping && _activeConfig && _activeConfig.showsCursor == _showsCursor) {
             self.videoCallback = videoCallback;
             self.captureSignal = dispatch_semaphore_create(0);
             return self.captureSignal;
