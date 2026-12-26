@@ -18,6 +18,7 @@ import {
   updateStreamPreset,
 } from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
 import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
+import { isOpenCommand, openCommand, opensApp } from '../../src_assets/common/assets/web/admin/lib/appCommand.ts';
 import { clientKey, clientRows, groupBrowsers } from '../../src_assets/common/assets/web/admin/lib/browserClients.ts';
 import { api, ApiError, browserKey } from '../../src_assets/common/assets/web/admin/lib/api.ts';
 
@@ -918,4 +919,18 @@ test('client rows keep Moonlight and web identities separate even when IDs and n
   assert.equal(rows[1].live.length, 0);
   const closed = clientRows(paired, web, [], history);
   assert.deepEqual(closed.map(row => row.key), ['webrtc:same', 'moonlight:same', 'moonlight:other']);
+});
+
+test('an app from the Mac is opened by its path and recognized in the app list', () => {
+  const path = '/Applications/Some App.app';
+  const cmd = openCommand(path);
+  assert.equal(cmd, '/usr/bin/open "/Applications/Some App.app"');
+  assert.ok(isOpenCommand(cmd));
+  assert.ok(!isOpenCommand('open -a Steam'));
+  for (const bad of ['/Applications/A".app', '/Applications/$(HOME).app', '/Applications/A\\.app', '/Applications/A\n.app']) assert.equal(openCommand(bad), null);
+  assert.ok(opensApp({ name: '', cmd }, path));
+  assert.ok(opensApp({ name: '', cmd: '"/Applications/Some App.app/Contents/MacOS/Some"' }, path), 'added by an earlier version');
+  assert.ok(opensApp({ name: '', detached: [cmd] }, path));
+  assert.ok(!opensApp({ name: '', cmd: openCommand('/Applications/Some App.app.old/Other.app') }, path));
+  assert.ok(!opensApp({ name: 'Desktop' }, path));
 });

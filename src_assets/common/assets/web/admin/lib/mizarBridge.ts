@@ -40,6 +40,8 @@ export interface PickDialogOptions {
 
 export interface PickedApplication {
   name: string;
+  /** The .app bundle */
+  path: string;
   executablePath: string;
   iconPNG?: string;
 }
@@ -55,7 +57,7 @@ export interface MizarNativeApi {
   openPermissionSettings?: (kind: string) => Promise<unknown>;
   getLoginItem?: () => Promise<boolean | { enabled?: boolean; status?: string; [key: string]: unknown }>;
   setLoginItem?: (enabled: boolean) => Promise<boolean | { enabled?: boolean; status?: string; [key: string]: unknown }>;
-  pickFile?: (options?: PickDialogOptions) => Promise<string | string[] | { path?: string; paths?: string[]; cancelled?: boolean; application?: PickedApplication } | null>;
+  pickFile?: (options?: PickDialogOptions) => Promise<string | string[] | { path?: string; paths?: string[]; cancelled?: boolean; application?: Omit<PickedApplication, 'path'> } | null>;
   pickDirectory?: (options?: PickDialogOptions) => Promise<string | { path?: string; cancelled?: boolean } | null>;
   exportDiagnostics?: (payload: unknown) => Promise<{ saved?: boolean; path?: string; cancelled?: boolean } | boolean>;
   getNetworkEndpoints?: () => Promise<NativeEndpoint[] | { endpoints?: NativeEndpoint[] }>;
@@ -238,8 +240,9 @@ export function createMizarBridge(win: { __MIZAR__?: MizarNativeApi } | undefine
         defaultPath: '/Applications',
       });
       if (!result || typeof result !== 'object' || Array.isArray(result) || result.cancelled) return null;
-      if (result.path && !result.application?.executablePath) throw new Error(title);
-      return result.application ?? null;
+      if (!result.path) return null;
+      if (!result.application?.executablePath) throw new Error(title);
+      return { ...result.application, path: result.path };
     },
     async pickDirectory(options?: PickDialogOptions): Promise<string | null> {
       if (!native?.pickDirectory) return null;

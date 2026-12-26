@@ -150,6 +150,13 @@ export interface StreamApp {
   index?: number;
 }
 
+/** An application found on the Mac */
+export interface InstalledApp {
+  name: string;
+  path: string;
+  system?: boolean;
+}
+
 // A per-origin display hint only. Authentication always uses the session cookie.
 let memoryKey: string | undefined;
 export function browserKey(): string {
@@ -391,6 +398,11 @@ export const api = {
       etag: headers.get('ETag'),
     };
   },
+  async getInstalledApps(): Promise<InstalledApp[]> {
+    const { data } = await requestJson<{ apps?: InstalledApp[] }>('/api/apps/installed');
+    return Array.isArray(data?.apps) ? data.apps : [];
+  },
+  installedAppIcon: (path: string) => `/api/apps/installed/icon?path=${encodeURIComponent(path)}`,
   async saveApp(app: StreamApp, etag: string | null): Promise<{ status: boolean; error?: string }> {
     const headers: Record<string, string> = {};
     if (etag) headers['If-Match'] = etag;

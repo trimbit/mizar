@@ -45,11 +45,12 @@ test('every page starts with the same row of tabs and has at least two of them',
   assert.deepEqual(own, [], 'pages have no navigation besides PageTabs.vue');
 });
 
-test('the search in the top bar is the only one', () => {
+test('the search in the top bar is the only one on a page', () => {
   assert.match(read('admin/components/AppShell.vue'), /<GlobalSearch /);
   const others = vueFiles('admin').filter((file) => !file.endsWith('GlobalSearch.vue'))
     .filter((file) => /type="search"|role="search|searchPlaceholder/.test(read(file)));
-  assert.deepEqual(others, []);
+  // The dialog covers the top bar and searches the apps installed on the Mac, which are not part of the console.
+  assert.deepEqual(others.map((file) => file.split('/').pop()), ['AddAppDialog.vue']);
 });
 
 test('pages, tabs and the things on them have a name in both languages, and the target exists', () => {

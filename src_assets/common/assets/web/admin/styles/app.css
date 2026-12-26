@@ -965,6 +965,12 @@ dialog.mz-sheet {
   overflow-y: auto;
 }
 dialog.mz-sheet::backdrop { background: var(--mz-backdrop); }
+.mz-modal-title {
+  margin: 0;
+  font-size: var(--mz-font-display);
+  font-weight: 600;
+}
+
 .mz-modal-lg {
   max-width: 720px;
 }

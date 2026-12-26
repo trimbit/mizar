@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
-  ArrowDown, ArrowUp, Copy, Grid2X2, GripVertical, List, Monitor, Play, RotateCw,
+  ArrowDown, ArrowUp, ChevronDown, ChevronUp, Copy, Grid2X2, GripVertical, List, Monitor, Play, RotateCw,
   Edit3,
   FolderOpen,
   FileCode2,
@@ -10,15 +10,18 @@ import {
   Layers,
   Plus,
   RefreshCw,
+  Sliders,
   Square,
   Terminal,
   Trash2,
   X,
 } from 'lucide-vue-next';
 import PageTabs from '../../PageTabs.vue';
+import AddAppDialog from '../components/AddAppDialog.vue';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
-import { api, ApiError, type ServerStatus, type StreamApp } from '../lib/api';
+import { api, ApiError, type InstalledApp, type ServerStatus, type StreamApp } from '../lib/api';
+import { isOpenCommand, openCommand } from '../lib/appCommand';
 import { createDraftGuard } from '../lib/draftGuard';
 import { errorText } from '../lib/errorText';
 import { hostReasonText } from '../lib/hostErrors';
@@ -48,7 +51,7 @@ const failedCovers = ref<Record<number, boolean>>({});
 
 const editorOpen = ref(false);
 const editingIndex = ref(-1);
-const form = ref<StreamApp>({
+const blankApp = (): StreamApp => ({
   name: '',
   output: '',
   cmd: '',
@@ -61,6 +64,13 @@ const form = ref<StreamApp>({
   'prep-cmd': [],
   detached: [],
 });
+const form = ref<StreamApp>(blankApp());
+const advancedOpen = ref(false);
+/** Image chosen in the editor, shown before the app is saved */
+const newCover = ref('');
+const choosing = ref(false);
+/** Path of the application that is being added */
+const adding = ref('');
 const saving = ref(false);
 const uploadingCover = ref(false);
 const editorGuard = createDraftGuard({
@@ -177,19 +187,14 @@ async function loadApps() {
 
 function openAdd() {
   editingIndex.value = -1;
-  form.value = {
-    name: '',
-    output: '',
-    cmd: '',
-    'working-dir': '',
-    'image-path': '',
-    'exclude-global-prep-cmd': false,
-    'auto-detach': true,
-    'wait-all': true,
-    'exit-timeout': 5,
-    'prep-cmd': [],
-    detached: [],
-  };
+  form.value = blankApp();
+  showEditor();
+}
+
+function showEditor() {
+  choosing.value = false;
+  advancedOpen.value = false;
+  newCover.value = '';
   editorGuard.begin();
   editorOpen.value = true;
 }
@@ -198,40 +203,59 @@ function openEdit(index: number) {
   const source = apps.value[index];
   if (!source) return;
   editingIndex.value = index;
-  const copy = JSON.parse(JSON.stringify(source)) as StreamApp;
-  copy.output ??= '';
-  copy.cmd ??= '';
-  copy['working-dir'] ??= '';
-  copy['image-path'] ??= '';
-  copy['exclude-global-prep-cmd'] ??= false;
-  copy['auto-detach'] ??= true;
-  copy['wait-all'] ??= true;
-  copy['exit-timeout'] ??= 5;
+  const copy = { ...blankApp(), ...(JSON.parse(JSON.stringify(source)) as StreamApp) };
   copy['prep-cmd'] = Array.isArray(copy['prep-cmd']) ? copy['prep-cmd'] : [];
   copy.detached = Array.isArray(copy.detached) ? copy.detached : [];
   form.value = copy;
-  editorGuard.begin();
-  editorOpen.value = true;
+  showEditor();
 }
 
-async function chooseApplication() {
+/** Adds an application with its own name and icon. The editor is only needed to change something. */
+async function addInstalled(app: InstalledApp, iconPNG?: string) {
+  if (adding.value) return;
+  adding.value = app.path;
   try {
-    const picked = await mizarBridge.pickApplication(t('apps.chooseApp'));
-    if (!picked) return;
-    if (/["\r\n]/.test(picked.executablePath)) throw new Error(t('apps.invalidPath'));
-    openAdd();
-    form.value.name = picked.name;
-    form.value.cmd = `"${picked.executablePath}"`;
-    if (picked.iconPNG) {
-      uploadingCover.value = true;
-      const draft = form.value;
-      const cover = await api.uploadCover({ key: `mizar_${Date.now()}`, data: picked.iconPNG });
-      if (!draft['image-path']) draft['image-path'] = cover.path;
-    }
-  } catch (error) {
-    emit('toast', { tone: 'danger', message: errorText(error, t, 'apps.invalidPath') });
+    const cmd = openCommand(app.path);
+    if (!cmd) throw new Error(t('apps.invalidPath'));
+    // Without an icon the list shows the first letter.
+    const cover = await uploadIcon(app, iconPNG).catch(() => '');
+    const entry: StreamApp = { ...blankApp(), name: app.name, cmd, index: -1, ...(cover && { 'image-path': cover }) };
+    if (!cover) delete entry['image-path'];
+    const res = await api.saveApp(entry, etag.value);
+    if (!res?.status) throw new Error(hostReasonText(res?.error, t) || t('common.unknownError'));
+    await loadApps();
+    return true;
+  } catch (err) {
+    await catalogError(err);
   } finally {
-    uploadingCover.value = false;
+    adding.value = '';
+  }
+}
+
+async function uploadIcon(app: InstalledApp, iconPNG?: string) {
+  let data = iconPNG;
+  if (!data) {
+    const res = await fetch(api.installedAppIcon(app.path));
+    if (!res.ok) return '';
+    data = toBase64(await res.arrayBuffer());
+  }
+  return (await api.uploadCover({ key: `mizar_${Date.now()}`, data })).path;
+}
+
+function toBase64(buffer: ArrayBuffer) {
+  let binary = '';
+  for (const byte of new Uint8Array(buffer)) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+/** For applications outside the usual folders */
+async function browseApplication() {
+  try {
+    const picked = await mizarBridge.pickApplication(t('apps.otherLocation'));
+    // This one may not be in the list, where the others are marked as added.
+    if (picked && await addInstalled(picked, picked.iconPNG)) emit('toast', { tone: 'ok', message: t('apps.addedToast', { name: picked.name }) });
+  } catch {
+    emit('toast', { tone: 'danger', message: t('apps.invalidPath') });
   }
 }
 
@@ -245,17 +269,15 @@ async function pickWorkingDir() {
   if (picked) form.value['working-dir'] = picked;
 }
 
-async function pickCoverFile() {
-  const picked = await mizarBridge.pickFile({
-    title: t('apps.imagePath'),
-    allowedExtensions: ['png'],
-    allowedTypes: ['public.png'],
-  });
-  if (picked) form.value['image-path'] = picked;
-}
-
-function triggerPngUpload() {
-  coverInput.value?.click();
+/** Clients only show PNG covers, so any other image is converted. */
+async function toPng(file: File) {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 1024 / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png');
 }
 
 async function handleCoverUpload(event: Event) {
@@ -263,24 +285,14 @@ async function handleCoverUpload(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
-  if (file.type !== 'image/png' || file.size > 10 * 1024 * 1024) {
-    emit('toast', { tone: 'danger', message: t('apps.coverInvalid') });
-    return;
-  }
   uploadingCover.value = true;
   try {
     const draft = form.value;
-    const originalPath = draft['image-path'];
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    const base64 = btoa(binary);
-    const key = `mizar_${Date.now()}_${(form.value.name || 'app').replace(/[^a-zA-Z0-9]/g, '').slice(0, 16) || 'app'}`;
-    const res = await api.uploadCover({ key, data: base64 });
-    if (res?.path && draft === form.value && originalPath === draft['image-path']) {
+    const png = await toPng(file).catch(() => { throw new Error(t('apps.coverInvalid')); });
+    const res = await api.uploadCover({ key: `mizar_${Date.now()}`, data: png.split(',')[1] });
+    if (draft === form.value) {
       draft['image-path'] = res.path;
-      emit('toast', { tone: 'ok', message: t('apps.coverUploaded') });
+      newCover.value = png;
     }
   } catch (err) {
     emit('toast', { tone: 'danger', message: errorText(err, t) });
@@ -288,6 +300,13 @@ async function handleCoverUpload(event: Event) {
     uploadingCover.value = false;
   }
 }
+/** What the editor shows as cover: the new image, or the saved one as long as it was not removed */
+const editorCover = computed(() => {
+  if (!form.value['image-path']) return '';
+  if (newCover.value) return newCover.value;
+  const index = apps.value.findIndex((app) => app['image-path'] === form.value['image-path']);
+  return index < 0 || failedCovers.value[index] ? '' : `/api/covers/${index}?v=${encodeURIComponent(etag.value || '')}`;
+});
 
 function addPrepCmd() {
   if (!form.value['prep-cmd']) form.value['prep-cmd'] = [];
@@ -368,9 +387,11 @@ async function runCloseRunning() {
 
 function onKeydown(event: KeyboardEvent) {
   // The confirmation handles Escape first. Escape that ends text composition is not meant for the editor.
-  if (event.key !== 'Escape' || !editorOpen.value || event.defaultPrevented || event.isComposing) return;
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+  if (!editorOpen.value && !choosing.value) return;
   event.preventDefault();
-  editorGuard.requestClose();
+  if (editorOpen.value) editorGuard.requestClose();
+  else choosing.value = false;
 }
 
 onMounted(() => {
@@ -393,10 +414,7 @@ onBeforeUnmount(() => {
       <button type="button" class="mz-btn mz-btn-icon mz-btn-sm" :title="t(listLayout ? 'apps.grid' : 'apps.list')" @click="selectLayout(!listLayout)">
         <component :is="listLayout ? Grid2X2 : List" :size="15" />
       </button>
-      <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" :disabled="catalogBusy || uploadingCover" @click="chooseApplication">
-        <FolderOpen :size="14" /> {{ t('apps.chooseApp') }}
-      </button>
-      <button type="button" class="mz-btn mz-btn-primary mz-btn-sm" :disabled="catalogBusy" @click="openAdd">
+      <button type="button" class="mz-btn mz-btn-primary mz-btn-sm" :disabled="catalogBusy" @click="choosing = true">
         <Plus :size="14" /> {{ t('apps.addApp') }}
       </button>
     </PageTabs>
@@ -432,6 +450,7 @@ onBeforeUnmount(() => {
           <div class="app-meta">
             <div class="app-name mz-truncate" :title="app.name">{{ app.name }}</div>
             <div v-if="isRunning(index)" class="mz-hint is-running">{{ t('apps.running') }}</div>
+            <div v-else-if="app.cmd && isOpenCommand(app.cmd)" class="mz-hint" :title="app.cmd">{{ t('apps.macApp') }}</div>
             <div v-else-if="app.cmd" class="mz-hint mono mz-truncate" :title="app.cmd">
               <Terminal :size="12" /> {{ app.cmd }}
             </div>
@@ -466,127 +485,147 @@ onBeforeUnmount(() => {
       </article>
     </div>
 
+    <Teleport to="body">
+      <Transition name="mz-fade">
+        <AddAppDialog v-if="choosing" :apps="apps" :is-native="isNative" :busy="adding"
+          @add="addInstalled" @browse="browseApplication" @custom="openAdd" @close="choosing = false" />
+      </Transition>
+    </Teleport>
+
     <!-- Add/Edit Modal -->
     <Teleport to="body">
       <Transition name="mz-fade">
         <div v-if="editorOpen" class="mz-modal-backdrop" role="dialog" aria-modal="true" @click.self="editorGuard.requestClose()">
           <div class="mz-modal mz-modal-lg">
             <div class="mz-row-between">
-              <h3 style="margin: 0; font-size: var(--mz-font-display); font-weight: 600;">
-                {{ editingIndex === -1 ? t('apps.addApp') : t('apps.editApp') }}
-              </h3>
-              <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon" :disabled="saving || uploadingCover" @click="editorGuard.requestClose()">
+              <h3 class="mz-modal-title">{{ t(editingIndex === -1 ? 'apps.customCommand' : 'apps.editApp') }}</h3>
+              <button type="button" class="mz-btn mz-btn-ghost mz-btn-icon" :title="t('common.close')" :disabled="saving || uploadingCover" @click="editorGuard.requestClose()">
                 <X :size="18" />
               </button>
             </div>
 
-            <form class="mz-stack" style="gap: 14px;" @submit.prevent="saveApp">
-              <div class="mz-grid-2">
-                <div class="mz-field">
-                  <label class="mz-label" for="app-name">{{ t('apps.name') }}</label>
-                  <input id="app-name" v-model="form.name" class="mz-input" required />
-                </div>
-                <div class="mz-field">
-                  <label class="mz-label" for="app-output">{{ t('apps.output') }}</label>
-                  <input id="app-output" v-model="form.output" class="mz-input mono" />
-                </div>
+            <form @submit.prevent="saveApp">
+              <div class="mz-form-row">
+                <div class="mz-form-row-meta"><label class="mz-label" for="app-name">{{ t('apps.name') }}</label></div>
+                <div class="mz-form-row-control wide"><input id="app-name" v-model="form.name" class="mz-input" required /></div>
               </div>
-
-              <div class="mz-field">
-                <label class="mz-label" for="app-cmd">{{ t('apps.cmd') }}</label>
-                <div class="mz-input-group">
+              <div class="mz-form-row">
+                <div class="mz-form-row-meta">
+                  <label class="mz-label" for="app-cmd">{{ t('apps.cmd') }}</label>
+                  <span class="mz-hint">{{ t('apps.cmdHint') }}</span>
+                </div>
+                <div class="mz-form-row-control wide">
                   <input id="app-cmd" v-model="form.cmd" class="mz-input mono" />
-                  <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" @click="pickCmdFile">
+                  <button v-if="isNative" type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.browseFile')" @click="pickCmdFile">
                     <FileCode2 :size="14" />
-                    {{ t('common.browseFile') }}
-                  </button>
-                </div>
-                <span class="mz-hint">{{ t('apps.cmdHint') }}</span>
-              </div>
-
-              <div class="mz-field">
-                <label class="mz-label" for="app-wd">{{ t('apps.workingDir') }}</label>
-                <div class="mz-input-group">
-                  <input id="app-wd" v-model="form['working-dir']" class="mz-input mono" />
-                  <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" @click="pickWorkingDir">
-                    <FolderOpen :size="14" />
-                    {{ t('common.browseDir') }}
                   </button>
                 </div>
               </div>
-
-              <div class="mz-field">
-                <label class="mz-label" for="app-cover">{{ t('apps.imagePath') }}</label>
-                <div class="mz-input-group">
-                  <input id="app-cover" v-model="form['image-path']" class="mz-input mono" />
-                  <button v-if="isNative" type="button" class="mz-btn mz-btn-sm" @click="pickCoverFile">
-                    <FolderOpen :size="14" />
-                    {{ t('common.browseFile') }}
-                  </button>
-                  <button type="button" class="mz-btn mz-btn-sm" :disabled="uploadingCover" @click="triggerPngUpload">
-                    <ImagePlus :size="14" />
-                    {{ uploadingCover ? t('apps.uploadingCover') : t('apps.uploadPng') }}
-                  </button>
-                  <input ref="coverInput" type="file" accept="image/png" class="sr-only" @change="handleCoverUpload" />
+              <div class="mz-form-row">
+                <div class="mz-form-row-meta">
+                  <span class="mz-label">{{ t('apps.cover') }}</span>
+                  <span class="mz-hint">{{ t('apps.coverHint') }}</span>
                 </div>
-                <span class="mz-hint">{{ t('apps.coverHint') }}</span>
+                <div class="mz-form-row-control wide">
+                  <img v-if="editorCover" class="editor-cover" :src="editorCover" alt="" />
+                  <button type="button" class="mz-btn mz-btn-sm" :disabled="uploadingCover" @click="coverInput?.click()">
+                    <ImagePlus :size="14" /> {{ t(uploadingCover ? 'apps.uploadingCover' : 'apps.chooseCover') }}
+                  </button>
+                  <button v-if="form['image-path']" type="button" class="mz-btn mz-btn-sm" :disabled="uploadingCover" @click="form['image-path'] = ''">
+                    {{ t('apps.removeCover') }}
+                  </button>
+                  <input ref="coverInput" type="file" accept="image/*" class="sr-only" tabindex="-1" @change="handleCoverUpload" />
+                </div>
               </div>
 
-              <div class="mz-card mz-card-tight" style="background: var(--mz-surface-subtle);">
+              <div class="mz-section-adv">
+                <button type="button" class="mz-section-adv-toggle" :aria-expanded="advancedOpen" @click="advancedOpen = !advancedOpen">
+                  <span class="mz-row"><Sliders :size="14" />{{ t('settings.sectionAdvanced') }} · 8</span>
+                  <component :is="advancedOpen ? ChevronUp : ChevronDown" :size="16" />
+                </button>
+              </div>
+              <template v-if="advancedOpen">
                 <div class="mz-form-row">
-                  <div class="mz-form-row-meta"><span class="mz-label">{{ t('apps.autoDetach') }}</span></div>
+                  <div class="mz-form-row-meta">
+                    <label class="mz-label" for="app-wd">{{ t('apps.workingDir') }}</label>
+                    <span class="mz-hint">{{ t('apps.workingDirHint') }}</span>
+                  </div>
+                  <div class="mz-form-row-control wide">
+                    <input id="app-wd" v-model="form['working-dir']" class="mz-input mono" />
+                    <button v-if="isNative" type="button" class="mz-btn mz-btn-sm mz-btn-icon" :title="t('common.browseDir')" @click="pickWorkingDir">
+                      <FolderOpen :size="14" />
+                    </button>
+                  </div>
+                </div>
+                <div class="mz-form-row">
+                  <div class="mz-form-row-meta">
+                    <label class="mz-label" for="app-output">{{ t('apps.output') }}</label>
+                    <span class="mz-hint">{{ t('apps.outputHint') }}</span>
+                  </div>
+                  <div class="mz-form-row-control wide"><input id="app-output" v-model="form.output" class="mz-input mono" /></div>
+                </div>
+                <div class="mz-form-row">
+                  <div class="mz-form-row-meta">
+                    <label class="mz-label">{{ t('apps.autoDetach') }}</label>
+                    <span class="mz-hint">{{ t('apps.autoDetachHint') }}</span>
+                  </div>
                   <ToggleSwitch v-model="form['auto-detach']!" />
                 </div>
                 <div class="mz-form-row">
-                  <div class="mz-form-row-meta"><span class="mz-label">{{ t('apps.waitAll') }}</span></div>
+                  <div class="mz-form-row-meta">
+                    <label class="mz-label">{{ t('apps.waitAll') }}</label>
+                    <span class="mz-hint">{{ t('apps.waitAllHint') }}</span>
+                  </div>
                   <ToggleSwitch v-model="form['wait-all']!" />
                 </div>
                 <div class="mz-form-row">
-                  <div class="mz-form-row-meta"><span class="mz-label">{{ t('apps.excludeGlobalPrep') }}</span></div>
+                  <div class="mz-form-row-meta">
+                    <label class="mz-label">{{ t('apps.excludeGlobalPrep') }}</label>
+                    <span class="mz-hint">{{ t('apps.excludeGlobalPrepHint') }}</span>
+                  </div>
                   <ToggleSwitch v-model="form['exclude-global-prep-cmd']!" />
                 </div>
                 <div class="mz-form-row">
-                  <div class="mz-form-row-meta"><span class="mz-label">{{ t('apps.exitTimeout') }}</span></div>
-                  <input v-model.number="form['exit-timeout']" type="number" min="0" class="mz-input tabular" style="width: 110px;" />
+                  <div class="mz-form-row-meta">
+                    <label class="mz-label" for="app-timeout">{{ t('apps.exitTimeout') }}</label>
+                    <span class="mz-hint">{{ t('apps.exitTimeoutHint') }}</span>
+                  </div>
+                  <div class="mz-form-row-control wide"><input id="app-timeout" v-model.number="form['exit-timeout']" type="number" min="0" class="mz-input tabular" /></div>
                 </div>
-              </div>
+                <div class="mz-form-row stacked">
+                  <div class="mz-row-between">
+                    <div class="mz-form-row-meta">
+                      <span class="mz-label">{{ t('apps.prepCmds') }}</span>
+                      <span class="mz-hint">{{ t('apps.prepCmdsHint') }}</span>
+                    </div>
+                    <button type="button" class="mz-btn mz-btn-sm" @click="addPrepCmd"><Plus :size="13" /> {{ t('common.add') }}</button>
+                  </div>
+                  <div v-for="(pair, idx) in form['prep-cmd']" :key="idx" class="editor-commands">
+                    <input v-model="pair.do" class="mz-input mono" :placeholder="t('apps.doCmd')" :aria-label="t('apps.doCmd')" />
+                    <input v-model="pair.undo" class="mz-input mono" :placeholder="t('apps.undoCmd')" :aria-label="t('apps.undoCmd')" />
+                    <button type="button" class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon" :title="t('common.delete')" @click="form['prep-cmd']?.splice(idx, 1)">
+                      <Trash2 :size="14" />
+                    </button>
+                  </div>
+                </div>
+                <div class="mz-form-row stacked">
+                  <div class="mz-row-between">
+                    <div class="mz-form-row-meta">
+                      <span class="mz-label">{{ t('apps.detachedCmds') }}</span>
+                      <span class="mz-hint">{{ t('apps.detachedCmdsHint') }}</span>
+                    </div>
+                    <button type="button" class="mz-btn mz-btn-sm" @click="addDetached"><Plus :size="13" /> {{ t('common.add') }}</button>
+                  </div>
+                  <div v-for="(_, idx) in form.detached" :key="idx" class="editor-commands">
+                    <input v-model="form.detached![idx]" class="mz-input mono" :aria-label="t('apps.detachedCmds')" />
+                    <button type="button" class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon" :title="t('common.delete')" @click="form.detached?.splice(idx, 1)">
+                      <Trash2 :size="14" />
+                    </button>
+                  </div>
+                </div>
+              </template>
 
-              <!-- Prep Cmds -->
-              <div class="mz-field">
-                <div class="mz-row-between">
-                  <label class="mz-label">{{ t('apps.prepCmds') }}</label>
-                  <button type="button" class="mz-btn mz-btn-sm" @click="addPrepCmd">
-                    <Plus :size="13" />
-                    {{ t('apps.addPrep') }}
-                  </button>
-                </div>
-                <div v-for="(pair, idx) in form['prep-cmd']" :key="idx" class="mz-row" style="gap: 8px;">
-                  <input v-model="pair.do" class="mz-input mono" style="flex: 1; min-width: 140px;" :placeholder="t('apps.doCmd')" />
-                  <input v-model="pair.undo" class="mz-input mono" style="flex: 1; min-width: 140px;" :placeholder="t('apps.undoCmd')" />
-                  <button type="button" class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon" @click="form['prep-cmd']?.splice(idx, 1)">
-                    <Trash2 :size="14" />
-                  </button>
-                </div>
-              </div>
-
-              <!-- Detached Cmds -->
-              <div class="mz-field">
-                <div class="mz-row-between">
-                  <label class="mz-label">{{ t('apps.detachedCmds') }}</label>
-                  <button type="button" class="mz-btn mz-btn-sm" @click="addDetached">
-                    <Plus :size="13" />
-                    {{ t('apps.addDetached') }}
-                  </button>
-                </div>
-                <div v-for="(_, idx) in form.detached" :key="idx" class="mz-input-group">
-                  <input v-model="form.detached![idx]" class="mz-input mono" />
-                  <button type="button" class="mz-btn mz-btn-danger mz-btn-sm mz-btn-icon" @click="form.detached?.splice(idx, 1)">
-                    <Trash2 :size="14" />
-                  </button>
-                </div>
-              </div>
-
-              <div class="mz-row" style="justify-content: flex-end; padding-top: 4px;">
+              <div class="mz-row editor-foot">
                 <button type="button" class="mz-btn" :disabled="saving || uploadingCover" @click="editorGuard.requestClose()">{{ t('common.cancel') }}</button>
                 <button type="submit" class="mz-btn mz-btn-primary" :disabled="saving || uploadingCover">
                   {{ saving ? t('common.saving') : t('common.save') }}
@@ -649,6 +688,10 @@ onBeforeUnmount(() => {
 .app-actions > :first-child { flex: 1; }
 .app-order { position: absolute; top: 7px; right: 7px; padding: 2px; background: var(--mz-surface); border: 1px solid var(--mz-border); border-radius: 9px; gap: 0; }
 .drag-handle { cursor: grab; color: var(--mz-text-muted); padding: 4px; box-sizing: content-box; }
+.editor-foot { justify-content: flex-end; padding-top: 14px; }
+.editor-cover { width: 34px; height: 34px; object-fit: contain; }
+.editor-commands { display: flex; align-items: center; gap: 8px; }
+.editor-commands > .mz-input { flex: 1; min-width: 0; }
 .mz-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .as-list .mz-app-card { display: flex; align-items: center; padding: 12px; gap: 14px; }
