@@ -141,7 +141,8 @@ def lathe(centre, profile, material, sides=256):
     mesh.from_pydata(vertices, [], faces)
     mesh.polygons.foreach_set("use_smooth", [True] * len(faces))
     mesh.materials.append(material)
-    add("lathe", mesh)
+    # Seen at an angle, a star mirrored in the dial reads as a pillar holding it up.
+    add("lathe", mesh).visible_glossy = view != "hero"
 
 
 def star(centre, radius):
@@ -164,7 +165,9 @@ def star(centre, radius):
 
     glow = bpy.data.lights.new("glow", "POINT")
     glow.energy, glow.color, glow.shadow_soft_size = 0.9 * (radius / 0.15) ** 2, (1, 0.95, 0.87), radius
-    add("glow", glow, (*centre, radius * 1.6)).visible_camera = False
+    lamp = add("glow", glow, (*centre, radius * 1.6))
+    lamp.visible_camera = False
+    lamp.visible_glossy = view != "hero"
 
 
 def softbox(location, size, energy, colour=(1, 1, 1)):
