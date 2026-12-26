@@ -18,6 +18,7 @@ import {
   updateStreamPreset,
 } from '../../src_assets/common/assets/web/admin/lib/configTools.ts';
 import { defaultProfile, validProfile } from '../../src_assets/common/assets/web/admin/lib/deviceProfile.ts';
+import { opaqueArea } from '../../src_assets/common/assets/web/admin/lib/coverImage.ts';
 import { isOpenCommand, openCommand, opensApp } from '../../src_assets/common/assets/web/admin/lib/appCommand.ts';
 import { clientKey, clientRows, groupBrowsers } from '../../src_assets/common/assets/web/admin/lib/browserClients.ts';
 import { api, ApiError, browserKey } from '../../src_assets/common/assets/web/admin/lib/api.ts';
@@ -933,4 +934,14 @@ test('an app from the Mac is opened by its path and recognized in the app list',
   assert.ok(opensApp({ name: '', detached: [cmd] }, path));
   assert.ok(!opensApp({ name: '', cmd: openCommand('/Applications/Some App.app.old/Other.app') }, path));
   assert.ok(!opensApp({ name: 'Desktop' }, path));
+});
+
+test('the margin and the shadow of an app icon do not count as part of it', () => {
+  const [width, height] = [10, 8];
+  const data = new Uint8ClampedArray(width * height * 4);
+  const paint = (x, y, alpha) => { data[(y * width + x) * 4 + 3] = alpha; };
+  assert.equal(opaqueArea({ data, width, height }), null);
+  for (let y = 2; y <= 5; y++) for (let x = 3; x <= 7; x++) paint(x, y, 255);
+  paint(4, 7, 90);
+  assert.deepEqual(opaqueArea({ data, width, height }), { x: 3, y: 2, width: 5, height: 4 });
 });

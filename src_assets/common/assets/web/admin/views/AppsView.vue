@@ -23,6 +23,7 @@ import HostImage from '../components/HostImage.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError, type InstalledApp, type ServerStatus, type StreamApp } from '../lib/api';
 import { isOpenCommand, openCommand } from '../lib/appCommand';
+import { iconCover, pngCover } from '../lib/coverImage';
 import { createDraftGuard } from '../lib/draftGuard';
 import { errorText } from '../lib/errorText';
 import { hostReasonText } from '../lib/hostErrors';
@@ -234,19 +235,12 @@ async function addInstalled(app: InstalledApp, iconPNG?: string) {
 }
 
 async function uploadIcon(app: InstalledApp, iconPNG?: string) {
-  let data = iconPNG;
-  if (!data) {
-    const res = await fetch(api.installedAppIcon(app.path));
-    if (!res.ok) return '';
-    data = toBase64(await res.arrayBuffer());
-  }
-  return (await api.uploadCover({ key: `mizar_${Date.now()}`, data })).path;
+  const res = await fetch(iconPNG ? `data:image/png;base64,${iconPNG}` : api.installedAppIcon(app.path));
+  return res.ok ? uploadCover(await iconCover(await res.blob())) : '';
 }
 
-function toBase64(buffer: ArrayBuffer) {
-  let binary = '';
-  for (const byte of new Uint8Array(buffer)) binary += String.fromCharCode(byte);
-  return btoa(binary);
+async function uploadCover(png: string) {
+  return (await api.uploadCover({ key: `mizar_${Date.now()}`, data: png.split(',')[1] })).path;
 }
 
 /** For applications outside the usual folders */
@@ -270,17 +264,6 @@ async function pickWorkingDir() {
   if (picked) form.value['working-dir'] = picked;
 }
 
-/** Clients only show PNG covers, so any other image is converted. */
-async function toPng(file: File) {
-  const image = await createImageBitmap(file);
-  const scale = Math.min(1, 1024 / Math.max(image.width, image.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(image.width * scale);
-  canvas.height = Math.round(image.height * scale);
-  canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/png');
-}
-
 async function handleCoverUpload(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -289,10 +272,10 @@ async function handleCoverUpload(event: Event) {
   uploadingCover.value = true;
   try {
     const draft = form.value;
-    const png = await toPng(file).catch(() => { throw new Error(t('apps.coverInvalid')); });
-    const res = await api.uploadCover({ key: `mizar_${Date.now()}`, data: png.split(',')[1] });
+    const png = await pngCover(file).catch(() => { throw new Error(t('apps.coverInvalid')); });
+    const path = await uploadCover(png);
     if (draft === form.value) {
-      draft['image-path'] = res.path;
+      draft['image-path'] = path;
       newCover.value = png;
     }
   } catch (err) {
@@ -690,13 +673,14 @@ onBeforeUnmount(() => {
 .app-order { position: absolute; top: 7px; right: 7px; padding: 2px; background: var(--mz-surface); border: 1px solid var(--mz-border); border-radius: 9px; gap: 0; }
 .drag-handle { cursor: grab; color: var(--mz-text-muted); padding: 4px; box-sizing: content-box; }
 .editor-foot { justify-content: flex-end; padding-top: 14px; }
-.editor-cover { width: 34px; height: 34px; object-fit: contain; }
+.editor-cover { width: 34px; height: 34px; border-radius: 8px; object-fit: cover; }
 .editor-commands { display: flex; align-items: center; gap: 8px; }
 .editor-commands > .mz-input { flex: 1; min-width: 0; }
 .mz-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .as-list .mz-app-card { display: flex; align-items: center; padding: 12px; gap: 14px; }
 .as-list .mz-app-poster, .as-list .mz-app-poster img { height: 48px; width: 48px; border-radius: 10px; flex-shrink: 0; font-size: 21px; }
+.as-list .mz-app-poster img { object-fit: cover; }
 .as-list .mz-app-poster svg { height: 26px; }
 .as-list .mz-app-body { padding: 0; flex: 1; flex-direction: row; align-items: center; }
 .as-list .app-order { position: static; border: 0; }

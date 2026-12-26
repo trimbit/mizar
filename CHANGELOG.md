@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - What the engine found out about the encoder is shown next to the setting it is about, so AV1 says that the current encoder does not support it. The bitrate cap is entered in Mbps, and the explanations of the host settings are shorter and avoid internal terms.
 - The network state shows one address, port range or service per row.
 - Adding an application lists the apps installed on the Mac with their icons, also in a remote browser, and one click adds one. It is opened the way the Finder does, so an app that is already open comes to the front and stays open after the stream. Other commands are entered in a shorter form, any image can be the cover.
+- The Desktop entry has a new cover, a small macOS desktop. Covers made from app icons have the upright shape Moonlight expects, so it no longer stretches them.
 - A command that only runs `open` keeps the stream going even if the app takes longer than 5 seconds to start.
 - The engine log is kept across restarts, up to 16 MB. The log of a past stream shows everything written while it ran, and the log page can pick a recent stream by name and time instead of by session ID. `GET /api/logs` accepts `from` and `until` in Unix milliseconds.
 - The console uses one type scale and one height for buttons, fields and dropdowns, the same as the player. On touch screens they are larger.

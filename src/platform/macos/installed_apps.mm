@@ -13,7 +13,7 @@
 
 namespace platf {
   namespace {
-    constexpr NSInteger ICON_SIZE = 256;
+    constexpr NSInteger ICON_SIZE = 512;
 
     struct root_t {
       NSString *path;
