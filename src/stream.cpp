@@ -34,6 +34,7 @@ extern "C" {
 #include "clipboard_file_pull.h"
 #include "config.h"
 #include "display_device.h"
+#include "encoder_watchdog.h"
 #include "platform/macos/virtual_display_geometry.h"
 #include "globals.h"
 #include "input.h"
@@ -2151,8 +2152,8 @@ namespace stream {
     }
 
     // Let all remaining connections know the server is shutting down
-    // reason: graceful termination
-    std::uint32_t reason = 0x80030023;
+    // reason: graceful termination, or the code Moonlight shows as a fatal video encoding error
+    const std::uint32_t reason = encoder_watchdog::failed() ? 0x800e9403 : 0x80030023;
 
     control_terminate_t plaintext;
     plaintext.header.type = packetTypes[IDX_TERMINATION];
@@ -3865,6 +3866,33 @@ namespace stream {
       return stopped;
     }
 
+    void end_after_encoder_failure() {
+      webrtc::notify_encoder_failed();
+      // Moonlight clients are told by the control thread, which ends every session it has.
+      mail::man->event<bool>(mail::broadcast_shutdown)->raise(true);
+
+      std::vector<std::shared_ptr<session_t>> sessions;
+      {
+        std::lock_guard lg {g_active_sessions_mutex};
+        for (auto *session : g_active_sessions) {
+          if (session) {
+            sessions.push_back(session->shared_from_this());
+          }
+        }
+      }
+      for (const auto &session : sessions) {
+        // Keys and buttons the client holds would stay pressed on the Mac.
+        if (auto input = session->input) {
+          input::reset(input);
+        }
+      }
+      // Leave time for the messages above to go out.
+      std::this_thread::sleep_for(1s);
+      for (const auto &session : sessions) {
+        begin_stop(*session, session_history::end_reason::ended);
+      }
+    }
+
     bool disconnect(std::string_view id) {
       return disconnect_matching([&](const session_t &session) { return session.admin_id == id; });
     }
@@ -4711,6 +4739,11 @@ namespace stream {
     if (!launch_session) {
       result.status_code = 400;
       result.status_message = "Missing launch session";
+      return result;
+    }
+    if (encoder_watchdog::failed()) {
+      result.status_code = 503;
+      result.status_message = "The Mac's video encoder stopped responding. Try again shortly, and restart the Mac if this keeps happening.";
       return result;
     }
 

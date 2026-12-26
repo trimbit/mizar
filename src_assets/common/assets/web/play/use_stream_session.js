@@ -693,6 +693,11 @@ export function useStreamSession({
           displaysCtx.refreshHostDisplays();
         }
       }),
+      onEncoderFailed: guard(() => {
+        if (!isStreaming.value) return;
+        warningMsg.value = t('play.encoder_failed');
+        handleUnexpectedDisconnect('encoder_failed');
+      }),
       onHostCursorChanged: guard((msg) => {
         if (typeof msg?.enabled === 'boolean') {
           hostCursorEnabled.value = msg.enabled;

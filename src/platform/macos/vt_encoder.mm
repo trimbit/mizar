@@ -23,6 +23,7 @@
 // local includes
 #include "src/cbs.h"
 #include "src/config.h"
+#include "src/encoder_watchdog.h"
 #include "src/logging.h"
 #include "src/platform/macos/av_img_t.h"
 #include "src/platform/macos/hdr_dynamic_metadata.h"
@@ -947,6 +948,7 @@ namespace video {
       if (session_) {
         // Must NOT hold state_mtx_ or session_mtx_ across CompleteFrames / Invalidate,
         // because VT invokes the output callback which acquires state_mtx_.
+        const encoder_watchdog::call_guard_t watched;
         VTCompressionSessionCompleteFrames(session_, kCMTimeInvalid);
         VTCompressionSessionInvalidate(session_);
         {
@@ -1518,15 +1520,18 @@ namespace video {
     };
 
     VTEncodeInfoFlags info_flags = 0;
-    const OSStatus status = VTCompressionSessionEncodeFrame(
-      impl_->session_,
-      pixel_buffer,
-      pts,
-      duration,
-      frame_props,
-      ctx,
-      &info_flags
-    );
+    const OSStatus status = [&]() {
+      const encoder_watchdog::call_guard_t watched;
+      return VTCompressionSessionEncodeFrame(
+        impl_->session_,
+        pixel_buffer,
+        pts,
+        duration,
+        frame_props,
+        ctx,
+        &info_flags
+      );
+    }();
 
     if (status != noErr) {
       delete ctx;
@@ -1550,7 +1555,10 @@ namespace video {
       return -1;
     }
 
-    const OSStatus status = VTCompressionSessionCompleteFrames(impl_->session_, kCMTimeInvalid);
+    const OSStatus status = [&]() {
+      const encoder_watchdog::call_guard_t watched;
+      return VTCompressionSessionCompleteFrames(impl_->session_, kCMTimeInvalid);
+    }();
     if (status != noErr) {
       BOOST_LOG(warning) << "VideoToolbox: VTCompressionSessionCompleteFrames failed (status="sv << status << ")"sv;
       return -1;

@@ -1045,6 +1045,8 @@ export class WebRtcStreamSession {
       this.callbacks.onDisplaysChanged?.(msg);
     } else if (msg.type === 'virtual_display_destroyed') {
       this.callbacks.onVirtualDisplayDestroyed?.(msg);
+    } else if (msg.type === 'encoder_failed') {
+      this.callbacks.onEncoderFailed?.();
     } else if (msg.type === 'host_cursor') {
       this.callbacks.onHostCursorChanged?.(msg);
     } else if (msg.type === 'cursor_mode') {

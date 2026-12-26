@@ -11,6 +11,7 @@ public enum CoreExitCode {
     public static let invalidConfig: Int32 = 78
     public static let restartRequested: Int32 = 85
     public static let instanceConflict: Int32 = 86
+    public static let encoderHung: Int32 = 87
 }
 
 public enum CoreReadiness: String, Codable, Equatable, Sendable {

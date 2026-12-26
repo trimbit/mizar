@@ -21,6 +21,7 @@
 #include "confighttp.h"
 #include "local_auth_token.h"
 #include "display_device.h"
+#include "encoder_watchdog.h"
 #include "entry_handler.h"
 #include "globals.h"
 #include "httpcommon.h"
@@ -33,6 +34,7 @@
 #include "mizar_build_version.h"
 #include "nvhttp.h"
 #include "process.h"
+#include "stream.h"
 #include "system_tray.h"
 #include "upnp.h"
 #include "video.h"
@@ -287,6 +289,22 @@ int main(int argc, char *argv[]) {
 
   auto signal_sources_guard = util::fail_guard([]() {
     cancel_signal_sources();
+  });
+
+  // The threads that wait for a hung encoder cannot be stopped, so an orderly shutdown would not end.
+  encoder_watchdog::set_handler([]() {
+    const char *managed = std::getenv("MIZAR_HOST_MANAGED");
+    const bool restart = managed && managed == "1"sv && encoder_watchdog::claim_restart(platf::appdata() / "encoder_restart");
+    if (restart) {
+      BOOST_LOG(error) << "Ending all streams and restarting the engine to recover the video encoder"sv;
+    } else {
+      BOOST_LOG(error) << "Ending all streams. New streams are refused until the engine or the Mac is restarted"sv;
+    }
+    stream::session::end_after_encoder_failure();
+    logging::log_flush();
+    if (restart) {
+      _exit(local_control::kExitCodeEncoderHung);
+    }
   });
 
   proc::refresh(config::stream.file_apps);

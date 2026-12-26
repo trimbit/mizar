@@ -96,6 +96,7 @@ const REASONS: Record<string, string[]> = {
 
   // Streaming
   'play.host_error_stream_limit': ['Maximum concurrent WebRTC sessions reached'],
+  'play.host_error_encoder_failed': ['The Mac video encoder stopped responding'],
   'play.host_error_app_gone': ['Selected application no longer exists', 'No applications found'],
   'play.host_error_no_codec': [
     'Requested AV1 codec is unavailable and browser offered no compatible fallback',

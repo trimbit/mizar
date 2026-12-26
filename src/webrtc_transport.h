@@ -412,6 +412,11 @@ namespace webrtc {
   bool stop_session(const std::string &session_id, std::optional<session_history::end_reason> reason = std::nullopt);
 
   /**
+   * @brief Tell every browser that the video encoder failed.
+   */
+  void notify_encoder_failed();
+
+  /**
    * @brief Terminate all active WebRTC sessions.
    */
   void terminate_sessions();

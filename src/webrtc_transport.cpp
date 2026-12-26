@@ -41,6 +41,7 @@ extern char **environ;
 #include "config.h"
 #include "crypto.h"
 #include "display_device.h"
+#include "encoder_watchdog.h"
 #include "globals.h"
 #include "input.h"
 #ifdef __APPLE__
@@ -752,6 +753,10 @@ namespace webrtc {
         if (video::active_display_id() != 0 || !video::active_display_name().empty()) {
           push_displays_async();
         }
+      }
+
+      void notify_encoder_failed() {
+        send_control_json({{"type", "encoder_failed"}});
       }
 
       void notify_active_display_changed() {
@@ -3291,18 +3296,20 @@ namespace webrtc {
   }
 
   namespace {
-    void broadcast_displays_to_sessions() {
+    std::vector<std::shared_ptr<webrtc_session_sink_t>> open_sinks() {
       std::vector<std::shared_ptr<webrtc_session_sink_t>> sinks;
-      {
-        std::lock_guard lg {g_sessions_mutex};
-        sinks.reserve(g_sessions.size());
-        for (const auto &[_, managed] : g_sessions) {
-          if (managed && managed->sink && !managed->sink->is_closed()) {
-            sinks.push_back(managed->sink);
-          }
+      std::lock_guard lg {g_sessions_mutex};
+      sinks.reserve(g_sessions.size());
+      for (const auto &[_, managed] : g_sessions) {
+        if (managed && managed->sink && !managed->sink->is_closed()) {
+          sinks.push_back(managed->sink);
         }
       }
-      for (const auto &sink : sinks) {
+      return sinks;
+    }
+
+    void broadcast_displays_to_sessions() {
+      for (const auto &sink : open_sinks()) {
         sink->notify_active_display_changed();
       }
     }
@@ -3336,6 +3343,11 @@ namespace webrtc {
     if (req.sdp.empty()) {
       resp.status_code = 400;
       resp.error = "Missing SDP offer";
+      return resp;
+    }
+    if (encoder_watchdog::failed()) {
+      resp.status_code = 503;
+      resp.error = "The Mac video encoder stopped responding";
       return resp;
     }
 
@@ -4019,6 +4031,12 @@ namespace webrtc {
     local_control::notify_state_changed();
 #endif
     return true;
+  }
+
+  void notify_encoder_failed() {
+    for (const auto &sink : open_sinks()) {
+      sink->notify_encoder_failed();
+    }
   }
 
   void terminate_sessions() {

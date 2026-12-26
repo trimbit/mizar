@@ -153,6 +153,8 @@ namespace stream {
 
     std::vector<running_session_summary_t> list_running_sessions();
     bool disconnect(std::string_view id);
+    /// Tell every client that the video encoder failed and end its stream.
+    void end_after_encoder_failure();
     /// Stop every running stream of a paired Moonlight client.
     void disconnect_client(std::string_view client_uuid);
     void report_network(session_t &session, double rtt_ms, double loss_pct);
