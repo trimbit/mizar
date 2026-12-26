@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, shallowRef } from 'vue';
 import type { AuthStatus } from './api';
 
 export type AuthPhase = 'loading' | 'unreachable' | 'settled';
@@ -18,7 +18,8 @@ export function createAuthSession(options: {
   const auth = ref<AuthStatus | null>(null);
   const phase = ref<AuthPhase>('loading');
   const checking = ref(false);
-  const error = ref('');
+  /** Why the last check failed, null after a success. */
+  const error = shallowRef<unknown>(null);
   let latest = 0;
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -36,11 +37,11 @@ export function createAuthSession(options: {
       auth.value = next;
       phase.value = 'settled';
       failures = 0;
-      error.value = '';
+      error.value = null;
       return true;
     } catch (err) {
       if (run !== latest) return false;
-      error.value = err instanceof Error && !controller.signal.aborted ? err.message : '';
+      error.value = err;
       if (phase.value !== 'settled') {
         phase.value = 'unreachable';
         const delay = retryDelaysMs[Math.min(failures, retryDelaysMs.length - 1)];

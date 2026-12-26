@@ -9,6 +9,7 @@ import ConfirmModal from '../components/ConfirmModal.vue';
 import HostActivity from '../components/HostActivity.vue';
 import SessionList from '../components/SessionList.vue';
 import { api, type DoctorReport, type HostEndpoint, type ServerStatus } from '../lib/api';
+import { errorText } from '../lib/errorText';
 import { runHostPower } from '../lib/hostPower';
 import type { Sample } from '../lib/metrics';
 import type { AdminRouteName } from '../lib/router';
@@ -104,7 +105,7 @@ async function confirmAction() {
       await runHostPower('restart', { t, toast: (toast) => emit('toast', toast), done: 'logs.restartDone', failed: 'logs.restartFailed' });
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     busy.value = false;
     pending.value = undefined;

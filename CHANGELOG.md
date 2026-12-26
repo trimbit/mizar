@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The console no longer disappears while the app loses contact with the core for a moment. It stays loaded with a small notice, and only a new port or token reloads it.
 - Unsaved settings survive a lost login, a password change and a short interruption. Signing out without a connection shows the login page right away and says that the session on the host may still be valid. A host that cannot be reached at startup gets its own page that keeps retrying.
+- Failed requests in the console are described in its language as no answer, a timeout or an HTTP error, instead of with the browser's own English message.
 - Restarting and quitting are announced only after the host accepted them, otherwise the reason is shown. A display scale that could not be saved goes back to the value in effect.
 - The page has the saved theme and the matching browser bar color from the first paint.
 - Closing or leaving `/play` right after changing a setting no longer loses the change.

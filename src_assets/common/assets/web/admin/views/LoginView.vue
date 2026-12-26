@@ -5,6 +5,7 @@ import { Lock, MonitorSmartphone, Moon, Sun } from 'lucide-vue-next';
 import MizarLogo from '../components/MizarLogo.vue';
 import StatusPill from '../components/StatusPill.vue';
 import { api, ApiError } from '../lib/api';
+import { errorText } from '../lib/errorText';
 import { resolveLoginContext } from '../lib/onboarding';
 import { currentTheme, selectTheme } from '../../theme';
 
@@ -45,7 +46,7 @@ async function submit() {
     if (err instanceof ApiError) {
       if (err.status === 401) error.value = t('auth.invalidCreds');
       else if (err.status === 429) error.value = t('auth.tooManyAttempts');
-      else error.value = err.message || t('auth.loginFailed');
+      else error.value = errorText(err, t);
     } else {
       error.value = t('auth.loginFailed');
     }

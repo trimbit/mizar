@@ -20,6 +20,7 @@ import ConfirmModal from '../components/ConfirmModal.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, ApiError, type ServerStatus, type StreamApp } from '../lib/api';
 import { createDraftGuard } from '../lib/draftGuard';
+import { errorText } from '../lib/errorText';
 import { mizarBridge } from '../lib/mizarBridge';
 
 const props = defineProps<{
@@ -104,7 +105,7 @@ async function catalogError(error: unknown) {
     await loadApps();
     emit('refresh');
   } else {
-    emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(error, t) });
   }
 }
 async function runLaunch() {
@@ -170,7 +171,7 @@ async function loadApps() {
     loadFailed.value = false;
   } catch (err) {
     loadFailed.value = true;
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     loading.value = false;
   }
@@ -230,7 +231,7 @@ async function chooseApplication() {
       if (!draft['image-path']) draft['image-path'] = cover.path;
     }
   } catch (error) {
-    emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('apps.invalidPath') });
+    emit('toast', { tone: 'danger', message: errorText(error, t, 'apps.invalidPath') });
   } finally {
     uploadingCover.value = false;
   }
@@ -284,7 +285,7 @@ async function handleCoverUpload(event: Event) {
       emit('toast', { tone: 'ok', message: t('apps.coverUploaded') });
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     uploadingCover.value = false;
   }

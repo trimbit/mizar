@@ -19,6 +19,7 @@ import UnreachableView from './views/UnreachableView.vue';
 const PlayApp = defineAsyncComponent(() => import('../play/PlayApp.vue'));
 import { api, ApiError, type HostEndpoint } from './lib/api';
 import { createAuthSession } from './lib/authSession';
+import { errorText } from './lib/errorText';
 import { createToasts } from './lib/toasts';
 import { useHostStatus } from './lib/useHostStatus';
 import { mizarBridge } from './lib/mizarBridge';
@@ -196,7 +197,7 @@ watch(auth, (st) => {
 
 /** For checks the user asked for. Background checks fail silently. */
 async function refreshAuth() {
-  if (!(await session.refresh())) pushToast({ tone: 'danger', message: t('auth.stillUnreachable') });
+  if (!(await session.refresh())) pushToast({ tone: 'danger', message: errorText(authError.value, t) });
 }
 
 function onDeferRemoteSetup() {
@@ -278,7 +279,7 @@ onBeforeUnmount(() => {
     v-else-if="authPhase === 'unreachable'"
     :is-native="isNative"
     :checking="authChecking"
-    :detail="authError"
+    :detail="authError ? errorText(authError, t) : ''"
     @retry="session.refresh()"
   />
 

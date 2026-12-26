@@ -15,6 +15,7 @@ import {
 import StatusPill from '../components/StatusPill.vue';
 import { api, type DoctorReport } from '../lib/api';
 import { formatDoctorTimestamp, localizeDoctorCheck } from '../lib/doctorLocale';
+import { errorText } from '../lib/errorText';
 import { mizarBridge, type NormalizedPermissions } from '../lib/mizarBridge';
 
 const props = defineProps<{
@@ -115,7 +116,7 @@ async function refreshPermissions() {
   try {
     permissions.value = await mizarBridge.getPermissions();
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   }
 }
 
@@ -140,7 +141,7 @@ async function runDoctor() {
     doctor.value = report;
   } catch (err) {
     failed.value = true;
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     loadingDoctor.value = false;
   }
@@ -161,7 +162,7 @@ async function exportBundle() {
       emit('toast', { tone: 'info', message: t('diagnostics.exportCancelled') });
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     exporting.value = false;
   }

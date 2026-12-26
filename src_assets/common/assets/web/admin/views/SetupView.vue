@@ -14,7 +14,8 @@ import {
 } from 'lucide-vue-next';
 import MizarLogo from '../components/MizarLogo.vue';
 import StatusPill from '../components/StatusPill.vue';
-import { api, ApiError } from '../lib/api';
+import { api } from '../lib/api';
+import { errorText } from '../lib/errorText';
 import type { NormalizedPermissions } from '../lib/mizarBridge';
 import { mizarBridge } from '../lib/mizarBridge';
 import { currentTheme, selectTheme } from '../../theme';
@@ -93,7 +94,7 @@ async function submitCreds() {
     }
     step.value = 'done';
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : t('common.unknownError');
+    error.value = errorText(err, t);
   } finally {
     busy.value = false;
   }

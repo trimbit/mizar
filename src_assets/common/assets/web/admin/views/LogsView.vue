@@ -18,6 +18,7 @@ import ConfirmModal from '../components/ConfirmModal.vue';
 import HistoryPanel from '../components/HistoryPanel.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import { api, type ActiveSession } from '../lib/api';
+import { errorText } from '../lib/errorText';
 import { runHostPower } from '../lib/hostPower';
 import { createLogFollower } from '../lib/logFollower';
 import { mizarBridge } from '../lib/mizarBridge';
@@ -90,7 +91,7 @@ async function exportFiltered() {
     const result = await mizarBridge.exportDiagnostics(filtered.value.map((l) => l.raw).join('\n'), 'mizar-logs.txt');
     if (result.saved) emit('toast', { tone: 'ok', message: t('logs.exported') });
   } catch (error) {
-    emit('toast', { tone: 'danger', message: error instanceof Error ? error.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(error, t) });
   } finally {
     exporting.value = false;
   }
@@ -119,7 +120,7 @@ async function fetchLogs(automatic = false) {
   } catch (err) {
     // The page already shows that the host is unreachable. The next automatic refresh tries again.
     if (id !== requestId || automatic) return;
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     if (id === requestId) loading.value = false;
   }
@@ -152,7 +153,7 @@ async function resetDisplay() {
     await api.resetDisplayPersistence();
     emit('toast', { tone: 'ok', message: t('logs.resetDisplayDone') });
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     confirmResetDisplay.value = false;
     busyAction.value = false;

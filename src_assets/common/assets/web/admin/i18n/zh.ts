@@ -252,6 +252,9 @@ export default {
     browseDir: '选择目录',
     unknownError: '操作失败，请稍后重试',
     noAnswer: '主机没有回应',
+    requestFailed: '网络请求失败，没有收到主机的回应',
+    requestTimedOut: '请求超时，主机没有及时回应',
+    requestRejected: '主机返回了错误（HTTP {status}）',
   },
   status: {
     online: '运行中',
@@ -288,7 +291,6 @@ export default {
     autoRetry: '恢复后会自动进入，无需刷新页面。',
     retryNow: '立即重试',
     retrying: '正在重试…',
-    stillUnreachable: '主机没有回应，请稍后重试',
     signOutUnconfirmed: '已在此浏览器退出，但主机没有回应，服务端的登录会话可能仍然有效。主机恢复后，请重新登录并在“{page}”页撤销该会话。',
     setupBadge: '首次初始化',
     setupWelcomeTitle: '欢迎使用 Mizar',

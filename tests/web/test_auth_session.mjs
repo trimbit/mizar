@@ -50,7 +50,7 @@ test('a host that is away at the start is retried until it answers', async (t) =
   host.fail(0, 'connect refused');
   await check;
   assert.equal(session.phase.value, 'unreachable');
-  assert.equal(session.error.value, 'connect refused');
+  assert.equal(session.error.value.message, 'connect refused');
   assert.equal(session.checking.value, false);
 
   t.mock.timers.tick(999);
@@ -70,6 +70,7 @@ test('a host that is away at the start is retried until it answers', async (t) =
   assert.equal(host.calls(), 3);
   host.answer(2, SIGNED_IN);
   await check;
+  assert.equal(session.error.value, null);
   assert.equal(session.phase.value, 'settled');
   assert.deepEqual(session.auth.value, SIGNED_IN);
   session.dispose();

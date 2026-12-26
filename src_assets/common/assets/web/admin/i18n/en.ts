@@ -252,6 +252,9 @@ export default {
     browseDir: 'Choose Folder',
     unknownError: 'Operation failed. Please try again.',
     noAnswer: 'the host did not answer',
+    requestFailed: 'The network request failed. No answer came from the host.',
+    requestTimedOut: 'The request timed out before the host answered.',
+    requestRejected: 'The host returned an error (HTTP {status}).',
   },
   status: {
     online: 'Online',
@@ -288,7 +291,6 @@ export default {
     autoRetry: 'This page opens by itself once the host is back.',
     retryNow: 'Retry Now',
     retrying: 'Retrying…',
-    stillUnreachable: 'The host did not answer. Try again in a moment.',
     signOutUnconfirmed: 'You are signed out in this browser, but the host did not answer, so the login session on the host may still be valid. When the host is back, sign in again and revoke that session on the {page} page.',
     setupBadge: 'First-Time Setup',
     setupWelcomeTitle: 'Welcome to Mizar',

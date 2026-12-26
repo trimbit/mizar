@@ -46,7 +46,7 @@ import {
   type StreamPreset,
 } from '../lib/configTools';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
-import { api, ApiError, type ActiveSession, type HostDisplaysSnapshot } from '../lib/api';
+import { api, type ActiveSession, type HostDisplaysSnapshot } from '../lib/api';
 import {
   buildConfigPayload,
   buildDefaultsMap,
@@ -60,6 +60,7 @@ import {
   type ConfigSchemaOption,
   type PrepCmdPair,
 } from '../lib/configSchema';
+import { errorText } from '../lib/errorText';
 import { runHostPower } from '../lib/hostPower';
 import { mizarBridge } from '../lib/mizarBridge';
 import type { AdminRouteName } from '../lib/router';
@@ -476,7 +477,7 @@ async function loadConfig() {
     draft.value = restored.draft;
     prepCmds.value = restored.prepCmds;
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
     loadFailed.value = true;
   } finally {
     loading.value = false;
@@ -510,7 +511,7 @@ async function destroyVirtualDisplay() {
   } catch (err) {
     emit('toast', {
       tone: 'danger',
-      message: err instanceof Error ? err.message : t('prefs.virtualDisplayDestroyFailed'),
+      message: errorText(err, t, 'prefs.virtualDisplayDestroyFailed'),
     });
   } finally {
     destroyingVirtualDisplay.value = false;
@@ -583,7 +584,7 @@ async function save(andRestart = false) {
       void loadDisplays();
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     saving.value = false;
   }
@@ -655,7 +656,7 @@ async function updatePassword() {
       emit('toast', { tone: 'danger', message: res?.error || t('common.unknownError') });
     }
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof ApiError ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     pwBusy.value = false;
   }

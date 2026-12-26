@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n';
 import { ChevronDown, Globe, Monitor, MonitorSmartphone, Plus, RefreshCw, Smartphone, Tablet, Unplug } from 'lucide-vue-next';
 import { api, type BrowserSession, type HistoryEntry, type PairedClient, type ServerStatus } from '../lib/api';
 import { clientRows, type ScaledClient } from '../lib/browserClients';
+import { errorText } from '../lib/errorText';
 import ConfirmModal from './ConfirmModal.vue';
 
 const props = defineProps<{
@@ -139,7 +140,7 @@ async function apply() {
     emit('refresh');
     await reload();
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     busy.value = false;
     pending.value = undefined;

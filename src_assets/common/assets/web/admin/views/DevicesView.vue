@@ -7,6 +7,7 @@ import { clientKey, type ScaledClient } from '../lib/browserClients';
 import ConfirmModal from '../components/ConfirmModal.vue';
 import DeviceProfileEditor from '../components/DeviceProfileEditor.vue';
 import { api, ApiError, type HistoryEntry, type BrowserSession, type PairedClient, type ServerStatus } from '../lib/api';
+import { errorText } from '../lib/errorText';
 import type { ToastInput } from '../lib/toasts';
 import { validatePin } from '../lib/validators';
 
@@ -96,7 +97,7 @@ async function loadClients() {
     clients.value = list.map(c => ({ ...c, ...deriveScaleChoice(c.scale) }));
   } catch (err) {
     loadFailed.value = true;
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     loading.value = false;
   }
@@ -130,7 +131,7 @@ async function submitPin() {
       pairError.value = res?.error || t('devices.pairFailed');
     }
   } catch (err) {
-    pairError.value = err instanceof Error ? err.message : t('devices.pairFailed');
+    pairError.value = errorText(err, t, 'devices.pairFailed');
   } finally {
     pairing.value = false;
   }
@@ -187,7 +188,7 @@ async function confirmUnpairSingle() {
     unpairTarget.value = null;
     await loadClients();
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     busyAction.value = false;
   }
@@ -202,7 +203,7 @@ async function runUnpairAll() {
     confirmUnpairAll.value = false;
     await loadClients();
   } catch (err) {
-    emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+    emit('toast', { tone: 'danger', message: errorText(err, t) });
   } finally {
     busyAction.value = false;
   }
