@@ -390,6 +390,26 @@ export function clampFormToHostLimits(form, serverConfig) {
   }
 }
 
+const DEFAULT_IDLE_POLICY = { mode: 'host', stage1Delay: 2, stage1Fps: 5, stage2Delay: 10, stage2Fps: 0.25 };
+export const IDLE_FIELDS = [
+  { key: 'stage1Delay', min: 0.5, max: 60, label: 'play.idle_delay1' },
+  { key: 'stage1Fps', min: 0.1, max: 240, label: 'play.idle_fps1' },
+  { key: 'stage2Delay', min: 1, max: 300, label: 'play.idle_delay2' },
+  { key: 'stage2Fps', min: 0.1, max: 240, label: 'play.idle_fps2' },
+];
+
+export function normalizeIdlePolicy(input) {
+  if (!['host', 'off', 'on'].includes(input?.mode)) return null;
+  const policy = { ...DEFAULT_IDLE_POLICY, mode: input.mode };
+  for (const { key, min, max } of IDLE_FIELDS) {
+    const value = input[key];
+    if (!Number.isFinite(value) || value < min || value > max) return null;
+    policy[key] = value;
+  }
+  if (policy.stage2Delay < policy.stage1Delay || policy.stage2Fps > policy.stage1Fps) return null;
+  return policy;
+}
+
 export function computeEffectiveBackgroundFpsCap({
   mode = DEFAULT_BACKGROUND_FPS_MODE,
   backgroundFps = DEFAULT_BACKGROUND_FPS,
@@ -454,6 +474,7 @@ export function createDefaultPlayForm({ isCoarsePointer = false } = {}) {
     audioSilenceSuppression: true,
     volume: 100,
     muteOnFocusLoss: false,
+    idlePolicy: { ...DEFAULT_IDLE_POLICY },
     backgroundFpsMode: DEFAULT_BACKGROUND_FPS_MODE,
     backgroundFps: DEFAULT_BACKGROUND_FPS,
     keepAwake: false,
@@ -543,6 +564,7 @@ export function normalizePlaySettings(saved, defaults = createDefaultPlayForm())
   if (typeof saved.audioSilenceSuppression === 'boolean') out.audioSilenceSuppression = saved.audioSilenceSuppression;
   if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 100) out.volume = saved.volume;
   if (typeof saved.muteOnFocusLoss === 'boolean') out.muteOnFocusLoss = saved.muteOnFocusLoss;
+  out.idlePolicy = normalizeIdlePolicy(saved.idlePolicy) ?? { ...DEFAULT_IDLE_POLICY };
   if (BACKGROUND_FPS_MODES.includes(saved.backgroundFpsMode)) out.backgroundFpsMode = saved.backgroundFpsMode;
   if (BACKGROUND_FPS_OPTIONS.includes(saved.backgroundFps)) out.backgroundFps = saved.backgroundFps;
   if (typeof saved.keepAwake === 'boolean') out.keepAwake = saved.keepAwake;

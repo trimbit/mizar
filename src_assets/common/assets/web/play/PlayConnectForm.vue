@@ -864,6 +864,8 @@
                 </div>
               </div>
 
+              <PlayIdleSettings :form="form" :disabled="connecting" />
+
               <div class="mz-field">
                 <label for="play-bg-fps-mode" class="mz-label">{{ $t('play.background_fps_mode') }}</label>
                 <div class="play-inline-pair">
@@ -965,6 +967,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-vue-next';
+import PlayIdleSettings from './PlayIdleSettings.vue';
 import PlayBitrateControl from './PlayBitrateControl.vue';
 import PlayConfirmButton from './PlayConfirmButton.vue';
 import PlayFormSelect from './PlayFormSelect.vue';
