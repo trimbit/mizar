@@ -1,437 +1,331 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-lang="zh">
-<head>
+<html lang="en">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="theme-color" content="#0a0820" />
-<title>Mizar 品牌手册</title>
+<title>Mizar brand</title>
 <link rel="icon" href="logo/mizar-symbol-small.svg" />
 <link rel="stylesheet" href="tokens.css" />
 <style>
-@font-face { font-family: "Instrument Sans"; src: url(fonts/instrument-sans.woff2) format("woff2"); font-weight: 400 700; font-stretch: 75% 100%; }
-@font-face { font-family: "Noto Sans SC"; src: url(fonts/noto-sans-sc-subset.woff2) format("woff2"); font-weight: 100 900; }
-
+@font-face { font-family: "Instrument Sans"; src: url(fonts/instrument-sans.woff2); font-weight: 400 700; font-stretch: 75% 100%; }
+@font-face { font-family: "Noto Sans SC"; src: url(fonts/noto-sans-sc-subset.woff2); font-weight: 100 900; }
 * { box-sizing: border-box; margin: 0; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-html[data-lang="zh"] [lang="en"], html[data-lang="en"] [lang="zh"] { display: none !important; }
-body {
-  --pad: clamp(20px, 5vw, 88px);
-  background: var(--mizar-night); color: #fff; line-height: 1.6; font-size: 17px;
-  font-family: "Instrument Sans", "Noto Sans SC", "PingFang SC", sans-serif;
+html { background: var(--mizar-black); color-scheme: dark; scroll-behavior: smooth; }
+body { color: var(--mizar-lume); font: 400 17px/1.6 "Instrument Sans", "Noto Sans SC", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+html[lang="en"] .zh, html[lang="zh-CN"] .en { display: none; }
+img, video, canvas { display: block; max-width: 100%; }
+img, video { height: auto; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-color: var(--mizar-steel); }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--mizar-lume); outline-offset: 4px; border-radius: 2px; }
+
+.dial { position: relative; height: 100svh; min-height: 520px; overflow: hidden; background: #000 url(visual/hero.jpg) 72% 50% / cover; }
+.dial canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y; }
+.dial h1 { position: absolute; left: var(--edge); bottom: var(--edge); width: clamp(180px, 22vw, 320px); pointer-events: none; }
+.dial h1 img { width: 100%; }
+.lang { position: absolute; right: var(--edge); top: calc(var(--edge) * .6); font: inherit; font-size: 15px; color: inherit; background: none; border: 0; padding: 10px 0; cursor: pointer; }
+.lang:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+:root { --edge: clamp(20px, 5vw, 76px); --line: rgba(245, 241, 232, .14); --dim: #a7abb4; }
+section { display: grid; grid-template-columns: minmax(200px, 3fr) 9fr; gap: 28px 40px; padding: clamp(56px, 9vw, 128px) var(--edge); border-top: 1px solid var(--line); }
+h2 { font-size: 24px; line-height: 1.3; font-weight: 500; letter-spacing: -.01em; }
+section > header p { margin-top: 12px; color: var(--dim); max-width: 34ch; }
+html[lang="zh-CN"] section > header p { max-width: 19em; }
+figure { min-width: 0; }
+figcaption, small { display: block; margin-top: 14px; font-size: 14px; line-height: 1.5; color: var(--dim); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.plate { display: grid; place-items: center; padding: 24px; aspect-ratio: 16 / 10; border-radius: 4px; }
+.plate.light { background: var(--mizar-paper); }
+.plate.dark { background: #000; box-shadow: inset 0 0 0 1px var(--line); }
+.plate img { width: min(100%, 330px); }
+.stack { display: grid; gap: 40px; }
+
+.sizes { display: flex; align-items: center; justify-content: center; gap: clamp(14px, 2.2vw, 32px); }
+.sizes img { width: var(--w); margin: calc(var(--w) * -.098); }
+.sizes img:last-child { margin: 0; }
+.icon { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: center; }
+
+.colors { display: grid; grid-template-columns: 4fr repeat(3, minmax(104px, 1fr)) 2fr minmax(104px, 1fr); height: 300px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
+.colors div { padding: 18px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 14px; line-height: 1.5; min-width: 0; }
+.colors .on { color: var(--mizar-black); }
+
+.states { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
+.states img { width: 44px; filter: invert(1); }
+
+.walls { display: grid; grid-template-columns: 3.86fr 1fr; gap: 20px; align-items: start; }
+.rules { list-style: none; padding: 0; }
+.rules li { padding: 16px 0; border-top: 1px solid var(--line); max-width: 62ch; }
+.rules li:first-child { border-top: 0; padding-top: 0; }
+
+@media (max-width: 860px) {
+  section { grid-template-columns: 1fr; }
+  .pair, .icon { grid-template-columns: 1fr; }
+  .states { grid-template-columns: repeat(3, 1fr); row-gap: 36px; }
+  .colors { grid-template-columns: 1fr 1fr; height: auto; }
+  .colors div { min-height: 120px; }
 }
-a { color: inherit; text-underline-offset: .2em; }
-:focus-visible { outline: 3px solid var(--mizar-beta); outline-offset: 3px; border-radius: 6px; }
-img, video, canvas, svg { display: block; max-width: 100%; }
-img { height: auto; }
-
-section { position: relative; background: var(--ground); color: var(--ink, #fff); padding: clamp(56px, 7vw, 112px) var(--pad) clamp(120px, 14vw, 210px); }
-.skyline { position: absolute; left: 0; bottom: calc(100% - 1px); width: 100%; height: clamp(48px, 8vw, 128px); fill: var(--ground); }
-h1, h2 { font-stretch: 86%; font-weight: 650; letter-spacing: -.028em; line-height: 1.06; text-wrap: balance; }
-h1:lang(zh), h2:lang(zh), h1 [lang="zh"], h2 [lang="zh"] { letter-spacing: -.02em; line-height: 1.16; font-weight: 700; }
-h2 { font-size: clamp(32px, 4.8vw, 70px); max-width: 17em; }
-h3 { font-size: 17px; font-weight: 650; line-height: 1.4; }
-.lead { font-size: clamp(18px, 1.5vw, 22px); max-width: 36em; margin-top: 24px; text-wrap: pretty; }
-.note { font-size: 14px; line-height: 1.55; }
-
-/* Hero */
-.hero { height: 100svh; min-height: 560px; padding: 0; overflow: hidden; background: var(--mizar-night); touch-action: pan-y; }
-.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hero header { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: center; padding: clamp(18px, 2.6vw, 38px) var(--pad); }
-.hero header img { height: clamp(26px, 2.6vw, 36px); }
-.hero .words { position: absolute; inset: auto var(--pad) clamp(28px, 4.4vh, 52px); pointer-events: none; }
-.hero h1 { font-size: clamp(46px, 7.2vw, 124px); }
-.hero h1 span span { display: block; }
-.hero .readout { margin-top: clamp(20px, 3.4vh, 36px); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 32px; font-variant-numeric: tabular-nums; }
-.lang { display: flex; gap: 2px; padding: 3px; border-radius: 99px; background: rgb(10 8 32 / .55); }
-.lang button { all: unset; cursor: pointer; padding: 5px 14px; border-radius: 99px; font-size: 14px; }
-.lang button:focus-visible { outline: 3px solid var(--mizar-beta); }
-.lang button[aria-pressed="true"] { background: #fff; color: var(--mizar-night); }
-
-/* Facts */
-.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px clamp(24px, 3vw, 56px); margin-top: clamp(48px, 6vw, 96px); }
-.facts strong { display: block; font-size: clamp(38px, 4.6vw, 72px); font-stretch: 80%; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.facts p { margin-top: 10px; color: var(--mizar-mist); max-width: 22em; font-size: 15px; }
-
-/* Plan and elevation */
-.split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(32px, 5vw, 96px); align-items: center; }
-.drawing { background: var(--mizar-night); border-radius: 28px; overflow: hidden; }
-.drawing canvas { width: 100%; aspect-ratio: 2 / 1; }
-.drawing svg { width: 100%; }
-.drawing label { display: grid; gap: 10px; padding: 18px 28px 26px; font-size: 15px; }
-.drawing output { font-weight: 650; }
-input[type="range"] { width: 100%; accent-color: var(--mizar-beta); height: 28px; }
-
-/* Logo boards */
-.boards { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; margin-top: clamp(40px, 5vw, 72px); }
-.board { border-radius: 24px; min-height: 230px; padding: 36px 36px 54px; display: grid; place-items: center; position: relative; grid-column: span 4; background: var(--bg, #fff); color: var(--fg, var(--mizar-night)); }
-.board > img { max-height: 120px; }
-.board figcaption { position: absolute; left: 22px; bottom: 16px; right: 22px; font-size: 13.5px; }
-.board.w6 { grid-column: span 6; min-height: 330px; }
-.board.w8 { grid-column: span 8; } .board.w12 { grid-column: span 12; }
-.sizes { display: flex; align-items: end; gap: 26px; }
-.space { position: relative; padding: 38px; outline: 1.5px dashed #A5A2FF; }
-.space img { height: 76px; outline: 1.5px dashed #A5A2FF; }
-
-.bleed { padding: 0; background: var(--mizar-night); }
-.bleed img { width: 100%; }
-
-/* Status */
-.menubar { display: flex; justify-content: flex-end; align-items: center; gap: 20px; height: 40px; border-radius: 12px; padding: 0 18px; background: rgb(255 255 255 / .92); font-size: 14px; font-weight: 500; margin-top: 44px; font-variant-numeric: tabular-nums; }
-.menubar img { width: 22px; }
-.menubar span:first-child { margin-right: auto; font-weight: 650; }
-.states { display: grid; grid-template-columns: repeat(6, 1fr); gap: 32px 20px; margin-top: 44px; }
-.states button { all: unset; cursor: pointer; display: flex; flex-direction: column; border-radius: 18px; padding: 18px; }
-.states button:focus-visible { outline: 3px solid var(--mizar-night); }
-.states button[aria-pressed="true"] { background: rgb(255 255 255 / .34); }
-.states img { width: 100%; max-width: 116px; margin-bottom: 18px; }
-.states p { font-size: 14.5px; line-height: 1.5; margin-top: 4px; }
-
-/* Colour */
-.spectrum { display: flex; height: clamp(300px, 36vw, 460px); margin: clamp(40px, 5vw, 72px) calc(-1 * var(--pad)) 0; }
-.spectrum div { flex: var(--w); background: var(--c); color: var(--t, #fff); padding: 20px 16px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 14px; line-height: 1.45; min-width: 0; }
-.spectrum b { font-size: 16px; }
-.pairs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 32px; }
-.pairs div { border-radius: 16px; padding: 18px 20px; font-weight: 550; font-size: 15px; }
-.pairs small { display: block; font-weight: 400; font-size: 14px; }
-
-/* Type */
-.specimen { display: grid; gap: 4px; margin-top: 48px; }
-.specimen p:first-child { font-size: clamp(52px, 10.5vw, 176px); font-stretch: 80%; font-weight: 650; letter-spacing: -.04em; line-height: 1; }
-.specimen p:last-child { font-size: clamp(38px, 7.2vw, 120px); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
-.cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px clamp(24px, 4vw, 72px); margin-top: 40px; }
-.cols p { font-size: 15.5px; color: #454264; margin-top: 6px; max-width: 30em; }
-
-.wrong { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 44px; }
-.wrong figure { font-size: 15px; }
-.wrong .art { height: 190px; border-radius: 20px; background: var(--mizar-frost); display: grid; place-items: center; margin-bottom: 12px; overflow: hidden; }
-.wrong img { height: 92px; }
-.wrong img.wide { height: auto; width: min(170px, 62%); }
-
-.media { display: grid; grid-template-columns: 2.6fr 1fr; gap: 16px; margin-top: 44px; }
-.media video { width: 100%; aspect-ratio: 2 / 1; }
-.media img { width: 100%; height: 0; min-height: 100%; object-fit: cover; }
-.media video, .media img { border-radius: 24px; background: var(--mizar-night); }
-table { width: 100%; border-collapse: collapse; margin-top: 36px; font-size: 15.5px; }
-td, th { text-align: left; font-weight: 400; padding: 13px 24px 13px 0; border-top: 1px solid var(--mizar-mist); vertical-align: top; }
-th { font-weight: 600; width: 34%; }
-section.last { padding-bottom: 72px; }
-.gap { margin-top: clamp(88px, 10vw, 150px); }
-
-@media (max-width: 900px) {
-  .facts, .pairs, .wrong { grid-template-columns: repeat(2, 1fr); }
-  .split, .cols, .media { grid-template-columns: 1fr; }
-  .states { grid-template-columns: repeat(3, 1fr); gap: 12px; }
-  .states button { padding: 10px; }
-  .board, .board.w6, .board.w8 { grid-column: span 12; min-height: 220px; }
-  .spectrum { flex-direction: column; height: auto; }
-  .spectrum div { flex: none; padding: 16px var(--pad); min-height: calc(var(--w) * 22px + 44px); }
-  .sizes { gap: 16px; }
-  .media img { height: 460px; }
-}
-@media (max-width: 480px) { .facts strong { font-size: 34px; } .menubar { gap: 12px; } }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
-</head>
-<body>
 
-<section class="hero" id="top">
-  <canvas id="sky" aria-hidden="true"></canvas>
+<div class="dial">
+  <canvas aria-hidden="true"></canvas>
+  <h1><img src="logo/mizar-wordmark-light.svg" alt="Mizar" /></h1>
+  <button class="lang" type="button"><span class="en" lang="zh-CN">中文</span><span class="zh" lang="en">English</span></button>
+</div>
+
+<main>
+<section>
   <header>
-    <img src="logo/mizar-wordmark-white.svg" alt="Mizar" />
-    <div class="lang" role="group" aria-label="Language">
-      <button type="button" data-set="zh" aria-pressed="true">中文</button>
-      <button type="button" data-set="en" aria-pressed="false">English</button>
-    </div>
+    <h2><span class="en">Logo</span><span class="zh">标志</span></h2>
+    <p class="en">Mizar and its companion Alcor. The lines join points of equal light, calculated from the real brightness ratio of the two stars, 6.03 : 1.</p>
+    <p class="zh">开阳与辅，北斗里相邻的两颗星。弧线是它们的等亮线，按真实亮度比 6.03 : 1 计算。</p>
   </header>
-  <div class="words">
-  <h1><span lang="zh"><span>明明两台，</span><span>只见一台。</span></span><span lang="en"><span>Two machines,</span><span>seen as one.</span></span></h1>
-  <div class="readout">
-    <p><span lang="zh">移动指针或手指，带着伴星靠近、离开。</span><span lang="en">Move the pointer or a finger to carry the companion star.</span></p>
-    <p id="readout" aria-live="off"></p>
-  </div>
-  </div>
-</section>
-
-<section style="--ground: var(--mizar-indigo)">
-  <h2><span lang="zh">看着是一颗，其实是两颗</span><span lang="en">It looks like one star. It is two.</span></h2>
-  <p class="lead" lang="zh">Mizar 是北斗斗柄中间那颗星，中文叫开阳。它身边还有一颗暗些的 Alcor。古人拿它们考眼力：看得出是两颗，眼睛就算好。</p>
-  <p class="lead" lang="en">Mizar is the middle star in the handle of the Big Dipper. A fainter one, Alcor, sits beside it. The pair was an old eyesight test: if you could tell them apart, your eyes were good.</p>
-  <p class="lead" lang="zh">这个项目做的事正好反过来。屏幕在一处，Mac 在另一处，用起来要看不出是两台。</p>
-  <p class="lead" lang="en">This project aims for the reverse. The screen is here, the Mac is elsewhere, and you should not be able to tell.</p>
-  <div class="facts">
-    <div><strong>11.8′</strong><p lang="zh">两颗星在天上隔开的角度，约为满月直径的三分之一。</p><p lang="en">Their distance on the sky, about a third of the full Moon.</p></div>
-    <div><strong>6.03 : 1</strong><p lang="zh">两颗星的亮度比，由视星等 2.04 和 3.99 算出。标志按这个比例画。</p><p lang="en">Their brightness ratio, from magnitudes 2.04 and 3.99. The symbol uses it as is.</p></div>
-    <div><strong>1617</strong><p lang="zh">这年 Castelli 请伽利略看 Mizar。它可能是欧洲人用望远镜认出的第一对双星。</p><p lang="en">The year Castelli asked Galileo to look at Mizar, possibly the first telescopic double known in Europe.</p></div>
-    <div><strong>A2</strong><p lang="zh">Mizar 的光谱型。这类星的光谱里氢线最强，配色就从氢线取名。</p><p lang="en">Its spectral type. Hydrogen lines dominate such stars, and they name the palette.</p></div>
-  </div>
-</section>
-
-<section style="--ground: var(--mizar-delta)">
-  <div class="split">
-    <div>
-      <h2><span lang="zh">标志是算出来的</span><span lang="en">The symbol is computed</span></h2>
-      <p class="lead" lang="zh">光按距离的平方变暗。把亮度相同的点连起来，就得到一圈圈等光线：离得近时各绕各的，再往外便合成一圈。</p>
-      <p class="lead" lang="en">Light fades with the square of distance. Join the points of equal brightness and you get contours: near each star they stay apart, further out they close around both.</p>
-      <p class="lead" lang="zh">俯视是标志，侧看是字标里的 M：高的一拱是主机，矮的一拱是客户端。拖动滑杆，看它在哪里由两颗变成一颗。</p>
-      <p class="lead" lang="en">From above it is the symbol. From the side it is the M of the wordmark: the tall arch is the host, the short one the client. Drag the slider to find where two become one.</p>
+  <div class="stack">
+    <div class="pair">
+      <div class="plate light"><img src="logo/mizar-lockup.svg" alt="Mizar" /></div>
+      <div class="plate dark"><img src="logo/mizar-lockup-light.svg" alt="Mizar" /></div>
     </div>
-    <div class="drawing">
-      <canvas id="plan" aria-hidden="true"></canvas>
-      <svg id="elevation" viewBox="0 0 800 230" aria-hidden="true"></svg>
-      <label>
-        <span><span lang="zh">这个亮度以上，看到的是</span><span lang="en">Above this level you see</span> <output id="count"></output></span>
-        <input id="level" type="range" min="-2.2" max="1.05" step="0.01" value="0.45" />
-      </label>
+    <div class="pair">
+      <figure>
+        <div class="plate dark"><img src="logo/mizar-wordmark-light.svg" alt="Mizar" /></div>
+        <figcaption><span class="en">Wordmark. The two arches of the M are the light of the two stars seen from the side.</span><span class="zh">字标。M 的一高一低，是两颗星的光从侧面看的样子。</span></figcaption>
+      </figure>
+      <figure>
+        <div class="plate light"><img src="logo/mizar-symbol-mono.svg" alt="" style="width: 118px" /></div>
+        <figcaption><span class="en">One colour, for engraving and single-ink print.</span><span class="zh">单色版，用于雕刻和单色印刷。</span></figcaption>
+      </figure>
     </div>
   </div>
 </section>
 
-<section style="--ground: var(--mizar-gamma)">
-  <h2><span lang="zh">一块屏幕，装下两颗星</span><span lang="en">One screen, two stars</span></h2>
-  <p class="lead" lang="zh">圆角方块是屏幕，光铺满整块。图标不加文字、不加描边，也不单独把星取出来用。</p>
-  <p class="lead" lang="en">The rounded square is a screen and the light fills it. Do not add text or outlines, and do not lift the stars out of it.</p>
-  <div class="boards">
-    <figure class="board w6"><img src="logo/mizar-lockup.svg" alt="Mizar" style="width: min(400px, 86%)" /><figcaption><span lang="zh">首选组合</span><span lang="en">Primary lockup</span></figcaption></figure>
-    <figure class="board w6" style="--bg: var(--mizar-night); --fg: #fff"><img src="logo/mizar-lockup-on-night.svg" alt="Mizar" style="width: min(400px, 86%)" /><figcaption><span lang="zh">深色底</span><span lang="en">On night</span></figcaption></figure>
-    <figure class="board"><img src="icon/app-icon.svg" alt="" style="max-height: 190px" /><figcaption><span lang="zh">App 图标，分层受光</span><span lang="en">App icon, lit in layers</span></figcaption></figure>
-    <figure class="board"><img src="logo/mizar-stacked.svg" alt="Mizar" style="max-height: 150px" /><figcaption><span lang="zh">竖排组合</span><span lang="en">Stacked</span></figcaption></figure>
-    <figure class="board"><img src="logo/mizar-symbol-light.svg" alt="" /><figcaption><span lang="zh">浅色版，用于印刷和浅底插图</span><span lang="en">Light version for print and pale artwork</span></figcaption></figure>
-    <figure class="board"><img src="logo/mizar-lockup-mono.svg" alt="Mizar" style="width: 240px" /><figcaption><span lang="zh">单色，用于刻印和低精度印刷</span><span lang="en">One colour, for engraving and low-fidelity print</span></figcaption></figure>
-    <figure class="board"><div class="sizes"><img src="logo/mizar-symbol.svg" alt="" width="72" /><img src="logo/mizar-symbol.svg" alt="" width="40" /><img src="logo/mizar-symbol-small.svg" alt="" width="32" /><img src="logo/mizar-symbol-small.svg" alt="" width="16" /></div><figcaption><span lang="zh">小于 40 px 换小号版，星更大、层更少</span><span lang="en">Below 40 px use the small cut: larger stars, fewer bands</span></figcaption></figure>
-    <figure class="board"><div class="space"><img src="logo/mizar-lockup.svg" alt="Mizar" /></div><figcaption><span lang="zh">四周至少留出半个图标</span><span lang="en">Keep half a symbol clear on every side</span></figcaption></figure>
+<section>
+  <header>
+    <h2><span class="en">App icon</span><span class="zh">应用图标</span></h2>
+    <p class="en">Dark metal, grooves along the lines of equal light, two luminous enamel stars in polished bezels. Modelled and rendered in Blender.</p>
+    <p class="zh">深色金属盘面，刻纹沿等亮线走，两颗夜光珐琅星嵌在抛光圈里。用 Blender 建模渲染。</p>
+  </header>
+  <div class="icon">
+    <img src="icon/app-icon-1024.png" alt="" width="1024" height="1024" />
+    <figure>
+      <div class="plate light sizes">
+        <img src="icon/master/icon.png" alt="" style="--w: 136px" />
+        <img src="icon/master/small.png" alt="" style="--w: 80px" />
+        <img src="icon/master/small.png" alt="" style="--w: 50px" />
+        <img src="logo/mizar-symbol-small.svg" alt="" style="--w: 20px" />
+      </div>
+      <figcaption><span class="en">The stars grow as the icon shrinks. In a browser tab only the stars remain.</span><span class="zh">图标越小，星越大；浏览器标签页里只留两颗星。</span></figcaption>
+    </figure>
   </div>
 </section>
 
-<section class="bleed"><img src="visual/keyvisual-wide.webp" alt="" width="2560" height="1280" loading="lazy" /></section>
+<section>
+  <header>
+    <h2><span class="en">Colour</span><span class="zh">颜色</span></h2>
+    <p class="en">Black, silver and lume. In the product, green, amber and red mean status and nothing else.</p>
+    <p class="zh">黑、银、夜光白。产品里的绿、黄、红只表示状态。</p>
+  </header>
+  <div class="colors">
+    <div style="background: var(--mizar-black)">Black<br />#0B0B0D</div>
+    <div style="background: var(--mizar-graphite)">Graphite<br />#17181B</div>
+    <div class="on" style="background: var(--mizar-steel)">Steel<br />#8D95A5</div>
+    <div class="on" style="background: var(--mizar-silver)">Silver<br />#C9CCD2</div>
+    <div class="on" style="background: var(--mizar-lume)">Lume<br />#F5F1E8</div>
+    <div class="on" style="background: var(--mizar-paper)">Paper<br />#F4F4F2</div>
+  </div>
+</section>
 
-<section style="--ground: var(--mizar-azure); --ink: var(--mizar-night)">
-  <h2><span lang="zh">菜单栏里，光就是状态</span><span lang="en">In the menu bar, light is the status</span></h2>
-  <p class="lead" lang="zh">不用另学一套图标。两颗星亮没亮、有没有合到一起，说明了主机和客户端的关系。</p>
-  <p class="lead" lang="en">There is no second icon set to learn. Whether the stars are lit, and whether their light has joined, tells you how host and client stand.</p>
-  <div class="menubar" aria-hidden="true"><span>Mizar</span><img id="live" src="status/streaming.svg" alt="" /><span id="clock"></span></div>
+<section>
+  <header>
+    <h2><span class="en">Menu bar</span><span class="zh">菜单栏</span></h2>
+    <p class="en">The two stars show the state of the engine. The shapes differ, so they read without colour.</p>
+    <p class="zh">两颗星就是引擎的状态。靠形状区分，不依赖颜色。</p>
+  </header>
   <div class="states">
-    <button type="button" data-state="stopped" aria-pressed="false"><img src="status/stopped.svg" alt="" /><h3><span lang="zh">已停止</span><span lang="en">Stopped</span></h3><p><span lang="zh">两颗都暗着</span><span lang="en">Both stars dark</span></p></button>
-    <button type="button" data-state="starting" aria-pressed="false"><img src="status/starting.svg" alt="" /><h3><span lang="zh">启动中</span><span lang="en">Starting</span></h3><p><span lang="zh">主星刚点着</span><span lang="en">Mizar is igniting</span></p></button>
-    <button type="button" data-state="ready" aria-pressed="false"><img src="status/ready.svg" alt="" /><h3><span lang="zh">就绪</span><span lang="en">Ready</span></h3><p><span lang="zh">主星亮，等伴星</span><span lang="en">Lit, waiting for a companion</span></p></button>
-    <button type="button" data-state="pairing" aria-pressed="false"><img src="status/pairing.svg" alt="" /><h3><span lang="zh">请求配对</span><span lang="en">Pairing</span></h3><p><span lang="zh">有新设备想加入</span><span lang="en">A new device asks to join</span></p></button>
-    <button type="button" data-state="streaming" aria-pressed="true"><img src="status/streaming.svg" alt="" /><h3><span lang="zh">串流中</span><span lang="en">Streaming</span></h3><p><span lang="zh">一圈光围住两颗</span><span lang="en">One light around both</span></p></button>
-    <button type="button" data-state="attention" aria-pressed="false"><img src="status/attention.svg" alt="" /><h3><span lang="zh">需要处理</span><span lang="en">Attention</span></h3><p><span lang="zh">缺权限或核心异常</span><span lang="en">Missing permission or core fault</span></p></button>
+    <figure><img src="status/stopped.svg" alt="" /><figcaption><span class="en">Stopped</span><span class="zh">已停止</span></figcaption></figure>
+    <figure><img src="status/starting.svg" alt="" /><figcaption><span class="en">Starting</span><span class="zh">正在启动</span></figcaption></figure>
+    <figure><img src="status/ready.svg" alt="" /><figcaption><span class="en">Ready</span><span class="zh">就绪</span></figcaption></figure>
+    <figure><img src="status/pairing.svg" alt="" /><figcaption><span class="en">Pairing request</span><span class="zh">配对请求</span></figcaption></figure>
+    <figure><img src="status/streaming.svg" alt="" /><figcaption><span class="en">Streaming</span><span class="zh">串流中</span></figcaption></figure>
+    <figure><img src="status/attention.svg" alt="" /><figcaption><span class="en">Needs attention</span><span class="zh">需要处理</span></figcaption></figure>
   </div>
 </section>
 
-<section style="--ground: var(--mizar-beta); --ink: var(--mizar-night)">
-  <h2><span lang="zh">配色取自这颗星的光谱</span><span lang="en">The palette follows the star’s spectrum</span></h2>
-  <p class="lead" lang="zh">四种主色以氢的巴耳末线命名，色值为屏幕调校过，并非波长的精确还原。占比大致如下，红色只留给“正在直播”一类的瞬间。</p>
-  <p class="lead" lang="en">Four colours are named after hydrogen’s Balmer lines. Their values are tuned for screens, not colorimetric. Use them in roughly these proportions and keep red for live moments.</p>
-  <div class="spectrum">
-    <div style="--c: var(--mizar-night); --w: 6"><b>Night</b>#0A0820</div>
-    <div style="--c: var(--mizar-indigo); --w: 2.6"><b>Indigo</b>#17105A</div>
-    <div style="--c: var(--mizar-delta); --w: 2.6"><b>H-δ 410 nm</b>#2A14C8</div>
-    <div style="--c: var(--mizar-gamma); --w: 5"><b>H-γ 434 nm</b>#3D2BFF<br /><span lang="zh">主色</span><span lang="en">Primary</span></div>
-    <div style="--c: var(--mizar-azure); --t: var(--mizar-night); --w: 2.2"><b>Azure</b>#1E8BFF</div>
-    <div style="--c: var(--mizar-beta); --t: var(--mizar-night); --w: 2.2"><b>H-β 486 nm</b>#3FE3FF</div>
-    <div style="--c: var(--mizar-starlight); --t: var(--mizar-night); --w: 4"><b>Starlight</b>#FFFFFF</div>
-    <div style="--c: var(--mizar-alpha); --t: var(--mizar-night); --w: 2.1"><b>H-α 656 nm</b>#FF3D5A</div>
-  </div>
-  <div class="pairs">
-    <div style="background: #fff; color: var(--mizar-gamma)">H-γ / Starlight<small>7.0 : 1</small></div>
-    <div style="background: var(--mizar-night); color: var(--mizar-haze)">Haze / Night<small>6.8 : 1</small></div>
-    <div style="background: var(--mizar-night); color: var(--mizar-beta)">H-β / Night<small>12.8 : 1</small></div>
-    <div style="background: var(--mizar-gamma); color: #fff">Starlight / H-γ<small>7.0 : 1</small></div>
+<section>
+  <header>
+    <h2><span class="en">Console</span><span class="zh">控制台</span></h2>
+    <p class="en">The interface keeps the system font. The accent is black on light and lume on dark.</p>
+    <p class="zh">界面沿用系统字体。强调色在浅色下是黑，在深色下是夜光白。</p>
+  </header>
+  <div class="pair">
+    <img src="visual/console-light.webp" alt="" />
+    <img src="visual/console-dark.webp" alt="" />
   </div>
 </section>
 
-<section class="last" style="--ground: #fff; --ink: var(--mizar-night)">
-  <h2><span lang="zh">字体不抢光</span><span lang="en">Type that stays out of the light</span></h2>
-  <div class="specimen"><p>Instrument Sans</p><p>思源黑体，清楚就好</p></div>
-  <div class="cols">
-    <div><h3><span lang="zh">标题</span><span lang="en">Headlines</span></h3><p><span lang="zh">Instrument Sans 收窄到 80–86%，字重 650，字距略紧。中文用思源黑体 Bold。</span><span lang="en">Instrument Sans at 80–86 % width, weight 650, slightly tight. Chinese is set in Noto Sans SC Bold.</span></p></div>
-    <div><h3><span lang="zh">正文</span><span lang="en">Body</span></h3><p><span lang="zh">同一字体的常规宽度，行长控制在 36 个汉字以内。两款字体都是 OFL 授权，可以自由使用。</span><span lang="en">The same family at normal width, up to about 70 characters a line. Both fonts are free under the OFL.</span></p></div>
-    <div><h3><span lang="zh">产品界面</span><span lang="en">Product UI</span></h3><p><span lang="zh">App 和控制台继续用系统字体，不打包品牌字体，保持原生和轻量。</span><span lang="en">The app and console keep the system font. No brand font is bundled, so they stay native and light.</span></p></div>
-  </div>
+<section>
+  <header>
+    <h2><span class="en">Animation</span><span class="zh">动画</span></h2>
+    <p class="en">The light goes once around the dial. Six seconds, loops without a seam.</p>
+    <p class="zh">光绕表盘走一圈，六秒，首尾相接。</p>
+  </header>
+  <video src="motion/mizar-ident.mp4" poster="motion/mizar-ident.jpg" muted loop playsinline controls></video>
+</section>
 
-  <div class="gap">
-    <h2><span lang="zh">动起来，也是同一个故事</span><span lang="en">In motion, the same story</span></h2>
-    <p class="lead" lang="zh">一颗星分成两颗，光重新合拢，字标随之出现。加载时，光从星核一圈圈向外走，星本身不闪。</p>
-    <p class="lead" lang="en">One star parts into two, their light closes again, and the name appears. While loading, light travels outwards ring by ring; the stars never blink.</p>
-    <div class="media">
-      <video src="motion/mizar-ident.mp4" poster="motion/mizar-ident.jpg" muted loop playsinline controls preload="metadata" aria-label="Mizar logo animation"></video>
-      <img src="wallpaper/mizar-phone.jpg" alt="" loading="lazy" style="object-position: 50% 42%" />
-    </div>
-  </div>
-
-  <div class="gap">
-    <h2><span lang="zh">别这样用</span><span lang="en">Please avoid</span></h2>
-    <div class="wrong">
-      <figure><div class="art"><img src="logo/mizar-symbol.svg" alt="" style="filter: hue-rotate(110deg)" /></div><figcaption><span lang="zh">换成别的颜色</span><span lang="en">Changing the colours</span></figcaption></figure>
-      <figure><div class="art"><img src="logo/mizar-symbol.svg" alt="" style="transform: scaleX(-1) rotate(24deg)" /></div><figcaption><span lang="zh">翻转或旋转</span><span lang="en">Flipping or rotating</span></figcaption></figure>
-      <figure><div class="art"><img class="wide" src="logo/mizar-lockup.svg" alt="" style="transform: scaleX(1.32)" /></div><figcaption><span lang="zh">拉宽或压扁</span><span lang="en">Stretching</span></figcaption></figure>
-      <figure><div class="art" style="background: var(--mizar-gamma)"><img class="wide" src="logo/mizar-lockup.svg" alt="" /></div><figcaption><span lang="zh">深底上用浅底版</span><span lang="en">Using the light-ground version on dark</span></figcaption></figure>
-    </div>
-  </div>
-
-  <div class="gap">
-    <h2><span lang="zh">取用文件</span><span lang="en">Files</span></h2>
-    <table>
-      <tr><th>logo/</th><td><span lang="zh">标志、字标、横竖组合的 SVG，含深底、浅色、单色和小号版</span><span lang="en">Symbol, wordmark and lockups as SVG, with on-night, light, mono and small cuts</span></td></tr>
-      <tr><th>icon/</th><td><span lang="zh">App 图标源文件和 1024 px 位图</span><span lang="en">App icon source and 1024 px bitmap</span></td></tr>
-      <tr><th>status/</th><td><span lang="zh">六个菜单栏状态图形</span><span lang="en">Six menu bar status glyphs</span></td></tr>
-      <tr><th>visual/ · wallpaper/ · motion/</th><td><span lang="zh">主视觉、社交分享图、桌面与手机壁纸、标志动画</span><span lang="en">Key visual, social card, desktop and phone wallpapers, logo animation</span></td></tr>
-      <tr><th>tokens.css</th><td><span lang="zh">颜色变量</span><span lang="en">Colour variables</span></td></tr>
-      <tr><th>src/</th><td><span lang="zh">生成以上全部内容的脚本，用法见 README</span><span lang="en">Scripts that generate all of the above; see the README</span></td></tr>
-    </table>
+<section>
+  <header>
+    <h2><span class="en">Wallpapers</span><span class="zh">壁纸</span></h2>
+    <p><a href="wallpaper/mizar-desktop.jpg" download><span class="en">Desktop, 3840 × 2160</span><span class="zh">桌面，3840 × 2160</span></a><br />
+    <a href="wallpaper/mizar-phone.jpg" download><span class="en">Phone, 1290 × 2796</span><span class="zh">手机，1290 × 2796</span></a></p>
+  </header>
+  <div class="walls">
+    <img src="wallpaper/mizar-desktop.jpg" alt="" loading="lazy" />
+    <img src="wallpaper/mizar-phone.jpg" alt="" loading="lazy" />
   </div>
 </section>
+
+<section>
+  <header><h2><span class="en">Usage</span><span class="zh">使用</span></h2></header>
+  <ul class="rules">
+    <li><span class="en">Leave clear space of half a symbol on every side.</span><span class="zh">四周留出半个标志的空白。</span></li>
+    <li><span class="en">Below 40 px use the small symbol. Below 80 px wide use the small wordmark.</span><span class="zh">标志小于 40 px 用小尺寸版；字标窄于 80 px 用小尺寸版。</span></li>
+    <li><span class="en">Do not recolour, outline, rotate or stretch the logo, or set the name in another typeface as a logo.</span><span class="zh">不要改色、描边、旋转、拉伸，也不要用其他字体代替字标。</span></li>
+    <li><span class="en">Use the name on its own, or with a plain description of the product.</span><span class="zh">只用名字，或名字加一句产品说明。</span></li>
+  </ul>
+</section>
+</main>
 
 <script>
-const FLUX = 10 ** (0.4 * (3.99 - 2.04));
-const ROOT = Math.cbrt(FLUX), AT = ROOT / (1 + ROOT);
-const SADDLE = FLUX / AT ** 2 + 1 / (1 - AT) ** 2;
-const magnitude = (x, y = 0) => 2.5 * Math.log10((FLUX / Math.max(x * x + y * y, 1e-9) + 1 / Math.max((x - 1) ** 2 + y * y, 1e-9)) / SADDLE);
-const still = matchMedia('(prefers-reduced-motion: reduce)');
 const root = document.documentElement;
-const isZh = () => root.dataset.lang === 'zh';
+const setLang = (lang) => { root.lang = lang; try { localStorage.setItem('mizar-brand-lang', lang); } catch {} };
+let saved; try { saved = localStorage.getItem('mizar-brand-lang'); } catch {}
+setLang(saved || (navigator.language.startsWith('zh') ? 'zh-CN' : 'en'));
+document.querySelector('.lang').onclick = () => setLang(root.lang === 'en' ? 'zh-CN' : 'en');
 
-/* Language */
-const relabel = [];
-function setLanguage(lang) {
-  root.dataset.lang = lang;
-  root.lang = lang === 'zh' ? 'zh-CN' : 'en';
-  document.title = lang === 'zh' ? 'Mizar 品牌手册' : 'Mizar brand guide';
-  document.querySelectorAll('[data-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.set === lang)));
-  relabel.forEach((f) => f());
-}
-document.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => setLanguage(b.dataset.set)));
-
-/* Isophote renderer */
-const FRAGMENT = `#version 300 es
-precision highp float;
-uniform vec2 size, a, b; uniform float unit, core, stepMag, mark, px;
-out vec4 color;
-const vec3 fills[9] = vec3[9](vec3(1.), vec3(.247,.890,1.), vec3(.118,.545,1.), vec3(.239,.169,1.), vec3(.165,.078,.784), vec3(.114,.075,.46), vec3(.080,.054,.29), vec3(.058,.043,.19), vec3(.039,.031,.125));
-float mag(vec2 p){ vec2 u=(p-a)/unit, v=(p-b)/unit; return 1.0857362*log((${FLUX.toFixed(5)}/max(dot(u,u),1e-7)+1./max(dot(v,v),1e-7))/${SADDLE.toFixed(5)}); }
-void main(){
-  vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y);
-  float t=(core-mag(p))/stepMag; vec2 g=vec2(dFdx(t),-dFdy(t)); float w=max(length(g),1e-6);
-  float i=clamp(ceil(t),0.,8.), e=clamp(floor(t),0.,8.);
-  vec3 c=fills[int(i)];
-  float outside=(t-e)/w, inside=(i-t)/w;
-  vec2 n=g/w;
-  if(t>0.&&i<8.5) c*=1.-(e<8.?.34:0.)*exp(-outside/(15.*px))*(.62+.38*n.y);
-  if(i>0.&&i<8.) c+=vec3(.55,.6,1.)*.34*exp(-inside/(1.3*px))*clamp(.5-.5*n.y,0.,1.);
-  c=mix(c,fills[int(min(i+1.,8.))],i<8.?1.-smoothstep(0.,1.2,inside):0.);
-  if(mark>-50.){ float d=abs(mag(p)-mark)/max(fwidth(mag(p)),1e-6); c=mix(vec3(1.),c,smoothstep(1.2*px,2.2*px,d)); }
-  color=vec4(c,1.);
-}`;
-function renderer(canvas) {
-  const gl = canvas.getContext('webgl2', { antialias: false, powerPreference: 'low-power' });
-  if (!gl) return null;
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, '#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID==1?3:-1,gl_VertexID==2?3:-1),0,1);}'], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, source); gl.compileShader(shader); gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
-  gl.useProgram(program);
-  const u = Object.fromEntries(['size', 'a', 'b', 'unit', 'core', 'stepMag', 'mark', 'px'].map((n) => [n, gl.getUniformLocation(program, n)]));
-  return ({ a, b, unit, core = 1.15, step = 0.7, mark = -99 }) => {
-    const px = Math.min(devicePixelRatio || 1, 2);
-    const [w, h] = [Math.round(canvas.clientWidth * px), Math.round(canvas.clientHeight * px)];
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    gl.viewport(0, 0, w, h);
-    gl.uniform2f(u.size, w, h); gl.uniform2f(u.a, a[0] * px, a[1] * px); gl.uniform2f(u.b, b[0] * px, b[1] * px);
-    gl.uniform1f(u.unit, unit * px); gl.uniform1f(u.core, core); gl.uniform1f(u.stepMag, step); gl.uniform1f(u.mark, mark); gl.uniform1f(u.px, px);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  };
-}
-
-/* Hero: the pointer carries Alcor */
-{
-  const canvas = document.getElementById('sky');
-  const label = document.getElementById('readout');
-  const draw = renderer(canvas);
-  let pointer = null, at = null, visible = true, last = '';
-  const stage = () => {
-    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
-    const narrow = w < 760;
-    const unit = narrow ? Math.min(w * 0.44, h * 0.26) : Math.min(w * 0.23, h * 0.4);
-    return { w, h, narrow, unit, a: narrow ? [w * 0.4, h * 0.42] : [w * 0.66, h * 0.55] };
-  };
-  const target = (s, time) => {
-    const rest = [s.a[0] + s.unit * Math.SQRT1_2, s.a[1] - s.unit * Math.SQRT1_2];
-    if (!pointer) return still.matches ? rest : [rest[0] + Math.sin(time / 2600) * s.unit * 0.16, rest[1] + Math.cos(time / 3300) * s.unit * 0.14];
-    let [dx, dy] = [pointer[0] - s.a[0], pointer[1] - s.a[1]];
-    const reach = s.unit * 1.35, d = Math.hypot(dx, dy);
-    if (d > reach) { dx *= reach / d; dy *= reach / d; }
-    // Keep the bright companion off the headline.
-    const x = s.narrow || s.a[1] + dy < s.h * 0.48 ? s.a[0] + dx : Math.max(s.a[0] + dx, s.w * 0.53);
-    return [x, s.narrow ? Math.min(s.a[1] + dy, s.h * 0.56) : s.a[1] + dy];
-  };
-  const tick = (time) => {
-    if (visible && draw) {
-      const s = stage(), goal = target(s, time);
-      at = at && !still.matches ? [at[0] + (goal[0] - at[0]) * 0.09, at[1] + (goal[1] - at[1]) * 0.09] : goal;
-      draw({ a: s.a, b: at, unit: s.unit });
-      const sep = (Math.hypot(at[0] - s.a[0], at[1] - s.a[1]) / s.unit) * 11.8;
-      const one = sep < 3;
-      const text = isZh() ? `相距 ${sep.toFixed(1)}′，看上去是${one ? '一颗' : '两颗'}` : `${sep.toFixed(1)}′ apart, looks like ${one ? 'one' : 'two'}`;
-      if (text !== last) label.textContent = last = text;
-    }
-    requestAnimationFrame(tick);
-  };
-  const hero = canvas.parentElement;
-  hero.addEventListener('pointermove', (e) => { const r = canvas.getBoundingClientRect(); pointer = [e.clientX - r.left, e.clientY - r.top]; });
-  hero.addEventListener('pointerleave', () => { pointer = null; });
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(canvas);
-  requestAnimationFrame(tick);
-}
-
-/* Plan and elevation share one horizontal axis */
-{
-  const canvas = document.getElementById('plan'), svg = document.getElementById('elevation');
-  const slider = document.getElementById('level'), count = document.getElementById('count');
-  const draw = renderer(canvas);
-  const X0 = 270, UNIT = 300, TOP = 1.5, LOW = -3.1; // in the 800-wide drawing
-  const y = (m) => 14 + ((TOP - m) / (TOP - LOW)) * 206;
-  const profile = (x) => Math.min(magnitude((x - X0) / UNIT), x < X0 + UNIT * AT ? TOP : 1.02);
-  const line = (floor) => { let d = ''; for (let x = 0; x <= 800; x += 2) d += `${x ? 'L' : 'M'}${x} ${y(Math.max(profile(x), floor)).toFixed(1)}`; return d; };
-  const update = () => {
-    const m = Number(slider.value);
-    svg.innerHTML = `<path d="${line(-9)}L800 240H0Z" fill="#2A14C8"/><path d="${line(m)}L800 ${y(m)}H0Z" fill="#fff"/><path d="M0 ${y(m)}H800" stroke="#3FE3FF" stroke-width="2"/>`;
-    count.textContent = isZh() ? (m > 0 ? '两颗' : '一颗') : (m > 0 ? 'two' : 'one');
-    if (draw) { const k = canvas.clientWidth / 800, h = canvas.clientHeight / 2; draw({ a: [X0 * k, h], b: [(X0 + UNIT) * k, h], unit: UNIT * k, mark: m }); }
-  };
-  slider.addEventListener('input', update);
-  relabel.push(update);
-  new ResizeObserver(update).observe(canvas);
-}
-
-/* Section edges reuse the brightness profile, softened the way air blurs a star */
-document.querySelectorAll('section:not(.hero):not(.bleed)').forEach((section, i) => {
-  if (section.previousElementSibling?.matches('.hero, .bleed')) return;
-  const from = [0, 0.7, 0.16, 0, 0.3, 0.72][i] * 1200;
-  const profile = (x) => { const u = (x - from) / 128; return Math.log10(FLUX / (u * u + 0.05) + 1 / ((u - 1) ** 2 + 0.028)); };
-  const top = profile(from), low = -1.1;
-  let d = 'M0 120';
-  for (let x = 0; x <= 1200; x += 4) d += `L${x} ${(118 - 116 * Math.max(0, (profile(x) - low) / (top - low)) ** 1.5).toFixed(1)}`;
-  section.insertAdjacentHTML('afterbegin', `<svg class="skyline" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true"><path d="${d}L1200 120Z"/></svg>`);
-});
-
-/* The logo animation plays while it is on screen */
-{
-  const video = document.querySelector('video');
-  if (!still.matches) new IntersectionObserver(([e]) => { if (e.isIntersecting) video.play().catch(() => {}); else video.pause(); }, { threshold: 0.4 }).observe(video);
-}
-
-/* Menu bar */
-document.querySelectorAll('[data-state]').forEach((button) => button.addEventListener('click', () => {
-  document.querySelectorAll('[data-state]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
-  document.getElementById('live').src = `status/${button.dataset.state}.svg`;
-}));
-document.getElementById('clock').textContent = new Date().toTimeString().slice(0, 5);
-
-setLanguage(new URLSearchParams(location.search).get('lang') === 'en' || !/^zh/i.test(navigator.language) && !location.search.includes('lang=zh') ? 'en' : 'zh');
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+new IntersectionObserver(([entry]) => {
+  if (still.matches) return;
+  if (entry.isIntersecting) entry.target.play().catch(() => {}); else entry.target.pause();
+}, { threshold: 0.4 }).observe(document.querySelector('video'));
 </script>
-</body>
+<script type="module">
+// The dial of the app icon in real time. Geometry and materials follow src/dial.py.
+const canvas = document.querySelector('canvas');
+const host = canvas.parentElement;
+const gl = canvas.getContext('webgl2', { alpha: false, antialias: false });
+const fragment = `#version 300 es
+precision highp float;
+uniform vec2 size; uniform vec2 shift; uniform float units; uniform float turn; uniform float height;
+out vec4 color;
+const float FLUX = 6.0256, U = .82, TAU = 6.2831853, GROOVES = 96.;
+const vec2 A = vec2(-.285, -.265), B = A + U * .70710678;
+
+vec3 softbox(vec3 r, vec3 p, float angle, float z, vec2 lobe) {
+  vec3 l = normalize(vec3(cos(angle) * 4.24, sin(angle) * 4.24, z) - p);
+  vec3 t = normalize(vec3(-l.y, l.x, 0.)), u = cross(l, t);
+  float x = dot(r, t) / lobe.x, y = dot(r, u) / lobe.y;
+  return vec3(exp(-x * x - y * y * y * y) * step(0., dot(r, l)));
+}
+vec3 lights(vec3 n, vec3 p, float rough) {
+  vec3 r = reflect(vec3(0., 0., -1.), n);
+  vec2 lobe = vec2(.10, .43) + rough;
+  return softbox(r, p, turn, height, lobe) * vec3(1., .955, .89) * 1.25
+       + softbox(r, p, turn + 2.98, height * .86, lobe) * vec3(.80, .88, 1.) * 1.05
+       + vec3(.0045) * smoothstep(.70, 1., r.z);
+}
+vec3 star(vec2 p, vec2 c, float r, vec3 under, float px) {
+  float wall = .012 + r * .055, d = length(p - c);
+  vec2 dir = (p - c) / max(d, 1e-5);
+  float t = clamp((d - r - wall * .5) / (wall * .5), -1., 1.);
+  vec3 bezel = lights(normalize(vec3(dir * t, sqrt(max(1. - t * t, 0.)) + .02)), vec3(p, 0.), .10) * 1.5 + .02;
+  vec3 lume = vec3(1., .972, .925) * (1. - .22 * pow(min(d / r, 1.), 4.4)) * 1.42;
+  under *= 1. - .75 * exp(-max(d - r - wall, 0.) / (r * .12));
+  under = mix(bezel, under, smoothstep(-px, px, d - r - wall));
+  return mix(lume, under, smoothstep(-px, px, d - r));
+}
+void main() {
+  float px = units / size.x;
+  vec2 p = (gl_FragCoord.xy - size * .5) * px - shift;
+  vec2 a = p - A, b = p - B;
+  float ra = max(dot(a, a), 1e-5), rb = max(dot(b, b), 1e-5);
+  float s = inversesqrt(U * U * (FLUX / ra + 1. / rb));
+  vec2 g = s * s * s * U * U * (FLUX * a / (ra * ra) + b / (rb * rb));
+  float slope = length(g);
+  vec2 dir = g / max(slope, 1e-6);
+  float phase = s * GROOVES * TAU, foot = slope * GROOVES * TAU * px;
+  vec3 sum = vec3(0.);
+  // Average the groove over the pixel footprint, so fine grooves turn into sheen instead of moire.
+  for (int i = 0; i < 10; i++) {
+    float tilt = 1.245 * slope * cos(phase + (float(i) / 9. - .5) * min(foot, TAU));
+    sum += lights(normalize(vec3(-dir * tilt, 1.)), vec3(p, 0.), .05);
+  }
+  vec3 c = sum / 10. * vec3(.42, .45, .52) / (1. + .10 * dot(p, p)) + vec3(.0006, .0006, .0009);
+  c += vec3(1., .95, .87) * .010 * (.022 / (ra + .03) + .006 / (rb + .01));
+  c = star(p, A, .148, c, px);
+  c = star(p, B, .0675, c, px);
+  c = 1. - exp(-c * 1.5);
+  c = pow(c, vec3(1. / 2.2));
+  color = vec4(c + (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584)))) - .5) / 255., 1.);
+}`;
+
+function program() {
+  const p = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, '#version 300 es\nvoid main(){vec2 v=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(v*2.-1.,0.,1.);}'], [gl.FRAGMENT_SHADER, fragment]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(p, shader);
+  }
+  gl.linkProgram(p);
+  return p;
+}
+
+if (!gl) canvas.remove(); // The rendered still behind it stays.
+else {
+  const p = program();
+  gl.useProgram(p);
+  const at = Object.fromEntries(['size', 'shift', 'units', 'turn', 'height'].map((n) => [n, gl.getUniformLocation(p, n)]));
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let turn = 2.36, height = 4, wantTurn = turn, wantHeight = height, held = 0, last = 0, visible = true, frame = 0, stars = [0, 0];
+
+  const resize = () => {
+    const dpr = Math.min(devicePixelRatio, 2);
+    canvas.width = Math.round(host.clientWidth * dpr);
+    canvas.height = Math.round(host.clientHeight * dpr);
+    const wide = host.clientWidth / host.clientHeight;
+    const units = wide > 1 ? 1.9 * wide : 1.75;
+    const shift = wide > 1 ? [units * 0.12, 0.06] : [0.02, 0.22];
+    stars = [0.5 + shift[0] / units, 0.5 - shift[1] / units * wide];
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(at.size, canvas.width, canvas.height);
+    gl.uniform2f(at.shift, ...shift);
+    gl.uniform1f(at.units, units);
+    request();
+  };
+  const draw = (now) => {
+    frame = 0;
+    const dt = Math.min(now - last, 50) / 1000;
+    last = now;
+    if (now > held && !still.matches) wantTurn -= dt * 0.22;
+    const ease = 1 - Math.exp(-dt * 5);
+    turn += (wantTurn - turn) * ease;
+    height += (wantHeight - height) * ease;
+    gl.uniform1f(at.turn, turn);
+    gl.uniform1f(at.height, height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (visible && (!still.matches || Math.abs(wantTurn - turn) > 0.002)) request();
+  };
+  const request = () => { frame ||= requestAnimationFrame(draw); };
+  host.addEventListener('pointermove', (event) => {
+    const box = host.getBoundingClientRect();
+    const x = event.clientX - box.left - stars[0] * box.width;
+    const y = stars[1] * box.height - (event.clientY - box.top);
+    const angle = Math.atan2(y, x);
+    wantTurn = turn + Math.atan2(Math.sin(angle - turn), Math.cos(angle - turn)); // shortest way round
+    wantHeight = 5.6 - 3 * Math.min(Math.hypot(x, y) / (box.height * 0.8), 1);
+    held = performance.now() + 2500;
+    request();
+  });
+  new ResizeObserver(resize).observe(host);
+  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; if (visible) request(); }).observe(host);
+}
+</script>
 </html>

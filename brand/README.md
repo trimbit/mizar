@@ -1,42 +1,56 @@
 # Mizar brand
 
-Open [`index.html`](index.html) in a browser for the full guide (English and 简体中文). The hero is live: the pointer carries the companion star.
+Open [`index.html`](index.html) in a browser for the guide (English and 简体中文). The dial at the top is live: the pointer moves the light.
 
-**Idea.** Mizar looks like one star and is really two. The pair was an old eyesight test. Mizar the app aims for the reverse: two machines, seen as one.
+**Symbol.** Mizar and its companion Alcor. The lines join points of equal light, calculated from the real brightness ratio of the two stars (6.03 : 1) and the inverse-square law. The two arches of the M in the wordmark are the same light seen from the side.
 
-**Symbol.** Contours of equal light around Mizar and Alcor, computed from their real brightness ratio (6.03 : 1) and the inverse-square law. Close in there are two stars; further out one light surrounds both. The rounded square is the screen. Seen from the side, the same light has a tall and a short peak, which is the M of the wordmark.
+**Material.** Dark metal with grooves along those lines, and two luminous enamel stars in polished bezels.
+
+**Colour.** Black, silver and lume. In the product, hue is reserved for status.
 
 ## What to use
 
 | Need | File |
 | --- | --- |
 | Logo on a light ground | `logo/mizar-lockup.svg` |
-| Logo on a dark ground | `logo/mizar-lockup-on-night.svg` |
-| Symbol below 40 px | `logo/mizar-symbol-small.svg` |
-| One colour | `logo/mizar-symbol-mono.svg`, `logo/mizar-lockup-mono.svg` |
+| Logo on a dark ground | `logo/mizar-lockup-light.svg` |
+| Wordmark | `logo/mizar-wordmark.svg`, `logo/mizar-wordmark-light.svg` |
+| Symbol below 40 px, wordmark below 80 px wide | `logo/mizar-symbol-small.svg`, `logo/mizar-wordmark-small.svg` |
+| One colour | `logo/mizar-symbol-mono.svg`, `logo/mizar-symbol-mono-light.svg` |
 | App icon | `icon/app-icon-1024.png` |
 | Menu bar states | `status/*.svg` |
-| README header, social card | `visual/banner-en.jpg`, `visual/banner-zh.jpg`, `visual/social.jpg` |
-| Key visual, wallpapers, animation | `visual/keyvisual-wide.webp`, `wallpaper/`, `motion/` |
+| README header, social card | `visual/banner.jpg`, `visual/social.jpg` |
+| Hero image, wallpapers, animation | `visual/hero.jpg`, `wallpaper/`, `motion/` |
 | Colours | `tokens.css` |
 
-Keep half a symbol of clear space. Do not recolour, rotate, stretch or outline the logo. `--mizar-alpha` (red) is for live moments only and never appears on the icon, where it would read as a notification badge.
+Keep half a symbol of clear space. Do not recolour, rotate, stretch or outline the logo. Use the name on its own or with a plain description of the product.
 
 ## Regenerating
 
 Outputs are committed, so the app build and CI never run these scripts.
 
 ```bash
-node brand/src/build.mjs                       # logos, icons, status glyphs, tokens and the product files below
-node brand/src/motion.mjs /tmp/frames 1280 640 # animation frames, then encode with ffmpeg at 30 fps
-node brand/src/plates.mjs /tmp/plates.json     # geometry for the key visual, then render with keyvisual.py in Blender
+node brand/src/build.mjs   # everything below that is derived from the vectors and the renders
 ```
 
-`build.mjs` needs `rsvg-convert` (`brew install librsvg`). It also writes these product files, which should not be edited by hand:
+It needs `rsvg-convert` (`brew install librsvg`), and also writes these product files, which should not be edited by hand:
 
 - `macos/MizarApp/Resources/Mizar.icns`
 - `macos/MizarApp/Sources/Mizar/StatusGlyphPaths.swift`
-- `src_assets/common/assets/web/admin/lib/mizarMark.ts`
 - `src_assets/common/assets/web/public/images/mizar*`
 
-`fonts/` holds subsets of Instrument Sans and Noto Sans SC (both OFL) for the guide and banners only. After changing Chinese copy, rebuild them with `src/fonts.py` or missing characters fall back to a system font. `src/banner.html` is the source of the banners.
+The renders come from `src/dial.py` in Blender 5. Use absolute output paths, then run `build.mjs` again:
+
+```bash
+dial() { blender -b --factory-startup -P brand/src/dial.py -- "$@"; }
+dial "$PWD/brand/icon/master/icon.png"      1024 1024 128
+dial "$PWD/brand/icon/master/small.png"     512 512 96 star=1.42
+dial "$PWD/brand/icon/master/square.png"    1024 1024 96 view=square             # iOS cuts the corners
+dial "$PWD/brand/icon/master/maskable.png"  512 512 96 view=square scale=2.75    # Android safe zone
+dial /tmp/hero.png     2560 1280 160 view=hero count=76                          # visual/hero.jpg
+dial /tmp/desktop.png  3840 2160 128 view=hero count=76 sx=-.12 sy=.05 lens=48   # wallpaper/mizar-desktop.jpg
+dial /tmp/phone.png    1290 2796 128 view=hero count=76 sx=.01 sy=.16 lens=62    # wallpaper/mizar-phone.jpg
+dial /tmp/frames/      1280 640 32 view=square scale=3.2 frames=144              # motion/, 24 fps
+```
+
+`fonts/` holds subsets of Instrument Sans and Noto Sans SC (both OFL) for the guide only. After changing its Chinese copy, rebuild them with `src/fonts.py` or missing characters fall back to a system font.
