@@ -116,6 +116,8 @@ By default, `/play` uploads go directly to the sandbox root at `~/Downloads/Miza
 
 ## Development & Engineering Standards
 
+Run `make toolbox` for the [local developer toolbox](docs/developer-toolbox.zh-CN.md) at `http://127.0.0.1:5173/toolbox`. The toolbox is excluded from release builds. Use `make test-toolbox` to check it separately.
+
 ```bash
 make check-all   # Full quality gate: shellcheck, VERSION SSOT, vue-tsc, Web/Swift/C++ tests, Mizar.app smoke test
 ```

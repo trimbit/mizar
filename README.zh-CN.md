@@ -81,6 +81,8 @@ make deploy
 
 ## 开发与工程规范
 
+运行 `make toolbox` 打开[本机开发工具箱](docs/developer-toolbox.zh-CN.md)，访问 `http://127.0.0.1:5173/toolbox`。工具箱不随正式版分发。使用 `make test-toolbox` 单独验证。
+
 ```bash
 make check-all   # 全栈质量门禁：shellcheck、VERSION 一致性、vue-tsc、Web/Swift/C++ 单测、Mizar.app 打包校验
 ```
