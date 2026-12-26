@@ -333,6 +333,7 @@ import { useI18n } from 'vue-i18n';
 import PlayChoice from './PlayChoice.vue';
 import PlayDrawer from './PlayDrawer.vue';
 import { nextRowIndex } from './drawer_focus.js';
+import { requestErrorText } from './play_http.js';
 import {
   AlertCircle,
   ArrowUp,
@@ -545,7 +546,7 @@ async function navigateTo(targetPath = '') {
     }
   } catch (err) {
     if (seq !== navSeq) return;
-    errorMsg.value = err?.message || t('play.ft_load_failed');
+    errorMsg.value = requestErrorText(err, t, 'play.ft_load_failed');
   } finally {
     if (seq === navSeq) {
       loading.value = false;
@@ -610,7 +611,7 @@ async function applyDefaultDir(rawDir) {
     emit('toast', t('play.ft_default_dir_saved', { dir: defaultUploadDir.value }));
     await navigateTo(res.defaultUploadDir || '');
   } catch (err) {
-    errorMsg.value = err?.message || t('play.ft_default_dir_failed');
+    errorMsg.value = requestErrorText(err, t, 'play.ft_default_dir_failed');
   } finally {
     savingDefaultDir.value = false;
   }
@@ -798,7 +799,7 @@ async function processQueue() {
           nextItem.error = '';
         } else {
           nextItem.status = 'error';
-          nextItem.error = err?.message || t('play.ft_upload_failed');
+          nextItem.error = requestErrorText(err, t, 'play.ft_upload_failed');
           emit('toast', `${nextItem.name}: ${nextItem.error}`);
         }
       } finally {

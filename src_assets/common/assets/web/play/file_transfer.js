@@ -2,29 +2,10 @@
  * Chunked HTTPS upload + directory browsing client for Mizar Web UI file transfer.
  */
 
-import { getCsrfHeaders, postJson } from './play_http.js';
+import { RequestError, getCsrfHeaders, parseJsonResponse, postJson, request } from './play_http.js';
 
 export const MAX_FILE_SIZE_BYTES = 100 * 1024 * 1024;
 export const DEFAULT_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
-
-async function parseJsonResponse(res) {
-  let data = null;
-  try {
-    data = await res.json();
-  } catch {
-    data = null;
-  }
-  if (!res.ok || !data || typeof data !== 'object' || data.status === false) {
-    /** @type {Error & { status?: number }} */
-    const err = new Error(
-      (data && typeof data === 'object' && data.error) ||
-        (!res.ok ? `HTTP ${res.status}` : `Invalid JSON response (HTTP ${res.status})`)
-    );
-    err.status = res.status;
-    throw err;
-  }
-  return data;
-}
 
 /**
  * @param {string} [path]
@@ -35,7 +16,7 @@ export async function listFiles(path = '', { includeHidden = false, signal = und
   if (path) params.set('path', path);
   if (includeHidden) params.set('hidden', '1');
   const qs = params.toString();
-  const res = await fetch(qs ? `/api/files/list?${qs}` : '/api/files/list', {
+  const res = await request(qs ? `/api/files/list?${qs}` : '/api/files/list', {
     method: 'GET',
     credentials: 'same-origin',
     cache: 'no-store',
@@ -142,7 +123,7 @@ export async function uploadFileChunked(
     );
     const initData = await parseJsonResponse(initRes);
     if (typeof initData.uploadId !== 'string' || !initData.uploadId) {
-      throw new Error('Invalid upload session response: missing uploadId');
+      throw new RequestError('Invalid upload session response: missing uploadId', { status: initRes.status });
     }
     uploadId = initData.uploadId;
     if (signal?.aborted) {
@@ -171,7 +152,7 @@ export async function uploadFileChunked(
         attempt += 1;
         try {
           const chunkUrl = `/api/files/upload/chunk?uploadId=${encodeURIComponent(uploadId)}&offset=${offset}`;
-          const chunkRes = await fetch(chunkUrl, {
+          const chunkRes = await request(chunkUrl, {
             method: 'POST',
             credentials: 'same-origin',
             headers: {

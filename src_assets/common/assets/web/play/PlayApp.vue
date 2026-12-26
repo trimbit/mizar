@@ -437,6 +437,7 @@ import {
   updateHudPreset,
 } from './hud_config.js';
 import { createDrawerFocusReturn } from './drawer_focus.js';
+import { requestErrorText } from './play_http.js';
 import { createUiKeyboardNav } from './ui_keyboard_nav.js';
 import { PlayClipboardController, isEditableElement } from './play_clipboard.js';
 import {
@@ -955,7 +956,7 @@ async function loadConfig() {
     serverConfig.hasTurnRelay = Boolean(cfg.hasTurnRelay);
 
   } catch (err) {
-    if (!signal.aborted) errorMsg.value = err?.message || 'Failed to load WebRTC configuration';
+    if (!signal.aborted) errorMsg.value = requestErrorText(err, t, 'play.config_load_failed');
   } finally {
     if (!signal.aborted) loadingConfig.value = false;
   }

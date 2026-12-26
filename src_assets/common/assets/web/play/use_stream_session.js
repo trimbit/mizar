@@ -31,6 +31,7 @@ import {
   snapScaleOption,
   pickReconnectSettings,
 } from './play_settings.js';
+import { requestErrorText } from './play_http.js';
 import { DEFAULT_AUDIBLE_VOLUME, toggleSound, volumeAdjustable } from './sound_state.js';
 import { createStreamQualityTracker } from './stream_quality.js';
 import { ReconnectController } from './reconnect_controller.js';
@@ -722,7 +723,8 @@ export function useStreamSession({
         if (isStreaming.value) {
           handleUnexpectedDisconnect(msg);
         } else {
-          errorMsg.value = msg;
+          console.warn('[play]', msg);
+          errorMsg.value = t('play.connect_failed');
         }
       }),
     });
@@ -782,7 +784,7 @@ export function useStreamSession({
       const profileFallback = getVideoProfileFallbacks(form, result.negotiated);
       liveScale.value = snapScaleOption(result.negotiated?.scale ?? form.scale);
       scaleUpdating.value = false;
-      if (newSession.getConnectionHealth() === 'dead') throw new Error('WebRTC connection failed');
+      if (newSession.getConnectionHealth() === 'dead') throw new Error(t('play.connect_failed'));
       if (phase.value === 'starting' || phase.value === 'restarting' || phase.value === 'recovering') {
         phase.value = newSession.hasPicture ? 'streaming' : 'waiting';
       }
@@ -889,7 +891,7 @@ export function useStreamSession({
       }
       return { ok: true };
     } catch (err) {
-      const msg = err?.message || 'Failed to establish WebRTC session';
+      const msg = requestErrorText(err, t, 'play.connect_failed');
       if (isCurrent()) {
         if (!isReconnect) errorMsg.value = msg;
         await cleanupLocalSession({ keepStage: isReconnect });
@@ -1038,7 +1040,7 @@ export function useStreamSession({
       await loadConfig();
       showHudToast(t('play.disconnect_all_done'));
     } catch (err) {
-      errorMsg.value = err?.message || t('play.disconnect_all_failed');
+      errorMsg.value = requestErrorText(err, t, 'play.disconnect_all_failed');
     } finally {
       disconnectingAll.value = false;
     }

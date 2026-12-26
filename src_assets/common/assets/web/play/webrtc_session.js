@@ -7,7 +7,14 @@
  *   POST /api/webrtc/stop   -> { sessionId }
  */
 
-import { getCsrfHeaders, postJson, setCsrfHeadersProvider } from './play_http.js';
+import {
+  RequestError,
+  getCsrfHeaders,
+  parseJsonResponse,
+  postJson,
+  request,
+  setCsrfHeadersProvider,
+} from './play_http.js';
 import { computeVideoContentRect } from './webgl_renderer.js';
 
 export { getCsrfHeaders, setCsrfHeadersProvider };
@@ -537,16 +544,13 @@ function createRequestTimeoutSignal(timeoutMs, externalSignal = null) {
 export async function fetchWebRtcConfig(signal) {
   const req = createRequestTimeoutSignal(CONFIG_TIMEOUT_MS, signal);
   try {
-    const res = await fetch('/api/webrtc/config', {
+    const res = await request('/api/webrtc/config', {
       signal: req.signal,
       method: 'GET',
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) {
-      throw new Error(`Config request failed (${res.status})`);
-    }
-    return res.json();
+    return await parseJsonResponse(res);
   } finally {
     req.cleanup();
   }
@@ -560,9 +564,7 @@ export async function disconnectAllHostSessions() {
     if (res.status === 404) {
       res = await postJson('/api/apps/close', {}, { headers, signal: req.signal });
     }
-    if (!res.ok) {
-      throw new Error(`Disconnect all failed (${res.status})`);
-    }
+    if (!res.ok) return await parseJsonResponse(res);
     return res.json().catch(() => ({ status: true }));
   } finally {
     req.cleanup();
@@ -946,19 +948,13 @@ export class WebRtcStreamSession {
       offerReq.cleanup();
     }
 
-    if (!res.ok) {
-      let detail = `Signaling failed (${res.status})`;
-      try {
-        const body = await res.json();
-        if (body?.error) detail = body.error;
-      } catch (_) {
-        // ignore parse failure
-      }
+    let answer;
+    try {
+      answer = await parseJsonResponse(res);
+    } catch (err) {
       await this.disconnect({ notifyServer: false });
-      throw new Error(detail);
+      throw err;
     }
-
-    const answer = await res.json();
     if (this.closed || this.pc !== pc) {
       if (answer?.sessionId) {
         await this._notifyServerStop(answer.sessionId);
@@ -967,7 +963,7 @@ export class WebRtcStreamSession {
     }
     if (!answer?.sdp || !answer?.sessionId) {
       await this.disconnect({ notifyServer: false });
-      throw new Error('Invalid signaling answer from host');
+      throw new RequestError('Invalid signaling answer from host', { status: res.status });
     }
 
     this.sessionId = answer.sessionId;
