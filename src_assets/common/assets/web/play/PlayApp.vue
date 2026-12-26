@@ -1760,11 +1760,13 @@ onBeforeUnmount(() => {
 
 .play-global-toast {
   position: fixed;
-  top: max(14px, calc(env(safe-area-inset-top) + 10px));
+  /* The console top bar covers anything beneath it. */
+  top: calc(env(safe-area-inset-top) + var(--mz-topbar-h, 0px) + 10px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--play-z-modal);
   pointer-events: none;
+  width: max-content;
   padding: 6px 14px;
   border-radius: var(--play-radius-pill);
   background: var(--play-surface-bar-solid);
