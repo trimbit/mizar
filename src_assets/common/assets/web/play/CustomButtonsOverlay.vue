@@ -198,6 +198,7 @@
         :has-buttons="activeButtons.length > 0"
         :canvas-interacting="isCanvasInteracting"
         :selection-box="selectionBox"
+        :other-boxes="unselectedBoxes"
         @select-profile="selectProfile"
         @toggle-edit-orientation="toggleEditOrientation"
         @auto-arrange-orientation="autoArrangeActiveOrientation"
@@ -364,6 +365,7 @@ import {
   computeResizedDimensions,
   computeSnapDragDeltas,
   computeSwitcherBarPlacement,
+  findFreeButtonSpot,
   getOppositeOrientation,
   getViewportOrientation,
   groupProfileButtonsByDock,
@@ -736,6 +738,18 @@ const selectionBox = computed(() => {
     effectiveViewport.value.height
   );
 });
+
+/** @param {Record<string, any>[]} buttons */
+function getButtonBoxes(buttons) {
+  const { width, height } = effectiveViewport.value;
+  return buttons.flatMap((b) => computeButtonsBox([getButtonGeom(b)], width, height) || []);
+}
+
+const unselectedBoxes = computed(() =>
+  props.editing && isCompactEditor.value
+    ? getButtonBoxes(visibleCanvasButtons.value.filter((b) => !selectedIds.has(b.id)))
+    : []
+);
 
 const allButtonsLocked = computed(() => {
   return activeButtons.value.length > 0 && activeButtons.value.every((b) => b.locked);
@@ -1672,10 +1686,32 @@ function selectProfile(id) {
   }
 }
 
+/**
+ * On phones a new button goes to an empty spot, so it can be seen and dragged right away.
+ * @param {{ width: number, height: number }} size
+ * @param {{ xPct: number, yPct: number }} [near]
+ */
+function findSpotOnPhone(size, near) {
+  if (!isCompactEditor.value) return null;
+  const { width: viewportW, height: viewportH } = effectiveViewport.value;
+  return findFreeButtonSpot({
+    width: size.width,
+    height: size.height,
+    boxes: getButtonBoxes(visibleCanvasButtons.value),
+    viewportW,
+    viewportH,
+    near,
+    // The toolbar and the editor bar are up there
+    topInset: viewportH > viewportW ? 120 : 68,
+  });
+}
+
 function addButtonFromTemplate(tpl) {
   if (!activeProfile.value) return;
   pushProfileUndoSnapshot();
-  const placement = computeNewButtonPlacement(activeProfile.value.buttons.length);
+  const placement =
+    findSpotOnPhone({ width: tpl.width || 54, height: tpl.height || 42 }) ||
+    computeNewButtonPlacement(activeProfile.value.buttons.length);
   const adjustedTpl = adjustTemplateForPlatform(tpl, props.hostPlatform);
   const btn = createNewButton(
     { ...adjustedTpl, xPct: placement.xPct, yPct: placement.yPct },
@@ -1684,8 +1720,11 @@ function addButtonFromTemplate(tpl) {
   activeProfile.value.buttons.push(btn);
   selectedIds.clear();
   selectedIds.add(btn.id);
-  // The panel would cover the new button
-  if (isCompactEditor.value) editorCollapsed.value = true;
+  if (isCompactEditor.value) {
+    // The panel would cover the new button
+    editorTab.value = 'edit';
+    editorCollapsed.value = true;
+  }
 }
 
 function addBlankCustomButton() {
@@ -1700,7 +1739,8 @@ function addBlankCustomButton() {
   });
   transferModal.open = false;
   editorTab.value = 'edit';
-  editorCollapsed.value = isCompactEditor.value;
+  // A blank button is only useful once it has a key: phones go straight to the key picker
+  editorCollapsed.value = false;
 }
 
 function toggleLockAll() {
@@ -1795,7 +1835,8 @@ function duplicateSelectedButtons() {
   const newIds = [];
   for (const src of srcList) {
     const g = getButtonGeom(src);
-    const pos = computeDuplicateOffsetPosition(g.xPct, g.yPct);
+    const pos =
+      (srcList.length === 1 && findSpotOnPhone(g, g)) || computeDuplicateOffsetPosition(g.xPct, g.yPct);
     const copy = sanitizeButton({
       ...deepClonePlain(src),
       id: createButtonId(),

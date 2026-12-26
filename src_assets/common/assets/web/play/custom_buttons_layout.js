@@ -1258,6 +1258,14 @@ export function resolveLandscapeSideDockAfterDrag({
  */
 
 /**
+ * @param {Box} a
+ * @param {Box} b
+ */
+export function boxesOverlap(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/**
  * Bounding box in viewport px of the given button geometries, using the same
  * edge clamping as computeButtonStyle.
  * @param {Array<{ xPct: number, yPct: number, width: number, height: number }>} geoms
@@ -1292,6 +1300,7 @@ export function computeButtonsBox(geoms, viewportW, viewportH) {
  *   box: Box | null,
  *   viewportW: number,
  *   viewportH: number,
+ *   panelWidth?: number,
  *   gap?: number,
  * }} options
  * @returns {{ dock: string, heightPct: number }}
@@ -1303,12 +1312,13 @@ export function resolveEditorDodge({
   box,
   viewportW,
   viewportH,
+  panelWidth = 320,
   gap = 8,
 }) {
   if (!box || (mode !== 'mobile-portrait' && mode !== 'mobile-landscape')) return { dock, heightPct };
   const portrait = mode === 'mobile-portrait';
   const [startDock, endDock] = portrait ? ['top', 'bottom'] : ['left', 'right'];
-  const panelSize = portrait ? (heightPct / 100) * viewportH : Math.min(276, viewportW * 0.44) + 8;
+  const panelSize = portrait ? (heightPct / 100) * viewportH : panelWidth + 8;
   const startRoom = (portrait ? box.top : box.left) - gap;
   const endRoom = (portrait ? viewportH - box.bottom : viewportW - box.right) - gap;
   const roomAt = (/** @type {string} */ side) => (side === startDock ? startRoom : endRoom);
@@ -1330,7 +1340,8 @@ export const SELECTION_BAR_HEIGHT = 56;
 
 /**
  * Place the selection toolbar next to the selected buttons: above, below, then
- * beside them, skipping spots that leave the screen or hit the top bar.
+ * beside them, skipping spots that leave the screen or hit the top bar. It moves a
+ * little further away when that uncovers other buttons, so they can still be tapped.
  * @param {{
  *   box: Box,
  *   barW: number,
@@ -1338,6 +1349,7 @@ export const SELECTION_BAR_HEIGHT = 56;
  *   viewportW: number,
  *   viewportH: number,
  *   obstacle?: Box | null,
+ *   others?: Box[],
  *   gap?: number,
  *   pad?: number,
  * }} options
@@ -1350,6 +1362,7 @@ export function computeSelectionBarPlacement({
   viewportW,
   viewportH,
   obstacle = null,
+  others = [],
   gap = 14,
   pad = 8,
 }) {
@@ -1363,20 +1376,76 @@ export function computeSelectionBarPlacement({
     { x: box.left - gap - barW, y: centerY },
     { x: box.right + gap, y: centerY },
   ];
-  const free = spots.find(
-    ({ x, y }) =>
-      x >= pad &&
-      x <= maxX &&
-      y >= pad &&
-      y <= maxY &&
-      !(
-        obstacle &&
-        x < obstacle.right &&
-        x + barW > obstacle.left &&
-        y < obstacle.bottom &&
-        y + barH > obstacle.top
-      )
-  );
+  for (let away = 16; away <= 96; away += 16) {
+    spots.push(
+      { x: centerX, y: box.top - gap - barH - away },
+      { x: centerX, y: box.bottom + gap + away }
+    );
+  }
+  let free = null;
+  let fewestCovered = Infinity;
+  for (const { x, y } of spots) {
+    if (x < pad || x > maxX || y < pad || y > maxY) continue;
+    const bar = { left: x, top: y, right: x + barW, bottom: y + barH };
+    if (obstacle && boxesOverlap(bar, obstacle)) continue;
+    const covered = others.filter((other) => boxesOverlap(bar, other)).length;
+    if (covered < fewestCovered) {
+      free = { x, y };
+      fewestCovered = covered;
+    }
+  }
   const spot = free || { x: centerX, y: maxY };
   return { x: Math.round(spot.x), y: Math.round(spot.y) };
+}
+
+/**
+ * Nearest spot to `near` where a button of this size touches no other button.
+ * @param {{
+ *   width: number,
+ *   height: number,
+ *   boxes: Box[],
+ *   viewportW: number,
+ *   viewportH: number,
+ *   near?: { xPct: number, yPct: number },
+ *   topInset?: number,
+ *   gap?: number,
+ * }} options
+ * @returns {{ xPct: number, yPct: number } | null} null when the screen is full
+ */
+export function findFreeButtonSpot({
+  width,
+  height,
+  boxes,
+  viewportW,
+  viewportH,
+  near = { xPct: 50, yPct: 50 },
+  topInset = 0,
+  gap = 10,
+}) {
+  const step = 8;
+  const nearX = (near.xPct / 100) * viewportW;
+  const nearY = (near.yPct / 100) * viewportH;
+  const minX = Math.max(width / 2 + gap, (BUTTON_POS_BOUNDS.minX / 100) * viewportW);
+  const maxX = Math.min(viewportW - width / 2 - gap, (BUTTON_POS_BOUNDS.maxX / 100) * viewportW);
+  const minY = Math.max(topInset + height / 2 + gap, (BUTTON_POS_BOUNDS.minY / 100) * viewportH);
+  const maxY = Math.min(viewportH - height / 2 - gap, (BUTTON_POS_BOUNDS.maxY / 100) * viewportH);
+  let best = null;
+  let bestDistance = Infinity;
+  for (let y = minY; y <= maxY; y += step) {
+    for (let x = minX; x <= maxX; x += step) {
+      const distance = Math.hypot(x - nearX, y - nearY);
+      if (distance >= bestDistance) continue;
+      const taken = boxes.some(
+        (b) =>
+          x - width / 2 < b.right + gap &&
+          x + width / 2 > b.left - gap &&
+          y - height / 2 < b.bottom + gap &&
+          y + height / 2 > b.top - gap
+      );
+      if (taken) continue;
+      best = { x, y };
+      bestDistance = distance;
+    }
+  }
+  return best && { xPct: roundTenth((best.x / viewportW) * 100), yPct: roundTenth((best.y / viewportH) * 100) };
 }

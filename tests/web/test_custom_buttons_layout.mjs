@@ -49,6 +49,7 @@ import {
   resolveDockVisualEdge,
   computeButtonsBox,
   computeSelectionBarPlacement,
+  findFreeButtonSpot,
   resolveEditorDodge,
   resolveEditorLayoutMode,
   resolveFabPositionForOrientation,
@@ -905,4 +906,45 @@ test('selection toolbar stays on screen and off the buttons and the top bar', ()
       }
     }
   }
+});
+
+test('selection toolbar leaves neighbouring buttons tappable when there is room', () => {
+  const viewportW = 390;
+  const viewportH = 844;
+  const boxAt = (xPct, yPct) => computeButtonsBox([{ xPct, yPct, width: 54, height: 42 }], viewportW, viewportH);
+  const place = (box, others) => {
+    const { x, y } = computeSelectionBarPlacement({ box, others, barW: 290, barH: 56, viewportW, viewportH });
+    return { left: x, top: y, right: x + 290, bottom: y + 56 };
+  };
+  const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+  // A column of three: the bar for the lowest one clears the one right above it
+  const column = [boxAt(88, 68), boxAt(88, 79)];
+  const lowest = place(boxAt(88, 90), column);
+  assert.ok(!column.some((b) => overlap(lowest, b)));
+  // Nothing in the way: right above the button
+  assert.equal(place(boxAt(50, 50), []).bottom, Math.round(boxAt(50, 50).top - 14));
+});
+
+test('a new button on a phone lands on an empty spot below the top bar', () => {
+  for (const [viewportW, viewportH, topInset] of [[390, 844, 120], [320, 568, 120], [844, 390, 68]]) {
+    const boxes = [];
+    for (let i = 0; i < 12; i += 1) {
+      const spot = findFreeButtonSpot({ width: 54, height: 42, boxes, viewportW, viewportH, topInset });
+      assert.ok(spot, `${viewportW}x${viewportH} has room for button ${i + 1}`);
+      const box = computeButtonsBox([{ ...spot, width: 54, height: 42 }], viewportW, viewportH);
+      assert.ok(box.top >= topInset && box.left >= 0 && box.right <= viewportW && box.bottom <= viewportH);
+      assert.ok(!boxes.some((b) => box.left < b.right && box.right > b.left && box.top < b.bottom && box.bottom > b.top));
+      boxes.push(box);
+    }
+  }
+  // Copies stay next to the original
+  const original = computeButtonsBox([{ xPct: 80, yPct: 80, width: 54, height: 42 }], 390, 844);
+  const copy = findFreeButtonSpot({
+    width: 54, height: 42, boxes: [original], viewportW: 390, viewportH: 844, near: { xPct: 80, yPct: 80 },
+  });
+  assert.ok(Math.hypot((copy.xPct - 80) * 3.9, (copy.yPct - 80) * 8.44) < 80);
+
+  const full = { left: 0, top: 0, right: 390, bottom: 844 };
+  assert.equal(findFreeButtonSpot({ width: 54, height: 42, boxes: [full], viewportW: 390, viewportH: 844 }), null);
 });

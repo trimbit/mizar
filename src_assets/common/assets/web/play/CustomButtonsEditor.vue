@@ -8,8 +8,8 @@
       :width="selectionBarWidth"
       :geometry="singleSelectedGeometry"
       :style="{ left: `${selectionBarPos.x}px`, top: `${selectionBarPos.y}px` }"
-      @change-action="openSelectedSettings('action')"
-      @more="openSelectedSettings()"
+      @change-action="openButtonView('keys')"
+      @more="openButtonView('settings')"
       @resize="emit('resize-selected', $event)"
       @duplicate="emit('duplicate-selected')"
       @delete="emit('delete-selected')"
@@ -23,6 +23,7 @@
         'cb-editor-window-dodging': canvasInteracting,
         'cb-mode-mobile-portrait': layoutMode === 'mobile-portrait',
         'cb-mode-mobile-landscape': layoutMode === 'mobile-landscape',
+        'cb-editor-window-page': isFullPage,
         'cb-sheet-dock-top': isMobilePortraitExpanded && portraitDock === 'top',
         'cb-sheet-dock-bottom': isMobilePortraitExpanded && portraitDock === 'bottom',
         'cb-side-dock-left': isMobileLandscapeExpanded && landscapeDock === 'left',
@@ -40,7 +41,7 @@
     >
       <!-- Mobile Portrait Top Handle (when docked at bottom) -->
       <div
-        v-if="isMobilePortraitExpanded && portraitDock === 'bottom'"
+        v-if="isMobilePortraitExpanded && !isFullPage && portraitDock === 'bottom'"
         class="cb-win-sheet-handle cb-win-sheet-handle-top"
         role="button"
         tabindex="0"
@@ -56,7 +57,7 @@
       <!-- Unified Draggable Header (single source of Undo / Redo / Collapse / Cancel / Save) -->
       <header class="cb-win-header" @pointerdown="onHeaderPointerDown">
         <div class="cb-win-head-left">
-          <span v-if="!isMobilePortraitExpanded" class="cb-bar-grip" :title="$t('play.drag_hud_hint')">
+          <span v-if="!isMobilePortraitExpanded && !isFullPage" class="cb-bar-grip" :title="$t('play.drag_hud_hint')">
             <GripVertical :size="14" />
           </span>
           <button
@@ -79,7 +80,18 @@
             <ChevronDown v-if="collapsed" :size="14" />
             <ChevronUp v-else :size="14" />
           </button>
+          <button
+            v-if="compactView === 'style' || compactView === 'position'"
+            type="button"
+            class="cb-tbtn cb-tbtn-plain"
+            :title="$t('play.custom_btn_settings')"
+            :aria-label="$t('play.custom_bar_back')"
+            @click="buttonView = 'settings'"
+          >
+            <ChevronLeft :size="18" />
+          </button>
           <span v-if="!isCompactBar" class="cb-win-title">{{ headerTitle }}</span>
+          <span v-if="headerBinding" class="cb-win-binding">{{ headerBinding }}</span>
         </div>
 
         <div class="cb-win-head-actions">
@@ -94,7 +106,7 @@
             <Plus :size="14" />
           </button>
           <button
-            v-if="isMobilePortraitExpanded"
+            v-if="isMobilePortraitExpanded && !isFullPage"
             type="button"
             class="cb-tbtn cb-tbtn-plain"
             :title="portraitDock === 'bottom' ? $t('play.custom_dock_top') : $t('play.custom_dock_bottom')"
@@ -103,17 +115,6 @@
           >
             <ArrowUpToLine v-if="portraitDock === 'bottom'" :size="14" />
             <ArrowDownToLine v-else :size="14" />
-          </button>
-          <button
-            v-else-if="isMobileLandscapeExpanded"
-            type="button"
-            class="cb-tbtn cb-tbtn-plain"
-            :title="landscapeDock === 'right' ? $t('play.custom_dock_left') : $t('play.custom_dock_right')"
-            :aria-label="landscapeDock === 'right' ? $t('play.custom_dock_left') : $t('play.custom_dock_right')"
-            @click="toggleLandscapeDock"
-          >
-            <ArrowLeftToLine v-if="landscapeDock === 'right'" :size="14" />
-            <ArrowRightToLine v-else :size="14" />
           </button>
           <button
             type="button"
@@ -193,7 +194,7 @@
       </header>
 
       <!-- Single-Level 3-Tab Navigation (hidden when collapsed into slim pill) -->
-      <div v-if="!collapsed" class="cb-win-tabs" role="tablist">
+      <div v-if="!collapsed && (!isCompact || compactView === 'layout')" class="cb-win-tabs" role="tablist">
         <button
           type="button"
           role="tab"
@@ -203,10 +204,11 @@
           @click="selectTab('edit')"
         >
           <SlidersHorizontal :size="14" />
-          <span>{{ $t('play.custom_tab_edit') }}</span>
+          <span>{{ isCompact ? $t('play.custom_tab_layout') : $t('play.custom_tab_edit') }}</span>
           <span v-if="selectedCount > 0" class="cb-tab-badge">{{ selectedCount }}</span>
         </button>
         <button
+          v-if="!isCompact"
           type="button"
           role="tab"
           class="cb-win-tab"
@@ -235,8 +237,17 @@
         <!-- TAB 1: EDIT (adapts cleanly to Single Selection / Multi Selection / Canvas Global Settings) -->
         <template v-if="activeTab === 'edit'">
           <!-- Case A: Single Button Selected -->
+          <CustomButtonsKeyPicker
+            v-if="singleSelectedButton && compactView === 'keys'"
+            :button="singleSelectedButton"
+            :host-platform="hostPlatform"
+            @push-undo="emit('push-undo')"
+            @configure="buttonView = 'settings'"
+          />
           <CustomButtonsInspector
-            v-if="singleSelectedButton"
+            v-else-if="singleSelectedButton"
+            :section="isCompact ? buttonView : ''"
+            @open-section="buttonView = $event"
             :button="singleSelectedButton"
             :docks="activeDocks"
             :geometry="singleSelectedGeometry"
@@ -486,7 +497,7 @@
 
       <!-- Mobile Portrait Bottom Handle (when docked at top) -->
       <div
-        v-if="isMobilePortraitExpanded && portraitDock === 'top'"
+        v-if="isMobilePortraitExpanded && !isFullPage && portraitDock === 'top'"
         class="cb-win-sheet-handle cb-win-sheet-handle-bottom"
         role="button"
         tabindex="0"
@@ -515,11 +526,10 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   ArrowDownToLine,
-  ArrowLeftToLine,
-  ArrowRightToLine,
   ArrowUpToLine,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronUp,
   Copy,
   Ellipsis,
@@ -536,8 +546,10 @@ import {
   Unlock,
   X,
 } from 'lucide-vue-next';
+import { describeBinding } from './custom_buttons_binding.js';
 import { useLayoutText } from './custom_buttons_text.js';
 import CustomButtonsInspector from './CustomButtonsInspector.vue';
+import CustomButtonsKeyPicker from './CustomButtonsKeyPicker.vue';
 import CustomButtonsPaletteDrawer from './CustomButtonsPaletteDrawer.vue';
 import CustomButtonsProfilePanel from './CustomButtonsProfilePanel.vue';
 import CustomButtonsSelectionBar from './CustomButtonsSelectionBar.vue';
@@ -548,6 +560,8 @@ import PlaySwitchRow from './PlaySwitchRow.vue';
 import {
   EDITOR_SHEET_HEIGHT_BOUNDS,
   SELECTION_BAR_HEIGHT,
+  boxesOverlap,
+  clampEditorSheetHeightPct,
   computePortraitSheetDragPreview,
   computeSelectionBarPlacement,
   resolveEditorDodge,
@@ -576,6 +590,7 @@ const props = defineProps({
   hasButtons: { type: Boolean, default: false },
   canvasInteracting: { type: Boolean, default: false },
   selectionBox: { type: /** @type {import('vue').PropType<import('./custom_buttons_layout.js').Box | null>} */ (Object), default: null },
+  otherBoxes: { type: /** @type {import('vue').PropType<import('./custom_buttons_layout.js').Box[]>} */ (Array), default: () => [] },
 });
 
 const emit = defineEmits([
@@ -641,6 +656,10 @@ const windowPos = ref(null); // { x, y } in px once user drags window (desktop)
 const pillPos = ref(null); // { x, y } in px once user drags collapsed pill (mobile)
 const portraitDock = ref('bottom'); // 'bottom' | 'top'
 const portraitHeightPct = ref(Number(EDITOR_SHEET_HEIGHT_BOUNDS.defaultPct));
+/** Height the user dragged the sheet to wins over the height a page asks for */
+const heightSetByUser = ref(false);
+/** Limit that keeps the selected button visible, null when there is room */
+const dodgeHeightPct = ref(/** @type {number | null} */ (null));
 
 /**
  * @param {Event} event
@@ -672,6 +691,18 @@ const layoutMode = computed(() => resolveEditorLayoutMode(viewport.value));
 const isCompact = computed(() => layoutMode.value !== 'desktop');
 /** Phones: the slim bar that is left when the panel is closed */
 const isCompactBar = computed(() => isCompact.value && props.collapsed);
+/** Which page about the selected button is open on a phone: 'keys' | 'settings' | 'style' | 'position' */
+const buttonView = ref('keys');
+/** Phones show one thing at a time instead of tabs; empty on desktop */
+const compactView = computed(() => {
+  if (!isCompact.value || props.collapsed) return '';
+  if (props.activeTab === 'add') return 'add';
+  if (props.activeTab === 'profiles') return 'layout';
+  if (props.singleSelectedButton) return buttonView.value;
+  return props.selectedCount > 1 ? 'batch' : 'layout';
+});
+/** Settings that do not need the canvas get the whole screen */
+const isFullPage = computed(() => compactView.value === 'settings');
 const isMobilePortraitExpanded = computed(
   () => layoutMode.value === 'mobile-portrait' && !props.collapsed
 );
@@ -679,7 +710,21 @@ const isMobileLandscapeExpanded = computed(
   () => layoutMode.value === 'mobile-landscape' && !props.collapsed
 );
 
+/** The keyboard needs all its rows in view */
+const KEY_PICKER_HEIGHT_PX = 392;
+const wantedHeightPct = computed(() =>
+  compactView.value === 'keys' && !heightSetByUser.value
+    ? clampEditorSheetHeightPct(
+        Math.max(portraitHeightPct.value, (KEY_PICKER_HEIGHT_PX / viewport.value.viewportH) * 100)
+      )
+    : portraitHeightPct.value
+);
+const landscapePanelWidth = computed(() =>
+  Math.round(Math.min(compactView.value === 'keys' ? 360 : 320, viewport.value.viewportW * 0.44))
+);
+
 const windowStyle = computed(() => {
+  if (isFullPage.value) return null;
   if (layoutMode.value === 'desktop') {
     if (!windowPos.value) return null;
     return {
@@ -710,18 +755,12 @@ const windowStyle = computed(() => {
       };
     }
     return {
-      height: `${portraitHeightPct.value}dvh`,
+      height: `${Math.min(wantedHeightPct.value, dodgeHeightPct.value ?? 100)}dvh`,
     };
   }
 
-  if (layoutMode.value === 'mobile-landscape' && landscapeDragX.value != null) {
-    return {
-      left: `${landscapeDragX.value}px`,
-      right: 'auto',
-    };
-  }
-
-  return null;
+  const width = `${landscapePanelWidth.value}px`;
+  return landscapeDragX.value != null ? { width, left: `${landscapeDragX.value}px`, right: 'auto' } : { width };
 });
 
 function clampPosToViewport(posRef) {
@@ -804,7 +843,7 @@ function onHeaderPointerDown(e) {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (e.target instanceof Element && e.target.closest('button, input, select, textarea, a')) return;
   const el = windowRef.value;
-  if (!el) return;
+  if (!el || isFullPage.value) return;
 
   if (isMobilePortraitExpanded.value) {
     onPortraitSheetPointerDown(e);
@@ -914,6 +953,8 @@ function onWindowPointerUp(e) {
     });
     portraitDock.value = result.dock;
     portraitHeightPct.value = result.heightPct;
+    heightSetByUser.value = result.action === 'resize';
+    dodgeHeightPct.value = null;
     if (result.action === 'collapse') {
       emit('update:collapsed', true);
     }
@@ -943,10 +984,6 @@ function togglePortraitDock() {
   portraitDock.value = portraitDock.value === 'bottom' ? 'top' : 'bottom';
 }
 
-function toggleLandscapeDock() {
-  landscapeDock.value = landscapeDock.value === 'right' ? 'left' : 'right';
-}
-
 /* ---------- Phones: toolbar at the selected buttons, and a panel that keeps clear of them ---------- */
 
 const showSelectionBar = computed(
@@ -958,18 +995,34 @@ const selectionBarWidth = computed(() =>
 );
 const selectionBarPos = ref(/** @type {{ x: number, y: number } | null} */ (null));
 
+/** What the bar was last placed for */
+let placedFor = { key: '', cx: 0, cy: 0 };
+
 function placeSelectionBar() {
-  if (!showSelectionBar.value) {
+  const box = props.selectionBox;
+  if (!showSelectionBar.value || !box) {
     selectionBarPos.value = null;
     return;
   }
+  const cx = (box.left + box.right) / 2;
+  const cy = (box.top + box.bottom) / 2;
+  // Resizing in place: stay put as long as possible, the finger is on "larger".
+  // Buttons at the edge of the screen shift a little while they grow
+  if (selectionBarPos.value && placedFor.key === selectionBarKey.value) {
+    const { x, y } = selectionBarPos.value;
+    const bar = { left: x, top: y, right: x + selectionBarWidth.value, bottom: y + SELECTION_BAR_HEIGHT };
+    const onScreen = bar.right <= viewport.value.viewportW && bar.bottom <= viewport.value.viewportH;
+    if (onScreen && Math.hypot(cx - placedFor.cx, cy - placedFor.cy) < 24 && !boxesOverlap(bar, box)) return;
+  }
+  placedFor = { key: selectionBarKey.value, cx, cy };
   selectionBarPos.value = computeSelectionBarPlacement({
-    box: props.selectionBox,
+    box,
     barW: selectionBarWidth.value,
     barH: SELECTION_BAR_HEIGHT,
     viewportW: viewport.value.viewportW,
     viewportH: viewport.value.viewportH,
     obstacle: windowRef.value?.getBoundingClientRect() || null,
+    others: props.otherBoxes,
   });
 }
 
@@ -979,45 +1032,57 @@ watch([showSelectionBar, () => props.selectionBox, selectionBarWidth, pillPos, v
 });
 
 watch(
-  [() => props.collapsed, () => props.activeTab, () => props.singleSelectedButton?.id, () => props.selectionBox],
-  ([collapsed, tab, id, box], [wasCollapsed, prevTab, prevId, prevBox]) => {
-    if (collapsed || tab !== 'edit' || !id || !box) return;
+  [compactView, () => props.singleSelectedButton?.id, () => props.selectionBox],
+  ([view, id, box], [prevView, prevId, prevBox]) => {
+    if (!id || !['keys', 'style', 'position'].includes(view)) {
+      dodgeHeightPct.value = null;
+      return;
+    }
+    if (!box) return;
     // While a setting in the panel changes the button, only move once the button is really hidden:
     // the control being used should not jump away for a few pixels
-    const editedInPlace = !wasCollapsed && prevTab === tab && prevId === id && prevBox;
+    const editedInPlace = prevView === view && prevId === id && prevBox;
     const cx = (box.left + box.right) / 2;
     const cy = (box.top + box.bottom) / 2;
-    const target = editedInPlace ? { left: cx, right: cx, top: cy, bottom: cy } : box;
     const portrait = layoutMode.value === 'mobile-portrait';
     const next = resolveEditorDodge({
       mode: layoutMode.value,
       dock: portrait ? portraitDock.value : landscapeDock.value,
-      heightPct: portraitHeightPct.value,
-      box: target,
+      heightPct: wantedHeightPct.value,
+      box: editedInPlace ? { left: cx, right: cx, top: cy, bottom: cy } : box,
       viewportW: viewport.value.viewportW,
       viewportH: viewport.value.viewportH,
+      panelWidth: landscapePanelWidth.value,
     });
     if (portrait) {
       portraitDock.value = next.dock;
-      portraitHeightPct.value = next.heightPct;
+      dodgeHeightPct.value = next.heightPct < wantedHeightPct.value ? next.heightPct : null;
     } else {
       landscapeDock.value = next.dock;
     }
   }
 );
 
-/** @param {'action' | ''} [section] scroll straight to what the button does */
-function openSelectedSettings(section = '') {
+watch(
+  () => props.collapsed,
+  (collapsed) => {
+    if (collapsed) buttonView.value = 'keys';
+  }
+);
+
+watch(
+  compactView,
+  () => {
+    if (bodyRef.value) bodyRef.value.scrollTop = 0;
+  },
+  { flush: 'post' }
+);
+
+/** @param {'keys' | 'settings'} view */
+function openButtonView(view) {
+  buttonView.value = view;
   selectTab('edit');
   emit('update:collapsed', false);
-  nextTick(() => {
-    const body = bodyRef.value;
-    const target = section && body?.querySelector(`[data-cb-section="${section}"]`);
-    if (!body) return;
-    body.scrollTop = target
-      ? target.getBoundingClientRect().top - body.getBoundingClientRect().top - 8
-      : 0;
-  });
 }
 
 function openLayoutSettings() {
@@ -1054,8 +1119,32 @@ const headerTitle = computed(() => {
     if (props.singleSelectedButton) return layoutLabel(props.singleSelectedButton.label) || t('play.custom_btn_settings');
     if (props.selectedCount >= 2) return t('play.custom_selected_count', { count: props.selectedCount });
   }
-  // The profile name does not fit here and is shown right below
-  return t('play.custom_edit_layout');
+  switch (compactView.value) {
+    case 'keys':
+      return t('play.custom_bar_change');
+    case 'settings':
+      return t('play.custom_btn_settings');
+    case 'style':
+      return t('play.custom_section_style');
+    case 'position':
+      return t('play.custom_section_position');
+    case 'add':
+      return t('play.custom_add_button');
+    case 'batch':
+      return t('play.custom_selected_count', { count: props.selectedCount });
+    case 'layout':
+      return t('play.custom_layout_settings');
+    default:
+      // The profile name does not fit here and is shown right below
+      return t('play.custom_edit_layout');
+  }
+});
+
+/** What the button sends now: its name may say something else */
+const headerBinding = computed(() => {
+  if (compactView.value !== 'keys' || !props.singleSelectedButton) return '';
+  const { label, labelKey } = describeBinding(props.singleSelectedButton, props.hostPlatform);
+  return labelKey ? t(labelKey) : label;
 });
 
 const orientationOptions = computed(() => [
@@ -1215,6 +1304,16 @@ function onGlobalOpacityInput(value) {
   text-overflow: ellipsis;
 }
 
+.cb-win-binding {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--play-accent-text);
+  font-size: var(--play-font-title);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cb-win-head-actions {
   display: inline-flex;
   align-items: center;
@@ -1224,7 +1323,8 @@ function onGlobalOpacityInput(value) {
 
 .cb-win-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
   padding: var(--play-space-2) var(--play-space-3);
   border-bottom: 1px solid var(--play-border);
@@ -1428,7 +1528,6 @@ function onGlobalOpacityInput(value) {
 .cb-editor-window.cb-mode-mobile-landscape:not(.cb-editor-window-collapsed) {
   top: max(8px, env(safe-area-inset-top));
   bottom: max(8px, env(safe-area-inset-bottom));
-  width: min(276px, 44vw);
   max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
   border-radius: 14px;
 }
@@ -1467,7 +1566,30 @@ function onGlobalOpacityInput(value) {
 .cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row > .cb-input),
 .cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row > .cb-select),
 .cb-editor-window.cb-mode-mobile-landscape :deep(.cb-ins-row > .cb-seg) {
-  flex-basis: 126px;
-  width: 126px;
+  flex-basis: 166px;
+  width: 166px;
+}
+
+/* Settings of one button take the whole screen */
+.cb-editor-window.cb-editor-window-page:not(.cb-editor-window-collapsed) {
+  inset: 0;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  border: none;
+  border-radius: 0;
+  background: #121216;
+}
+
+.cb-editor-window-page .cb-win-header {
+  cursor: default;
+}
+
+.cb-editor-window-page .cb-win-body > * {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
 }
 </style>
