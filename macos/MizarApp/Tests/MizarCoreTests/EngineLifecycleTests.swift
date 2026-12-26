@@ -209,8 +209,7 @@ final class EngineLifecycleTests: XCTestCase {
             steadyPollInterval: 60.0,
             unresponsiveFailureThreshold: 3,
             gracefulStopTimeoutSeconds: 1.0
-        ),
-        clock: @escaping () -> Date = Date.init
+        )
     ) -> (EngineController, MockControlTransport, () -> [FakeCoreProcess]) {
         let transport = MockControlTransport()
         var launched: [FakeCoreProcess] = []
@@ -231,7 +230,6 @@ final class EngineLifecycleTests: XCTestCase {
             },
             backoffPolicy: backoffPolicy,
             healthPolicy: healthPolicy,
-            clock: clock,
             refreshEnvironment: false
         )
 
@@ -430,15 +428,14 @@ final class EngineLifecycleTests: XCTestCase {
     // MARK: - Task 04: Delayed Readiness, HTTP Not Ready, IPC Timeout & Recovery
 
     func testDelayedReadinessHttpNotReadyIpcTimeoutAndRecovery() async {
-        var now = Date(timeIntervalSince1970: 1_700_000_000)
         let policy = EngineHealthPolicy(
-            startupGraceSeconds: 5.0,
+            startupGraceSeconds: 1.0,
             startingPollInterval: 60.0,
             steadyPollInterval: 60.0,
             unresponsiveFailureThreshold: 3,
             gracefulStopTimeoutSeconds: 1.0
         )
-        let (engine, transport, getLaunched) = makeHarness(healthPolicy: policy, clock: { now })
+        let (engine, transport, getLaunched) = makeHarness(healthPolicy: policy)
 
         // Phase 1: Delayed IPC readiness during startup grace stays .starting, but records failure (not silently ignored).
         transport.statusHandler = {
@@ -453,14 +450,11 @@ final class EngineLifecycleTests: XCTestCase {
             let proc = getLaunched().last!
             return self.makeStatus(proc: proc, readiness: .starting, httpReady: false, localAuthTokenReady: false)
         }
-        now = now.addingTimeInterval(1.0)
         engine.pollNow()
         await assertEventually { engine.status != nil && engine.consecutivePollFailures == 0 }
         XCTAssertEqual(engine.lifecycle, .starting)
 
-        // Phase 3: Startup grace expires while HTTP is STILL not ready -> transitions to .degraded!
-        now = now.addingTimeInterval(6.0)
-        engine.pollNow()
+        // Phase 3: the grace period runs out while HTTP is still not ready. Nothing else arrives, yet it turns .degraded.
         let becameDegradedForHttp = await waitUntil {
             if case .degraded(let msg) = engine.lifecycle {
                 return msg.contains("HTTPS")

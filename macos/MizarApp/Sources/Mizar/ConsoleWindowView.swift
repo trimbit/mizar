@@ -247,8 +247,9 @@ struct ConsoleWindowView: View {
             engine.start()
             return
         }
-        if !engine.tokenReady {
-            engine.retryTokenLoad()
+        // The console only opens on a ready core, so ask the core again until it is. This also reloads a missing token.
+        if !engine.lifecycle.isReady || !engine.tokenReady {
+            engine.pollNow()
             return
         }
         reloadTrigger += 1

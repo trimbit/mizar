@@ -55,6 +55,8 @@ public final class EngineController: ObservableObject {
     private var lifecycleIntent: LifecycleIntent = .idle
     private var lastLaunchDate: Date?
     private var hasEverBecomeReady = false
+    /// Set while a new core may still be starting up. Running out ends the grace period and checks once more.
+    private var startupGraceWorkItem: DispatchWorkItem?
     private var isShuttingDown = false
     private var delayedRestartWorkItem: DispatchWorkItem?
     private var generationLogs: [String] = []
@@ -69,7 +71,6 @@ public final class EngineController: ObservableObject {
     private let processLauncher: CoreProcessLauncher
     private let coreBinaryResolver: () -> URL?
     private let tokenLoader: (String) throws -> String
-    private let clock: () -> Date
 
     private let shouldRefreshLocalEnvironment: Bool
     private let networkMonitor: NetworkEndpointMonitoring?
@@ -88,7 +89,6 @@ public final class EngineController: ObservableObject {
         tokenLoader: ((String) throws -> String)? = nil,
         backoffPolicy: RestartBackoffPolicy = RestartBackoffPolicy(),
         healthPolicy: EngineHealthPolicy = EngineHealthPolicy(),
-        clock: @escaping () -> Date = Date.init,
         refreshEnvironment: Bool = true,
         networkMonitor: NetworkEndpointMonitoring? = nil,
         permissionProvider: PermissionSnapshotProviding? = nil,
@@ -117,7 +117,6 @@ public final class EngineController: ObservableObject {
         }
         self.backoffPolicy = backoffPolicy
         self.healthPolicy = healthPolicy
-        self.clock = clock
         self.shouldRefreshLocalEnvironment = refreshEnvironment
         self.notificationCenter = notificationCenter
 
@@ -388,7 +387,7 @@ public final class EngineController: ObservableObject {
         generationLogs.removeAll(keepingCapacity: true)
         clearLocalToken(emitIfChanged: false)
         setLifecycle(.starting)
-        lastLaunchDate = clock()
+        lastLaunchDate = Date()
 
         var env = ProcessInfo.processInfo.environment
         env["MIZAR_HOST_MANAGED"] = "1"
@@ -429,6 +428,7 @@ public final class EngineController: ObservableObject {
             setIfChanged(\.currentPid, proc.processIdentifier)
             appendLog("[Mizar] Started mizar-core gen=\(gen) id=\(instanceId) (PID \(proc.processIdentifier)) from \(coreURL.path)")
             startEventStream(generation: gen)
+            armStartupGrace()
         } catch {
             lifecycleIntent = .idle
             setIfChanged(\.currentInstanceId, nil)
@@ -501,7 +501,7 @@ public final class EngineController: ObservableObject {
         )
     }
 
-    /// One-shot manual status refresh (used by legacy mock transport tests or explicit retry).
+    /// One-shot status refresh for an explicit retry, the end of the startup grace period and mock transports.
     /// Never schedules any periodic timer and never polls TCC/SMAppService.
     public func pollNow() {
         guard process != nil,
@@ -534,17 +534,6 @@ public final class EngineController: ObservableObject {
                     self.handlePollFailure(error, generation: pollGen)
                 }
             }
-        }
-    }
-
-    public func retryTokenLoad() {
-        guard let payload = status else {
-            pollNow()
-            return
-        }
-        refreshLocalToken(from: payload, force: true)
-        if currentGeneration > 0 && lifecycleIntent == .running {
-            applyStatusPayload(payload, generation: currentGeneration)
         }
     }
 
@@ -688,7 +677,25 @@ public final class EngineController: ObservableObject {
         }
     }
 
+    /// A core that hangs while starting sends nothing more, so the end of the grace period has to look for itself.
+    private func armStartupGrace() {
+        let workItem = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.startupGraceWorkItem = nil
+                self?.pollNow()
+            }
+        }
+        startupGraceWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + healthPolicy.startupGraceSeconds, execute: workItem)
+    }
+
+    private func endStartupGrace() {
+        startupGraceWorkItem?.cancel()
+        startupGraceWorkItem = nil
+    }
+
     private func stopEventStream() {
+        endStartupGrace()
         eventStream?.stop()
         eventStream = nil
         inFlightOneShotGeneration = nil
@@ -850,15 +857,13 @@ public final class EngineController: ObservableObject {
         }
 
         if payload.localAuthTokenReady || !payload.localAuthTokenPath.isEmpty {
-            refreshLocalToken(from: payload, force: false)
+            refreshLocalToken(from: payload)
         } else if currentLocalAuthToken != nil {
             clearLocalToken(emitIfChanged: false)
         }
 
-        let elapsed = lastLaunchDate.map { clock().timeIntervalSince($0) } ?? healthPolicy.startupGraceSeconds
-
         if !payload.httpReady || payload.readiness == .starting {
-            if !hasEverBecomeReady && elapsed < healthPolicy.startupGraceSeconds {
+            if startupGraceWorkItem != nil {
                 setIfChanged(\.lastError, nil)
                 setLifecycle(.starting)
             } else {
@@ -872,7 +877,7 @@ public final class EngineController: ObservableObject {
             setIfChanged(\.lastError, msg)
             setLifecycle(.degraded(msg))
         } else if !payload.localAuthTokenReady || !tokenReady {
-            if !hasEverBecomeReady && elapsed < healthPolicy.startupGraceSeconds && tokenLoadError == nil {
+            if startupGraceWorkItem != nil && tokenLoadError == nil {
                 setLifecycle(.starting)
             } else {
                 let msg = tokenLoadError.map { MizarStrings.text("Core started but couldn’t load the local authentication token (%@)", "\($0)") }
@@ -882,6 +887,7 @@ public final class EngineController: ObservableObject {
             }
         } else {
             hasEverBecomeReady = true
+            endStartupGrace()
             setIfChanged(\.lastError, nil)
             let newLifecycle: EngineLifecycleState = payload.activeSessions > 0
                 ? .streaming(payload.activeSessions)
@@ -917,8 +923,7 @@ public final class EngineController: ObservableObject {
             return
         }
 
-        let elapsed = lastLaunchDate.map { clock().timeIntervalSince($0) } ?? healthPolicy.startupGraceSeconds
-        if !hasEverBecomeReady && elapsed < healthPolicy.startupGraceSeconds {
+        if startupGraceWorkItem != nil {
             if consecutivePollFailures == 1 {
                 appendLog("[Mizar] Waiting for core IPC readiness (gen=\(generation)): \(message)")
             }
@@ -955,12 +960,11 @@ public final class EngineController: ObservableObject {
 
     // MARK: - Token & Events
 
-    private func refreshLocalToken(from payload: EngineStatusPayload, force: Bool) {
+    private func refreshLocalToken(from payload: EngineStatusPayload) {
         let reported = payload.localAuthTokenPath.isEmpty ? nil : payload.localAuthTokenPath
         let tokenPath = LocalAuthTokenLoader.resolveTokenPath(reportedPath: reported)
 
-        if !force,
-           tokenReady,
+        if tokenReady,
            currentLocalAuthToken != nil,
            lastLoadedTokenPath == tokenPath,
            lastLoadedTokenGeneration == payload.localAuthTokenGeneration {
@@ -1147,7 +1151,7 @@ public final class EngineController: ObservableObject {
         lifecycleIntent = .idle
         if hasEverBecomeReady,
            let launchedAt = lastLaunchDate,
-           clock().timeIntervalSince(launchedAt) > backoffPolicy.resetWindowSeconds {
+           Date().timeIntervalSince(launchedAt) > backoffPolicy.resetWindowSeconds {
             setIfChanged(\.crashBackoffAttempts, 0)
         }
 
