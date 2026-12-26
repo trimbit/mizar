@@ -6,7 +6,7 @@ import en from '../../src_assets/common/assets/web/admin/i18n/en.ts';
 import zh from '../../src_assets/common/assets/web/admin/i18n/zh.ts';
 import { api } from '../../src_assets/common/assets/web/admin/lib/api.ts';
 import { createAuthSession } from '../../src_assets/common/assets/web/admin/lib/authSession.ts';
-import { errorText } from '../../src_assets/common/assets/web/admin/lib/errorText.ts';
+import { errorText, signOutWarning } from '../../src_assets/common/assets/web/admin/lib/errorText.ts';
 
 const translate = (locale) => createI18n({ legacy: false, locale, messages: { zh, en } }).global.t;
 const inChinese = translate('zh');
@@ -70,4 +70,26 @@ test('the page for an unreachable host never shows the raw browser error', async
   assert.equal(session.phase.value, 'unreachable');
   assert.equal(errorText(session.error.value, inChinese), '网络请求失败，没有收到主机的回应');
   session.dispose();
+});
+
+test('the sign-out warning tells a silent host from one that answered with an error', async (t) => {
+  const offline = await failure(t, reject(new TypeError('Failed to fetch')));
+  const slow = await failure(t, reject(new DOMException('aborted', 'AbortError')));
+  for (const err of [offline, slow]) {
+    assert.match(signOutWarning(err, inChinese), /主机没有回应/);
+    assert.match(signOutWarning(err, inEnglish), /the host did not answer/);
+  }
+
+  for (const status of [403, 500, 503]) {
+    const err = await failure(t, answer(status));
+    assert.match(signOutWarning(err, inChinese), new RegExp(`返回了错误（HTTP ${status}）`));
+    assert.doesNotMatch(signOutWarning(err, inChinese), /没有回应/);
+    assert.match(signOutWarning(err, inEnglish), new RegExp(`returned an error \\(HTTP ${status}\\)`));
+    assert.doesNotMatch(signOutWarning(err, inEnglish), /did not answer/);
+  }
+});
+
+test('no warning follows a confirmed sign-out or a login that was already gone', async (t) => {
+  assert.equal(signOutWarning(null, inChinese), '');
+  assert.equal(signOutWarning(await failure(t, answer(401)), inChinese), '');
 });

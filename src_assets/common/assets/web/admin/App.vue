@@ -17,9 +17,9 @@ import LogsView from './views/LogsView.vue';
 import UnreachableView from './views/UnreachableView.vue';
 
 const PlayApp = defineAsyncComponent(() => import('../play/PlayApp.vue'));
-import { api, ApiError, type HostEndpoint } from './lib/api';
+import { api, type HostEndpoint } from './lib/api';
 import { createAuthSession } from './lib/authSession';
-import { errorText } from './lib/errorText';
+import { errorText, signOutWarning } from './lib/errorText';
 import { createToasts } from './lib/toasts';
 import { useHostStatus } from './lib/useHostStatus';
 import { mizarBridge } from './lib/mizarBridge';
@@ -169,7 +169,8 @@ async function refreshNativeEndpoints() {
 
 // Where to return after a login that was only needed because the old one expired.
 let resumeRoute: AdminRouteName | undefined;
-const signOutUnconfirmed = ref(false);
+const signOutError = shallowRef<unknown>(null);
+const signOutNotice = computed(() => signOutWarning(signOutError.value, t));
 
 // Applied before the next render, so a route never shows up without a page for it.
 watch(
@@ -188,7 +189,7 @@ watch(
 );
 
 watch(auth, (st) => {
-  if (st?.authenticated) signOutUnconfirmed.value = false;
+  if (st?.authenticated) signOutError.value = null;
   if (st?.credentialsConfigured && remoteSetupDeferred.value) {
     remoteSetupDeferred.value = false;
     setRemoteSetupDeferred(false);
@@ -218,19 +219,18 @@ async function onSignOut() {
   // Sign out here first. The host may never answer, and the page must not depend on that.
   session.clear();
   resumeRoute = undefined;
-  signOutUnconfirmed.value = false;
+  signOutError.value = null;
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 8000);
   try {
     await api.logout(controller.signal);
   } catch (err) {
-    // 401 means the login was already gone.
-    signOutUnconfirmed.value = !(err instanceof ApiError && err.status === 401);
+    signOutError.value = err;
   } finally {
     window.clearTimeout(timeout);
   }
   // The old cookie may still work. Asking the host now would sign the user straight back in.
-  if (!signOutUnconfirmed.value) await session.refresh();
+  if (!signOutNotice.value) await session.refresh();
 }
 
 function onPopState() {
@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
     v-else-if="gate.view === 'login'"
     :locale="currentLocale"
     :play-session-only="gate.playSessionOnly"
-    :notice="signOutUnconfirmed ? t('auth.signOutUnconfirmed', { page: t('nav.devices') }) : ''"
+    :notice="signOutNotice"
     @toggle-locale="toggleLocale"
     @authenticated="refreshAuth"
   />
