@@ -61,7 +61,6 @@ static vd_lifecycle_machine_t vd_lifecycle = {
   .warm_standby_seconds = MIZAR_VD_DEFAULT_WARM_STANDBY_SECONDS,
   .physical_attach_grace_seconds = MIZAR_VD_DEFAULT_PHYSICAL_ATTACH_GRACE_SECONDS,
 };
-static bool vd_cg_callback_registered = false;
 static dispatch_queue_t vd_lifecycle_queue = nil;
 
 // CoreGraphics reconfiguration confirmation barrier state (leaf lock only).
@@ -119,26 +118,12 @@ static void vd_cg_reconfig_callback(CGDirectDisplayID display,
   }
 }
 
-static void ensure_cg_reconfig_callback_locked(void) {
-  if (!vd_cg_callback_registered) {
-    if (CGDisplayRegisterReconfigurationCallback(vd_cg_reconfig_callback, NULL) == kCGErrorSuccess) {
-      vd_cg_callback_registered = true;
-    }
-  }
-}
-
-static bool take_cg_reconfig_callback_unregister_locked(void) {
-  if (!vd_cg_callback_registered) {
-    return false;
-  }
-  vd_cg_callback_registered = false;
-  return true;
-}
-
-static void unregister_cg_reconfig_callback_unlocked(bool should_unregister) {
-  if (should_unregister) {
-    CGDisplayRemoveReconfigurationCallback(vd_cg_reconfig_callback, NULL);
-  }
+/// Registered once and kept: without a virtual display the callback only tracks transactions.
+static void ensure_cg_reconfig_callback(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    CGDisplayRegisterReconfigurationCallback(vd_cg_reconfig_callback, NULL);
+  });
 }
 
 static uint64_t begin_reconfig_op(void) {
@@ -314,7 +299,7 @@ static void clear_dead_helper_state_locked(void) {
 static void terminate_helper_process(pid_t pid, uint32_t display_id);
 static void arm_standby_destroy_timer_locked(int delay_seconds);
 
-static bool apply_lifecycle_transition_locked(const vd_lifecycle_transition_t *tr,
+static void apply_lifecycle_transition_locked(const vd_lifecycle_transition_t *tr,
                                               bool has_physical_display,
                                               const char *reason) {
   sync_lifecycle_state_atomic_locked();
@@ -333,16 +318,16 @@ static bool apply_lifecycle_transition_locked(const vd_lifecycle_transition_t *t
 
   switch (tr->action) {
     case VD_ACTION_NONE:
-      return false;
+      return;
 
     case VD_ACTION_CANCEL_DESTROY:
     case VD_ACTION_KEEP_ANCHOR:
       cancel_pending_destroy_locked();
-      return false;
+      return;
 
     case VD_ACTION_SCHEDULE_DESTROY:
       arm_standby_destroy_timer_locked(tr->delay_seconds);
-      return false;
+      return;
 
     case VD_ACTION_DESTROY_NOW:
       cancel_pending_destroy_locked();
@@ -354,14 +339,13 @@ static bool apply_lifecycle_transition_locked(const vd_lifecycle_transition_t *t
         vd_last_params.valid = false;
         macos_invalidate_sck_ready_content();
       }
-      return take_cg_reconfig_callback_unregister_locked();
+      return;
 
     case VD_ACTION_CLEANUP_DEAD_HELPER:
       cancel_pending_destroy_locked();
       clear_dead_helper_state_locked();
-      return take_cg_reconfig_callback_unregister_locked();
+      return;
   }
-  return false;
 }
 
 static bool is_warm_display_healthy_locked(uint32_t displayID, bool *out_mode_drifted) {
@@ -751,7 +735,7 @@ static uint32_t virtual_display_create_locked(int stream_width, int stream_heigh
     NSLog(@"[Mizar] fcntl(F_SETNOSIGPIPE) failed: %s", strerror(errno));
   }
 
-  ensure_cg_reconfig_callback_locked();
+  ensure_cg_reconfig_callback();
   const uint64_t before_reconfig_gen = begin_reconfig_op();
   macos_invalidate_sck_ready_content();
 
@@ -953,7 +937,7 @@ static uint32_t virtual_display_resize_in_place_locked(int stream_width, int str
     return 0;
   }
 
-  ensure_cg_reconfig_callback_locked();
+  ensure_cg_reconfig_callback();
   const bool same_logical_size = vd_last_params.valid &&
                                  vd_last_params.logical_width == logical_width &&
                                  vd_last_params.logical_height == logical_height;
@@ -1069,7 +1053,7 @@ uint32_t virtual_display_create_ex2(int stream_width, int stream_height, int fps
     }
     if (warmID != 0) {
       const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_DISPLAY_ACTIVATED, NULL);
-      (void)apply_lifecycle_transition_locked(&tr, probe_has_physical_display_locked(),
+      apply_lifecycle_transition_locked(&tr, probe_has_physical_display_locked(),
                                               reshaped ? "anchor_reshape" : "anchor_reuse");
       NSLog(@"[Mizar] Reusing warm virtual display %u (%dx%d@%dHz, hdr=%s, reshaped=%s)",
             warmID, stream_width, stream_height, fps, enable_hdr ? "yes" : "no",
@@ -1091,7 +1075,7 @@ uint32_t virtual_display_create_ex2(int stream_width, int stream_height, int fps
                                                      product_id, enable_hdr);
   if (displayID != 0) {
     const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_DISPLAY_ACTIVATED, NULL);
-    (void)apply_lifecycle_transition_locked(&tr, probe_has_physical_display_locked(), "create");
+    apply_lifecycle_transition_locked(&tr, probe_has_physical_display_locked(), "create");
   }
   pthread_mutex_unlock(&vd_mutex);
   return displayID;
@@ -1148,7 +1132,7 @@ uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
                                                                     out_fallback_reason, fallback_reason_size);
   if (resizedID != 0) {
     const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_DISPLAY_ACTIVATED, NULL);
-    (void)apply_lifecycle_transition_locked(&tr, probe_has_physical_display_locked(), "resize_in_place");
+    apply_lifecycle_transition_locked(&tr, probe_has_physical_display_locked(), "resize_in_place");
     pthread_mutex_unlock(&vd_mutex);
     return resizedID;
   }
@@ -1170,16 +1154,14 @@ uint32_t virtual_display_resize_ex(int stream_width, int stream_height, int fps,
                                         prev_params.backing_width, prev_params.backing_height,
                                         prev_params.product_id, prev_params.enable_hdr);
   }
-  bool unregister_cg = false;
   if (vd_helper_pid > 0 && atomic_load_explicit(&vd_display_id, memory_order_acquire) != 0) {
     const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_DISPLAY_ACTIVATED, NULL);
-    unregister_cg = apply_lifecycle_transition_locked(&tr, probe_has_physical_display_locked(), "resize_recreated");
+    apply_lifecycle_transition_locked(&tr, probe_has_physical_display_locked(), "resize_recreated");
   } else {
     const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_HELPER_EXITED, NULL);
-    unregister_cg = apply_lifecycle_transition_locked(&tr, false, "resize_failed");
+    apply_lifecycle_transition_locked(&tr, false, "resize_failed");
   }
   pthread_mutex_unlock(&vd_mutex);
-  unregister_cg_reconfig_callback_unlocked(unregister_cg);
   return newID;
 }
 
@@ -1212,7 +1194,6 @@ static void arm_standby_destroy_timer_locked(int delay_seconds) {
       (uint64_t)(delay_seconds >= 10 ? NSEC_PER_SEC : (NSEC_PER_SEC / 4))
     );
     dispatch_source_set_event_handler(timer, ^{
-      bool unregister_cg = false;
       pthread_mutex_lock(&vd_mutex);
       if (vd_destroy_gen == expected_gen) {
         if (vd_destroy_timer) {
@@ -1228,11 +1209,10 @@ static void arm_standby_destroy_timer_locked(int delay_seconds) {
             .physical_attach_grace_seconds = vd_lifecycle.physical_attach_grace_seconds,
           };
           const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_STANDBY_TIMEOUT, &env);
-          unregister_cg = apply_lifecycle_transition_locked(&tr, has_physical, "standby_timeout");
+          apply_lifecycle_transition_locked(&tr, has_physical, "standby_timeout");
         }
       }
       pthread_mutex_unlock(&vd_mutex);
-      unregister_cg_reconfig_callback_unlocked(unregister_cg);
     });
     vd_destroy_timer = timer;
     dispatch_resume(timer);
@@ -1240,7 +1220,6 @@ static void arm_standby_destroy_timer_locked(int delay_seconds) {
 }
 
 static void handle_topology_change_async(void) {
-  bool unregister_cg = false;
   pthread_mutex_lock(&vd_mutex);
   if (vd_helper_pid > 0 &&
       (vd_lifecycle.state == VD_STATE_HEADLESS_ANCHOR || vd_lifecycle.state == VD_STATE_WARM_STANDBY)) {
@@ -1252,18 +1231,16 @@ static void handle_topology_change_async(void) {
       .physical_attach_grace_seconds = vd_lifecycle.physical_attach_grace_seconds,
     };
     const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_TOPOLOGY_CHANGED, &env);
-    unregister_cg = apply_lifecycle_transition_locked(&tr, has_physical, "topology_changed");
+    apply_lifecycle_transition_locked(&tr, has_physical, "topology_changed");
   }
   pthread_mutex_unlock(&vd_mutex);
-  unregister_cg_reconfig_callback_unlocked(unregister_cg);
 }
 
 void virtual_display_destroy(void) {
-  bool unregister_cg = false;
   pthread_mutex_lock(&vd_mutex);
   const bool has_physical = (vd_helper_pid > 0) ? probe_has_physical_display_locked() : false;
   const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_EXPLICIT_DESTROY, NULL);
-  unregister_cg = apply_lifecycle_transition_locked(&tr, has_physical, "explicit_destroy");
+  apply_lifecycle_transition_locked(&tr, has_physical, "explicit_destroy");
   // Defensive cleanup if helper was alive while state was already inactive.
   if (vd_helper_pid > 0) {
     terminate_helper_process(vd_helper_pid, atomic_load_explicit(&vd_display_id, memory_order_relaxed));
@@ -1272,14 +1249,11 @@ void virtual_display_destroy(void) {
     atomic_store_explicit(&vd_edr_headroom, 1.0, memory_order_release);
     vd_last_params.valid = false;
     macos_invalidate_sck_ready_content();
-    unregister_cg = take_cg_reconfig_callback_unregister_locked() || unregister_cg;
   }
   pthread_mutex_unlock(&vd_mutex);
-  unregister_cg_reconfig_callback_unlocked(unregister_cg);
 }
 
 void virtual_display_set_policy(bool virtual_display_enabled) {
-  bool unregister_cg = false;
   pthread_mutex_lock(&vd_mutex);
   const bool has_physical = (vd_helper_pid > 0) ? probe_has_physical_display_locked() : false;
   const vd_lifecycle_env_t env = {
@@ -1289,21 +1263,19 @@ void virtual_display_set_policy(bool virtual_display_enabled) {
     .physical_attach_grace_seconds = vd_lifecycle.physical_attach_grace_seconds,
   };
   const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_POLICY_CHANGED, &env);
-  unregister_cg = apply_lifecycle_transition_locked(&tr, has_physical, "policy_changed");
+  apply_lifecycle_transition_locked(&tr, has_physical, "policy_changed");
   pthread_mutex_unlock(&vd_mutex);
-  unregister_cg_reconfig_callback_unlocked(unregister_cg);
 }
 
 void virtual_display_on_streaming_started(void) {
   pthread_mutex_lock(&vd_mutex);
   const bool has_physical = (vd_helper_pid > 0) ? probe_has_physical_display_locked() : false;
   const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_STREAMING_STARTED, NULL);
-  (void)apply_lifecycle_transition_locked(&tr, has_physical, "streaming_started");
+  apply_lifecycle_transition_locked(&tr, has_physical, "streaming_started");
   pthread_mutex_unlock(&vd_mutex);
 }
 
 void virtual_display_on_streaming_stopped(bool virtual_display_enabled, int warm_standby_seconds) {
-  bool unregister_cg = false;
   pthread_mutex_lock(&vd_mutex);
   if (vd_helper_pid <= 0) {
     vd_lifecycle.virtual_display_enabled = virtual_display_enabled;
@@ -1323,9 +1295,8 @@ void virtual_display_on_streaming_stopped(bool virtual_display_enabled, int warm
     .physical_attach_grace_seconds = vd_lifecycle.physical_attach_grace_seconds,
   };
   const vd_lifecycle_transition_t tr = vd_lifecycle_step(&vd_lifecycle, VD_EVENT_STREAMING_STOPPED, &env);
-  unregister_cg = apply_lifecycle_transition_locked(&tr, has_physical, "streaming_stopped");
+  apply_lifecycle_transition_locked(&tr, has_physical, "streaming_stopped");
   pthread_mutex_unlock(&vd_mutex);
-  unregister_cg_reconfig_callback_unlocked(unregister_cg);
 }
 
 void virtual_display_schedule_destroy(int delay_seconds) {
