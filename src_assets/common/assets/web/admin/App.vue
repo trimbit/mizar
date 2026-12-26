@@ -355,7 +355,7 @@ onBeforeUnmount(() => {
       @toast="pushToast"
     />
     <DiagnosticsView @repair="openRepair" @logs="navigate('logs')" v-else-if="currentRoute === 'diagnostics'" :is-native="isNative" @toast="pushToast" />
-    <LogsView v-else-if="currentRoute === 'logs'" :is-native="isNative" :can-sign-out="canSignOut" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
+    <LogsView v-else-if="currentRoute === 'logs'" :is-native="isNative" :can-sign-out="canSignOut" :active-sessions="stale ? [] : status?.activeSessions ?? []" @copy="copyText" @sign-out="onSignOut" @toast="pushToast" />
   </AppShell>
 
   <ConfirmModal :open="!!leaveTarget" :title="t('prefs.leaveTitle')" :body="t('prefs.leaveBody')"

@@ -185,7 +185,7 @@ async function confirmAction() {
     </div>
     <ConfirmModal :open="!!pending" :title="t(pending === 'all' ? 'overview.disconnectConfirmTitle' : 'live.restartTitle')"
       :body="t(pending === 'all' ? 'overview.disconnectConfirmBody' : 'live.restartBody')"
-      :confirm-label="t(pending === 'all' ? 'overview.disconnectAll' : 'live.restart')" :busy="busy" danger @confirm="confirmAction" @cancel="pending = undefined" />
+      :confirm-label="t(pending === 'all' ? 'overview.disconnectAll' : 'live.restart')" :busy="busy" :sessions="sessions" danger @confirm="confirmAction" @cancel="pending = undefined" />
   </div>
 </template>
 

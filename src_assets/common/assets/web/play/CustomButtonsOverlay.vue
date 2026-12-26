@@ -248,6 +248,12 @@
         @reset-presets="resetPresets"
         @toast="(msg) => emit('toast', msg)"
       />
+
+      <CustomEditDiscardPrompt
+        v-if="editing && askingDiscard"
+        @keep="askingDiscard = false"
+        @discard="cancelEditing"
+      />
     </template>
 
     <!-- Active Hold-Modifier Switcher Micro-Bar (Alt+Tab / ⌘Tab) -->
@@ -377,6 +383,8 @@ import {
 } from './custom_buttons_layout.js';
 import { createCustomButtonsRuntime } from './custom_buttons_runtime.js';
 import { useLayoutText } from './custom_buttons_text.js';
+import { createEditSession } from './custom_edit_session.js';
+import CustomEditDiscardPrompt from './CustomEditDiscardPrompt.vue';
 import { useEscapeKey } from './use_escape_stack.js';
 
 const CustomButtonsEditor = defineAsyncComponent({
@@ -490,7 +498,9 @@ let pendingOpenAction = null; // { kind: 'profiles' } | { kind: 'transfer', mode
 
 const undoStack = ref([]);
 const redoStack = ref([]);
-let editSessionBaseline = null;
+const editSession = createEditSession({ snapshot: snapshotFullEditState, restore: restoreEditState });
+const askingDiscard = ref(false);
+let pendingRestoredEdits = null;
 let pendingControlUndoSnapshot = null;
 
 const transferModal = reactive({
@@ -918,7 +928,13 @@ function initEditModeSession() {
   undoStack.value = [];
   redoStack.value = [];
   pendingControlUndoSnapshot = null;
-  editSessionBaseline = snapshotFullEditState();
+  editSession.begin();
+  askingDiscard.value = false;
+  if (pendingRestoredEdits) {
+    const draft = pendingRestoredEdits;
+    pendingRestoredEdits = null;
+    applyRestoredEdits(draft);
+  }
   transferModal.open = false;
   editorCollapsed.value = isCompactEditor.value && !pendingOpenAction;
   editorTab.value = 'edit';
@@ -1593,20 +1609,37 @@ function onResizePointerUp(e) {
 
 function finishEditing() {
   const hadEdits = undoStack.value.length > 0;
-  editSessionBaseline = null;
+  editSession.end();
   emit('update:editing', false);
   if (hadEdits) emit('toast', t('play.custom_edit_saved'));
 }
 
 function cancelEditing() {
-  if (editSessionBaseline) {
-    restoreEditState(editSessionBaseline);
-    editSessionBaseline = null;
-  }
+  const draft = editSession.abandon();
   undoStack.value = [];
   redoStack.value = [];
   emit('update:editing', false);
-  emit('toast', t('play.custom_edit_cancelled'));
+  if (!draft) return;
+  emit('toast', t('play.custom_edit_cancelled'), {
+    durationMs: 10000,
+    priority: 1,
+    action: { label: t('play.custom_edit_restore'), run: () => restoreDiscardedEdits(draft) },
+  });
+}
+
+function applyRestoredEdits(draft) {
+  pushFullUndoSnapshot();
+  restoreEditState(draft);
+}
+
+/** Opens the editor again with the edits that were just abandoned, as one step that can be undone. */
+function restoreDiscardedEdits(draft) {
+  if (props.editing) {
+    applyRestoredEdits(draft);
+  } else {
+    pendingRestoredEdits = draft;
+    emit('update:editing', true);
+  }
 }
 
 function toggleSnapToGrid() {
@@ -2119,6 +2152,8 @@ useEscapeKey(
       editorCollapsed.value = true;
     } else if (selectedIds.size > 0) {
       clearSelection();
+    } else if (editSession.hasChanges()) {
+      askingDiscard.value = true;
     } else {
       cancelEditing();
     }
@@ -2134,7 +2169,7 @@ function onEditKeyDown(e) {
     }
     return;
   }
-  if (isEditableEl(e.target) || e.key === 'Escape') return;
+  if (isEditableEl(e.target) || e.key === 'Escape' || askingDiscard.value) return;
 
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -2160,7 +2195,7 @@ function onEditKeyDown(e) {
 }
 
 function onEditKeyUp(e) {
-  if (!props.editing || isEditableEl(e.target)) return;
+  if (!props.editing || isEditableEl(e.target) || askingDiscard.value) return;
   e.preventDefault();
   e.stopImmediatePropagation();
 }
@@ -2327,7 +2362,8 @@ watch(
       editOrientationOverride.value = null;
       pendingInspectBtnId = null;
       pendingOpenAction = null;
-      editSessionBaseline = null;
+      editSession.end();
+      askingDiscard.value = false;
       pendingControlUndoSnapshot = null;
       clearRightHold();
       clearSelection();

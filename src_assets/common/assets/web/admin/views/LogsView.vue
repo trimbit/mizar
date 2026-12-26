@@ -17,13 +17,14 @@ import {
 import ConfirmModal from '../components/ConfirmModal.vue';
 import HistoryPanel from '../components/HistoryPanel.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
-import { api } from '../lib/api';
+import { api, type ActiveSession } from '../lib/api';
 import { mizarBridge } from '../lib/mizarBridge';
 import { filterLogs, parseLogPayload, type LogLevel, type ParsedLogLine } from '../lib/validators';
 
 const props = defineProps<{
   isNative: boolean;
   canSignOut: boolean;
+  activeSessions: ActiveSession[];
 }>();
 
 const emit = defineEmits<{
@@ -56,6 +57,7 @@ const activeHitIndex = ref(-1);
 
 const confirmRestart = ref(false);
 const confirmQuit = ref(false);
+const confirmResetDisplay = ref(false);
 const busyAction = ref(false);
 let timer: number | null = null;
 
@@ -150,11 +152,15 @@ function copyFiltered() {
 }
 
 async function resetDisplay() {
+  busyAction.value = true;
   try {
     await api.resetDisplayPersistence();
     emit('toast', { tone: 'ok', message: t('logs.resetDisplayDone') });
   } catch (err) {
     emit('toast', { tone: 'danger', message: err instanceof Error ? err.message : t('common.unknownError') });
+  } finally {
+    confirmResetDisplay.value = false;
+    busyAction.value = false;
   }
 }
 
@@ -326,7 +332,7 @@ onBeforeUnmount(() => {
             <div style="font-weight: 620;">{{ t('logs.resetDisplay') }}</div>
             <div class="mz-hint">{{ t('logs.resetDisplayDesc') }}</div>
           </div>
-          <button type="button" class="mz-btn mz-btn-sm" @click="resetDisplay">
+          <button type="button" class="mz-btn mz-btn-sm" @click="confirmResetDisplay = true">
             <RotateCcw :size="14" />
             {{ t('common.reset') }}
           </button>
@@ -373,6 +379,7 @@ onBeforeUnmount(() => {
       :body="t('logs.restartConfirmBody')"
       :confirm-label="t('logs.restartEngine')"
       :busy="busyAction"
+      :sessions="activeSessions"
       @confirm="runRestart"
       @cancel="confirmRestart = false"
     />
@@ -383,9 +390,22 @@ onBeforeUnmount(() => {
       :body="t('logs.quitConfirmBody')"
       :confirm-label="t('logs.quitApp')"
       :busy="busyAction"
+      :sessions="activeSessions"
       danger
       @confirm="runQuit"
       @cancel="confirmQuit = false"
+    />
+
+    <ConfirmModal
+      :open="confirmResetDisplay"
+      :title="t('logs.resetDisplayConfirmTitle')"
+      :body="t('logs.resetDisplayConfirmBody')"
+      :confirm-label="t('common.reset')"
+      :busy="busyAction"
+      :sessions="activeSessions"
+      danger
+      @confirm="resetDisplay"
+      @cancel="confirmResetDisplay = false"
     />
   </div>
 </template>

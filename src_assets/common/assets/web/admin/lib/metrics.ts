@@ -27,6 +27,10 @@ function interval(next?: number, last?: number): number | undefined {
   return ms && ms >= 250 && ms <= 12000 ? ms : undefined;
 }
 
+export function sessionName(session: ActiveSession): string {
+  return session.clientName || (session.type === 'webrtc' ? 'WebRTC' : 'Moonlight');
+}
+
 function streamRates(current: ActiveSession, last?: ActiveSession): StreamRates {
   const ms = interval(current.elapsedMs, last?.elapsedMs);
   if (!ms || !last || current.startedAt !== last.startedAt) return {};

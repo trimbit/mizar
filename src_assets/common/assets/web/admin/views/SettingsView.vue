@@ -155,6 +155,7 @@ const renamingPreset = ref(false);
 const renamePresetName = ref('');
 const renamePresetInput = ref<HTMLInputElement>();
 const confirmingRestart = ref(false);
+const confirmingDestroy = ref(false);
 const loadFailed = ref(false);
 const networkGroup = (group: string) => group === 'network' || group === 'security';
 const unsaved = computed(() => pickEdits(combinedDraft.value, original.value, schema.value));
@@ -512,6 +513,7 @@ async function destroyVirtualDisplay() {
     });
   } finally {
     destroyingVirtualDisplay.value = false;
+    confirmingDestroy.value = false;
   }
 }
 
@@ -722,7 +724,7 @@ onMounted(() => {
               class="mz-btn mz-btn-danger mz-btn-sm"
               :disabled="destroyingVirtualDisplay || hostDisplays.activeSessions > 1"
               :title="hostDisplays.activeSessions > 1 ? t('prefs.virtualDisplayMultiSessionHint') : ''"
-              @click="destroyVirtualDisplay"
+              @click="confirmingDestroy = true"
             >
               <Trash2 :size="12" />{{ t('prefs.destroyVirtualDisplay') }}
             </button>
@@ -1135,8 +1137,11 @@ onMounted(() => {
       </div>
       <button class="mz-btn mz-btn-primary apply" @click="review?.close()">{{ t('common.close') }}</button>
     </dialog>
-    <ConfirmModal :open="confirmingRestart" :title="t('prefs.restartSettings')" :body="t('prefs.runAfter')" :busy="saving"
+    <ConfirmModal :open="confirmingRestart" :title="t('prefs.restartSettings')" :body="t('prefs.runAfter')" :busy="saving" :sessions="sessions"
       :confirm-label="t('live.restart')" danger @confirm="save(true)" @cancel="confirmingRestart = false" />
+    <ConfirmModal :open="confirmingDestroy" :title="t('prefs.destroyVirtualDisplayTitle')" :body="t('prefs.destroyVirtualDisplayBody')"
+      :busy="destroyingVirtualDisplay" :sessions="sessions" :confirm-label="t('prefs.destroyVirtualDisplay')" danger
+      @confirm="destroyVirtualDisplay" @cancel="confirmingDestroy = false" />
 
     <div v-if="pendingChanges > 0" class="mz-save-bar">
       <div class="mz-row" style="gap: 8px;">

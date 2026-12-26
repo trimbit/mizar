@@ -161,6 +161,14 @@ test('status explains a degraded stream and stays quiet when it is healthy', asy
   assert.doesNotMatch(await renderBar({ hudConfig: labelled, streamQuality: { level: 'poor', reason: 'loss', value: 20 } }), /丢包 20/);
 });
 
+test('a HUD message can carry one action', async () => {
+  const plain = await renderBar({ hudToast: '已取消本次修改' });
+  assert.match(plain, /已取消本次修改/);
+  assert.doesNotMatch(plain, /play-hud-toast-action/);
+  const withAction = await renderBar({ hudToast: '已取消本次修改', hudToastAction: '恢复刚才的修改' });
+  assert.match(withAction, /<button[^>]*play-hud-toast-action[^>]*>\s*恢复刚才的修改/);
+});
+
 test('every quality reason has a label and a hint in both languages', () => {
   for (const locale of ['zh', 'en']) {
     const { play } = JSON.parse(fs.readFileSync(path.join(WEB_DIR, `public/assets/locale/${locale}.json`), 'utf8'));

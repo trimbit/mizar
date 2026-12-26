@@ -289,6 +289,14 @@
         :style="toastOffsetStyle"
       >
         {{ effectiveToast }}
+        <button
+          v-if="hudToastAction && !localToast"
+          type="button"
+          class="play-hud-toast-action"
+          @click="emit('run-toast-action')"
+        >
+          {{ hudToastAction }}
+        </button>
       </div>
     </div>
   </div>
@@ -354,6 +362,7 @@ const props = defineProps({
   hudPos: { type: Object, required: true },
   hudKeysOpen: { type: Boolean, default: false },
   hudToast: { type: String, default: '' },
+  hudToastAction: { type: String, default: '' },
   connectionState: { type: String, default: 'new' },
   connectionLost: { type: Boolean, default: false },
   negotiated: { type: Object, default: null },
@@ -395,6 +404,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits([
+  'run-toast-action',
   'set-hud-state',
   'save-hud-position',
   'open-hud-customizer',
@@ -2240,6 +2250,7 @@ watch(
 .play-hud-toast {
   pointer-events: none;
   box-sizing: border-box;
+  width: max-content;
   max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
   padding: 4px 12px;
   border-radius: 999px;
@@ -2250,6 +2261,23 @@ watch(
   font-size: var(--play-font-note);
   border: 1px solid rgba(255, 255, 255, 0.16);
   text-align: center;
+}
+
+.play-hud-toast-action {
+  pointer-events: auto;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--play-accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.play-hud-toast-action:hover {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .play-hud-warn {

@@ -162,6 +162,8 @@
         :hud-pos="hudPos"
         :hud-keys-open="hudKeysOpen"
         :hud-toast="hudToast"
+        :hud-toast-action="hudToastAction?.label"
+        @run-toast-action="runHudToastAction"
         :connection-state="connectionState"
         :connection-lost="connectionLost"
         :negotiated="negotiated"
@@ -400,7 +402,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import './play_ui.css';
 import CustomButtonsOverlay from './CustomButtonsOverlay.vue';
@@ -510,6 +512,8 @@ const loadingConfig = ref(true);
 const errorMsg = ref('');
 const warningMsg = ref('');
 const hudToast = ref('');
+/** @type {import('vue').ShallowRef<{ label: string, run: () => void } | null>} */
+const hudToastAction = shallowRef(null);
 let toastTimer = null;
 let toastPriority = 0;
 let isUnmounted = false;
@@ -593,7 +597,7 @@ const isStatsUiVisible = computed(
 
 /**
  * @param {string} text
- * @param {number | { durationMs?: number, priority?: number }} [options]
+ * @param {number | { durationMs?: number, priority?: number, action?: { label: string, run: () => void } }} [options]
  */
 function showHudToast(text, options = {}) {
   const isNumber = typeof options === 'number';
@@ -605,13 +609,10 @@ function showHudToast(text, options = {}) {
     return;
   }
   hudToast.value = text;
+  hudToastAction.value = (!isNumber && options?.action) || null;
   toastPriority = priority;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    hudToast.value = '';
-    toastPriority = 0;
-    toastTimer = null;
-  }, durationMs);
+  toastTimer = setTimeout(clearHudToast, durationMs);
 }
 
 function clearHudToast() {
@@ -619,6 +620,13 @@ function clearHudToast() {
   toastTimer = null;
   toastPriority = 0;
   hudToast.value = '';
+  hudToastAction.value = null;
+}
+
+function runHudToastAction() {
+  const action = hudToastAction.value;
+  clearHudToast();
+  action?.run();
 }
 
 function clampHudPosition() {
@@ -948,7 +956,8 @@ streamCtx = useStreamSession({
   canvasRef,
   customOverlayRef,
   isHudElement,
-  ownsKeyboard: (el) => uiKeyboardNav.owns(el),
+  // Nothing typed while arranging buttons is meant for the host.
+  ownsKeyboard: (el) => customButtonsEditing.value || uiKeyboardNav.owns(el),
   hudState,
   hudKeysOpen,
   activeDrawer,

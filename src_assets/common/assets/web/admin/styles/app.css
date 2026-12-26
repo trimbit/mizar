@@ -730,6 +730,14 @@ a {
   gap: 16px;
 }
 
+.mz-confirm-streams {
+  margin: 10px 0 0;
+  color: var(--mz-text);
+  font-size: 13.5px;
+  font-weight: 580;
+  overflow-wrap: anywhere;
+}
+
 dialog.mz-sheet {
   padding: 20px;
   color: var(--mz-text);
