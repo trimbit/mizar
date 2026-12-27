@@ -176,8 +176,11 @@ wrapper:
   `dart-ave`.
 - **Frame size limit for HEVC 4:4:4 (`MinAllowedFrameQP`):** A single frame that
   gets too large overflows a buffer in the hardware encoder and hangs it. The
-  lowest QP is 28 (8-bit) and 34 (10-bit), which also limits how sharp still
-  pictures get.
+  buffer holds 12 bits per pixel, or 15 with 10-bit color (according to the
+  Linux driver for the same encoder, not documented by Apple). The lowest QP is
+  28, where the hardest picture a screen can show needs about 11.6 bits per
+  pixel (extrapolated from measurements up to 10.2 on an M4). This also limits
+  how sharp still pictures get.
 - **Bounded async backpressure (`kMaxInFlight = 2`) & monotonic wall-clock
   PTS:** Prevents queue buildup and latency ratcheting across
   `120Hz → 60Hz → 1Hz idle → 120Hz` transitions.

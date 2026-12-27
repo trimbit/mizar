@@ -1932,10 +1932,13 @@ namespace video {
 
       // Without this limit, the first frame of a fine texture after a still picture can overflow a
       // buffer inside the hardware ("HEVC XC 0 buffer write full" in the system log) and hang it
-      // until the Mac restarts. Measured with full-frame noise, one step of 2 below these values
-      // still works. The encoder ignores changes to the limit after the first frame.
+      // until the Mac restarts. macOS sizes that buffer for 12 bits per pixel, 15 with 10-bit
+      // color. Key frames of random saturated pixels, the hardest picture a screen can show, need
+      // 9.5 bits per pixel at QP 32 and 0.54 more per step (M4), which makes 11.6 at QP 28 and 12.2
+      // at QP 27. The encoder ignores changes to the limit after the first frame.
       if (is_444) {
-        const OSStatus qp_status = set_vt_int(session, kVTCompressionPropertyKey_MinAllowedFrameQP, is_10bit ? 34 : 28);
+        constexpr int min_qp = 28;
+        const OSStatus qp_status = set_vt_int(session, kVTCompressionPropertyKey_MinAllowedFrameQP, min_qp);
         if (qp_status != noErr) {
           BOOST_LOG(warning) << "VideoToolbox: HEVC 4:4:4 is not used, because its frame size cannot be limited (status="sv << qp_status << ")"sv;
           return nullptr;
