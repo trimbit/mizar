@@ -3,13 +3,14 @@
  * @brief Notices when the hardware video encoder stops answering.
  *
  * A hung encoder never returns from the call that waits for it, so the thread cannot be recovered
- * and every later stream stays black. The process must not end by itself either: macOS then frees
- * memory that the hung encoder still writes to, and the kernel panics as soon as another process
- * opens the encoder. Only a restart of the Mac helps.
+ * and every later stream stays black. The engine is restarted then, but the new process must stay
+ * away from the hardware until the Mac restarts: in all observed cases the kernel panicked in
+ * dart-ave seconds after a new engine had opened the hung encoder.
  */
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 
@@ -54,4 +55,20 @@ namespace encoder_watchdog {
 
   /// Whether the encoder has stopped answering in this process. New streams would stay black.
   bool failed();
+
+  /**
+   * @brief Record in this file that the encoder hangs until the Mac is restarted.
+   * @return Whether to restart the engine. Not if a hang since the last start of the Mac is already
+   * recorded or cannot be recorded, as the restart could repeat.
+   */
+  bool record_hang(const std::filesystem::path &record);
+
+  /// Whether this file records a hang since the last start of the Mac.
+  bool hung_since_boot(const std::filesystem::path &record);
+
+  /// Keep this process away from the hardware encoder, see hardware_blocked().
+  void block_hardware();
+
+  /// Whether only software encoders may be used, because the hardware hangs until the Mac restarts.
+  bool hardware_blocked();
 }  // namespace encoder_watchdog

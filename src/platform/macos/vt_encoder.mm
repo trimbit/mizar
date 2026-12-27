@@ -1930,6 +1930,18 @@ namespace video {
         BOOST_LOG(warning) << "VideoToolbox: failed to set HEVC ProfileLevel (status="sv << profile_status << ")"sv;
       }
 
+      // Without this limit, the first frame of a fine texture after a still picture can overflow a
+      // buffer inside the hardware ("HEVC XC 0 buffer write full" in the system log) and hang it
+      // until the Mac restarts. Measured with full-frame noise, one step of 2 below these values
+      // still works. The encoder ignores changes to the limit after the first frame.
+      if (is_444) {
+        const OSStatus qp_status = set_vt_int(session, kVTCompressionPropertyKey_MinAllowedFrameQP, is_10bit ? 34 : 28);
+        if (qp_status != noErr) {
+          BOOST_LOG(warning) << "VideoToolbox: HEVC 4:4:4 is not used, because its frame size cannot be limited (status="sv << qp_status << ")"sv;
+          return nullptr;
+        }
+      }
+
       // Guardrail #2: Prevent Apple HW HEVC from auto-emitting UNSPEC62 on plain HLG or
       // duplicating our scene-adaptive Metal-analyzed Dolby Vision 8.4 RPU.
       const OSStatus ins_status = VTSessionSetProperty(

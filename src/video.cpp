@@ -23,6 +23,7 @@ extern "C" {
 #include "cbs.h"
 #include "config.h"
 #include "display_device.h"
+#include "encoder_watchdog.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
@@ -3163,6 +3164,9 @@ namespace video {
     }
 
     auto encoder_list = encoders;
+    if (encoder_watchdog::hardware_blocked()) {
+      encoder_list = {&software};
+    }
 
     // If we already have a good encoder, check to see if another probe is required
     if (chosen_encoder && !(chosen_encoder->flags & ALWAYS_REPROBE) && !platf::needs_encoder_reenumeration()) {

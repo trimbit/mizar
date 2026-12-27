@@ -71,7 +71,7 @@ Moonlight or Browser (/play) Client connects (e.g., 2560x1440@120Hz)
 | `src/hdr_negotiation.h` | Dynamic HDR RTSP negotiation (`X-SS-Dynamic-HDR`) |
 | `src/clipboard.*`, `src/clipboard_file_offer.*`, `src/clipboard_file_pull.*` | Foundation `0x5508` clipboard protocol and paired mTLS chunked file offer/pull endpoints |
 | `src/web_files/web_files.h` / `.cpp` | Zero-host-dependency sandboxed HTTPS `/api/files/*` transfer core (canonical path checks, symlink escape rejection, Windows reserved-name filtering, injected sensitive-path blacklist) |
-| `src/encoder_watchdog.h` / `.cpp` | Notices a hardware encoder that stopped answering |
+| `src/encoder_watchdog.h` / `.cpp` | Notices a hardware encoder that stopped answering and keeps later engines away from it |
 | `src/mizar_diagnostics.h` / `.cpp` | Mizar-specific non-realtime diagnostics, endpoint discovery, log/config secret redaction, and host health checks extracted from `confighttp.cpp` |
 | `src/webrtc/webrtc_protocol.*`, `webrtc_rtp.*`, `webrtc_host.*`, `src/webrtc_transport.*` | `libdatachannel` WebRTC transport split into pure protocol/SDP/ICE/TURN and RTP/RTCP/RTX cores plus a macOS host session bridge |
 | `src_assets/common/assets/web/admin/*` & `play/*` | Unified Vue 3 SPA (`index.html`): `admin/*` is strictly type-checked via `tsconfig.json` and lazy-loaded `/play` (`play/*`, zero reverse dependency on `admin/*`) is type-checked via `tsconfig.play.json` (`checkJs`) |
@@ -168,10 +168,16 @@ wrapper:
   positions.
 - **Hung encoder (`encoder_watchdog`):** A call into VideoToolbox that does not
   return for 5 seconds means the hardware encoder hangs, and its threads cannot
-  be recovered. `mizar-core` tells the clients, ends the streams and refuses new
-  ones until the Mac is restarted. It does not exit: in all three observed
-  cases the kernel panicked in `dart-ave` a few seconds after a new engine
-  opened the encoder while the old one was still hung.
+  be recovered. `mizar-core` tells the clients, ends the streams and exits with
+  code 87, and `Mizar.app` starts it again. The hang is recorded in
+  `encoder_hung` in the data directory together with the boot session of the
+  Mac. Until the Mac restarts, the engine then uses only software encoders,
+  because opening the hung encoder again was followed by a kernel panic in
+  `dart-ave`.
+- **Frame size limit for HEVC 4:4:4 (`MinAllowedFrameQP`):** A single frame that
+  gets too large overflows a buffer in the hardware encoder and hangs it. The
+  lowest QP is 28 (8-bit) and 34 (10-bit), which also limits how sharp still
+  pictures get.
 - **Bounded async backpressure (`kMaxInFlight = 2`) & monotonic wall-clock
   PTS:** Prevents queue buildup and latency ratcheting across
   `120Hz → 60Hz → 1Hz idle → 120Hz` transitions.

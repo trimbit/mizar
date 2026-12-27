@@ -308,6 +308,26 @@ final class EngineLifecycleTests: XCTestCase {
         engine.stop()
     }
 
+    func testHungEncoderRestartsTheEngineAndSaysWhy() async {
+        let (engine, transport, getLaunched) = makeHarness()
+        transport.statusHandler = {
+            guard let proc = getLaunched().last else {
+                throw ControlSocketError.connectFailed(ECONNREFUSED)
+            }
+            return self.makeStatus(proc: proc)
+        }
+        engine.start()
+        let booted = await waitUntil { engine.lifecycle == .running && engine.currentGeneration == 1 }
+        XCTAssertTrue(booted)
+
+        getLaunched().last?.simulateExit(code: CoreExitCode.encoderHung)
+        let explained = await waitUntil { engine.lastError?.contains("video encoder") == true }
+        XCTAssertTrue(explained, "\(engine.lastError ?? "no message")")
+        let recovered = await waitUntil { engine.lifecycle == .running && engine.currentGeneration == 2 }
+        XCTAssertTrue(recovered)
+        engine.stop()
+    }
+
     // MARK: - Task 03: Clean Stop & Shutdown Never Auto-Restart
 
     func testCleanStopAndCoreShutdownNeverAutoRestart() async {

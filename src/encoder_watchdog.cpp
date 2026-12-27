@@ -6,8 +6,12 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <fstream>
 #include <mutex>
+#include <string>
 #include <thread>
+
+#include <sys/sysctl.h>
 
 #include "logging.h"
 #include "platform/common.h"
@@ -37,6 +41,14 @@ namespace encoder_watchdog {
     }
 
     std::atomic<bool> encoder_failed {false};
+    std::atomic<bool> hardware_is_blocked {false};
+
+    /// Changes with every start of the Mac.
+    std::string boot_session() {
+      char id[64] {};
+      std::size_t size = sizeof(id) - 1;
+      return sysctlbyname("kern.bootsessionuuid", id, &size, nullptr, 0) == 0 ? id : std::string {};
+    }
 
     void watch() {
       platf::set_thread_name("encoder::watchdog");
@@ -114,5 +126,30 @@ namespace encoder_watchdog {
 
   bool failed() {
     return encoder_failed.load(std::memory_order_acquire);
+  }
+
+  bool record_hang(const std::filesystem::path &record) {
+    const auto session = boot_session();
+    if (session.empty() || hung_since_boot(record)) {
+      return false;
+    }
+    std::ofstream out {record, std::ios::trunc};
+    out << session << '\n';
+    out.close();
+    return !out.fail();
+  }
+
+  bool hung_since_boot(const std::filesystem::path &record) {
+    std::string recorded;
+    std::ifstream {record} >> recorded;
+    return !recorded.empty() && recorded == boot_session();
+  }
+
+  void block_hardware() {
+    hardware_is_blocked.store(true, std::memory_order_release);
+  }
+
+  bool hardware_blocked() {
+    return hardware_is_blocked.load(std::memory_order_acquire);
   }
 }  // namespace encoder_watchdog

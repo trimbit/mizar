@@ -291,11 +291,20 @@ int main(int argc, char *argv[]) {
     cancel_signal_sources();
   });
 
-  // Stay alive. Ending this process while the encoder hangs can panic the Mac, see encoder_watchdog.h.
+  // The threads that wait for a hung encoder cannot be stopped, so an orderly shutdown would not end.
   encoder_watchdog::set_handler([]() {
-    BOOST_LOG(error) << "Ending all streams. New streams are refused. Save your work and restart the Mac; restarting only Mizar can crash it"sv;
+    const char *managed = std::getenv("MIZAR_HOST_MANAGED");
+    const bool restart = managed && managed == "1"sv && encoder_watchdog::record_hang(platf::appdata() / "encoder_hung");
+    if (restart) {
+      BOOST_LOG(error) << "Ending all streams and restarting the engine with a software encoder"sv;
+    } else {
+      BOOST_LOG(error) << "Ending all streams. New streams are refused until the Mac is restarted"sv;
+    }
     stream::session::end_after_encoder_failure();
     logging::log_flush();
+    if (restart) {
+      _exit(local_control::kExitCodeEncoderHung);
+    }
   });
 
   proc::refresh(config::stream.file_apps);
@@ -327,6 +336,10 @@ int main(int argc, char *argv[]) {
     BOOST_LOG(warning) << "No gamepad input is available"sv;
   }
 
+  if (encoder_watchdog::hung_since_boot(platf::appdata() / "encoder_hung")) {
+    encoder_watchdog::block_hardware();
+    BOOST_LOG(warning) << "The hardware video encoder hangs until the Mac is restarted. Using a software encoder, which is slower"sv;
+  }
   if (video::probe_encoders()) {
     BOOST_LOG(error) << "Video failed to find working encoder"sv;
   }

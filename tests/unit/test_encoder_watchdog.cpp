@@ -6,6 +6,8 @@
 
 #include <src/encoder_watchdog.h>
 
+#include <filesystem>
+#include <fstream>
 #include <thread>
 
 #include <unistd.h>
@@ -30,7 +32,25 @@ TEST(EncoderWatchdog, OnlyACallThatNeverReturnsCounts) {
   EXPECT_TRUE(calls.tick(3));
 }
 
-TEST(EncoderWatchdogDeathTest, AHungCallReachesTheHandler) {
+TEST(EncoderWatchdog, RestartsOnceUntilTheMacRestarts) {
+  const auto record = std::filesystem::temp_directory_path() / ("mizar-encoder-hung-" + std::to_string(getpid()));
+  std::filesystem::remove(record);
+  EXPECT_FALSE(encoder_watchdog::hung_since_boot(record));
+  EXPECT_TRUE(encoder_watchdog::record_hang(record));
+  EXPECT_TRUE(encoder_watchdog::hung_since_boot(record));
+  EXPECT_FALSE(encoder_watchdog::record_hang(record));
+
+  // Recorded before the Mac was restarted.
+  std::ofstream {record} << "00000000-0000-0000-0000-000000000000\n";
+  EXPECT_FALSE(encoder_watchdog::hung_since_boot(record));
+  EXPECT_TRUE(encoder_watchdog::record_hang(record));
+  std::filesystem::remove(record);
+
+  // Without a record it could restart over and over.
+  EXPECT_FALSE(encoder_watchdog::record_hang(record / "missing" / "file"));
+}
+
+TEST(EncoderWatchdogDeathTest, AHungCallEndsTheProcessThroughTheHandler) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   EXPECT_EXIT(
     {
