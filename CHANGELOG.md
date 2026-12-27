@@ -98,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Moonlight device name with a multi-byte character at the length limit, or with invalid text, no longer breaks the client list.
 - A browser and a Moonlight client with different settings can stream at the same time without flicker. Each gets its own capture in the size, chroma and colors it asked for, instead of the format of the client that connected first.
 - When the display has another shape than the stream, clicks and touches land where the pointer is instead of being off by the size of the borders.
-- When the Mac's video encoder stops answering, every client is told and Mizar restarts its engine once. Until now, streams stayed black without a reason. If it happens again within an hour, new streams are refused with a message to restart the Mac.
+- When the Mac's video encoder stops answering, every client is told, streams end and new ones are refused with a message to restart the Mac. Until now, streams stayed black without a reason.
 - A stream of the virtual display follows it when it has to be recreated, instead of showing the main display.
 - Switching, creating or removing a display from `/play` no longer holds up input and other clients.
 - Adaptive bitrate stays under a device's own limit, also after the host limit changes.

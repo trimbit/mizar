@@ -6,12 +6,8 @@
 
 #include <atomic>
 #include <condition_variable>
-#include <fstream>
 #include <mutex>
 #include <thread>
-
-#include <sys/sysctl.h>
-#include <sys/time.h>
 
 #include "logging.h"
 #include "platform/common.h"
@@ -118,26 +114,5 @@ namespace encoder_watchdog {
 
   bool failed() {
     return encoder_failed.load(std::memory_order_acquire);
-  }
-
-  bool restart_allowed(time_point_t last_restart, time_point_t mac_started, time_point_t now) {
-    return last_restart < mac_started || last_restart > now || now - last_restart > 1h;
-  }
-
-  bool claim_restart(const std::filesystem::path &record) {
-    const auto now = std::chrono::system_clock::now();
-    timeval boot {};
-    std::size_t size = sizeof(boot);
-    sysctlbyname("kern.boottime", &boot, &size, nullptr, 0);
-
-    std::int64_t last = 0;
-    std::ifstream {record} >> last;
-    if (last > 0 && !restart_allowed(time_point_t {std::chrono::seconds {last}}, std::chrono::system_clock::from_time_t(boot.tv_sec), now)) {
-      return false;
-    }
-    std::ofstream out {record, std::ios::trunc};
-    out << std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count() << '\n';
-    out.close();
-    return !out.fail();
   }
 }  // namespace encoder_watchdog

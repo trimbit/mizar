@@ -111,7 +111,6 @@
 "Missing apps.json. Reinstall the complete Mizar.app bundle." = "Missing apps.json. Reinstall the complete Mizar.app bundle.";
 "Can’t load settings. Check mizar.conf, data folder permissions, and startup logs." = "Can’t load settings. Check mizar.conf, data folder permissions, and startup logs.";
 "Core exited unexpectedly (code %@). Restarting in %@ seconds…" = "Core exited unexpectedly (code %@). Restarting in %@ seconds…";
-"The Mac’s video encoder stopped responding. Restarting in %@ seconds…" = "The Mac’s video encoder stopped responding. Restarting in %@ seconds…";
 "Core exited repeatedly (code %@). Automatic restart paused. Check the logs." = "Core exited repeatedly (code %@). Automatic restart paused. Check the logs.";
 "Stopped" = "Stopped";
 "Starting" = "Starting";

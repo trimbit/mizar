@@ -3,13 +3,13 @@
  * @brief Notices when the hardware video encoder stops answering.
  *
  * A hung encoder never returns from the call that waits for it, so the thread cannot be recovered
- * and every later stream stays black. Only a new process can use the encoder again.
+ * and every later stream stays black. The process must not end by itself either: macOS then frees
+ * memory that the hung encoder still writes to, and the kernel panics as soon as another process
+ * opens the encoder. Only a restart of the Mac helps.
  */
 #pragma once
 
-#include <chrono>
 #include <cstdint>
-#include <filesystem>
 #include <functional>
 #include <map>
 
@@ -54,19 +54,4 @@ namespace encoder_watchdog {
 
   /// Whether the encoder has stopped answering in this process. New streams would stay black.
   bool failed();
-
-  using time_point_t = std::chrono::system_clock::time_point;
-
-  /**
-   * @brief Whether restarting the engine is worth another try.
-   *
-   * One restart is tried. If the encoder hangs again within an hour, only a restart of the Mac helps.
-   */
-  bool restart_allowed(time_point_t last_restart, time_point_t mac_started, time_point_t now);
-
-  /**
-   * @brief Record a restart in this file if one is allowed.
-   * @return Whether to restart. A restart that cannot be recorded is not allowed, as it could repeat.
-   */
-  bool claim_restart(const std::filesystem::path &record);
 }  // namespace encoder_watchdog

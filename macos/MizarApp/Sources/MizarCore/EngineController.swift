@@ -1164,9 +1164,7 @@ public final class EngineController: ObservableObject {
         setIfChanged(\.crashBackoffAttempts, attempts)
         if let delay = backoffPolicy.delayForAttempt(attempts) {
             let delayText = delay == floor(delay) ? "\(Int(delay))" : String(format: "%.1f", delay)
-            let msg = reason == .exit && exitCode == CoreExitCode.encoderHung
-                ? MizarStrings.text("The Mac’s video encoder stopped responding. Restarting in %@ seconds…", "\(delayText)")
-                : MizarStrings.text("Core exited unexpectedly (code %@). Restarting in %@ seconds…", "\(exitCode)", "\(delayText)")
+            let msg = MizarStrings.text("Core exited unexpectedly (code %@). Restarting in %@ seconds…", "\(exitCode)", "\(delayText)")
             setIfChanged(\.lastError, msg)
             setLifecycle(.starting)
             appendLog("[Mizar] \(msg)")

@@ -23,7 +23,6 @@ namespace local_control {
   inline constexpr int kExitCodeInvalidConfig = 78;
   inline constexpr int kExitCodeRestartRequested = 85;
   inline constexpr int kExitCodeInstanceConflict = 86;
-  inline constexpr int kExitCodeEncoderHung = 87;
 
   struct instance_info_t {
     std::string instance_id;

@@ -291,20 +291,11 @@ int main(int argc, char *argv[]) {
     cancel_signal_sources();
   });
 
-  // The threads that wait for a hung encoder cannot be stopped, so an orderly shutdown would not end.
+  // Stay alive. Ending this process while the encoder hangs can panic the Mac, see encoder_watchdog.h.
   encoder_watchdog::set_handler([]() {
-    const char *managed = std::getenv("MIZAR_HOST_MANAGED");
-    const bool restart = managed && managed == "1"sv && encoder_watchdog::claim_restart(platf::appdata() / "encoder_restart");
-    if (restart) {
-      BOOST_LOG(error) << "Ending all streams and restarting the engine to recover the video encoder"sv;
-    } else {
-      BOOST_LOG(error) << "Ending all streams. New streams are refused until the engine or the Mac is restarted"sv;
-    }
+    BOOST_LOG(error) << "Ending all streams. New streams are refused. Save your work and restart the Mac; restarting only Mizar can crash it"sv;
     stream::session::end_after_encoder_failure();
     logging::log_flush();
-    if (restart) {
-      _exit(local_control::kExitCodeEncoderHung);
-    }
   });
 
   proc::refresh(config::stream.file_apps);

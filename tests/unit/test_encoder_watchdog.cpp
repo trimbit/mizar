@@ -6,7 +6,6 @@
 
 #include <src/encoder_watchdog.h>
 
-#include <filesystem>
 #include <thread>
 
 #include <unistd.h>
@@ -31,27 +30,7 @@ TEST(EncoderWatchdog, OnlyACallThatNeverReturnsCounts) {
   EXPECT_TRUE(calls.tick(3));
 }
 
-TEST(EncoderWatchdog, RestartsOncePerHourUnlessTheMacWasRestarted) {
-  const auto now = std::chrono::system_clock::now();
-  EXPECT_FALSE(encoder_watchdog::restart_allowed(now - 10min, now - 24h, now));
-  EXPECT_TRUE(encoder_watchdog::restart_allowed(now - 2h, now - 24h, now));
-  EXPECT_TRUE(encoder_watchdog::restart_allowed(now - 10min, now - 5min, now));
-  // The clock was set back.
-  EXPECT_TRUE(encoder_watchdog::restart_allowed(now + 10min, now - 24h, now));
-}
-
-TEST(EncoderWatchdog, ClaimsOneRestartAndRemembersIt) {
-  const auto record = std::filesystem::temp_directory_path() / ("mizar-encoder-restart-" + std::to_string(getpid()));
-  std::filesystem::remove(record);
-  EXPECT_TRUE(encoder_watchdog::claim_restart(record));
-  EXPECT_FALSE(encoder_watchdog::claim_restart(record));
-  std::filesystem::remove(record);
-
-  // Without a record it could restart over and over.
-  EXPECT_FALSE(encoder_watchdog::claim_restart(record / "missing" / "file"));
-}
-
-TEST(EncoderWatchdogDeathTest, AHungCallEndsTheProcessThroughTheHandler) {
+TEST(EncoderWatchdogDeathTest, AHungCallReachesTheHandler) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   EXPECT_EXIT(
     {

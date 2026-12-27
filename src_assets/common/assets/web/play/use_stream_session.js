@@ -695,8 +695,10 @@ export function useStreamSession({
       }),
       onEncoderFailed: guard(() => {
         if (!isStreaming.value) return;
-        warningMsg.value = t('play.encoder_failed');
-        handleUnexpectedDisconnect('encoder_failed');
+        // The host refuses new streams until the Mac is restarted, so do not reconnect.
+        disconnectStream().finally(() => {
+          errorMsg.value = t('play.encoder_failed');
+        });
       }),
       onHostCursorChanged: guard((msg) => {
         if (typeof msg?.enabled === 'boolean') {

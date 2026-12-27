@@ -4743,7 +4743,7 @@ namespace stream {
     }
     if (encoder_watchdog::failed()) {
       result.status_code = 503;
-      result.status_message = "The Mac's video encoder stopped responding. Try again shortly, and restart the Mac if this keeps happening.";
+      result.status_message = "The Mac's video encoder stopped responding. Save your work and restart the Mac.";
       return result;
     }
 
